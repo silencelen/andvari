@@ -82,6 +82,8 @@ internal interface ContentSource {
         onQueued: (() -> Unit)? = null,
         /** [ItemEngine.save]'s: the change id the put goes under; null, a fresh one. */
         mutationId: String? = null,
+        /** [ItemEngine.save]'s: the save counts only once the server took it; nothing waits in a queue for it. */
+        mustReachServer: Boolean = false,
     ): ItemResult<SavedItem>
     suspend fun remove(itemId: String): ItemResult<Written>
 
@@ -181,7 +183,8 @@ internal class EngineContentSource(private val engine: ItemEngine) : ContentSour
         baseItemRev: Long?,
         onQueued: (() -> Unit)?,
         mutationId: String?,
-    ): ItemResult<SavedItem> = engine.save(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, onQueued, mutationId)
+        mustReachServer: Boolean,
+    ): ItemResult<SavedItem> = engine.save(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, onQueued, mutationId, mustReachServer)
     override suspend fun remove(itemId: String): ItemResult<Written> = engine.remove(itemId)
     override fun sealedPut(mutationId: String, itemId: String, doc: ItemDoc, vaultId: String, baseItemRev: Long, isNew: Boolean) =
         engine.sealedPut(mutationId, itemId, doc, vaultId, baseItemRev, isNew)

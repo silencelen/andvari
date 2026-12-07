@@ -151,6 +151,10 @@ final class N2QuickUnlockTests: UITestCase {
             XCTAssertTrue(settled, "the lock screen's password field and unlock press did not stand within 30 s; \(newQuickUnlockOnShow())")
             let offered = waitUntil(10) { self.newLockQuick.exists }
             XCTAssertFalse(offered, "quick unlock is still offered on the lock screen after it was turned off; \(newQuickUnlockOnShow())")
+            // With quick unlock off no face is asked for: neither the line of a running unlock nor the system's sheet.
+            let unlockingLine = element("lock.unlocking")
+            let asked = unlockingLine.exists || faceIDCancel != nil
+            XCTAssertFalse(asked, "an unlock runs on the lock screen with quick unlock off; \(newQuickUnlockOnShow())")
         }
         step("password-opens") {
             typeNewUnlock()

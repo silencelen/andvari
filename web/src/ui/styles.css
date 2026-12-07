@@ -497,6 +497,8 @@ label.prompt { font-size: 13px; color: var(--ink-dim); }
 .item .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .sub { font-size: 12.5px; color: var(--ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); border: 1px solid var(--edge); border-radius: 5px; padding: 2px 6px; }
+/* A shared vault's name is shown as it was typed, never in forced capitals; the chip keeps its border and size. */
+.item .tag.vault-name { text-transform: none; }
 
 /* ---- card chips ---- */
 /* The .item .tag geometry restated: these render OUTSIDE list rows too (editor label badge,
@@ -510,6 +512,8 @@ label.prompt { font-size: 13px; color: var(--ink-dim); }
 
 .empty { text-align: center; color: var(--ink-faint); padding: 60px 0; }
 .empty .sigil { font-family: var(--serif); font-size: 40px; color: var(--gold-deep); }
+/* The list's first read stands where its empty and nothing-matches lines stand, centred, at body size. */
+.empty.loading { color: var(--ink-dim); font-size: inherit; }
 
 /* ---- detail / editor ---- */
 .sheet { background: var(--bg-raised); border: 1px solid var(--edge); border-radius: 14px; padding: 24px; margin-top: 20px; }
@@ -699,6 +703,26 @@ input.token { font-size: 15px; color: var(--gold-bright); }
   /* Cut G: the toolbar wrapped into a ragged 3-row stack with a stranded trash icon —
      the search box takes its own full row; the action buttons then wrap as one group. */
   .toolbar > input { flex: 1 1 100%; }
+  /* Sort and filter share one row at equal width; a long choice is cut at its end. */
+  .listctl { flex-wrap: nowrap; }
+  .listctl select { flex: 1 1 0; min-width: 0; text-overflow: ellipsis; }
+  /* Health's table becomes stacked entries: the name on its own line, then strength, reuse and breaches in one
+     dimmed line, each after its column's word; the two-step column drops (the item's page says it). */
+  .table-scroll:has(.health-table) { overflow-x: visible; }
+  .health-table thead { display: none; }
+  .health-table tr { display: block; padding: 10px 12px; border-bottom: 1px solid var(--edge); }
+  .health-table tbody tr:last-child { border-bottom: 0; }
+  .health-table td { display: inline; padding: 0; border-bottom: 0; font-size: 13px; color: var(--ink-dim); }
+  .health-table td:first-child { display: block; font-size: 13.5px; color: inherit; margin-bottom: 2px; }
+  .health-table td.totp-cell { display: none; }
+  .health-table td[data-label]::before { content: attr(data-label) " "; }
+  .health-table td[data-label] ~ td[data-label]::before { content: " · " attr(data-label) " "; }
+  /* A stacked entry leaves out a part with nothing to say: reuse where nothing is reused, breaches where none is known. */
+  .health-table td.phone-omit { display: none; }
+  /* The vault's secondary buttons each take a full row. Words wider than even the full row wrap inside the button,
+     centred and balanced, never past its edge. */
+  .actions.stack { flex-direction: column; align-items: stretch; }
+  .actions.stack > button { width: 100%; min-height: 44px; white-space: normal; text-align: center; text-wrap: balance; }
 }
 @media (max-width: 430px) {
   /* Drop the userId text on the smallest phones; the connectivity dot + Lock stay. */

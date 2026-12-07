@@ -121,7 +121,9 @@ class AppLinksRealServerTest {
         val opened = assertIs<OpenedInvite.Connect>(ada.account().opened, "\"Connect with …?\"")
         val mark = proxy.mark()
         assertEquals(ConnectResult.NAME_NEEDED, ada.links.connect(opened), "the answer needs this account's name")
-        assertEquals(emptyList(), proxy.requests(tag = "ada", since = mark).map { it.route }, "nothing was sent")
+        // The app's own bell for live events asks for its ticket whenever it is due; it is no part of an answer.
+        val bell = setOf<WireRoute?>(WireRoute.EVENTS_TICKET, WireRoute.EVENTS)
+        assertEquals(emptyList(), proxy.requests(tag = "ada", since = mark).map { it.route }.filterNot { it in bell }, "nothing was sent")
         assertTrue(ada.account().opened === opened, "the question stays")
         assertEquals(OwnNameResult.DONE, ada.links.setOwnName(name))
         assertEquals(ConnectResult.DONE, ada.links.connect(opened), "Connect answers: ${proxy.tail()}")

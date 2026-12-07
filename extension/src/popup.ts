@@ -31,6 +31,7 @@ import { askAppServerDetailed, IOS_APP_BUNDLE_ID, nativeSender } from "./appserv
 import { displaySite, safeSiteUrl } from "./siteurl";
 import { tabPageOf } from "./senderorigin";
 import { reuseWarning } from "./reusealert";
+import { tileFace, type TileKind } from "./tilekind";
 
 const FLASH_MS = 1200;
 const TOTP_PERIOD_S = 30; // ring denominator (web Vault parity)
@@ -790,6 +791,34 @@ function sigilSvg(mark: "brand" | "empty", size: number): SVGSVGElement {
   return svg;
 }
 
+/** The popup's tile edge, in px (popup.css `.item .glyph`). */
+const TILE_SIZE = 30;
+
+/** A row's lit tile: a login's first letter (the brand's mark for a blank name), or the card or note symbol drawn in
+ *  currentColor, so the tile's gold colours it in both themes. The row's name is what a screen reader reads, so the
+ *  tile is hidden from it. */
+function tileGlyph(kind: TileKind, name: string): HTMLElement {
+  const glyph = document.createElement("span");
+  glyph.className = "glyph";
+  glyph.setAttribute("aria-hidden", "true");
+  const face = tileFace(kind, name, TILE_SIZE);
+  if ("letter" in face) glyph.textContent = face.letter;
+  else if ("mark" in face) glyph.append(sigilSvg("brand", 15));
+  else {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("width", String(face.symbol.size));
+    svg.setAttribute("height", String(face.symbol.size));
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "currentColor");
+    svg.setAttribute("aria-hidden", "true");
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", face.symbol.path);
+    svg.append(p);
+    glyph.append(svg);
+  }
+  return glyph;
+}
+
 /** H133 (audit 2026-09-13): `emptyText` is a SENTENCE — the web empties ("Your hoard is empty.
  *  Add your first secret.", "Nothing matches that search.") all carry terminal punctuation and the
  *  popup's three dropped it, which is the drift a reader notices when they use both surfaces in the
@@ -824,11 +853,7 @@ function row(it: MatchItem): HTMLElement {
   const r = document.createElement("div");
   r.className = "item";
 
-  const glyph = document.createElement("span");
-  glyph.className = "glyph";
-  const initial = it.name.trim().charAt(0).toUpperCase();
-  if (initial) glyph.textContent = initial;
-  else glyph.append(sigilSvg("brand", 15)); // a nameless login falls back to the mark, not a tofu rune
+  const glyph = tileGlyph("login", it.name);
 
   const body = document.createElement("div");
   body.className = "body";
@@ -1380,11 +1405,7 @@ function cardRow(it: CardItem): HTMLElement {
   r.className = "item card";
   r.title = T.COPY_CARD_DETAILS;
 
-  const glyph = document.createElement("span");
-  glyph.className = "glyph";
-  const initial = it.name.trim().charAt(0).toUpperCase();
-  if (initial) glyph.textContent = initial;
-  else glyph.append(sigilSvg("brand", 15)); // a nameless card falls back to the mark, not a tofu rune
+  const glyph = tileGlyph("card", it.name);
 
   const body = document.createElement("div");
   body.className = "body";
@@ -1394,7 +1415,9 @@ function cardRow(it: CardItem): HTMLElement {
   const sub = document.createElement("div");
   sub.className = "sub";
   sub.textContent = it.subtitle;
-  body.append(name, sub);
+  // A card with no number has nothing of its own to say under its name: the tile already shows the kind.
+  if (it.subtitle !== T.CARD_SUBTITLE_NO_NUMBER) body.append(name, sub);
+  else body.append(name);
   // S3: show exactly where the card will go — the browser-provided origin, under the row body.
   if (cardFill.fillable && cardFill.origin) {
     // Where the card goes, and exactly which details: the provider origin of the frames where the

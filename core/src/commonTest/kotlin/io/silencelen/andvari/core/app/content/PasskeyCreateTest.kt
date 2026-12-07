@@ -112,7 +112,7 @@ class PasskeyCreateTest {
         val c = content(r, emptyList(), sharedRole = "owner")
         val given = record(id = newCred, rpName = "Your Bank: sign in here", at = 5_000L)
         val before = r.server.pushes.size
-        assertEquals(ActionResult.Ok, c.savePasskey(given, "https://login.example.com/signup"))
+        assertEquals(ActionResult.Ok, c.savePasskey(given, "https://login.example.com/signup", mustReachServer = false))
         assertEquals(before + 1, r.server.pushes.size)
         val m = r.server.pushes.last().single()
         assertEquals(r.personal, m.vaultId)
@@ -144,7 +144,7 @@ class PasskeyCreateTest {
         )
         val given = record(id = newCred, at = 9_000L)
         val before = r.server.pushes.size
-        assertEquals(ActionResult.Ok, c.savePasskey(given, "https://example.com/"))
+        assertEquals(ActionResult.Ok, c.savePasskey(given, "https://example.com/", mustReachServer = false))
         assertEquals(before + 1, r.server.pushes.size)
         val m = r.server.pushes.last().single()
         assertEquals(id, m.itemId)
@@ -175,7 +175,7 @@ class PasskeyCreateTest {
         )
         val given = record(id = newCred, at = 9_000L)
         val before = r.server.pushes.size
-        assertEquals(ActionResult.Ok, c.savePasskey(given, null))
+        assertEquals(ActionResult.Ok, c.savePasskey(given, null, mustReachServer = false))
         assertEquals(before + 1, r.server.pushes.size)
         assertEquals(fresh, r.server.pushes.last().single().itemId, "record created last, then the item changed last")
         assertEquals(given, r.engine.item(fresh)?.doc?.login?.passkey)
@@ -193,7 +193,7 @@ class PasskeyCreateTest {
                 personalRow(r2, b, login("B", record(id = "Yi1yZWNvcmQ", at = 3_000L)), rev = 21, updatedAt = 300),
             ),
         )
-        assertEquals(ActionResult.Ok, c2.savePasskey(given, null))
+        assertEquals(ActionResult.Ok, c2.savePasskey(given, null, mustReachServer = false))
         assertEquals(minOf(a, b), r2.server.pushes.last().single().itemId)
     }
 
@@ -203,7 +203,7 @@ class PasskeyCreateTest {
         val id = r.id()
         val c = content(r, listOf(personalRow(r, id, login("My bank", record()), rev = 20)))
         val given = record(id = newCred, at = 9_000L)
-        assertEquals(ActionResult.Ok, c.savePasskey(given, null))
+        assertEquals(ActionResult.Ok, c.savePasskey(given, null, mustReachServer = false))
         assertEquals(given, r.engine.item(id)?.doc?.login?.passkey)
 
         assertEquals(ActionResult.Ok, c.openItemHistory(id))
@@ -230,7 +230,7 @@ class PasskeyCreateTest {
         )
         val before = r.server.pushes.size
         for (pk in bad) {
-            assertIs<ActionResult.Failed>(c.savePasskey(pk, null), pk.toString())
+            assertIs<ActionResult.Failed>(c.savePasskey(pk, null, mustReachServer = false), pk.toString())
             assertEquals(before, r.server.pushes.size, pk.toString())
             assertTrue(r.engine.pendingSyncItemIds().isEmpty())
         }
@@ -263,7 +263,7 @@ class PasskeyCreateTest {
         for ((i, case) in cases.withIndex()) {
             val (given, written) = case
             val user = io.silencelen.andvari.core.crypto.Bytes.toB64(byteArrayOf(i.toByte(), 1, 2))
-            assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred + i, user = user), given), "$given")
+            assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred + i, user = user), given, mustReachServer = false), "$given")
             assertEquals(listOf(written), r.pushedDoc(r.server.pushes.last().single()).login?.uris, "$given")
         }
     }
@@ -278,7 +278,7 @@ class PasskeyCreateTest {
             val opened = f.state.items.map { it.itemId }
             setUp(f)
             val items = f.state.items.map { it.itemId }
-            val r = f.savePasskey(given, null)
+            val r = f.savePasskey(given, null, mustReachServer = false)
             assertNotEquals<ActionResult>(ActionResult.Ok, r, why)
             assertEquals(record(), f.serverDoc(held)?.login?.passkey, why)
             assertEquals(emptySet(), f.waitingChanges(FakeVaultContent.PERSONAL_VAULT_ID), why)
@@ -304,7 +304,7 @@ class PasskeyCreateTest {
         val f = FakeVaultContent()
         val held = f.seed(FakeVaultContent.PERSONAL_VAULT_ID, login("My bank", record()))
         assertEquals(emptyList(), f.passkeyExcludes("example.com"))
-        assertNotEquals<ActionResult>(ActionResult.Ok, f.savePasskey(given, null))
+        assertNotEquals<ActionResult>(ActionResult.Ok, f.savePasskey(given, null, mustReachServer = false))
         assertEquals(emptySet(), f.waitingChanges(FakeVaultContent.PERSONAL_VAULT_ID))
         assertEquals(record(), f.serverDoc(held)?.login?.passkey)
         f.refresh()
@@ -319,7 +319,7 @@ class PasskeyCreateTest {
         val c = content(r, emptyList())
         val before = r.server.pushes.size
         val twoSites = "example.com" + "@" + "evil.test"
-        assertEquals(ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG), c.savePasskey(record(id = newCred, rp = twoSites), null))
+        assertEquals(ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG), c.savePasskey(record(id = newCred, rp = twoSites), null, mustReachServer = false))
         assertEquals(before, r.server.pushes.size)
         assertTrue(r.engine.pendingSyncItemIds().isEmpty())
         assertEquals(emptyList(), c.state.items.map { it.itemId })
@@ -337,14 +337,14 @@ class PasskeyCreateTest {
         )
         val before = r.server.pushes.size
         for (rp in refused) {
-            assertEquals(ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG), c.savePasskey(record(id = newCred, rp = rp), null), rp)
+            assertEquals(ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG), c.savePasskey(record(id = newCred, rp = rp), null, mustReachServer = false), rp)
             assertEquals(before, r.server.pushes.size, rp)
             assertTrue(r.engine.pendingSyncItemIds().isEmpty(), rp)
             assertEquals(emptyList(), c.state.items.map { it.itemId }, rp)
         }
         val taken = listOf(longest, "intranet", "xn--bcher-kva.example")
         for ((i, rp) in taken.withIndex()) {
-            assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred + i, rp = rp, user = handleNo(i)), null), rp)
+            assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred + i, rp = rp, user = handleNo(i)), null, mustReachServer = false), rp)
             val pushed = r.pushedDoc(r.server.pushes.last().single())
             assertEquals(rp, pushed.name, rp)
             assertEquals(listOf("https://$rp"), pushed.login?.uris, rp)
@@ -356,7 +356,7 @@ class PasskeyCreateTest {
     fun anAddressWithABackslashInItsAuthority_isNotTaken() = runBlocking<Unit> {
         val r = ItemRig()
         val c = content(r, emptyList())
-        assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred), "https://evil.test\\.example.com/"))
+        assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred), "https://evil.test\\.example.com/", mustReachServer = false))
         assertEquals(listOf("https://example.com"), r.pushedDoc(r.server.pushes.last().single()).login?.uris)
     }
 
@@ -374,7 +374,7 @@ class PasskeyCreateTest {
         )
         for ((i, case) in cases.withIndex()) {
             val (given, written) = case
-            assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred + i, user = handleNo(i)), given), given)
+            assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred + i, user = handleNo(i)), given, mustReachServer = false), given)
             assertEquals(listOf(written), r.pushedDoc(r.server.pushes.last().single()).login?.uris, given)
         }
     }
@@ -385,14 +385,14 @@ class PasskeyCreateTest {
         val c = content(r, emptyList())
         val before = r.server.pushes.size
         for (rp in listOf("1", "127.0.0.1", "example.123", "example.0x7f")) {
-            assertEquals(ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG), c.savePasskey(record(id = newCred, rp = rp), null), rp)
+            assertEquals(ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG), c.savePasskey(record(id = newCred, rp = rp), null, mustReachServer = false), rp)
             assertEquals(before, r.server.pushes.size, rp)
             assertTrue(r.engine.pendingSyncItemIds().isEmpty(), rp)
             assertEquals(emptyList(), c.state.items.map { it.itemId }, rp)
         }
         val taken = listOf("1example.com", "example.co1", "a1.example")
         for ((i, rp) in taken.withIndex()) {
-            assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred + i, rp = rp, user = handleNo(i)), null), rp)
+            assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred + i, rp = rp, user = handleNo(i)), null, mustReachServer = false), rp)
             assertEquals(listOf("https://$rp"), r.pushedDoc(r.server.pushes.last().single()).login?.uris, rp)
         }
     }
@@ -401,7 +401,7 @@ class PasskeyCreateTest {
     fun anAddressWithABackslashOnlyInItsPath_isNotTaken() = runBlocking<Unit> {
         val r = ItemRig()
         val c = content(r, emptyList())
-        assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred), "https://example.com/a\\b"))
+        assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred), "https://example.com/a\\b", mustReachServer = false))
         assertEquals(listOf("https://example.com"), r.pushedDoc(r.server.pushes.last().single()).login?.uris)
     }
 
@@ -409,7 +409,7 @@ class PasskeyCreateTest {
     fun anAddressWithABackslashOnlyInItsQuery_isNotTaken() = runBlocking<Unit> {
         val r = ItemRig()
         val c = content(r, emptyList())
-        assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred), "https://example.com/a?b=c\\d"))
+        assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred), "https://example.com/a?b=c\\d", mustReachServer = false))
         assertEquals(listOf("https://example.com"), r.pushedDoc(r.server.pushes.last().single()).login?.uris)
     }
 
@@ -424,7 +424,7 @@ class PasskeyCreateTest {
         )
         for ((i, case) in cases.withIndex()) {
             val (given, written) = case
-            assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred + i, user = handleNo(i)), given), given)
+            assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred + i, user = handleNo(i)), given, mustReachServer = false), given)
             assertEquals(listOf(written), r.pushedDoc(r.server.pushes.last().single()).login?.uris, given)
         }
     }
@@ -437,7 +437,7 @@ class PasskeyCreateTest {
         val c = content(r, emptyList(), sharedRole = "owner", shared = listOf(r.itemRow(ours, r.shared, r.sharedKey, sharedDoc, rev = 24)))
         val rowBefore = assertNotNull(r.server.itemRows[ours])
         val given = record(id = newCred, at = 9_000L)
-        assertEquals(ActionResult.Ok, c.savePasskey(given, null))
+        assertEquals(ActionResult.Ok, c.savePasskey(given, null, mustReachServer = false))
         assertEquals(rowBefore, r.server.itemRows[ours])
         assertEquals(sharedDoc, r.engine.item(ours)?.doc)
         val m = r.server.pushes.last().single()
@@ -454,7 +454,7 @@ class PasskeyCreateTest {
         val c = content(r, listOf(personalRow(r, elsewhere, otherSite, rev = 20)))
         val rowBefore = assertNotNull(r.server.itemRows[elsewhere])
         val given = record(id = newCred, at = 9_000L)
-        assertEquals(ActionResult.Ok, c.savePasskey(given, null))
+        assertEquals(ActionResult.Ok, c.savePasskey(given, null, mustReachServer = false))
         assertEquals(rowBefore, r.server.itemRows[elsewhere])
         assertEquals(otherSite, r.engine.item(elsewhere)?.doc)
         val m = r.server.pushes.last().single()
@@ -467,7 +467,7 @@ class PasskeyCreateTest {
     fun theFakeSavesAsTheEngineDoes() = runBlocking<Unit> {
         val f = FakeVaultContent()
         f.refresh()
-        assertEquals(ActionResult.Ok, f.savePasskey(record(id = newCred), "https://example.com/x"))
+        assertEquals(ActionResult.Ok, f.savePasskey(record(id = newCred), "https://example.com/x", mustReachServer = false))
         val id = f.state.items.single().itemId
         assertEquals(record(id = newCred), f.serverDoc(id)?.login?.passkey)
         assertEquals("example.com", f.serverDoc(id)?.name)

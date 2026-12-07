@@ -284,6 +284,8 @@ struct RowView: View {
             }
         case let r as IphoneRow.Input:
             RowInputView(row: r, ctx: ctx, desk: desk)
+        case let r as IphoneRow.Field:
+            RowFieldView(row: r, ctx: ctx, desk: desk)
         case let r as IphoneRow.Tick:
             RowTickView(row: r, ctx: ctx)
         case let r as IphoneRow.Pick:

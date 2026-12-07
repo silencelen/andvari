@@ -8,6 +8,7 @@ import androidx.credentials.exceptions.domerrors.SecurityError
 import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
 import androidx.credentials.provider.CallingAppInfo
 import androidx.credentials.provider.ProviderGetCredentialRequest
+import androidx.fragment.app.FragmentActivity
 import io.silencelen.andvari.app.autofill.OneUseTokens
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.client.PasskeyRecord
@@ -117,6 +118,10 @@ internal object PasskeySignIn {
             PersonCheck.CANCELLED
         }
     }
+
+    /** [askPerson] asking the sign-in's own check ([PasskeySeams.personCheck]), never the creation one. */
+    suspend fun askPerson(ready: PasskeyStep.Ready, activity: FragmentActivity): PersonCheck? =
+        askPerson(ready) { PasskeySeams.personCheck.outcome(activity) }
 
     /**
      * What follows the person check [person] ([askPerson]): a cancel ends the request as cancelled whatever the request

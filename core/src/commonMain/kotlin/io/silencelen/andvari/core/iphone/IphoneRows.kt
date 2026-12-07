@@ -99,7 +99,7 @@ class IphoneRowList internal constructor(
 
 /**
  * One row of a screen. Every row, a gap too, has an [id] that is stable and unique within its list (the rows inside an
- * [Ask] and the presses inside a [Notice] count): Swift uses it as the row's identity and as its accessibility
+ * [Ask], the presses inside a [Notice] and a [Field], and a field's value id count): Swift uses it as the row's identity and as its accessibility
  * identifier, and keeps a typed text under it.
  */
 sealed class IphoneRow(val id: String) {
@@ -202,7 +202,11 @@ sealed class IphoneRow(val id: String) {
     /** A box with words; Swift hands a tick or a clear to [tap] and the state lives in the shared code's form. */
     class Tick internal constructor(id: String, val label: IphoneText, val on: Boolean, val enabled: Boolean, val tap: IphoneTickTap) : IphoneRow(id)
 
-    /** One of several choices, of which one is [chosen], with a second line of words. */
+    /**
+     * A choice, with a second line of words where [detail] is set: one of several, of which one is [chosen], or, where
+     * [onOff], a lone choice that is an on/off by itself, on while [chosen]. Swift draws the system's switch for [chosen]
+     * at the right of an on/off, and a check mark at the right of a chosen one of several; the row is one press either way.
+     */
     class Pick internal constructor(
         id: String,
         val label: IphoneText,
@@ -210,6 +214,7 @@ sealed class IphoneRow(val id: String) {
         val chosen: Boolean,
         val enabled: Boolean,
         val tap: IphoneTap,
+        val onOff: Boolean,
     ) : IphoneRow(id)
 
     /** Something is going on: a spinner, or a bar at [percent] where [hasPercent], or only the line. */
@@ -217,6 +222,25 @@ sealed class IphoneRow(val id: String) {
 
     /** Groups of characters a person reads off or compares, in a fixed-width face, each with its number where [numbered]. */
     class Code internal constructor(id: String, val label: IphoneText, val groups: List<String>, val numbered: Boolean, val large: Boolean) : IphoneRow(id)
+
+    /**
+     * One field of a page as one row: Swift draws [label] over [value] (in a fixed-width face where [mono]) and, at the
+     * right, up to two small presses. [eyePress] is drawn as an eye while [masked] and as a struck eye when not; [clipPress]
+     * as a copy symbol, and as a check while [clipDone]. Where [masked], [value] is the mask and the row holds no other
+     * text of the field. [valueId] is the value's own accessibility identifier. The two presses are ordinary [Press] rows
+     * held by this row, offered and pressed as any press is, as the presses inside a [Notice] are.
+     */
+    class Field internal constructor(
+        id: String,
+        val label: IphoneText,
+        val value: IphoneText,
+        val valueId: String,
+        val mono: Boolean,
+        val masked: Boolean,
+        val eyePress: Press?,
+        val clipPress: Press?,
+        val clipDone: Boolean,
+    ) : IphoneRow(id)
 
     /** A control that opens the camera in place to read a QR code; a code that was read goes to [read]. */
     class Scan internal constructor(id: String, val label: IphoneText, val enabled: Boolean, val read: IphoneScanRead) : IphoneRow(id)

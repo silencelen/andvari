@@ -34,6 +34,9 @@ internal object PasskeyTokens {
     /** For the unlock row: spent when the unlock answers with the entries. */
     val unlocks = OneUseTokens(cap = 16, newToken = ::fresh)
 
+    /** For the place to create a passkey: spent first thing when the person picks it. */
+    val creates = OneUseTokens(cap = 16, newToken = ::fresh)
+
     fun bake(intent: Intent, tokens: OneUseTokens): Intent = intent.putExtra(EXTRA_ONE_USE, tokens.mint())
 
     fun of(intent: Intent): String? = runCatching { intent.getStringExtra(EXTRA_ONE_USE) }.getOrNull()
@@ -55,6 +58,10 @@ internal object PasskeySeams {
     @Volatile
     var personCheck: PasskeyPersonCheck = PasskeyPersonCheck.forApp
 
+    /** Whether the person was verified for this creation request, under the creation's own title. */
+    @Volatile
+    var createPersonCheck: PasskeyPersonCheck = PasskeyPersonCheck.forCreate
+
     fun callerOrigin(context: Context): CallerOrigin = CallerOrigin(
         CallerOrigin.readBrowserList { context.assets.open(CallerOrigin.BROWSER_LIST_ASSET) },
         site ?: AssetLinks.process,
@@ -64,6 +71,7 @@ internal object PasskeySeams {
         access = { ContentFillSession.access(it) }
         site = null
         personCheck = PasskeyPersonCheck.forApp
+        createPersonCheck = PasskeyPersonCheck.forCreate
     }
 }
 
@@ -81,7 +89,8 @@ internal object PasskeySeams {
 internal object PasskeyEntries {
     private const val EXTRA_ITEM = "io.silencelen.andvari.passkey.ITEM"
     private const val EXTRA_PASSKEY_ID = "io.silencelen.andvari.passkey.PASSKEY_ID"
-    private val requestCodes = RequestCodes(SecureRandom())
+    /** One counter for every passkey PendingIntent, sign-in and creation alike, so no two share a request code. */
+    internal val requestCodes = RequestCodes(SecureRandom())
 
     fun itemOf(intent: Intent): String? = runCatching { intent.getStringExtra(EXTRA_ITEM) }.getOrNull()
 
@@ -127,7 +136,7 @@ internal object PasskeyEntries {
         return b.build()
     }
 
-    private const val FLAGS = PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    internal const val FLAGS = PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
     /** The item, the credential id and a one-use value, all in the base intent; mutable so the system adds the request. */
     private fun pickIntent(context: Context, itemId: String, credentialId: String): PendingIntent {

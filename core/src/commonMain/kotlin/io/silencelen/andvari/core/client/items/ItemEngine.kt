@@ -1738,11 +1738,18 @@ class ItemEngine(
          * again ([SavedItem.earlier]). Null: a fresh one.
          */
         mutationId: String? = null,
+        /**
+         * The save counts only once the server took it: its put is sent first, outside the queue, and the item is written
+         * into the copy only from the server's OK; any other end writes nothing and fails, and a save over an item whose
+         * changes still wait unsent fails at once ([sendFirst]). False: a durable queue keeps the put and the save answers
+         * as kept.
+         */
+        mustReachServer: Boolean = false,
     ): ItemResult<SavedItem> {
         // Whether the put was sealed and queued here: a lock before that keeps nothing of the change (LockedBeforeKept).
         var kept = false
         try {
-            return saveKept(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, mutationId) {
+            return saveKept(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, mutationId, mustReachServer) {
                 kept = true
                 onQueued?.invoke()
             }
@@ -1761,6 +1768,7 @@ class ItemEngine(
         draftItemId: String?,
         baseItemRev: Long?,
         mutationId: String?,
+        mustReachServer: Boolean,
         queued: () -> Unit,
     ): ItemResult<SavedItem> = guard {
         live()
@@ -1802,6 +1810,14 @@ class ItemEngine(
         val outcome = syncMutex.withLock {
             // The uploads and the mutex are waits: a lock in them seals nothing.
             live()
+            if (mustReachServer) {
+                // Sent first, stored after ([sendFirst]); a login whose changes still wait unsent is refused at once,
+                // and nothing is folded, sealed into the queue or sent.
+                if (store.pending().any { it.itemId == id }) throw Stop(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.TRANSPORT))
+                val m = putMutation(provenance, id, doc, baseItemRev ?: existing?.rev ?: 0, mutationId)
+                putId = m.mutationId
+                return@withLock sendFirst(m).also { sent = m.item?.blob }
+            }
             // Queue coalescing (spec 03 §5): the item's unsent puts fold into this one, which carries the OLDEST
             // dropped row's base rev under a fresh mutationId. The rows are dequeued only once the seal succeeded.
             val folded = if (baseItemRev != null) null else queuedPutsToFold(id)
@@ -1869,6 +1885,9 @@ class ItemEngine(
      * already kept with [m] in it (EngineAppApi.keepWaitingAtLock), and the closed content says nothing of it at once (a
      * delete is said at the next opening as one that may not have landed): what this does to the closed copy's queue
      * then changes nothing that is kept.
+     *
+     * A write that counts only once the server took it never comes here: it is sent first and stored after
+     * ([sendFirst]).
      */
     private suspend fun sendOrQueue(m: Mutation, folded: FoldedPuts? = null): Written? {
         try {
@@ -1878,9 +1897,12 @@ class ItemEngine(
         } catch (e: Stop) {
             val queued = store.pending().any { it.mutationId == m.mutationId }
             if (queued && !store.durable) {
-                store.dequeue(m.mutationId)
+                // Out in one transaction: the failed change leaves, and the earlier ones it folded go back as they were.
+                store.atomically {
+                    store.dequeue(m.mutationId)
+                    folded?.rows?.forEach { store.enqueue(it) }
+                }
                 pendingDocCache.remove(m.mutationId)
-                folded?.rows?.forEach { store.enqueue(it) }
             } else if (queued) {
                 // Kept in the durable queue, shown, and sent later: said as kept, with how it waits, never as failed.
                 Written.keptFor(e.why)?.let { return it }
@@ -1888,6 +1910,53 @@ class ItemEngine(
             throw e
         }
         return null
+    }
+
+    /**
+     * A write that counts only once the server took it (a passkey that must reach the server): sent first, stored after.
+     * It never enters the queue and is never staged, so no read, keep, carry or send of the queue (a lock, the server's
+     * end of the session, a composition switched over, a followed move, the policy's wipe, the next start after the
+     * process died) can hold it. [m] goes to the server alone, outside the queue; only the server's OK for it (applied,
+     * or a conflict in which the server kept this put) writes the item into the copy, as the row the server holds at the
+     * revision it answered ([takenAtOnce]). Every other answer (denied, rejected, a refusal, no answer, an answer without
+     * [m]'s result) and a lock, a close or a halt while it was out write nothing and throw. When the server took it and
+     * its answer was lost, the server holds it while the save failed here; the next read brings it.
+     */
+    private suspend fun sendFirst(m: Mutation): Written {
+        live()
+        if (keys.access(m.vaultId)?.standing != VaultStanding.VERIFIED) refuse(ItemRefusal.VAULT_NOT_OPEN)
+        val r = when (val answer = transport.push(listOf(m))) {
+            is WireResult.Ok -> answer.value.results.firstOrNull { it.mutationId == m.mutationId }
+            is WireResult.NoAnswer -> throw Stop(ItemFailure.Unreachable(answer.kind))
+            is WireResult.Refused -> throw Stop(ItemFailure.Refused(answer.code, answer.status, answer.retryAfterSeconds))
+        } ?: throw Stop(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.UNDECODABLE))
+        when (r.status) {
+            MutationStatus.APPLIED, MutationStatus.CONFLICT -> Unit
+            MutationStatus.DENIED -> throw Stop(ItemFailure.Denied(1))
+            else -> {
+                val reason = r.reason ?: r.status
+                throw Stop(ItemFailure.Refused(reason, if (reason == WireErrors.ITEM_ATTACHMENT_QUOTA || reason == WireErrors.BODY_TOO_LARGE) 413 else 400))
+            }
+        }
+        // A lock, a close or a halt while it was out: the copy takes nothing of it.
+        live()
+        val nr = r.newItemRev?.takeIf { it > 0 } ?: throw Stop(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.UNDECODABLE))
+        if (r.status == MutationStatus.APPLIED && (store.getItem(m.itemId)?.rev ?: -1L) >= nr) answeredEarlier += m.mutationId
+        store.atomically { takenAtOnce(m, nr) }
+        val si = r.serverItem
+        if (r.status == MutationStatus.CONFLICT) {
+            // The server kept this put and displaced another value: that value becomes a conflict copy, as on the queue.
+            try {
+                when {
+                    si?.deleted == true -> noteBroughtBack(m, nr)
+                    si != null -> materializeConflictFromServerItem(Displaced(si, nr, m.vaultId))
+                    r.serverItemOmitted == true -> displacedFromHistory(m, nr)?.let { materializeConflictFromServerItem(it) }
+                }
+            } catch (e: Stop) {
+                // The put is settled; a copy not made now is made from the flagged row at a later sync.
+            }
+        }
+        return Written.APPLIED
     }
 
     /**

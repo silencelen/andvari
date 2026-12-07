@@ -116,7 +116,7 @@ class IphoneItemVersionShownTest {
         fun row(id: String): IphoneRow = rows().single { it.id == id }
         fun press(id: String): IphoneRow.Press = assertIs(row(id), id)
         fun tap(id: String) = press(id).tap.press(emptyMap())
-        fun value(rev: Long): String = assertIs<IphoneText.Plain>(assertIs<IphoneRow.Line>(row("${pw(rev)}.value")).text).text
+        fun value(rev: Long): String = assertIs<IphoneText.Plain>(fieldOf(rows(), "${pw(rev)}.value").value).text
         fun held(): Map<Long, String> = assertNotNull(m.itemOnShow.value, "the item on show").versionShown
 
         fun open(item: String) {
@@ -159,15 +159,18 @@ class IphoneItemVersionShownTest {
         assertTrue(at > 0, "the newer version")
         val want = listOf(
             "$ROOT.7.at", "$ROOT.7.name", "$ROOT.7.detail",
-            "${pw(7)}.value", "${pw(7)}.show.${b.login}", "${pw(7)}.copy.${b.login}",
+            pw(7), "${pw(7)}.show.${b.login}", "${pw(7)}.copy.${b.login}",
             "$ROOT.7.restore",
             "$ROOT.3.at", "$ROOT.3.name", "$ROOT.3.restore",
         )
         assertEquals(want, ids.subList(at, at + want.size))
         assertTrue(ids.none { it.startsWith(pw(3)) }, "no password rows on a version without one")
         assertEquals(IphoneItemRows.MASK, b.value(7))
-        val line = assertIs<IphoneRow.Line>(b.row("${pw(7)}.value"))
-        assertEquals(IphoneLineLook.PLAIN, line.look)
+        val line = assertIs<IphoneRow.Field>(b.row(pw(7)))
+        assertEquals("${pw(7)}.value", line.valueId)
+        assertTrue(line.masked, "masked")
+        assertEquals("${pw(7)}.show.${b.login}", line.eyePress?.id)
+        assertEquals("${pw(7)}.copy.${b.login}", line.clipPress?.id)
         val show = b.press("${pw(7)}.show.${b.login}")
         assertEquals(IphonePressStyle.QUIET, show.style)
         assertEquals(IphonePlaceholder.ITEM_REVEAL, ph(show.label).placeholder)
@@ -184,10 +187,11 @@ class IphoneItemVersionShownTest {
         val rIds = r.ids()
         val rAt = rIds.indexOf("$ROOT.5.at")
         val rWant = listOf(
-            "$ROOT.5.at", "$ROOT.5.name", "${pw(5)}.value", "${pw(5)}.show.${r.login}", "${pw(5)}.copy.${r.login}",
+            "$ROOT.5.at", "$ROOT.5.name", pw(5), "${pw(5)}.show.${r.login}", "${pw(5)}.copy.${r.login}",
             "$ROOT.3.at", "$ROOT.3.name", "$ROOT.hide",
         )
         assertEquals(rWant, rIds.subList(rAt, rAt + rWant.size))
+        assertEquals("${pw(5)}.value", assertIs<IphoneRow.Field>(r.row(pw(5))).valueId)
         assertTrue(rIds.none { it.endsWith(".restore") }, "no Restore in a read-only vault")
         b.crashes.none()
         r.crashes.none()

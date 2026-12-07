@@ -76,6 +76,23 @@ class EngineSettingsTest {
         return shown
     }
 
+    @Test fun theQuestionInFrontStandsAfterTheFirstOpeningOnceAndItsNotNowEndsTheOffer() = runBlocking<Unit> {
+        val e = env()
+        val a = e.app
+        open(a)
+        val first = a.snapshot.account!!.quickUnlock
+        assertTrue(first.askInFront, "asked in front after the first opening")
+        a.settings.quickUnlockAskedInFront(first)
+        val shown = a.snapshot.account!!.quickUnlock
+        assertFalse(shown.askInFront, "shown once")
+        assertTrue(shown.offerNow, "Settings still offers it")
+        a.settings.quickUnlockNotNowInFront(shown)
+        val after = a.snapshot.account!!.quickUnlock
+        assertFalse(after.offerNow, "Not now in front puts the offer off")
+        assertEquals(QuickUnlockState.OFF, after.state)
+        assertEquals(QuickEnrolResult.DONE, a.settings.turnOnQuickUnlock(after), "the switch still turns it on")
+    }
+
     @Test fun quickUnlockIsOfferedTurnedOnAndOpensTheLockedVaultSendingNothing() = runBlocking<Unit> {
         val e = env()
         val a = e.app

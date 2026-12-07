@@ -96,6 +96,19 @@ interface AccountSettingsApi {
      */
     fun quickUnlockNotNow(setting: QuickUnlockSetting)
 
+    /**
+     * The question in front of the vault ([QuickUnlockSetting.askInFront]) was put on show: it is marked as shown on
+     * this device for this account and is never asked in front again, whatever the answer. Its "Turn on" is
+     * [turnOnQuickUnlock]; a cancelled or failed check leaves quick unlock off and the offer as it was.
+     */
+    fun quickUnlockAskedInFront(setting: QuickUnlockSetting)
+
+    /**
+     * "Not now" to the question in front (a swipe away of it counts the same): it counts as shown, and the offer is put
+     * off with no later return. Settings still turns quick unlock on.
+     */
+    fun quickUnlockNotNowInFront(setting: QuickUnlockSetting)
+
     // ---- two-step sign-in (spec 03 rows 13 to 16) ----
 
     /** Settings › Two-step sign-in: asks the server whether it is on (`GET /account/totp`). */
@@ -148,6 +161,11 @@ class QuickUnlockSetting internal constructor(
     val state: QuickUnlockState,
     /** Offer it now, as a card: it can be turned on, is not on, and the person has not put it off. */
     val offerNow: Boolean,
+    /**
+     * Ask now, once, in front of the vault: right after the vault's first opening on this device for this account, while
+     * it can be turned on and is off. An app that never asks in front leaves the offer as it was.
+     */
+    val askInFront: Boolean = false,
 )
 
 enum class QuickUnlockState {

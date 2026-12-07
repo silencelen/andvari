@@ -27,7 +27,7 @@ class IphoneGalleryListsPageTest {
     fun theSixthPageHoldsTheLongList() {
         val b = RowsBed()
         assertEquals(6, IphoneGallery.PAGES)
-        assertEquals(listOf("lists.title", "lists.many"), ids(b, 5))
+        assertEquals(listOf("lists.title", "lists.many", "lists.field.plain", "lists.field.plain.clip", "lists.field.masked", "lists.field.masked.eye", "lists.field.masked.clip", "lists.field.shown", "lists.field.shown.eye", "lists.field.shown.clip"), ids(b, 5))
         assertNull(said(b))
         val entries = many(b).entries
         assertEquals(entryIds, entries.map { it.id })

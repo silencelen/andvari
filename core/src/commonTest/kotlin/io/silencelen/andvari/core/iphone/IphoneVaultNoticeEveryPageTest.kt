@@ -312,7 +312,8 @@ class IphoneVaultNoticeEveryPageTest {
         )
         val got = pinned.mapValues { (name, _) ->
             val b = opened(pages.single { it.name == name })
-            b.ids().also { b.crashes.none() }
+            // A field's id, then its value's id, then the presses it holds.
+            b.all().flatMap { r -> if (r is IphoneRow.Field) listOf(r.id, r.valueId) else listOf(r.id) }.filter { !it.startsWith("frame.") }.also { b.crashes.none() }
         }
         assertEquals(pinned, got)
         for (page in pages) {

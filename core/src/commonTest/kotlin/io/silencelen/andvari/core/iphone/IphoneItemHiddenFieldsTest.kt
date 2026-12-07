@@ -85,6 +85,10 @@ class IphoneItemHiddenFieldsTest {
         fun row(id: String, list: IphoneRowList = screens.rows): IphoneRow = rows(list).single { it.id == id }
         fun line(id: String, list: IphoneRowList = screens.rows): IphoneRow.Line = assertIs(row(id, list), id)
         fun press(id: String, list: IphoneRowList = screens.rows): IphoneRow.Press = assertIs(row(id, list), id)
+        fun field(id: String, list: IphoneRowList = screens.rows): IphoneRow.Field = assertIs(row(id, list), id)
+
+        /** What the field whose value carries [valueId] shows as its value. */
+        fun value(valueId: String, list: IphoneRowList = screens.rows): String = fieldValue(rows(list), valueId)
 
         fun open(id: String): IphoneRowList {
             val many = assertIs<IphoneRow.Many>(row(IphoneVaultRows.ITEMS))
@@ -123,9 +127,10 @@ class IphoneItemHiddenFieldsTest {
         val b = Bed()
         val l = b.open(b.login)
         val f = IphoneItemRows.PASSWORD_ROW
-        assertEquals(words(IphonePlaceholder.ITEM_PASSWORD), b.line(f, l).text.shown())
-        assertEquals(IphoneLineLook.QUIET, b.line(f, l).look)
-        assertEquals(IphoneItemRows.MASK, b.line("$f.value", l).text.shown())
+        assertEquals(words(IphonePlaceholder.ITEM_PASSWORD), b.field(f, l).label.shown())
+        assertEquals("$f.value", b.field(f, l).valueId)
+        assertTrue(b.field(f, l).masked, "the field is masked")
+        assertEquals(IphoneItemRows.MASK, b.value("$f.value", l))
         val show = b.press("$f.show.${b.login}", l)
         assertEquals(words(IphonePlaceholder.ITEM_REVEAL), show.label.shown())
         assertEquals(IphonePressStyle.QUIET, show.style)
@@ -139,9 +144,10 @@ class IphoneItemHiddenFieldsTest {
         show.tap.press(emptyMap())
         assertEquals(1, b.api.reveals, "asked once")
         val shown = b.screens.rows
-        assertEquals(b.word, b.line("$f.value", shown).text.shown())
-        val others = b.rows(shown).filter { it.id != "$f.value" }
+        assertEquals(b.word, b.value("$f.value", shown))
+        val others = b.rows(shown).filter { it.id != f }
         assertTrue(texts(others).none { it.contains(b.word) }, "in no other row")
+        assertFalse(b.field(f, shown).label.shown().contains(b.word), "not in the field's label")
         assertTrue(b.ids(shown).none { it.contains(b.word) } && !shown.screenKey.contains(b.word), "in no id")
         assertEquals(mapOf(SecretField.PASSWORD to b.word), shownOf(b))
         assertTrue(b.ids(shown).none { it == "$f.show.${b.login}" }, "no show press while shown")
@@ -151,7 +157,7 @@ class IphoneItemHiddenFieldsTest {
 
         hide.tap.press(emptyMap())
         val hidden = b.screens.rows
-        assertEquals(IphoneItemRows.MASK, b.line("$f.value", hidden).text.shown())
+        assertEquals(IphoneItemRows.MASK, b.value("$f.value", hidden))
         assertEquals(words(IphonePlaceholder.ITEM_REVEAL), b.press("$f.show.${b.login}", hidden).label.shown())
         noneHolds(b, b.word, hidden, "after the hide")
         assertEquals(1, b.api.reveals, "the hide asked nothing")
@@ -174,7 +180,7 @@ class IphoneItemHiddenFieldsTest {
             hide.tap.press(emptyMap())
             assertEquals(1, b.api.reveals, "$rebuild: asked once in all")
             val after = b.screens.rows
-            assertEquals(IphoneItemRows.MASK, b.line("$f.value", after).text.shown(), "$rebuild: the mask")
+            assertEquals(IphoneItemRows.MASK, b.value("$f.value", after), "$rebuild: the mask")
             assertTrue(shownOf(b).isEmpty(), "$rebuild: the item on show holds no text")
             noneHolds(b, b.word, after, "$rebuild: after two taps")
             b.crashes.none()
@@ -192,7 +198,7 @@ class IphoneItemHiddenFieldsTest {
         show.tap.press(emptyMap())
         assertEquals(1, b.api.reveals, "asked once")
         val after = b.screens.rows
-        assertEquals(b.word, b.line("$f.value", after).text.shown(), "the value stays shown")
+        assertEquals(b.word, b.value("$f.value", after), "the value stays shown")
         assertEquals(mapOf(SecretField.PASSWORD to b.word), shownOf(b))
         assertTrue(b.ids(after).contains("$f.hide.${b.login}"), "the hide press")
         assertFalse(b.ids(after).contains("$f.show.${b.login}"), "no show press")
@@ -210,12 +216,12 @@ class IphoneItemHiddenFieldsTest {
         val keptHide = b.press("$f.hide.${b.login}", b.screens.rows)
         assertIs<IphoneRow.Back>(b.row(IphoneItemRows.BACK)).tap.press(emptyMap())
         val again = b.open(b.login)
-        assertEquals(IphoneItemRows.MASK, b.line("$f.value", again).text.shown())
+        assertEquals(IphoneItemRows.MASK, b.value("$f.value", again))
         val asked = b.api.reveals
         keptHide.tap.press(emptyMap())
         assertEquals(asked, b.api.reveals, "nothing read")
         assertTrue(shownOf(b).isEmpty(), "nothing shown")
-        assertEquals(IphoneItemRows.MASK, b.line("$f.value").text.shown())
+        assertEquals(IphoneItemRows.MASK, b.value("$f.value"))
         b.crashes.none()
     }
 
@@ -245,7 +251,8 @@ class IphoneItemHiddenFieldsTest {
         fun tail(id: String) = listOf(IphoneItemRows.HISTORY_OPEN + "." + id, IphoneItemEditRows.ROOT + "." + id, IphoneItemRows.DELETE + "." + id, IphoneItemRows.MOVE + "." + id, IphoneVaultRows.LOCK)
         fun page(id: String): List<String> {
             val l = b.open(id)
-            val ids = b.ids(l).filter { it.startsWith("vault.") }
+            // A field's id, then its value's id, then the presses it holds.
+            val ids = b.rows(l).flatMap { r -> if (r is IphoneRow.Field) listOf(r.id, r.valueId) else listOf(r.id) }.filter { it.startsWith("vault.") }
             assertEquals(ids.toSet().size, ids.size, "no id twice")
             assertIs<IphoneRow.Back>(b.row(IphoneItemRows.BACK, l)).tap.press(emptyMap())
             return ids
@@ -267,17 +274,17 @@ class IphoneItemHiddenFieldsTest {
             assertTrue(page(bare).none { id -> secrets.any { id == it || id.startsWith("$it.") } }, "a bare item has no secret's row")
         }
         val l = b.open(b.card)
-        assertEquals(words(IphonePlaceholder.ITEM_CARD_NUMBER), b.line(IphoneItemRows.CARD_NUMBER, l).text.shown())
-        assertEquals(words(IphonePlaceholder.ITEM_CARD_CODE), b.line(IphoneItemRows.CARD_CODE, l).text.shown())
-        assertEquals(words(IphonePlaceholder.ITEM_NOTES), b.line(IphoneItemRows.NOTES, l).text.shown())
+        assertEquals(words(IphonePlaceholder.ITEM_CARD_NUMBER), b.field(IphoneItemRows.CARD_NUMBER, l).label.shown())
+        assertEquals(words(IphonePlaceholder.ITEM_CARD_CODE), b.field(IphoneItemRows.CARD_CODE, l).label.shown())
+        assertEquals(words(IphonePlaceholder.ITEM_NOTES), b.field(IphoneItemRows.NOTES, l).label.shown())
         for (f in listOf(IphoneItemRows.CARD_NUMBER, IphoneItemRows.CARD_CODE, IphoneItemRows.NOTES)) {
-            assertEquals(IphoneItemRows.MASK, b.line("$f.value", l).text.shown(), f)
+            assertEquals(IphoneItemRows.MASK, b.value("$f.value", l), f)
         }
         b.press("${IphoneItemRows.CARD_CODE}.show.${b.card}", l).tap.press(emptyMap())
         val shown = b.screens.rows
-        assertEquals(b.cvc, b.line("${IphoneItemRows.CARD_CODE}.value", shown).text.shown())
-        assertEquals(IphoneItemRows.MASK, b.line("${IphoneItemRows.CARD_NUMBER}.value", shown).text.shown(), "the other secrets stay hidden")
-        assertEquals(IphoneItemRows.MASK, b.line("${IphoneItemRows.NOTES}.value", shown).text.shown())
+        assertEquals(b.cvc, b.value("${IphoneItemRows.CARD_CODE}.value", shown))
+        assertEquals(IphoneItemRows.MASK, b.value("${IphoneItemRows.CARD_NUMBER}.value", shown), "the other secrets stay hidden")
+        assertEquals(IphoneItemRows.MASK, b.value("${IphoneItemRows.NOTES}.value", shown))
         assertEquals(1, b.api.reveals)
         b.crashes.none()
     }
@@ -295,7 +302,7 @@ class IphoneItemHiddenFieldsTest {
         assertEquals(b.m.clipboardClearMs().coerceIn(1_000L, ClientPolicyClamps.CLIPBOARD_CLEAR_MAX_SECONDS * 1_000L), clip.goneAfterMs)
         assertEquals(1, b.api.reveals, "asked at the tap")
         val after = b.screens.rows
-        assertEquals(IphoneItemRows.MASK, b.line("$f.value", after).text.shown())
+        assertEquals(IphoneItemRows.MASK, b.value("$f.value", after))
         assertEquals(words(IphonePlaceholder.ITEM_REVEAL), b.press("$f.show.${b.login}", after).label.shown())
         noneHolds(b, b.word, after, "after a copy")
         assertTrue(shownOf(b).isEmpty())
@@ -338,7 +345,7 @@ class IphoneItemHiddenFieldsTest {
             val f = IphoneItemRows.PASSWORD_ROW
             val l = b.open(b.login)
             b.press("$f.show.${b.login}", l).tap.press(emptyMap())
-            assertEquals(b.word, b.line("$f.value").text.shown(), "$how: the bed: shown")
+            assertEquals(b.word, b.value("$f.value"), "$how: the bed: shown")
             val page = b.screens.rows
             when (how) {
                 "back" -> assertIs<IphoneRow.Back>(b.row(IphoneItemRows.BACK, page)).tap.press(emptyMap())
@@ -364,7 +371,7 @@ class IphoneItemHiddenFieldsTest {
             if (how == "press" || how == "idle") b.unlock()
             b.m.closeItem()
             val again = b.open(b.login)
-            assertEquals(IphoneItemRows.MASK, b.line("$f.value", again).text.shown(), "$how: opened again, the mask")
+            assertEquals(IphoneItemRows.MASK, b.value("$f.value", again), "$how: opened again, the mask")
             noneHolds(b, b.word, again, "$how, opened again")
             assertEquals(1, b.api.reveals, "$how: asked once in all")
             b.crashes.none()
@@ -387,7 +394,7 @@ class IphoneItemHiddenFieldsTest {
         keptShow.tap.press(emptyMap())
         assertNull(keptCopy.tap.clip(), "no clip from another page")
         val after = b.screens.rows
-        assertEquals(IphoneItemRows.MASK, b.line("$f.value", after).text.shown(), "the other item stays hidden")
+        assertEquals(IphoneItemRows.MASK, b.value("$f.value", after), "the other item stays hidden")
         assertTrue(shownOf(b).isEmpty())
         assertEquals(0, b.api.reveals, "nothing asked")
         assertTrue(pressOf("$f.show", o).enabled, "the bed: the other page has its own press")
@@ -405,7 +412,7 @@ class IphoneItemHiddenFieldsTest {
         val next = b.open(b.login)
         beforeShow.tap.press(emptyMap())
         assertNull(beforeCopy.tap.clip(), "the page of the next opening: no clip")
-        assertEquals(IphoneItemRows.MASK, b.line("$f.value", next).text.shown())
+        assertEquals(IphoneItemRows.MASK, b.value("$f.value", next))
         assertTrue(shownOf(b).isEmpty())
         assertEquals(0, b.api.reveals, "the page of the next opening: nothing asked")
         b.crashes.none()
@@ -430,7 +437,7 @@ class IphoneItemHiddenFieldsTest {
         b.screens.actions.showSecret(b.login, SecretField.PASSWORD)
         assertEquals(1, b.api.reveals)
         assertTrue(shownOf(b).isEmpty(), "a null answer holds nothing")
-        assertEquals(IphoneItemRows.MASK, b.line("$f.value").text.shown())
+        assertEquals(IphoneItemRows.MASK, b.value("$f.value"))
         assertNull(b.press("$f.copy.${b.login}").tap.clip(), "a null answer gives no clip")
         b.api.answersNull = false
 
@@ -472,7 +479,7 @@ class IphoneItemHiddenFieldsTest {
             b.press("$f.show.${b.card}").tap.press(emptyMap())
         }
         val l = b.screens.rows
-        assertEquals(listOf(b.num, b.cvc, b.cardBody), listOf(IphoneItemRows.CARD_NUMBER, IphoneItemRows.CARD_CODE, IphoneItemRows.NOTES).map { b.line("$it.value", l).text.shown() })
+        assertEquals(listOf(b.num, b.cvc, b.cardBody), listOf(IphoneItemRows.CARD_NUMBER, IphoneItemRows.CARD_CODE, IphoneItemRows.NOTES).map { b.value("$it.value", l) })
         assertTrue(b.all.none { l.screenKey.contains(it) }, "no shown text in the key")
         assertEquals(b.ids(l).toSet().size, b.ids(l).size, "no id twice")
         b.crashes.none()
@@ -490,6 +497,7 @@ private fun textsOf(rows: List<IphoneRow>): List<String> = rows.flatMap { r ->
         is IphoneRow.Input -> listOf(r.label.shown())
         is IphoneRow.Waiting -> listOf(r.text.shown())
         is IphoneRow.Many -> r.entries.flatMap { listOfNotNull(it.title.shown(), it.detail?.shown()) }
+        is IphoneRow.Field -> listOf(r.label.shown(), r.value.shown())
         else -> emptyList()
     }
 }

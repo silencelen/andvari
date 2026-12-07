@@ -9,7 +9,7 @@ import { KdfPolicyError } from "../crypto/keys";
 import { randomBytes } from "../crypto/provider";
 import { normalizeTotp, parseOtpauthUri, totpCode, totpSecondsRemaining } from "../crypto/totp";
 import type { Account } from "../vault/account";
-import { CARD_CREATE_ENABLED, brand, brandLabel, cardSubtitle, composeShortExpiry, digitsOnly, expiryLabel, groupNumber, isExpired, luhnValid, padMonth, yearTo4 } from "../vault/card";
+import { CARD_CREATE_ENABLED, brand, brandLabel, cardSubtitle, composeShortExpiry, digitsOnly, expiryLabel, groupNumber, isExpired, luhnValid, maskedLast4, padMonth, yearTo4 } from "../vault/card";
 import {
   CopyDeniedError,
   ALREADY_RECORDED,
@@ -35,6 +35,7 @@ import { UsageTracker, type UsageWire } from "../vault/usage";
 import type { SettingsSession } from "../vault/settingsflow";
 import { answerLimitText, CLIPBOARD_FAILED, CLIPBOARD_NOT_CLEARED, CLIPBOARD_NOT_CLEARED_SHORT, net, NetworkError, UNREACHABLE } from "./errors";
 import { ExportPanel, type ExportMode } from "./ExportPanel";
+import { KindTile } from "./KindTile";
 import { Field } from "./Field";
 import { fmtDay, fmtDayYear, humanSize } from "./format";
 import { vaultLabel, vaultLabels } from "./vaultlabel";
@@ -341,6 +342,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
     () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(pointer: fine)").matches,
     [],
   );
+  const phoneWidth = usePhoneWidth();
 
   // Audit F11: the tab title tracks the mounted view — it was the static <title>andvari</title>
   // for every place in the app, so a user with several tabs (and every AT that reads the title
@@ -721,10 +723,10 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
   // this exact element, not a second row implementation (F56).
   const renderRow = (it: VaultItem) => (
     <button className="item" key={it.itemId} onClick={() => openItem(it)}>
-      <span className="glyph">{(it.doc.name || "?").charAt(0).toUpperCase()}</span>
+      <KindTile doc={it.doc} />
       <span className="body">
         <div className="name">{it.doc.name || "(untitled)"}</div>
-        <div className="sub">{it.doc.type === "login" ? it.doc.login?.username || it.doc.login?.uris?.[0] || "login" : it.doc.type === "card" ? cardSubtitle(it.doc) : "secure note"}</div>
+        {rowSub(it.doc) !== "" && <div className="sub">{rowSub(it.doc)}</div>}
       </span>
       {/* §D.3 (S4): an offline edit queued but not yet synced — the row reads as "saved here,
           will sync when you reconnect", never as lost. Cleared by the reconnect flush
@@ -739,9 +741,8 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
         <span className="tag" title="Saved on this device — waiting to sync when you reconnect" aria-label="Pending sync" style={{ color: "var(--ink-dim)" }}>pending sync</span>
       )}
       {it.vaultId !== account.personalVaultId && (
-        <span className="tag" style={{ color: "var(--gold-text)" }}>{vaultNameById.get(it.vaultId) ?? "shared"}</span>
+        <span className="tag vault-name" style={{ color: "var(--gold-text)" }}>{vaultNameById.get(it.vaultId) ?? "shared"}</span>
       )}
-      <span className="tag">{it.doc.type}</span>
     </button>
   );
 
@@ -1014,11 +1015,17 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
               <input aria-label="Search vault" placeholder="Search vault…" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus={finePointer} />
               {/* §4.4: a read-only copy (a forked pin, a session the server ended) is read, copied from and exported;
                   nothing is written, so it offers no add and no import (the walk's C16 and C18 still showed them). */}
+              {phoneWidth ? (
+                !readOnlyCopy && <AddMenu onNew={(type) => startNew(type)} />
+              ) : (
+                <>
               {!readOnlyCopy && <button className="ghost" onClick={() => startNew("login")}>+ Login</button>}
               {!readOnlyCopy && <button className="ghost" onClick={() => startNew("note")}>+ Note</button>}
               {/* Dark until the Option A gate clears (0.2.x MSI retired) — see CARD_CREATE_ENABLED.
                   Everything downstream (row/detail/editor for EXISTING cards) renders regardless. */}
               {CARD_CREATE_ENABLED && !readOnlyCopy && <button className="ghost" onClick={() => startNew("card")}>+ Card</button>}
+                </>
+              )}
               {/* Import/Export shrank to icons in the trash cluster so
                   the + buttons are the toolbar's only labeled actions; Health moved to the nav. */}
               {!readOnlyCopy && <button type="button" className="ghost" aria-label="Import" title="Import" onClick={() => { closeLayers(); setImportOpen(true); }}>
@@ -1079,11 +1086,11 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
               firstReadFailed ? (
                 <p className="muted">{syncLimit ?? SYNC_FAILED_LINE}</p>
               ) : (
-                <div className="muted"><Busy>Loading…</Busy></div>
+                <div className="empty loading" role="status"><Busy>Loading…</Busy></div>
               )
             ) : filtered.length === 0 ? (
               <Empty>
-                <p>{items.length === 0 ? "Your hoard is empty. Add your first secret." : query.trim() ? "Nothing matches that search." : "Nothing matches these filters."}</p>
+                <p>{items.length === 0 ? "Nothing here yet." : query.trim() ? "Nothing matches that search." : "Nothing matches these filters."}</p>
               </Empty>
             ) : filtered.length > VIRTUAL_THRESHOLD ? (
               <VirtualList items={filtered} renderRow={renderRow} store={store} />
@@ -1512,12 +1519,69 @@ export function MoveLateCopy({ notice, store, onCopied }: { notice: LifecycleNot
   );
 }
 
+/** A list row's second line: a login's user name or first address, a card's brand and last four; empty when the item
+ *  has none of these (the tile already shows the kind, so the row never falls back to naming it). */
+function rowSub(doc: ItemDoc): string {
+  if (doc.type === "login") return doc.login?.username || doc.login?.uris?.[0] || "";
+  if (doc.type === "card") return digitsOnly(doc.card?.number ?? "") !== "" ? cardSubtitle(doc) : "";
+  return "";
+}
+
 /** Toolbar Export disclosure — folds the two export destinations under one button (they were
  *  the widest toolbar items and crushed the search box in 0.4.0; the trigger shrank to an icon
  *  with the 2026-08-18 toolbar reorg). Closes on outside-click, Escape, or scroll; supports
  *  arrow-key menu navigation; flips its horizontal anchor so it never renders off the viewport
  *  edge on a phone. */
 function ExportMenu({ onBackup, onCsv }: { onBackup: () => void; onCsv: () => void }) {
+  return (
+    <ToolMenu
+      label="Export"
+      trigger={
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: "-2px" }}>
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
+        </svg>
+      }
+      items={[
+        { text: "Back up vault…", run: onBackup },
+        { text: "Export for another password manager…", run: onCsv },
+      ]}
+    />
+  );
+}
+
+/** At phone width the three add buttons fold under one: "+ Login" opens a menu of the kinds, so the toolbar keeps one
+ *  row under the search. */
+function AddMenu({ onNew }: { onNew: (type: "login" | "note" | "card") => void }) {
+  return (
+    <ToolMenu
+      trigger="+ Login"
+      items={[
+        { text: "+ Login", run: () => onNew("login") },
+        { text: "+ Note", run: () => onNew("note") },
+        ...(CARD_CREATE_ENABLED ? [{ text: "+ Card", run: () => onNew("card") }] : []),
+      ]}
+    />
+  );
+}
+
+/** True while the window is at phone width (the stylesheet's `max-width: 560px` block). */
+function usePhoneWidth(): boolean {
+  const query = "(max-width: 560px)";
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(query);
+    const onChange = () => setPhone(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return phone;
+}
+
+/** A toolbar button that opens a menu of [items]: [trigger] is drawn in the button, [label] (when the trigger is only
+ *  a symbol) names it for screen readers and as its tooltip. */
+function ToolMenu({ trigger, label, items }: { trigger: ReactNode; label?: string; items: { text: string; run: () => void }[] }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
@@ -1575,15 +1639,14 @@ function ExportMenu({ onBackup, onCsv }: { onBackup: () => void; onCsv: () => vo
 
   return (
     <div className="menu-wrap" ref={wrapRef}>
-      <button ref={btnRef} type="button" className="ghost" aria-label="Export" title="Export" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: "-2px" }}>
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
-        </svg>
+      <button ref={btnRef} type="button" className="ghost" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+        {trigger}
       </button>
       {open && (
         <div ref={menuRef} className="menu" role="menu" onKeyDown={onMenuKey}>
-          <button ref={(el) => { itemRefs.current[0] = el; }} type="button" role="menuitem" onClick={() => choose(onBackup)}>Back up vault…</button>
-          <button ref={(el) => { itemRefs.current[1] = el; }} type="button" role="menuitem" onClick={() => choose(onCsv)}>Export for another password manager…</button>
+          {items.map((it, i) => (
+            <button key={it.text} ref={(el) => { itemRefs.current[i] = el; }} type="button" role="menuitem" onClick={() => choose(it.run)}>{it.text}</button>
+          ))}
         </div>
       )}
     </div>
@@ -1731,7 +1794,7 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
               <label>Card number {copyPill("card number")}</label>
               {/* Reveal shows the grouped form; Copy hands checkout forms the bare digits. */}
               <div className="secret-row">
-                <PasswordField label="Card number" value={groupNumber(doc.card.number)} />
+                <PasswordField label="Card number" value={groupNumber(doc.card.number)} masked={maskedLast4(doc.card.number)} />
                 <button className="ghost" onClick={() => copy("card number", doc.card!.number!)}>Copy</button>
               </div>
             </div>
@@ -2124,7 +2187,7 @@ function MoveCopyControl({ item, store, targets, onMoved, copyOnly = false }: { 
   if (!shownNow) return null;
   if (!mode) {
     return (
-      <div className="actions" style={{ marginTop: 6 }}>
+      <div className="actions stack" style={{ marginTop: 6 }}>
         {!copyOnly && <button type="button" className="ghost" onClick={() => { setMode("move"); resetGesture(); }}>Move to vault…</button>}
         <button type="button" className="ghost" onClick={() => { setMode("copy"); resetGesture(); }}>Copy to vault…</button>
       </div>
@@ -2202,13 +2265,15 @@ function AttachmentList({ item, store }: { item: VaultItem; store: VaultStore })
   );
 }
 
-function PasswordField({ value, label }: { value: string; label: string }) {
+/** [masked], when given, is what the hidden field shows in place of a run of dots (a card's last four behind the list's
+ *  mask), so a long value never draws more dots than its field holds. */
+function PasswordField({ value, label, masked }: { value: string; label: string; masked?: string }) {
   const shownNow = useStillShown();
   const [show, setShow] = useState(false);
   if (!shownNow) return null;
   return (
     <>
-      <input readOnly aria-label={label} className="mono" type={show ? "text" : "password"} value={value} />
+      <input readOnly aria-label={label} className="mono" type={show || masked !== undefined ? "text" : "password"} value={show || masked === undefined ? value : masked} />
       <button className="ghost" onClick={() => setShow((s) => !s)}>{show ? "Hide" : "Show"}</button>
     </>
   );

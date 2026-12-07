@@ -153,6 +153,15 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@style/Theme.Andvari.FillWindow" />
+        <!-- The press on the place to create a passkey (it unlocks first when locked); switched off with the provider. -->
+        <activity
+            android:name="io.silencelen.andvari.app.passkey.PasskeyCreateActivity"
+            android:enabled="@bool/passkeys_enabled"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Andvari.FillWindow" />
         <activity
             android:name="io.silencelen.andvari.app.autofill.AutofillUnlockActivity"
             android:exported="false"

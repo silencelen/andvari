@@ -575,22 +575,27 @@ internal fun AutofillTrustSection() {
     }
 }
 
-/** What Settings' passkeys card shows: its title, its line, the press (Android 14 and later) and the line when it failed. */
-internal class PasskeysCardView(val title: UiText, val line: UiText, val press: UiText?, val noSetting: UiText?)
+/**
+ * What Settings' passkeys card shows: its title, the quiet line that passkeys are on for testing (Android 14 and
+ * later), its line, the press (Android 14 and later) and the line when it failed.
+ */
+internal class PasskeysCardView(val title: UiText, val testing: UiText?, val line: UiText, val press: UiText?, val noSetting: UiText?)
 
 /**
  * The passkeys card on Android [sdk], or null for no card: none while the build's passkey switch is off, since its
- * lines speak of a passkey provider that such a build does not have. From Android 14 on, the line and the press that
- * opens Android's own setting (the app can't read whether andvari is chosen there, so the press is always offered);
- * below 14 no provider can run, so the line for those versions and no press.
+ * lines speak of a passkey provider that such a build does not have. The switch is on only in a build given the
+ * passkeys testing property, so from Android 14 on the card says under its title that passkeys are on for testing,
+ * then the line and the press that opens Android's own setting (the app can't read whether andvari is chosen there, so
+ * the press is always offered); below 14 no provider can run, so the line for those versions, no press and no line on
+ * testing.
  */
 internal fun passkeysCard(sdk: Int, switchOn: Boolean, openFailed: Boolean): PasskeysCardView? = when {
     !switchOn -> null
     sdk >= 34 -> PasskeysCardView(
-        UiText.ph(Placeholder.PASSKEYS_TITLE), UiText.ph(Placeholder.PASSKEYS_LINE), UiText.ph(Placeholder.PASSKEYS_OPEN),
-        UiText.ph(Placeholder.PASSKEYS_NO_SETTING).takeIf { openFailed },
+        UiText.ph(Placeholder.PASSKEYS_TITLE), UiText.ph(Placeholder.PASSKEYS_TESTING), UiText.ph(Placeholder.PASSKEYS_LINE),
+        UiText.ph(Placeholder.PASSKEYS_OPEN), UiText.ph(Placeholder.PASSKEYS_NO_SETTING).takeIf { openFailed },
     )
-    else -> PasskeysCardView(UiText.ph(Placeholder.PASSKEYS_TITLE), UiText.ph(Placeholder.PASSKEYS_BELOW_14), null, null)
+    else -> PasskeysCardView(UiText.ph(Placeholder.PASSKEYS_TITLE), null, UiText.ph(Placeholder.PASSKEYS_BELOW_14), null, null)
 }
 
 /**
@@ -627,6 +632,7 @@ internal fun PasskeysCard() {
     SettingsCard {
         SectionDivider()
         Say(card.title, style = sectionTitleStyle())
+        card.testing?.let { Say(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Say(card.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         card.press?.let { Quieter(it) { failed = !openPasskeySetting(context) } }
         card.noSetting?.let { Say(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }

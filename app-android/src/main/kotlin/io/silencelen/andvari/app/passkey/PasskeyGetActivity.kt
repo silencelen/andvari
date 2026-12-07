@@ -40,7 +40,7 @@ class PasskeyGetActivity : FragmentActivity() {
                     PasskeySignIn.pick(itemId, credentialId, oneUse, PasskeyTokens.picks, request, content, origin::check)
                 }
                 if (picked is PasskeyStep.Ready && content != null) {
-                    val person = PasskeySignIn.askPerson(picked) { PasskeySeams.personCheck.outcome(this@PasskeyGetActivity) }
+                    val person = PasskeySignIn.askPerson(picked, this@PasskeyGetActivity)
                     withContext(Dispatchers.Default) { PasskeySignIn.signAfter(picked, content, person) }
                 } else {
                     picked

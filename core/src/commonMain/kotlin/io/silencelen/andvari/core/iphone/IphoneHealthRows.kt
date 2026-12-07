@@ -180,7 +180,7 @@ internal object IphoneHealthRows {
         rows += IphoneRow.Title(CHECKED_TITLE, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_TAB_STALENESS), true, false)
         rows += IphoneRow.Line(CHECKED_LINE, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_STALENESS), IphoneLineLook.PLAIN)
         val show = h.showSnoozed
-        rows += form.choice(SHOW_SNOOZED, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_SHOW_SNOOZED), null, show, true) { actions.setHealthShowSnoozed(!show) }
+        rows += form.onOff(SHOW_SNOOZED, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_SHOW_SNOOZED), show, true) { actions.setHealthShowSnoozed(!show) }
         if (h.allSnoozed) rows += IphoneRow.Line(ALL_SNOOZED, IphoneSentences.placeholder(IphonePlaceholder.HEALTH_ALL_SNOOZED), IphoneLineLook.PLAIN)
         if (h.run == null && h.staleness.isNotEmpty()) {
             rows += quiet(form,RUN_ALL, IphonePlaceholder.HEALTH_RUN_ALL, writable) { actions.startCheckRun(false) }

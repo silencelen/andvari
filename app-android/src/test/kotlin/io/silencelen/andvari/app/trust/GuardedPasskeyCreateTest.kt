@@ -27,7 +27,7 @@ class GuardedPasskeyCreateTest {
 
     private class Throwing(val inner: VaultContent, val text: String) : VaultContent by inner {
         override fun passkeyExcludes(rpId: String): List<String> = throw IllegalStateException(text)
-        override suspend fun savePasskey(record: PasskeyRecord, siteUrl: String?): ActionResult = throw IllegalStateException(text)
+        override suspend fun savePasskey(record: PasskeyRecord, siteUrl: String?, mustReachServer: Boolean): ActionResult = throw IllegalStateException(text)
     }
 
     @Test
@@ -37,7 +37,7 @@ class GuardedPasskeyCreateTest {
         val g = GuardedContent(fake, onFault = { })
         g.refresh()
         assertEquals(listOf("Y3JlZC1vbmU"), g.passkeyExcludes("example.com"))
-        assertEquals(ActionResult.Ok, g.savePasskey(record("Y3JlZC10d28", "b3RoZXI"), null))
+        assertEquals(ActionResult.Ok, g.savePasskey(record("Y3JlZC10d28", "b3RoZXI"), null, mustReachServer = true))
         assertEquals(2, fake.state.items.size)
     }
 
@@ -47,7 +47,7 @@ class GuardedPasskeyCreateTest {
         val g = GuardedContent(Throwing(FakeVaultContent(), quietText), onFault = { faults += it })
         assertEquals(emptyList(), g.passkeyExcludes("example.com"))
         assertEquals(listOf<String?>(null), faults)
-        val saved = assertIs<ActionResult.Failed>(g.savePasskey(record("Y3JlZC10d28", "b3RoZXI"), null))
+        val saved = assertIs<ActionResult.Failed>(g.savePasskey(record("Y3JlZC10d28", "b3RoZXI"), null, mustReachServer = true))
         assertFalse(saved.message.contains(quietText))
     }
 }

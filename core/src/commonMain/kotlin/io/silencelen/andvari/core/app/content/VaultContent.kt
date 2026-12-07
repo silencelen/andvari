@@ -571,8 +571,29 @@ interface VaultContent {
      * the site after it sealed the passkey into its store of waiting passkeys and that file was synced to disk, and the
      * app calls this later, so the same holds there: the site never holds a passkey that neither the vault nor that
      * store holds.
+     *
+     * What [ActionResult.Ok] means depends on [mustReachServer], which every caller states (this interface takes no
+     * default arguments). False: the write was applied, or it waits
+     * in this device's durable queue of changes and goes at a later sync. True: the server answered that it took the
+     * write. The write is sent first and stored after: it goes to the server alone, never into this device's queue of
+     * changes, and the login is written into this device's copy only from the server's OK, as the row the server holds.
+     * Every other end (no answer, a refusal, a denial, a rejection, a lock, the server's end of the session, any close of
+     * this content, a halt, the process dying) answers not Ok and leaves nothing on this device: no waiting change, no
+     * refused change holding the key, no new login, and an earlier passkey of that account at that site is not replaced.
+     * Where changes of that login still wait unsent, the save is refused at once and sends nothing. That refusal reuses
+     * the failure of a server that could not be reached (ItemFailure.Unreachable with NoAnswerKind.TRANSPORT), because
+     * the one caller, Android's passkey creation, shows no line of its own from it: the site gets an error. For a person
+     * who is online it is not the truth; the first caller that would show a line for it brings a result of its own, with
+     * its own words. When the server took
+     * the write and the answer was lost, the server holds the new passkey and the site was told of an error; the next
+     * read brings it. In its worst form, when that write replaced an earlier passkey of the same account, the vault ends
+     * with the new passkey while the site still knows the old one; the old one is restorable from the item's versions.
      */
-    suspend fun savePasskey(record: io.silencelen.andvari.core.client.PasskeyRecord, siteUrl: String?): ActionResult
+    suspend fun savePasskey(
+        record: io.silencelen.andvari.core.client.PasskeyRecord,
+        siteUrl: String?,
+        mustReachServer: Boolean,
+    ): ActionResult
 
     /**
      * Read the extensions' save queue now (the return to the foreground; it is read after every sync too): publish the

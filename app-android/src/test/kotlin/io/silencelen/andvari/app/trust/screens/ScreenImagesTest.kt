@@ -21,6 +21,10 @@ import io.silencelen.andvari.app.trust.LocalFirstVaultView
 import io.silencelen.andvari.app.trust.ListControls
 import io.silencelen.andvari.app.trust.SignedInPage
 import io.silencelen.andvari.app.trust.TrustApp
+import io.silencelen.andvari.app.trust.QuickUnlockOfferBody
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import io.silencelen.andvari.app.trust.TrustModel
 import io.silencelen.andvari.app.trust.LocalDrawnAsk
 import io.silencelen.andvari.app.trust.SignOutAsk
@@ -1114,6 +1118,17 @@ internal object Shots {
         s(settings, "settings-passkeys-below-14", "Settings with the build's passkey switch on (drawn so), Android 10 to 13 (drawn as 13): the passkeys card's line for those versions, and no press.", {
             at(FakeScene.VAULTS, SignedInPage.SETTINGS)().copy(passkeySwitchOn = true, sdk = 33)
         })
+        s(settings, "settings-passkeys-card", "Settings' passkeys card by itself, as a build given the passkeys testing property draws it (drawn so), Android 14 (drawn as 34): its title, the line that passkeys are on for testing, its line and the press, in every size, theme and text size.", {
+            Drawn(model(api(FakeScene.VAULTS)), window = { io.silencelen.andvari.app.trust.PasskeysCard() }, passkeySwitchOn = true, sdk = 34)
+        })
+        s(settings, "quick-unlock-offer", "After the vault's first opening on this phone: the quick unlock question in its sheet over the vault (drawn as the sheet shows it, expanded).", {
+            at(FakeScene.VAULTS, SignedInPage.VAULT) { api, _ -> api.script.quickUnlock = false; api.script.changed() }().copy(over = { QuickUnlockSheetDrawn() })
+        })
+        s(settings, "quick-unlock-offer-live", "The same question as the app itself raises it over the vault (the renderer may not draw a sheet's own window).", at(FakeScene.VAULTS, SignedInPage.VAULT) { api, _ ->
+            api.script.quickUnlock = false
+            api.script.quickAskInFront = true
+            api.script.changed()
+        })
         // What opens from Sign out (the rule on changes not sent), drawn open at each step.
         val settingsSignOut = { prep: (FakeAppApi) -> Unit, walk: (SignOutAsk) -> Unit ->
             asking(FakeScene.VAULTS, SignedInPage.SETTINGS, prep) { _, m -> m.signOutAsk().also { it.open(); walk(it) } }
@@ -1229,5 +1244,29 @@ internal object Shots {
         c(FakeScene.CARD_KIND_CHANGED, "The server's kind changed.")
         c(FakeScene.CARD_KIND_CHANGE_PUT_OFF, "The kind change, put off.")
         c(FakeScene.CARD_UPDATE_ANDVARI, "The server needs a newer andvari.")
+    }
+}
+
+/**
+ * The quick unlock question's sheet as it stands expanded over the vault: the scrim, the sheet's colour and shape, its
+ * drag handle and the app's own content of it. The renderer draws no window of a sheet, so the drawing places it.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@androidx.compose.runtime.Composable
+internal fun QuickUnlockSheetDrawn() {
+    androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.BottomSheetDefaults.ScrimColor),
+        contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+    ) {
+        androidx.compose.material3.Surface(
+            androidx.compose.ui.Modifier.fillMaxWidth(),
+            shape = androidx.compose.material3.BottomSheetDefaults.ExpandedShape,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                androidx.compose.material3.BottomSheetDefaults.DragHandle()
+                QuickUnlockOfferBody(onTurnOn = {}, onNotNow = {})
+            }
+        }
     }
 }

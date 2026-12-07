@@ -20,6 +20,19 @@ case "$VARIANT" in
   *) echo "usage: build.sh [release|debug]"; exit 1 ;;
 esac
 
+# The passkeys testing property turns passkeys on in the build for testers only (app-android/build.gradle.kts). This
+# script makes the APK people install, so it refuses to run while the property is in its arguments or anywhere in its
+# environment (ANDVARI_PASSKEYS_FOR_TESTING, ORG_GRADLE_PROJECT_..., GRADLE_OPTS and the like), before any build starts.
+names_passkeys_testing() {
+  local a
+  for a in "$@"; do case "$a" in *passkeysForTesting*) return 0 ;; esac; done
+  return 1
+}
+if [ -n "${ANDVARI_PASSKEYS_FOR_TESTING:-}" ] || names_passkeys_testing "$@" || names_passkeys_testing "$(env)"; then
+  echo "[build] ERROR: the passkeys testing property (andvari.passkeysForTesting) is set; this script makes the APK people install, which never has passkeys on for testing: refusing to build." >&2
+  exit 1
+fi
+
 echo "[build] $VARIANT versionCode=$VERSIONCODE"
 (cd "$REPO_DIR" && ANDVARI_VERSIONCODE="$VERSIONCODE" flock "$LOCK" ./gradlew "$TASK" -q)
 

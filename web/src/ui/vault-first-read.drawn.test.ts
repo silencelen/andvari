@@ -8,7 +8,7 @@ import { closePage, settle } from "./dom.testkit";
 import { drawVault, type DrawnVault } from "./vaultscreen.testkit";
 
 /** The list's empty line and the connection's failure line, as the screen says them (these tests are about them). */
-const HOARD_EMPTY_LINE = "Your hoard is empty.";
+const VAULT_EMPTY_LINE = "Nothing here yet.";
 const LAST_SYNC_FAILED = "Last sync failed";
 
 beforeAll(async () => {
@@ -85,7 +85,7 @@ async function unlock(server: FakeSyncServer, p: Person, first: Browser): Promis
 }
 
 const waiting = (screen: DrawnVault): boolean => screen.page.querySelector("main .busy") !== null;
-const saysEmpty = (screen: DrawnVault): boolean => screen.text().includes(HOARD_EMPTY_LINE);
+const saysEmpty = (screen: DrawnVault): boolean => screen.text().includes(VAULT_EMPTY_LINE);
 const saysFailed = (screen: DrawnVault): boolean => screen.page.querySelector("main")?.textContent?.includes(LAST_SYNC_FAILED) === true;
 
 describe("the vault list before the first read since the unlock", () => {

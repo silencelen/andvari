@@ -254,6 +254,11 @@ class QuickUnlockStatus internal constructor(
     val usable: Boolean,
     /** Offer to turn it on now (available, allowed, not enrolled, and not put off; design 2026-08-23 §7.1). */
     val offerNow: Boolean,
+    /**
+     * Ask, in front of the vault, to turn it on now: the vault's first opening on this device for this account, the
+     * question not shown there yet, and the device can do it now while it is off ([QuickUnlockRules.askInFront]).
+     */
+    val askInFront: Boolean = false,
 )
 
 /** What turning quick unlock on came to. */
@@ -371,7 +376,17 @@ class QuickUnlockKeeper(
     private data class Stamp(val origin: String, val userId: String, val wallMs: Long, val monotonicMs: Long, val bootRefMs: Long, val bootId: String? = null)
 
     @Serializable
-    private data class Offer(val dismissed: Boolean, val unlocks: Int, val reoffers: Int)
+    private data class Offer(
+        val dismissed: Boolean,
+        val unlocks: Int,
+        val reoffers: Int,
+        /** Written at the vault's first opening on this device for the account; the next full-password use ends it. */
+        val firstOpening: Boolean = false,
+        /** The question in front was shown here; kept through a sign-out, as the rest of the record. */
+        val frontShown: Boolean = false,
+        /** "Not now" to the question in front: the offer never returns after password unlocks. */
+        val endedInFront: Boolean = false,
+    )
 
     init {
         keeper.quick = this
@@ -384,8 +399,10 @@ class QuickUnlockKeeper(
         val allowed = allowed(s.origin)
         val enrolled = sealedFor(s.origin, s.userId) != null
         val usable = available && allowed && enrolled && fresh(s.origin, s.userId)
-        val offerNow = available && allowed && !enrolled && !offer(s.origin, s.userId).dismissed
-        return QuickUnlockStatus(available, allowed, enrolled, usable, offerNow)
+        val o = offer(s.origin, s.userId)
+        val offerNow = available && allowed && !enrolled && !o.dismissed
+        val front = QuickUnlockRules.askInFront(QuickUnlockRules.FrontInputs(o.firstOpening, o.frontShown, available, allowed, enrolled))
+        return QuickUnlockStatus(available, allowed, enrolled, usable, offerNow, front)
     }
 
     private fun allowed(origin: String): Boolean {
@@ -455,6 +472,8 @@ class QuickUnlockKeeper(
             wipe()
             return QuickEnrolOutcome.NOT_AVAILABLE
         }
+        // Turning it on is the answer to the question in front: a later turn off or wipe never brings that question back.
+        putOffer(origin, userId, offer(origin, userId).copy(firstOpening = false))
         return QuickEnrolOutcome.ENROLLED
     }
 
@@ -472,7 +491,26 @@ class QuickUnlockKeeper(
     fun notNow() {
         val s = keeper.session ?: return
         val o = offer(s.origin, s.userId)
-        putOffer(s.origin, s.userId, Offer(true, 0, o.reoffers))
+        // An answer in Settings is an answer: no question in front after it.
+        putOffer(s.origin, s.userId, o.copy(dismissed = true, unlocks = 0, firstOpening = false))
+    }
+
+    /**
+     * The question in front was put on show ([QuickUnlockStatus.askInFront]): it is marked as shown on this device for
+     * this account, and is never asked in front again, whatever the answer. The offer itself stays as it was, so a
+     * cancelled or failed check after "Turn on" leaves it as a cancel in Settings does.
+     */
+    fun askedInFront() {
+        val s = keeper.session ?: return
+        val o = offer(s.origin, s.userId)
+        putOffer(s.origin, s.userId, o.copy(firstOpening = false, frontShown = true))
+    }
+
+    /** "Not now" to the question in front: it counts as shown, and the offer is put off with no later return. */
+    fun notNowInFront() {
+        val s = keeper.session ?: return
+        val o = offer(s.origin, s.userId)
+        putOffer(s.origin, s.userId, o.copy(dismissed = true, unlocks = 0, firstOpening = false, frontShown = true, endedInFront = true))
     }
 
     /** Open the kept session with the sealed key, behind the platform's prompt. Sends nothing. */
@@ -629,10 +667,16 @@ class QuickUnlockKeeper(
         val mono = clocks.monotonicMs()
         state.set(KEY_STAMP, WireJson.json.encodeToString(Stamp.serializer(), Stamp(origin, userId, now, mono, now - mono, clocks.bootId())))
         bumpHighWater(now)
+        // No offer record yet for this account on this device: this is the vault's first opening here. The record is
+        // kept through a sign-out, so a later sign-in of the same account is never a first opening again.
+        if (state.get(offerKey(origin, userId)) == null) {
+            putOffer(origin, userId, Offer(false, 0, 0, firstOpening = true))
+            return
+        }
         if (sealedFor(origin, userId) != null) return
         val o = offer(origin, userId)
-        val d = QuickUnlockRules.reofferDecision(QuickUnlockRules.ReofferInputs(o.dismissed, o.unlocks, o.reoffers))
-        putOffer(origin, userId, Offer(o.dismissed && !d.reoffer, d.unlocks, d.reoffers))
+        val d = QuickUnlockRules.reofferDecision(QuickUnlockRules.ReofferInputs(o.dismissed, o.unlocks, o.reoffers, o.endedInFront))
+        putOffer(origin, userId, o.copy(dismissed = o.dismissed && !d.reoffer, unlocks = d.unlocks, reoffers = d.reoffers, firstOpening = false))
     }
 
     /** The session ended or moved: the sealed key, its platform key and the stamp go. */

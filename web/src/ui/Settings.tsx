@@ -190,7 +190,7 @@ function BackupCard({ account, onBackup, onCsv }: { account: Account; onBackup?:
       </div>
       {nudge && <p className="muted">{nudge}</p>}
       {(onBackup || onCsv) && (
-        <div className="actions">
+        <div className="actions stack">
           {onBackup && <button type="button" className="ghost" onClick={onBackup}>Back up vault…</button>}
           {onCsv && <button type="button" className="ghost" onClick={onCsv}>Export for another password manager…</button>}
         </div>
@@ -707,10 +707,9 @@ function TotpCard({ client, policy, account, settings, offline = false }: Pick<P
     <div className="sheet">
       <h2>{TWO_STEP_TITLE}</h2>
       <p className="muted" style={{ marginTop: 0 }}>
-        An extra one-time code the server asks for each time you sign in. Recommended:
-        even someone who learns your master password can't sign in without your
-        authenticator. It's separate from your vault's encryption — your master password
-        alone still unseals the hoard.
+        A one-time code from your authenticator app, asked for each time you sign in.
+        Even someone who learns your master password can't sign in without it. It
+        doesn't change how your vault is encrypted.
       </p>
       {policy?.totpRequired && (
         <p className="muted">{TWO_STEP_REQUIRED_HERE}</p>

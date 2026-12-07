@@ -206,7 +206,17 @@ tasks.matching { t -> "Debug" in t.name && listOf("Assets", "UnitTest", "Lint").
 // switched off, so the system never lists andvari for passkeys and the app behaves as it did before the service existed.
 // It reaches the manifest as @bool/passkeys_switch, which res/values-v34/passkeys.xml reads; below Android 14
 // res/values/passkeys.xml keeps the service off whatever this says. PasskeyProviderManifestTest pins both.
-val PASSKEYS_ENABLED = false
+// It is false in every build unless that build's own command line says -Pandvari.passkeysForTesting=true, which only
+// the build for testers does; the app then says in Settings' passkeys card that passkeys are on for testing. It is read
+// from the command line alone (StartParameter.projectProperties), never from a gradle.properties file or an environment
+// variable, so nothing left in a shell or a file can turn it on in a later build. scripts/build.sh, which makes the APK
+// people install, refuses to run when the property is in its arguments or its environment.
+val passkeysForTestingGiven: String = gradle.startParameter.projectProperties["andvari.passkeysForTesting"] ?: ""
+val PASSKEYS_ENABLED = when (passkeysForTestingGiven) {
+    "", "false" -> false
+    "true" -> true
+    else -> throw GradleException("-Pandvari.passkeysForTesting takes true or false, not '$passkeysForTestingGiven'")
+}
 
 // For the tests only: the release variant's resource values (defaults and build type together, as the release build
 // would generate them), written to a file by a task that runs no release task, so PasskeyProviderManifestTest can read
@@ -356,6 +366,9 @@ android {
                 // release task, so no part of the release build runs for a test.
                 it.dependsOn(writeReleaseResValuesForTests)
                 it.systemProperty("andvari.releaseResValues", releaseResValuesForTestsFile.get().asFile.absolutePath)
+                // And what this build's command line gave for the passkeys testing property (empty for none), so that
+                // an ordinary run pins both switches off and a run given the property sees both on.
+                it.systemProperty("andvari.passkeysForTestingGiven", passkeysForTestingGiven)
             }
             // The screen images (Paparazzi, tests only) take minutes and look at nothing by themselves: they run only
             // when asked for with -PandvariScreens, and write their images under build/android-screens.

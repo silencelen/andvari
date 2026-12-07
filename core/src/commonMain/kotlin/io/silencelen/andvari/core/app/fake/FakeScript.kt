@@ -239,6 +239,12 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
     /** The device has a strong biometric and a platform key (quick unlock can exist at all). */
     var biometricAvailable: Boolean = true
 
+    /**
+     * The vault was just opened for the first time on this device for this account, and the quick unlock question in
+     * front of it was not shown yet: while quick unlock can be turned on and is off, the setting asks in front.
+     */
+    var quickAskInFront: Boolean = false
+
     /** The next quick-unlock prompt locks out or fails: the master password is the way in, and quick unlock stays on. */
     var biometricsRefused: Boolean = false
 

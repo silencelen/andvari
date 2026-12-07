@@ -158,6 +158,7 @@ class IphoneItemPlainCopyTest {
             is IphoneRow.Line -> r.text.shown() + "|" + r.look
             is IphoneRow.Press -> r.label.shown() + "|" + r.enabled + "|" + r.style
             is IphoneRow.Back -> r.label.shown() + "|" + r.enabled
+            is IphoneRow.Field -> r.label.shown() + "|" + r.value.shown() + "|" + r.valueId + "|" + r.mono + "|" + r.masked
             is IphoneRow.Many -> r.entries.joinToString { it.id + ":" + it.title.shown() + ":" + it.detail?.shown() }
             else -> ""
         }
@@ -177,7 +178,9 @@ class IphoneItemPlainCopyTest {
         val l = b.open(b.login)
         val id = copyOf(IphoneItemRows.USERNAME, b.login)
         val ids = b.ids(l)
-        assertEquals(ids.indexOf(IphoneItemRows.USERNAME + ".value") + 1, ids.indexOf(id), "directly after the value")
+        val usernameField = fieldOf(b.rows(l), IphoneItemRows.USERNAME + ".value")
+        assertEquals(id, usernameField.clipPress?.id, "held by the value's field")
+        assertEquals(ids.indexOf(usernameField.id) + 1, ids.indexOf(id), "directly after the value")
         val copy = b.press(id, l)
         assertCopyPress(b, copy)
         val clip = assertNotNull(copy.tap.clip(), "a clip")
@@ -199,7 +202,9 @@ class IphoneItemPlainCopyTest {
         val expected = listOf(IphoneItemRows.CARDHOLDER, IphoneItemRows.EXPIRY, IphoneItemRows.POSTAL).map { copyOf(it, b.card) }
         assertEquals(expected, plainCopies(b, c))
         for (field in listOf(IphoneItemRows.CARDHOLDER, IphoneItemRows.EXPIRY, IphoneItemRows.POSTAL)) {
-            assertEquals(ids.indexOf("$field.value") + 1, ids.indexOf(copyOf(field, b.card)), "$field: directly after the value")
+            val held = fieldOf(b.rows(c), "$field.value")
+            assertEquals(copyOf(field, b.card), held.clipPress?.id, "$field: held by the value's field")
+            assertEquals(ids.indexOf(held.id) + 1, ids.indexOf(copyOf(field, b.card)), "$field: directly after the value")
             assertCopyPress(b, b.press(copyOf(field, b.card), c))
         }
         val expiry = assertNotNull(b.m.content.value?.cardExpiry(b.card), "the bed: an expiry")

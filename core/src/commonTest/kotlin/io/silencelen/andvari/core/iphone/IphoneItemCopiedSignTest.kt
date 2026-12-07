@@ -191,6 +191,7 @@ class IphoneItemCopiedSignTest {
         is IphoneRow.Press -> r.label.shown() + "|" + r.enabled + "|" + r.style
         is IphoneRow.Back -> r.label.shown() + "|" + r.enabled
         is IphoneRow.Code -> r.groups.joinToString(" ")
+        is IphoneRow.Field -> r.label.shown() + "|" + r.value.shown() + "|" + r.valueId + "|" + r.mono + "|" + r.masked
         is IphoneRow.Many -> r.entries.joinToString { it.id + ":" + it.title.shown() }
         else -> r::class.simpleName.orEmpty()
     }

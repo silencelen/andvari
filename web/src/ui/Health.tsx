@@ -313,7 +313,7 @@ export function Health({ items: given, client, userId, onOpenItem, store, onChan
         </Empty>
       ) : (
         <div className="table-scroll">
-          <table className="table">
+          <table className="table health-table">
             <thead>
               <tr>
                 <th>Item</th>
@@ -326,6 +326,7 @@ export function Health({ items: given, client, userId, onOpenItem, store, onChan
             <tbody>
               {sorted.map((r) => {
                 const count = breachVerdict(breachByItem, r);
+                const breachKnown = breachByItem !== null && count !== undefined;
                 return (
                   // F80: the whole row stays a click target for pointer users.
                   // a11y-webext--2: the keyboard/AT affordance is the real <button> in the
@@ -340,11 +341,15 @@ export function Health({ items: given, client, userId, onOpenItem, store, onChan
                         {r.name}
                       </button>
                     </td>
-                    <td><StrengthTag score={r.strength} /></td>
-                    <td>{r.reused > 0 ? <span className="tone-bad">{r.reused} other{r.reused > 1 ? "s" : ""}</span> : <span className="muted">no</span>}</td>
-                    <td>{r.hasTotp ? "yes" : <span className="muted">no</span>}</td>
-                    <td>
-                      {breachByItem === null || count === undefined ? (
+                    {/* data-label carries the column's header word, which a stacked entry at phone width shows
+                        before each value (styles.css) when the header row is not drawn. A stacked entry leaves out
+                        (phone-omit) the reuse part where nothing is reused and the breach part where none is known;
+                        the wide table still says "no" and "—" in their columns. */}
+                    <td data-label="Strength"><StrengthTag score={r.strength} /></td>
+                    <td data-label="Reused" className={r.reused > 0 ? undefined : "phone-omit"}>{r.reused > 0 ? <span className="tone-bad">{r.reused} other{r.reused > 1 ? "s" : ""}</span> : <span className="muted">no</span>}</td>
+                    <td className="totp-cell">{r.hasTotp ? "yes" : <span className="muted">no</span>}</td>
+                    <td data-label="Breaches" className={breachKnown ? undefined : "phone-omit"}>
+                      {!breachKnown ? (
                         // Absent from the map after a scan (added/restored since, or the range
                         // failed) OR present at a different rev (edited since — H26) means
                         // UNSCANNED, not clean — "—" either way, never a false "none" (the

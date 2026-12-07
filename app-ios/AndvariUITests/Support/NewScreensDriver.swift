@@ -457,14 +457,32 @@ extension UITestCase {
 
     /// The master password on the lock screen. The field's return key presses the unlock. Nothing is typed until the
     /// lock screen is free of a quick unlock (its unlock press stands, the line drawn while an unlock runs is gone): a
-    /// field under the system's Face ID sheet never takes the keyboard.
+    /// field under the system's Face ID sheet never takes the keyboard. With quick unlock on, the lock screen asks for a
+    /// face by itself after a start and after a return from the background, and in the simulator that ask waits until a
+    /// face is shown. So where the lock screen is not free at the first look, a face that does not match is shown and the
+    /// system's Cancel is tapped when it comes (refuseFaceID), until the lock screen is free, for at most 20 s, and a line
+    /// that starts with quickUnlock: says so in the test log; a refused face that opens the vault fails the test. A lock
+    /// screen free at the first look is shown no face. After a refusal one more look decides, so the whole wait for a free
+    /// lock screen stays 20 s; where no face was refused the wait of 20 s follows as before.
     func typeNewUnlock(file: StaticString = #filePath, line: UInt = #line) {
         let field = newLockPasswordField
         require(field, "the lock screen's password field", file: file, line: line)
-        if !waitUntil(20, { self.newLockIsLive }) {
+        var refused = false
+        if !newLockIsLive {
+            refused = true
+            let freed = refuseFaceID(until: { self.newLockIsLive || self.currentNewScreen() == .vaultList }, timeout: 20)
+            print("quickUnlock: the lock screen was not free of a running unlock before the master password, so a face that does not match was refused until it was; free: \(freed)")
+            if currentNewScreen() == .vaultList {
+                dumpTree(app, as: "unlock-no-match-opened")
+                XCTFail("a face that does not match opened the vault before the master password was typed; \(newQuickUnlockOnShow())", file: file, line: line)
+                return
+            }
+        }
+        if !waitUntil(refused ? 0 : 20, { self.newLockIsLive }) {
             dumpTree(app, as: "lock-not-free")
             dumpTree(springboard, as: "lock-not-free-springboard")
-            XCTFail("the lock screen's unlock press did not stand free of a running unlock within 20 s, so the master password was not typed; \(newQuickUnlockOnShow())", file: file, line: line)
+            let after = refused ? " of refusing a face that does not match" : ""
+            XCTFail("the lock screen's unlock press did not stand free of a running unlock within 20 s\(after), so the master password was not typed; \(newQuickUnlockOnShow())", file: file, line: line)
             return
         }
         clearField(field)
@@ -696,13 +714,35 @@ extension UITestCase {
         }
     }
 
-    /// Press the lock screen's quick unlock, which raises the system's Face ID prompt. Where that prompt is up already
-    /// (its Cancel shows), the screen raised it by itself: a line that starts with quickUnlock: says so in the test log,
-    /// and the prompt is answered as it stands.
+    /// Press the lock screen's quick unlock, which raises the system's Face ID prompt. Where an unlock runs already, the
+    /// press is not tapped and the prompt is answered as it stands: where the system's prompt shows its Cancel, or where
+    /// the lock screen draws the line of a running unlock (lock.unlocking; its unlock press lock.unlock and this press
+    /// then stand disabled), which is how the face the screen asked for by itself after a start or a return from the
+    /// background shows before any face was refused, when the sheet has no Cancel yet. A line that starts with
+    /// quickUnlock: says which in the test log. The look waits at most 20 s for one of the two or for the press to stand
+    /// enabled, as long as the press's own wait to be enabled.
     func pressNewLockQuick(file: StaticString = #filePath, line: UInt = #line) {
         expectNewLockQuick(file: file, line: line)
-        if faceIDCancel != nil {
+        let quick = newLockQuick
+        let unlocking = element("lock.unlocking")
+        var cancelUp = false
+        var running = false
+        let decided = waitUntil(20) {
+            cancelUp = self.faceIDCancel != nil
+            running = unlocking.exists
+            return cancelUp || running || (quick.exists && quick.isEnabled)
+        }
+        if cancelUp {
             print("quickUnlock: the system's Face ID prompt was up before the lock screen's quick unlock press, which was not tapped")
+            return
+        }
+        if running {
+            print("quickUnlock: the lock screen showed a running unlock (its line lock.unlocking) before its quick unlock press, the face it asked for by itself, so the press was not tapped")
+            return
+        }
+        if !decided {
+            dumpTree(app, as: "disabled-lock-quick")
+            XCTFail("the lock screen's quick unlock press stayed disabled for 20 s, with no unlock running and no Face ID prompt up; \(newQuickUnlockOnShow())", file: file, line: line)
             return
         }
         pressNew(newLockQuick, "the lock screen's quick unlock press", file: file, line: line)

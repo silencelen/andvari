@@ -75,7 +75,7 @@ class GuardedContentPasskeyTest {
         val o = opened()
         val fresh = record().copy(credentialId = "bmV3LWNyZWQtc2l4dGVlbg", userHandle = "b3RoZXI")
         assertEquals(listOf(cred), o.guarded.passkeyExcludes("example.com"))
-        assertEquals(ActionResult.Ok, o.guarded.savePasskey(fresh, null))
+        assertEquals(ActionResult.Ok, o.guarded.savePasskey(fresh, null, mustReachServer = false))
         assertEquals(3, o.fake.state.items.size)
 
         val p = opened()
@@ -84,8 +84,8 @@ class GuardedContentPasskeyTest {
         assertEquals(emptyList(), p.guarded.passkeyExcludes("example.com"))
         val deleted = p.guarded.deleteItem(p.plain)
         assertIs<ActionResult.NotDone>(deleted)
-        assertEquals(deleted, p.guarded.savePasskey(fresh, null))
-        assertEquals(deleted, p.guarded.savePasskey(record().copy(credentialId = "bmV3LWNyZWQtc2l4dGVlbg"), null))
+        assertEquals(deleted, p.guarded.savePasskey(fresh, null, mustReachServer = false))
+        assertEquals(deleted, p.guarded.savePasskey(record().copy(credentialId = "bmV3LWNyZWQtc2l4dGVlbg"), null, mustReachServer = false))
         assertEquals(2, p.fake.state.items.size)
         assertEquals(cred, assertNotNull(p.fake.serverDoc(p.withKey)).login?.passkey?.credentialId)
     }

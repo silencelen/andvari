@@ -5,7 +5,7 @@ package io.silencelen.andvari.core.iphone
  * row has (an echo that changes a title, a press that sends two of three inputs, a reset after an answer and none after
  * a fault, a return-key chain, an input that starts with a text, a tick and a pick that change a line, an ask with a body in place and over the screen, a
  * notice with its two presses, waiting in its three forms, a busy press, a press that returns a file, a press that gives
- * a clip and says each one on its page's line). The Swift view
+ * a clip and says each one on its page's line, a field with an eye and a clip press at its right). The Swift view
  * is walked over it. None of its words is a sentence for a person, and none is a line of the app's: each is plain text
  * whose parts, joined by [PARTS], say what the row shows. Only a build made for developers shows the gallery.
  */
@@ -233,6 +233,30 @@ internal class IphoneGallery(private val form: IphoneForm) {
             }
         }
         add(form.many("lists.many", entries))
+        // Below the long list, so that nothing above moves: three fields, each one row with its presses at its right.
+        // The eye of each field that hides its value flips its own flag of the form; the second starts hidden, the third shown.
+        add(form.field("lists.field.plain", g("a field"), g("its value"), false, fieldClip("lists.field.plain.clip")))
+        add(hiddenField("lists.field.masked", g("a field that hides its value"), false, startsShown = false, done = false))
+        add(hiddenField("lists.field.shown", g("a field that hides its value", "mono", "copied"), true, startsShown = true, done = true))
+    }
+
+    /** A clip press of a field: it gives the gallery's clip and says it on the page's line, as the clip press does. */
+    private fun fieldClip(id: String): IphoneRow.Press =
+        form.clipPress(id, g("copy"), null, IphonePressStyle.QUIET, true, { CLIP_MS }) {
+            clips++
+            form.say(g("a clip was made", clips.toString()))
+            CLIP_TEXT
+        }
+
+    /** A field that hides its value: it starts shown where [startsShown], hidden where not, and its eye flips that. */
+    private fun hiddenField(id: String, label: IphoneText, mono: Boolean, startsShown: Boolean, done: Boolean): IphoneRow.Field {
+        val flipped = "$id.flipped"
+        val shown = form.flag(flipped) != startsShown
+        val eye = form.press("$id.eye", g("show or hide"), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
+            form.setFlag(flipped, !form.flag(flipped))
+            run.done()
+        }
+        return form.secretField(id, label, if (shown) g("its value", "shown") else null, mono, eye, fieldClip("$id.clip"), done)
     }
 
     companion object {

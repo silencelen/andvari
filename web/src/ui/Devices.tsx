@@ -229,8 +229,8 @@ export function DevicesCard({ origin, canonicalOrigin, client }: { origin?: stri
     <div className="sheet">
       <h2>Get andvari on your other devices</h2>
       <p className="muted" style={{ marginTop: 0 }}>
-        Every device syncs the same hoard, end-to-end encrypted. Your master password unseals it on each
-        one — it is never sent anywhere.
+        Every device syncs the same encrypted vault. Your master password opens it on each one, and it
+        never leaves your device.
       </p>
 
       <div className="field">

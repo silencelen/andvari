@@ -10,8 +10,9 @@ import io.silencelen.andvari.core.app.content.emptyLine
 /**
  * The rows of an item's own page, drawn by the open vault's list in place of its search and its items
  * ([IphoneVaultRows]), in the phone's order: the way back, the name, one quiet line of the kind, the card's summary, the
- * vault and whether the item is view only, a login's health lines ([healthRows]), then the plain fields the engine's detail gives ([ItemDetail]), each as a
- * quiet line of its label over a line of its value, and the item's earlier versions ([historyRows]). The password, the
+ * vault and whether the item is view only, a login's health lines ([healthRows]), then the plain fields the engine's detail gives ([ItemDetail]), each as
+ * one field row of its label over its value with its copy press where it has one ([IphoneRow.Field]), and the item's
+ * earlier versions ([historyRows]). The password, the
  * card's number and code and the notes stand at Android's places where the detail says the item has them, masked until
  * the person's press shows one; a secret is read from the engine only at a press, never at a build. The one-time code
  * stands after the password where the detail says the item has one: the engine's code of the moment of each build, with
@@ -144,49 +145,43 @@ internal object IphoneItemRows {
         rows += IphoneRow.Title(NAME, IphoneText.Plain(d.name), false, false)
         rows += IphoneRow.Line(KIND, IphoneText.Plain(kindLine(content, d)), IphoneLineLook.QUIET)
         if (d.type == "login") rows += healthRows(content, d.itemId)
-        fun addSecret(id: String, label: IphonePlaceholder, f: SecretField) {
-            if (page != null) rows += secretRows(form, page, id, label, f, busy, actions)
+        // Each field is one field row; a hidden one stands only while the page is the model's.
+        fun addSecret(id: String, label: IphonePlaceholder, f: SecretField, mono: Boolean) {
+            if (page != null) rows += secretRows(form, page, id, label, f, mono, busy, actions)
         }
-        // A plain field's copy press, read from the content at the tap: it names only the item's id, never a value the
-        // list was built with.
+        // A plain field's copy press reads from the content at the tap: it names only the item's id, never a value the
+        // list was built with. A field without [read] has no copy press.
         val itemId = d.itemId
-        fun addCopy(id: String, read: (VaultContent) -> String?) {
-            if (page != null) rows += plainCopy(form, page, id, busy, read)
+        fun addField(id: String, label: IphonePlaceholder, value: String, mono: Boolean, read: ((VaultContent) -> String?)? = null) {
+            rows += plainRows(form, page, id, label, value, mono, busy, read)
         }
-        d.username?.let {
-            rows += field(USERNAME, IphonePlaceholder.ITEM_USERNAME, it)
-            addCopy(USERNAME) { c -> c.itemDetail(itemId)?.username }
-        }
-        if (d.hasPassword) addSecret(PASSWORD_ROW, IphonePlaceholder.ITEM_PASSWORD, SecretField.PASSWORD)
+        d.username?.let { addField(USERNAME, IphonePlaceholder.ITEM_USERNAME, it, true) { c -> c.itemDetail(itemId)?.username } }
+        if (d.hasPassword) addSecret(PASSWORD_ROW, IphonePlaceholder.ITEM_PASSWORD, SecretField.PASSWORD, true)
         if (d.hasTotp && page != null) rows += codeRows(form, page, content, busy)
-        d.uris.forEachIndexed { i, uri -> rows += field("$ADDRESS.$i", IphonePlaceholder.ITEM_ADDRESS, uri) }
+        d.uris.forEachIndexed { i, uri -> addField("$ADDRESS.$i", IphonePlaceholder.ITEM_ADDRESS, uri, true) }
         d.card?.let { card ->
-            card.cardholder?.let {
-                rows += field(CARDHOLDER, IphonePlaceholder.ITEM_CARDHOLDER, it)
-                addCopy(CARDHOLDER) { c -> c.itemDetail(itemId)?.card?.cardholder }
-            }
-            if (card.hasNumber) addSecret(CARD_NUMBER, IphonePlaceholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER)
-            // The expiry as the content reads it, with its expired mark; else as the detail gives it. Its copy is the
-            // short form, offered only where the content gives one.
+            card.cardholder?.let { addField(CARDHOLDER, IphonePlaceholder.ITEM_CARDHOLDER, it, false) { c -> c.itemDetail(itemId)?.card?.cardholder } }
+            if (card.hasNumber) addSecret(CARD_NUMBER, IphonePlaceholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, true)
+            // The expiry as the content reads it, with its expired mark after it; else as the detail gives it. Its copy is
+            // the short form, offered only where the content gives one.
             val expiry = content.cardExpiry(d.itemId)
             if (expiry != null) {
-                rows += field(EXPIRY, IphonePlaceholder.ITEM_EXPIRY, expiry.label)
-                if (expiry.shortExpiry != null) addCopy(EXPIRY) { c -> c.cardExpiry(itemId)?.shortExpiry }
+                val read: ((VaultContent) -> String?)? = if (expiry.shortExpiry != null) { c -> c.cardExpiry(itemId)?.shortExpiry } else null
+                addField(EXPIRY, IphonePlaceholder.ITEM_EXPIRY, expiry.label, true, read)
                 if (expiry.expired) rows += IphoneRow.Line("$EXPIRY.expired", IphoneSentences.placeholder(IphonePlaceholder.ITEM_EXPIRED), IphoneLineLook.ERROR)
             } else {
-                card.expiry?.let { rows += field(EXPIRY, IphonePlaceholder.ITEM_EXPIRY, it) }
+                card.expiry?.let { addField(EXPIRY, IphonePlaceholder.ITEM_EXPIRY, it, true) }
             }
-            if (card.hasCode) addSecret(CARD_CODE, IphonePlaceholder.ITEM_CARD_CODE, SecretField.CARD_CODE)
+            if (card.hasCode) addSecret(CARD_CODE, IphonePlaceholder.ITEM_CARD_CODE, SecretField.CARD_CODE, true)
             card.postalCode?.takeIf { it.isNotBlank() }?.let {
-                rows += field(POSTAL, IphonePlaceholder.ITEM_POSTAL_CODE, it)
-                addCopy(POSTAL) { c -> c.itemDetail(itemId)?.card?.postalCode?.takeIf { p -> p.isNotBlank() } }
+                addField(POSTAL, IphonePlaceholder.ITEM_POSTAL_CODE, it, true) { c -> c.itemDetail(itemId)?.card?.postalCode?.takeIf { p -> p.isNotBlank() } }
             }
         }
-        if (d.hasNotes) addSecret(NOTES, IphonePlaceholder.ITEM_NOTES, SecretField.NOTES)
+        if (d.hasNotes) addSecret(NOTES, IphonePlaceholder.ITEM_NOTES, SecretField.NOTES, false)
         // A login's passkey: the site it is for, never a part of the key; its removal only where Delete is offered.
         val passkey = d.passkey?.takeIf { d.type == "login" }
         if (passkey != null) {
-            rows += field(PASSKEY, IphonePlaceholder.ITEM_PASSKEY, passkey.rpId)
+            addField(PASSKEY, IphonePlaceholder.ITEM_PASSKEY, passkey.rpId, true)
             if (page != null && canDelete(d, content.state)) rows += passkeyRows(form, page, d, busy, actions)
         }
         if (page != null) rows += fileRows(form, page, content, d, busy, actions)
@@ -351,11 +346,12 @@ internal object IphoneItemRows {
     }
 
     /**
-     * The password an earlier version held, as Android's page offers it, under [id]: the mask, or the text [page] holds
-     * for the version [rev] while it is shown ([IphoneTrustModel.showVersionPassword]); the quiet press that shows it, or
-     * hides it again ([IphoneTrustModel.hideVersionPassword]); and the press that copies it, read from the engine at the
-     * tap while [page]'s item is still on show ([IphoneTrustModel.versionPasswordToCopy]). The presses carry the item's
-     * id, so a press kept from one item's page is never offered on another's.
+     * The password an earlier version held, as Android's page offers it: one field row of id [id], under the password's
+     * label, in the fixed-width face; its value the mask, or the text [page] holds for the version [rev] while it is
+     * shown ([IphoneTrustModel.showVersionPassword]); its eye the press that shows it, or hides it again
+     * ([IphoneTrustModel.hideVersionPassword]); and its copy press, read from the engine at the tap while [page]'s item is
+     * still on show ([IphoneTrustModel.versionPasswordToCopy]), with the line of a copy made after the row. The presses
+     * carry the item's id, so a press kept from one item's page is never offered on another's.
      */
     private fun versionPasswordRows(
         form: IphoneForm,
@@ -370,20 +366,20 @@ internal object IphoneItemRows {
         val owner = page.owner
         val value = page.versionShown[rev]
         val mark = id + COPY
-        return listOf(
-            IphoneRow.Line(id + VALUE, IphoneText.Plain(value ?: MASK), IphoneLineLook.PLAIN),
-            if (value == null) {
-                form.press("$id$SHOW$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_REVEAL), null, IphonePressStyle.QUIET, !busy, false, emptyList()) { _, run ->
-                    actions.showVersionPassword(itemId, rev)
-                    run.done()
-                }
-            } else {
-                form.press("$id$HIDE$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_HIDE), null, IphonePressStyle.QUIET, !busy, false, emptyList()) { _, run ->
-                    actions.hideVersionPassword(itemId, rev)
-                    run.done()
-                }
-            },
-        ) + copyRows(form, page, mark, busy) { owner.versionPasswordToCopy(itemId, opening, rev, mark) }
+        val eye = if (value == null) {
+            form.press("$id$SHOW$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_REVEAL), null, IphonePressStyle.QUIET, !busy, false, emptyList()) { _, run ->
+                actions.showVersionPassword(itemId, rev)
+                run.done()
+            }
+        } else {
+            form.press("$id$HIDE$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_HIDE), null, IphonePressStyle.QUIET, !busy, false, emptyList()) { _, run ->
+                actions.hideVersionPassword(itemId, rev)
+                run.done()
+            }
+        }
+        val (clip, said) = fieldCopy(form, page, mark, busy) { owner.versionPasswordToCopy(itemId, opening, rev, mark) }
+        val label = IphoneSentences.placeholder(IphonePlaceholder.ITEM_PASSWORD)
+        return listOfNotNull(form.secretField(id, label, value?.let { IphoneText.Plain(it) }, true, eye, clip, page.copied == mark), said)
     }
 
     /**
@@ -496,11 +492,12 @@ internal object IphoneItemRows {
     }
 
     /**
-     * A secret's rows, as Android's page draws them: its label as a quiet line of id [id]; its value, the mask while
-     * hidden and the text [page] holds while shown; the quiet press that shows or hides it ([IphoneActions.showSecret],
-     * [IphoneActions.hideSecret]); and the press that copies it, read from the engine at the tap while [page]'s item is
-     * still on show ([IphoneTrustModel.secretToCopy]), for the model's time ([IphoneTrustModel.clipboardClearMs]). The
-     * presses carry the item's id, so a press kept from one item's page is never offered on another's.
+     * A hidden field, as one field row of id [id] ([IphoneForm.secretField]): [label] over its value, the mask while
+     * hidden and the text [page] holds while shown, in the fixed-width face where [mono]; its eye the quiet press that
+     * shows or hides it ([IphoneActions.showSecret], [IphoneActions.hideSecret]); and its copy press, read from the engine
+     * at the tap while [page]'s item is still on show ([IphoneTrustModel.secretToCopy]), for the model's time
+     * ([IphoneTrustModel.clipboardClearMs]), with the line of a copy made after the row. The presses carry the item's id,
+     * so a press kept from one item's page is never offered on another's.
      */
     private fun secretRows(
         form: IphoneForm,
@@ -508,6 +505,7 @@ internal object IphoneItemRows {
         id: String,
         label: IphonePlaceholder,
         f: SecretField,
+        mono: Boolean,
         busy: Boolean,
         actions: IphoneActions,
     ): List<IphoneRow> {
@@ -515,43 +513,50 @@ internal object IphoneItemRows {
         val opening = page.opening
         val owner = page.owner
         val value = page.shown[f]
-        val eye = if (value == null) IphonePlaceholder.ITEM_REVEAL else IphonePlaceholder.ITEM_HIDE
         val mark = id + COPY
-        return listOf(
-            IphoneRow.Line(id, IphoneSentences.placeholder(label), IphoneLineLook.QUIET),
-            IphoneRow.Line(id + VALUE, IphoneText.Plain(value ?: MASK), IphoneLineLook.PLAIN),
-            if (value == null) {
-                form.press("$id$SHOW$itemId", IphoneSentences.placeholder(eye), null, IphonePressStyle.QUIET, !busy, false, emptyList()) { _, run ->
-                    actions.showSecret(itemId, f)
-                    run.done()
-                }
-            } else {
-                form.press("$id$HIDE$itemId", IphoneSentences.placeholder(eye), null, IphonePressStyle.QUIET, !busy, false, emptyList()) { _, run ->
-                    actions.hideSecret(itemId, f)
-                    run.done()
-                }
-            },
-        ) + copyRows(form, page, mark, busy) { owner.secretToCopy(itemId, opening, f, mark) }
+        val eye = if (value == null) {
+            form.press("$id$SHOW$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_REVEAL), null, IphonePressStyle.QUIET, !busy, false, emptyList()) { _, run ->
+                actions.showSecret(itemId, f)
+                run.done()
+            }
+        } else {
+            form.press("$id$HIDE$itemId", IphoneSentences.placeholder(IphonePlaceholder.ITEM_HIDE), null, IphonePressStyle.QUIET, !busy, false, emptyList()) { _, run ->
+                actions.hideSecret(itemId, f)
+                run.done()
+            }
+        }
+        val (clip, said) = fieldCopy(form, page, mark, busy) { owner.secretToCopy(itemId, opening, f, mark) }
+        val field = form.secretField(id, IphoneSentences.placeholder(label), value?.let { IphoneText.Plain(it) }, mono, eye, clip, page.copied == mark)
+        return listOfNotNull(field, said)
     }
 
     /**
-     * The quiet press that copies a plain field, as Android's page offers it: [read] gives the text from the content at
-     * the tap, while [page]'s item is still on show in the same opening ([IphoneTrustModel.plainToCopy]), for the model's
-     * time ([IphoneTrustModel.clipboardClearMs]). The press carries the item's id, so a press kept from one item's page is
-     * never offered on another's.
+     * A field that is never hidden, as one field row of id [id] ([IphoneForm.field]): [label] over [value], in the
+     * fixed-width face where [mono]. Where [read] is given and [page] is the model's, its copy press: [read] gives the text
+     * from the content at the tap, while [page]'s item is still on show in the same opening
+     * ([IphoneTrustModel.plainToCopy]), for the model's time ([IphoneTrustModel.clipboardClearMs]), with the line of a
+     * copy made after the row. The press carries the item's id, so a press kept from one item's page is never offered on
+     * another's.
      */
-    private fun plainCopy(
+    private fun plainRows(
         form: IphoneForm,
-        page: IphoneTrustModel.ItemOnShow,
+        page: IphoneTrustModel.ItemOnShow?,
         id: String,
+        label: IphonePlaceholder,
+        value: String,
+        mono: Boolean,
         busy: Boolean,
-        read: (VaultContent) -> String?,
+        read: ((VaultContent) -> String?)?,
     ): List<IphoneRow> {
+        val words = IphoneSentences.placeholder(label)
+        val text = IphoneText.Plain(value)
+        if (page == null || read == null) return listOf(form.field(id, words, text, mono))
         val itemId = page.itemId
         val opening = page.opening
         val owner = page.owner
         val mark = id + COPY
-        return copyRows(form, page, mark, busy) { owner.plainToCopy(itemId, opening, read, mark) }
+        val (clip, said) = fieldCopy(form, page, mark, busy) { owner.plainToCopy(itemId, opening, read, mark) }
+        return listOfNotNull(form.field(id, words, text, mono, clip, page.copied == mark), said)
     }
 
     /**
@@ -583,8 +588,17 @@ internal object IphoneItemRows {
      * is the mark and the item's id, with or without the sign.
      */
     private fun copyRows(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, mark: String, busy: Boolean, give: () -> String?): List<IphoneRow> {
+        val (press, said) = fieldCopy(form, page, mark, busy, give)
+        return listOfNotNull(press, said)
+    }
+
+    /**
+     * A field's copy press of mark [mark] on [page] and, while the page holds that mark, the line that follows the field,
+     * as [copyRows] gives them: the press for the field row to hold, the line to stand after it.
+     */
+    private fun fieldCopy(form: IphoneForm, page: IphoneTrustModel.ItemOnShow, mark: String, busy: Boolean, give: () -> String?): Pair<IphoneRow.Press, IphoneRow.Line?> {
         val owner = page.owner
-        return clipRows(form, "$mark.${page.itemId}", mark + SAID, page.copied == mark, busy, { owner.clipboardClearMs() }, give)
+        return clipParts(form, "$mark.${page.itemId}", mark + SAID, page.copied == mark, busy, { owner.clipboardClearMs() }, give)
     }
 
     /**
@@ -594,12 +608,18 @@ internal object IphoneItemRows {
      * ([IphoneForm.clipTime]). The item's page and the check run of the Password health page copy by this one road.
      */
     internal fun clipRows(form: IphoneForm, id: String, said: String, signed: Boolean, busy: Boolean, clearMs: () -> Long, give: () -> String?): List<IphoneRow> {
+        val (press, line) = clipParts(form, id, said, signed, busy, clearMs, give)
+        return listOfNotNull(press, line)
+    }
+
+    /** The press of [clipRows] and, while [signed], its line; null for no line. */
+    private fun clipParts(form: IphoneForm, id: String, said: String, signed: Boolean, busy: Boolean, clearMs: () -> Long, give: () -> String?): Pair<IphoneRow.Press, IphoneRow.Line?> {
         val label = IphoneSentences.placeholder(if (signed) IphonePlaceholder.ITEM_COPIED else IphonePlaceholder.ITEM_COPY)
         val press = form.clipPress(id, label, null, IphonePressStyle.QUIET, !busy, clearMs, give)
-        if (!signed) return listOf(press)
+        if (!signed) return press to null
         val seconds = IphoneForm.clipTime(clearMs()) / 1_000L
         val note = counted(seconds, IphonePlaceholder.ITEM_COPIED_NOTE, IphonePlaceholder.ITEM_COPIED_NOTE_ONE)
-        return listOf(press, IphoneRow.Line(said, note, IphoneLineLook.QUIET))
+        return press to IphoneRow.Line(said, note, IphoneLineLook.QUIET)
     }
 
     /**
@@ -638,12 +658,6 @@ internal object IphoneItemRows {
     private fun usedRow(lastUsedAt: Long?): IphoneRow =
         if (lastUsedAt != null) IphoneRow.Line(HEALTH_USED, IphoneText.ph(IphonePlaceholder.ITEM_HEALTH_LAST_USED, daySlot(lastUsedAt)), IphoneLineLook.QUIET)
         else IphoneRow.Line(HEALTH_USED, IphoneSentences.placeholder(IphonePlaceholder.ITEM_HEALTH_NO_USE_RECORD), IphoneLineLook.QUIET)
-
-    /** A field's label as a quiet line of id [id], then its value as a plain line. */
-    private fun field(id: String, label: IphonePlaceholder, value: String): List<IphoneRow> = listOf(
-        IphoneRow.Line(id, IphoneSentences.placeholder(label), IphoneLineLook.QUIET),
-        IphoneRow.Line(id + VALUE, IphoneText.Plain(value), IphoneLineLook.PLAIN),
-    )
 
     /** The kind's words, the card's summary, the vault's name and the view-only mark where the item is not editable. */
     private fun kindLine(content: VaultContent, d: ItemDetail): String =

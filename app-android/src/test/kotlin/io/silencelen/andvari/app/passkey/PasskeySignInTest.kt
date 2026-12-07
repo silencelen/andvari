@@ -22,6 +22,7 @@ import androidx.credentials.provider.BeginGetPublicKeyCredentialOption
 import androidx.credentials.provider.CallingAppInfo
 import androidx.credentials.provider.ProviderGetCredentialRequest
 import androidx.credentials.provider.PublicKeyCredentialEntry
+import androidx.fragment.app.FragmentActivity
 import io.silencelen.andvari.app.autofill.ContentFillSession
 import io.silencelen.andvari.app.autofill.OneUseTokens
 import io.silencelen.andvari.app.store.ROBOLECTRIC_SDK
@@ -475,6 +476,23 @@ class PasskeySignInTest {
     @Test
     fun theSystemPromptsTitleIsTheApprovedLine() {
         assertEquals("Confirm it's you to sign in with your passkey", PasskeyPersonCheck.PROMPT_TITLE)
+    }
+
+    @Test
+    fun aSignInAsksTheSignInCheckAndNeverTheCreateOne() {
+        assertTrue(PasskeySeams.personCheck === PasskeyPersonCheck.forApp, "the sign-in seam starts at the sign-in prompt")
+        val create = AtomicInteger()
+        val signIn = AtomicInteger()
+        PasskeySeams.createPersonCheck = PasskeyPersonCheck { create.incrementAndGet(); PersonCheck.VERIFIED }
+        PasskeySeams.personCheck = PasskeyPersonCheck { signIn.incrementAndGet(); PersonCheck.VERIFIED }
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).get()
+        val vault = signedVault(keyPair())
+        val t = tokens()
+        val p = pick(vault, provider(getJson(uv = "required"), hash = browserHash), t.mint(), t, browser)
+        val ready = assertIs<PasskeyStep.Ready>(p.step)
+        assertEquals(PersonCheck.VERIFIED, runBlocking { PasskeySignIn.askPerson(ready, activity) })
+        assertEquals(1, signIn.get(), "the sign-in check is asked once")
+        assertEquals(0, create.get(), "the create check is never asked")
     }
 
     @Test

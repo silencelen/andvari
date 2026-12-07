@@ -791,8 +791,17 @@ internal class ContentController(
      * a guessed one. An edit is sealed under the vault its editor opened on (INV-EDIT, spec 02 §7.2): [vaultId] when
      * the editor names it, else the vault the item is in now; an item that moved meanwhile is refused, never re-targeted.
      * A save that comes from no editor ([fromEditor] false: a passkey's) takes no open editor's files with it.
+     * [mustReachServer]: the save is Ok only once the server took it; one that would wait in the queue fails instead
+     * and leaves nothing waiting ([ContentSource.save]).
      */
-    private suspend fun write(itemId: String?, existing: VaultItem?, doc: ItemDoc, vaultId: String?, fromEditor: Boolean = true): ActionResult {
+    private suspend fun write(
+        itemId: String?,
+        existing: VaultItem?,
+        doc: ItemDoc,
+        vaultId: String?,
+        fromEditor: Boolean = true,
+        mustReachServer: Boolean = false,
+    ): ActionResult {
         if (source.halted) return ActionResult.Failed(stoppedLine)
         if (existing == null) newHomeRefusal(vaultId)?.let { return it }
         val key = itemId ?: if (fromEditor) NEW_ITEM else NEW_PASSKEY_LOGIN
@@ -834,7 +843,7 @@ internal class ContentController(
             // A save kept here goes under the change id written with it, so its record, taken again, never puts it twice.
             val changeId = if (d != null && d.added.isNotEmpty()) d.keptChange else null
             val r = notingUnkept(doc.name, itemId ?: draftId, kept = d?.keptId != null) {
-                source.save(itemId, withFiles, target, emptyList(), null, draftId, null, { queuedHere = true }, changeId)
+                source.save(itemId, withFiles, target, emptyList(), null, draftId, null, { queuedHere = true }, changeId, mustReachServer)
             }
             // The copy closed for the policy's wipe while this save ran, with its change already in the copy's queue: the
             // policy's one try sends it, so it is not said as "not made" (it may or may not arrive; the notice tells). The
@@ -1858,7 +1867,7 @@ internal class ContentController(
 
     override fun passkeyExcludes(rpId: String): List<String> = offerablePasskeys(rpId).map { it.credentialId }
 
-    override suspend fun savePasskey(record: PasskeyRecord, siteUrl: String?): ActionResult =
+    override suspend fun savePasskey(record: PasskeyRecord, siteUrl: String?, mustReachServer: Boolean): ActionResult =
         // A locked content answers NotDone ([action]); nothing is written.
         action {
             if (source.halted) return@action ActionResult.Failed(stoppedLine)
@@ -1886,7 +1895,11 @@ internal class ContentController(
             }
             // Only a record the format reads back as given is written (a text UTF-8 cannot carry, a time past the integer rule).
             if (ItemCodec.readBack(doc)?.login?.passkey != record) return@action ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG)
-            if (held != null) write(held.itemId, held, doc, null, fromEditor = false) else write(null, null, doc, personal, fromEditor = false)
+            if (held != null) {
+                write(held.itemId, held, doc, null, fromEditor = false, mustReachServer = mustReachServer)
+            } else {
+                write(null, null, doc, personal, fromEditor = false, mustReachServer = mustReachServer)
+            }
         }
 
     /**
@@ -1925,7 +1938,7 @@ internal class ContentController(
         if (!closed && !source.halted) uses?.read(host.origin(), wallMs(), { !closed }) { itemId, at -> recordFillPickedAt(itemId, at) }
         // The passkeys the AutoFill extension made go into the personal vault, only once this unlock's copy has been read.
         if (!closed && !source.halted && opened) {
-            passkeys?.read(host.origin(), { !closed && !source.halted }, { passkeyHeld(it) }) { record, site -> savePasskey(record, site) }
+            passkeys?.read(host.origin(), { !closed && !source.halted }, { passkeyHeld(it) }) { record, site -> savePasskey(record, site, mustReachServer = false) }
         }
         if (!closed) {
             when (r) {

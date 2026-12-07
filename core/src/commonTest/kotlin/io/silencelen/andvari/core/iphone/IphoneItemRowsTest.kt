@@ -35,6 +35,11 @@ class IphoneItemRowsTest {
         fun seen() = k.seen()
         fun all(list: IphoneRowList = screens.rows): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(list.rows) { out += it } }
         fun ids(list: IphoneRowList): List<String> = all(list).map { it.id }.filter { !it.startsWith("frame.") }
+
+        /** The ids of [list], each field's id followed by its value's id, then by the presses it holds. */
+        fun fieldIds(list: IphoneRowList): List<String> =
+            all(list).flatMap { r -> if (r is IphoneRow.Field) listOf(r.id, r.valueId) else listOf(r.id) }.filter { !it.startsWith("frame.") }
+        fun field(id: String, list: IphoneRowList): IphoneRow.Field = assertIs(all(list).single { it.id == id }, id)
         inline fun <reified T : IphoneRow> row(id: String, list: IphoneRowList): T = assertIs<T>(all(list).single { it.id == id }, id)
 
         var login = ""
@@ -80,6 +85,7 @@ class IphoneItemRowsTest {
             is IphoneRow.Input -> listOf(r.label.shown())
             is IphoneRow.Waiting -> listOf(r.text.shown())
             is IphoneRow.Many -> r.entries.flatMap { listOfNotNull(it.title.shown(), it.detail?.shown()) }
+            is IphoneRow.Field -> listOf(r.label.shown(), r.value.shown())
             else -> emptyList()
         }
     }
@@ -106,7 +112,7 @@ class IphoneItemRowsTest {
     private fun ofASecret(id: String): Boolean = secretRows.any { id == it || id.startsWith("$it.") }
 
     /** The page's ids but the secrets' rows, which [IphoneItemHiddenFieldsTest] pins. */
-    private fun pageIds(b: Bed, l: IphoneRowList): List<String> = b.ids(l).filter { it.startsWith("vault.") && !ofASecret(it) }
+    private fun pageIds(b: Bed, l: IphoneRowList): List<String> = b.fieldIds(l).filter { it.startsWith("vault.") && !ofASecret(it) }
 
     private fun personal(b: Bed): String = assertNotNull(b.m.content.value?.vaultName(FakeVaultContent.PERSONAL_VAULT_ID), "the bed: the vault has a name")
 
@@ -134,10 +140,10 @@ class IphoneItemRowsTest {
         assertEquals("Bank", b.row<IphoneRow.Title>(IphoneItemRows.NAME, l).text.shown())
         assertEquals(kindLine(b, b.login), b.row<IphoneRow.Line>(IphoneItemRows.KIND, l).text.shown())
         assertEquals(words(IphonePlaceholder.KIND_LOGIN) + " · " + vault, b.row<IphoneRow.Line>(IphoneItemRows.KIND, l).text.shown())
-        assertEquals(words(IphonePlaceholder.ITEM_USERNAME), b.row<IphoneRow.Line>(IphoneItemRows.USERNAME, l).text.shown())
-        assertEquals("rowan-k", b.row<IphoneRow.Line>(IphoneItemRows.USERNAME + ".value", l).text.shown())
-        assertEquals(words(IphonePlaceholder.ITEM_ADDRESS), b.row<IphoneRow.Line>(IphoneItemRows.ADDRESS + ".0", l).text.shown())
-        assertEquals("https://bank.example", b.row<IphoneRow.Line>(IphoneItemRows.ADDRESS + ".0.value", l).text.shown())
+        assertEquals(words(IphonePlaceholder.ITEM_USERNAME), b.field(IphoneItemRows.USERNAME, l).label.shown())
+        assertEquals("rowan-k", fieldValue(b.all(l), IphoneItemRows.USERNAME + ".value"))
+        assertEquals(words(IphonePlaceholder.ITEM_ADDRESS), b.field(IphoneItemRows.ADDRESS + ".0", l).label.shown())
+        assertEquals("https://bank.example", fieldValue(b.all(l), IphoneItemRows.ADDRESS + ".0.value"))
         val history = b.row<IphoneRow.Press>(IphoneItemRows.HISTORY_OPEN + "." + b.login, l)
         assertEquals(IphonePlaceholder.HISTORY, (history.label as IphoneText.Ph).placeholder)
         assertEquals(IphonePressStyle.QUIET, history.style)
@@ -157,8 +163,8 @@ class IphoneItemRowsTest {
         assertTrue(kind.contains("4242") && kind.startsWith(words(IphonePlaceholder.KIND_CARD) + " · ") && kind.endsWith(" · $vault"), kind)
         val expiry = assertNotNull(b.m.content.value?.cardExpiry(b.card))
         assertFalse(expiry.expired, "the bed: not expired")
-        assertEquals(words(IphonePlaceholder.ITEM_EXPIRY), b.row<IphoneRow.Line>(IphoneItemRows.EXPIRY, c).text.shown())
-        assertEquals(expiry.label, b.row<IphoneRow.Line>(IphoneItemRows.EXPIRY + ".value", c).text.shown())
+        assertEquals(words(IphonePlaceholder.ITEM_EXPIRY), b.field(IphoneItemRows.EXPIRY, c).label.shown())
+        assertEquals(expiry.label, fieldValue(b.all(c), IphoneItemRows.EXPIRY + ".value"))
         assertTrue(expiry.label.contains("2031"), expiry.label)
         b.back(c)
 
@@ -220,7 +226,7 @@ class IphoneItemRowsTest {
             assertTrue(IphoneItemRows.NAME in b.ids(l), "the bed: the page")
             val shown = texts(b.all(l)) + b.ids(l) + watchedOf(b.m).map { it.second.value.toString() }
             for (h in hidden) assertTrue(shown.none { it.contains(h) }, "nothing hidden stands: $h")
-            ids[id] = b.ids(l)
+            ids[id] = b.fieldIds(l)
             b.back(l)
         }
         fun secrets(item: String, vararg fields: String) = fields.flatMap { listOf(it, "$it.value", "$it.show.$item", "$it.copy.$item") }
@@ -499,11 +505,11 @@ class IphoneItemRowsTest {
             ),
             pageIds(b, c),
         )
-        assertEquals(words(IphonePlaceholder.ITEM_CARDHOLDER), b.row<IphoneRow.Line>(IphoneItemRows.CARDHOLDER, c).text.shown())
-        assertEquals("R K", b.row<IphoneRow.Line>(IphoneItemRows.CARDHOLDER + ".value", c).text.shown())
+        assertEquals(words(IphonePlaceholder.ITEM_CARDHOLDER), b.field(IphoneItemRows.CARDHOLDER, c).label.shown())
+        assertEquals("R K", fieldValue(b.all(c), IphoneItemRows.CARDHOLDER + ".value"))
         assertEquals(words(IphonePlaceholder.ITEM_EXPIRED), b.row<IphoneRow.Line>(IphoneItemRows.EXPIRY + ".expired", c).text.shown())
-        assertEquals(words(IphonePlaceholder.ITEM_POSTAL_CODE), b.row<IphoneRow.Line>(IphoneItemRows.POSTAL, c).text.shown())
-        assertEquals("K9 1AA", b.row<IphoneRow.Line>(IphoneItemRows.POSTAL + ".value", c).text.shown())
+        assertEquals(words(IphonePlaceholder.ITEM_POSTAL_CODE), b.field(IphoneItemRows.POSTAL, c).label.shown())
+        assertEquals("K9 1AA", fieldValue(b.all(c), IphoneItemRows.POSTAL + ".value"))
         b.k.crashes.none()
     }
 }

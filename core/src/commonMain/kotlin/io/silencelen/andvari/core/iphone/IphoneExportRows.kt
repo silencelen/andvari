@@ -97,7 +97,7 @@ internal object IphoneExportRows {
         val rows = ArrayList<IphoneRow>()
         if (actions.snapshot.account?.restoredStop?.isNotEmpty() != true) {
             val label = IphoneText.ph(IphonePlaceholder.EXPORT_FILES, IphoneItemRows.sizeText(v.attachmentBytes))
-            rows += form.choice(FILES, label, null, v.includeAttachments, !v.busy) { actions.setExportAttachments(!v.includeAttachments) }
+            rows += form.onOff(FILES, label, v.includeAttachments, !v.busy) { actions.setExportAttachments(!v.includeAttachments) }
             if (v.attachmentsLeftOut.isNotEmpty()) {
                 val names = v.attachmentsLeftOut.joinToString(", ") { ItemText.label(it) }
                 rows += IphoneRow.Line(LEFT_OUT, IphoneText.Plain(names), IphoneLineLook.QUIET)

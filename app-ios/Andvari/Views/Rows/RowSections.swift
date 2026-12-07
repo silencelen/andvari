@@ -51,7 +51,7 @@ enum RowSections {
         case is IphoneRow.Gap:
             return .gap
         case is IphoneRow.Line, is IphoneRow.Moment, is IphoneRow.Pick, is IphoneRow.Tick, is IphoneRow.Input,
-             is IphoneRow.Code, is IphoneRow.Many:
+             is IphoneRow.Code, is IphoneRow.Many, is IphoneRow.Field:
             return .inSection
         case let r as IphoneRow.Press:
             switch RowPressKind.of(r) {

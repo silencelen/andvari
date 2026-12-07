@@ -47,6 +47,9 @@ class IphoneRowsEveryKindTest {
             }
         }
 
+        val drawn = rows.filterIsInstance<IphoneRow.Field>()
+        assertTrue(drawn.any { it.masked } && drawn.any { !it.masked && it.eyePress != null } && drawn.any { it.clipDone }, "the gallery holds a hidden, a shown and a copied field")
+
         val fields = kinds.flatMap { k -> k.declaredFields.filter { it.type.isEnum } }
         val enums = fields.map { it.type }.toSet()
         assertTrue(

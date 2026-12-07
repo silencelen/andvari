@@ -495,7 +495,9 @@ open class FakeAppApi(
         script.passwordDue = false
         if (!script.quickUnlock) {
             val d = QuickUnlockRules.reofferDecision(quickOffer)
-            quickOffer = QuickUnlockRules.ReofferInputs(quickOffer.dismissed && !d.reoffer, d.unlocks, d.reoffers)
+            quickOffer = QuickUnlockRules.ReofferInputs(quickOffer.dismissed && !d.reoffer, d.unlocks, d.reoffers, quickOffer.endedInFront)
+            // As the engine: the next full-password use ends the first opening.
+            script.quickAskInFront = false
         }
         return opened(server, account, forFilling)
     }
@@ -1776,7 +1778,8 @@ open class FakeAppApi(
             else -> QuickUnlockState.OFF
         }
         val offer = state == QuickUnlockState.OFF && !quickOffer.dismissed && blockOn(s.server) == null
-        return keep("quick", "$state:$offer") { QuickUnlockSetting(state, offer) }
+        val front = state == QuickUnlockState.OFF && script.quickAskInFront && blockOn(s.server) == null
+        return keep("quick", "$state:$offer:$front") { QuickUnlockSetting(state, offer, front) }
     }
 
     /** [s]'s policy as the engine applies it: clamped to the client's bounds. */

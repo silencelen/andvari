@@ -22,8 +22,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Settings' passkeys card: none at all while the build's passkey switch is off; with it on, on Android 14 and later the
- * title, the line and the press that opens Android's own setting (a line under it when the phone can't open it), and on
+ * Settings' passkeys card: none at all while the build's passkey switch is off (it is off unless the build is given the
+ * passkeys testing property); with it on, on Android 14 and later the title, the quiet line that passkeys are on for
+ * testing, the line and the press that opens Android's own setting (a line under it when the phone can't open it), and on
  * Android 10 to 13 the title and the line for those versions, with no press. The words of the item row and the card are
  * the approved ones, byte for byte.
  */
@@ -37,7 +38,16 @@ class PasskeysCardInSettingsTest {
         for (sdk in listOf(29, 33, 34, 35)) assertNull(passkeysCard(sdk, switchOn = false, openFailed = false), "sdk $sdk")
         // The unit tests run without the app's resources, so the switch is read where the build sets it.
         val gradle = File("build.gradle.kts").readText()
-        assertTrue(gradle.contains("\nval PASSKEYS_ENABLED = false\n"), "the build's passkey switch is off today")
+        assertTrue(
+            gradle.contains(
+                "\nval passkeysForTestingGiven: String = gradle.startParameter.projectProperties[\"andvari.passkeysForTesting\"] ?: \"\"\n" +
+                    "val PASSKEYS_ENABLED = when (passkeysForTestingGiven) {\n" +
+                    "    \"\", \"false\" -> false\n" +
+                    "    \"true\" -> true\n",
+            ),
+            "the build's passkey switch is off unless the build's own command line gives the testing property",
+        )
+        assertEquals(1, gradle.split("\"andvari.passkeysForTesting\"").size - 1, "the property is read in one place only")
         assertTrue(gradle.contains("resValue(\"bool\", \"passkeys_switch\", PASSKEYS_ENABLED.toString())"))
         val screens = File("src/main/kotlin/io/silencelen/andvari/app/trust/SettingsScreens.kt").readText()
         assertTrue(screens.substringAfter("internal fun passkeysSwitchOn(").substringBefore("\n\n").contains("getBoolean(com.silencelen.andvari.R.bool.passkeys_switch)"))
@@ -67,6 +77,36 @@ class PasskeysCardInSettingsTest {
             assertNull(card.press)
             assertNull(card.noSetting)
         }
+    }
+
+    /**
+     * The switch is on only in a build given the passkeys testing property, so the card says so: a quiet line under its
+     * title on Android 14 and later, where the provider can run. Below 14 the provider stays off whatever the switch
+     * says and the card's own line already says what is needed, so no such line; with the switch off, no card at all.
+     */
+    @Test
+    fun theTestingLineShowsOnlyWithTheSwitchOn_onAndroid14AndLater() {
+        for (sdk in listOf(34, 35, 36)) for (failed in listOf(false, true)) {
+            val card = assertNotNull(passkeysCard(sdk, switchOn = true, openFailed = failed), "sdk $sdk")
+            assertEquals(Placeholder.PASSKEYS_TESTING, ph(card.testing), "sdk $sdk")
+        }
+        for (sdk in listOf(29, 30, 33)) {
+            assertNull(assertNotNull(passkeysCard(sdk, switchOn = true, openFailed = false)).testing, "sdk $sdk")
+        }
+        for (sdk in listOf(29, 33, 34, 35, 36)) assertNull(passkeysCard(sdk, switchOn = false, openFailed = false), "sdk $sdk")
+    }
+
+    @Test
+    fun theTestingLineSitsUnderTheTitleAndAboveTheCardsLine_quiet() {
+        val card = File("src/main/kotlin/io/silencelen/andvari/app/trust/SettingsScreens.kt").readText()
+            .substringAfter("internal fun PasskeysCard(").substringBefore("\n}\n")
+        val at = listOf(
+            "Say(card.title, style = sectionTitleStyle())",
+            "card.testing?.let { Say(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }",
+            "Say(card.line, ",
+        ).map { card.indexOf(it) }
+        assertTrue(at.all { it >= 0 }, "$at")
+        assertEquals(at.sorted(), at)
     }
 
     @Test
@@ -112,6 +152,7 @@ class PasskeysCardInSettingsTest {
             Placeholder.PASSKEYS_NO_SETTING to "This device didn't open its setting for passkeys. Open Android's settings and choose andvari for passkeys.",
             Placeholder.PASSKEYS_BELOW_14 to "Passkeys you made on other devices show on their logins here, and you can remove them. andvari can't sign you in with a passkey or create one on this device: that needs Android 14 or later.",
             Placeholder.ITEM_PASSKEY_NOT_USABLE to "andvari keeps this passkey here, but can't sign you in with it.",
+            Placeholder.PASSKEYS_TESTING to "Passkeys: on for testing",
         )
         for ((p, words) in approved) assertEquals(words, p.words, p.name)
     }

@@ -13,7 +13,8 @@ import kotlinx.coroutines.CancellationException
  * A tap acts only while the form it was built for has not been dropped since, where [keyNow] gives the key of the screen
  * on show now, while that key is still the tap's, and while exactly one row of the newest list of this form still draws
  * the same tap (same kind, same id, a pick's same group) enabled at the same place (at the top of the list, or inside the
- * body, the yes or the no of the question of one id, or as the dismiss or the action of the notice of one id). The list
+ * body, the yes or the no of the question of one id, as the dismiss or the action of the notice of one id, or as the eye
+ * or the clip press of the field of one id). The list
  * is then built again by the build of that newest list, as the state stands at the moment of the tap: only when exactly
  * one row of that fresh list draws the same tap enabled at the same place does it act, and it acts as the fresh row does
  * (its action, its sends). A tap the fresh list no longer offers does nothing and tells the change once, so that the view
@@ -564,6 +565,49 @@ internal class IphoneForm(
     }
 
     /**
+     * A field whose value is never hidden: [label] over [value], with [clipPress] at its right where there is one
+     * ([IphoneRow.Field]). [clipDone]: the clip press is drawn as done; refused without a clip press, and a press that
+     * gives no clip is refused as the clip press.
+     */
+    fun field(
+        id: String,
+        label: IphoneText,
+        value: IphoneText,
+        mono: Boolean,
+        clipPress: IphoneRow.Press? = null,
+        clipDone: Boolean = false,
+    ): IphoneRow.Field {
+        fieldPresses(null, clipPress, clipDone)
+        return IphoneRow.Field(id, label, value, id + VALUE, mono, false, null, clipPress, clipDone)
+    }
+
+    /**
+     * A field whose value may be hidden: [shown] null draws the mask and nothing else as its value, and the row is
+     * masked; a text draws that text, and the row is not masked. [eyePress] shows or hides it and must give no clip; the
+     * rest is as [field].
+     */
+    fun secretField(
+        id: String,
+        label: IphoneText,
+        shown: IphoneText?,
+        mono: Boolean,
+        eyePress: IphoneRow.Press,
+        clipPress: IphoneRow.Press? = null,
+        clipDone: Boolean = false,
+    ): IphoneRow.Field {
+        fieldPresses(eyePress, clipPress, clipDone)
+        val value = shown ?: IphoneText.Plain(IphoneItemRows.MASK)
+        return IphoneRow.Field(id, label, value, id + VALUE, mono, shown == null, eyePress, clipPress, clipDone)
+    }
+
+    /** The presses a field may hold: an eye that gives no clip, a clip press that gives one, done only with one. */
+    private fun fieldPresses(eyePress: IphoneRow.Press?, clipPress: IphoneRow.Press?, clipDone: Boolean) {
+        require(!clipDone || clipPress != null)
+        require(clipPress == null || clipPress.givesClip)
+        require(eyePress == null || !eyePress.givesClip)
+    }
+
+    /**
      * A press whose tap gives a page for the phone's print panel ([IphoneTap.page]); its [IphoneTap.press],
      * [IphoneTap.file] and [IphoneTap.clip] do nothing. [page] is called only at a tap the list built then offers, once,
      * never at a read, and it is the [page] of the list the tap was drawn in, so that what it prints is what that list
@@ -599,14 +643,24 @@ internal class IphoneForm(
 
     /** One choice of [group]; its tap chooses it. */
     fun pick(id: String, group: String, label: IphoneText, detail: IphoneText?, enabled: Boolean): IphoneRow.Pick =
-        IphoneRow.Pick(id, label, detail, chosen(group) == id, enabled, tapOf(listOf("pick", group, id), id, emptyList(), enabled, { _, run -> choose(group, id); run.done() }, null))
+        IphoneRow.Pick(id, label, detail, chosen(group) == id, enabled, tapOf(listOf("pick", group, id), id, emptyList(), enabled, { _, run -> choose(group, id); run.done() }, null), false)
 
     /**
-     * One choice whose mark is [chosen] as the caller hands it in, for a choice whose state lives outside the form; its
-     * tap runs [action] and writes nothing into the form.
+     * One choice of several whose mark is [chosen] as the caller hands it in, for a choice whose state lives outside the
+     * form; its tap runs [action] and writes nothing into the form.
      */
     fun choice(id: String, label: IphoneText, detail: IphoneText?, chosen: Boolean, enabled: Boolean, action: () -> Unit): IphoneRow.Pick =
-        IphoneRow.Pick(id, label, detail, chosen, enabled, tapOf(listOf("choice", id), id, emptyList(), enabled, { _, run -> action(); run.done() }, null))
+        IphoneRow.Pick(id, label, detail, chosen, enabled, choiceTap(id, enabled, action), false)
+
+    /**
+     * A lone choice that is an on/off by itself ([IphoneRow.Pick.onOff]), on where [on] as the caller hands it in, with no
+     * second line. Its tap is that of a [choice] of the same [id]: it runs [action] and writes nothing into the form.
+     */
+    fun onOff(id: String, label: IphoneText, on: Boolean, enabled: Boolean, action: () -> Unit): IphoneRow.Pick =
+        IphoneRow.Pick(id, label, null, on, enabled, choiceTap(id, enabled, action), true)
+
+    private fun choiceTap(id: String, enabled: Boolean, action: () -> Unit): IphoneTap =
+        tapOf(listOf("choice", id), id, emptyList(), enabled, { _, run -> action(); run.done() }, null)
 
     /** A row of [entries] in their order, each made by [entry] for this row's [id]; it may hold none. */
     fun many(id: String, entries: List<IphoneEntry>): IphoneRow.Many = IphoneRow.Many(id, entries)
@@ -982,6 +1036,9 @@ internal class IphoneForm(
         /** The place of a row drawn straight in the list. */
         private val TOP = listOf("top")
 
+        /** What a field's [IphoneRow.Field.valueId] adds to its id. */
+        private const val VALUE = ".value"
+
         /** What a page mark carries between the screen key and the name its build gave the page ([page]). */
         private const val PAGE_MARK = "/page:"
 
@@ -997,7 +1054,7 @@ internal class IphoneForm(
         /**
          * Every row of [rows] with its place: [place] for the rows of [rows] themselves; inside a question of id q, its
          * body at ("body", q) and its answers at ("yes", q) and ("no", q); inside a notice of id n, its controls at
-         * ("dismiss", n) and ("action", n).
+         * ("dismiss", n) and ("action", n); inside a field of id f, its presses at ("eye", f) and ("clip", f).
          */
         private fun placed(rows: List<IphoneRow>, place: List<String>, each: (IphoneRow, List<String>) -> Unit) {
             for (r in rows) {
@@ -1012,12 +1069,16 @@ internal class IphoneForm(
                         r.dismiss?.let { each(it, listOf("dismiss", r.id)) }
                         r.action?.let { each(it, listOf("action", r.id)) }
                     }
+                    is IphoneRow.Field -> {
+                        r.eyePress?.let { each(it, listOf("eye", r.id)) }
+                        r.clipPress?.let { each(it, listOf("clip", r.id)) }
+                    }
                     else -> Unit
                 }
             }
         }
 
-        /** Every row of [rows], the rows inside an ask and the presses inside a notice too. */
+        /** Every row of [rows], the rows inside an ask and the presses inside a notice and a field too. */
         fun walk(rows: List<IphoneRow>, each: (IphoneRow) -> Unit) {
             for (r in rows) {
                 each(r)
@@ -1030,6 +1091,10 @@ internal class IphoneForm(
                     is IphoneRow.Notice -> {
                         r.dismiss?.let(each)
                         r.action?.let(each)
+                    }
+                    is IphoneRow.Field -> {
+                        r.eyePress?.let(each)
+                        r.clipPress?.let(each)
                     }
                     else -> Unit
                 }

@@ -162,6 +162,8 @@ internal class Unbound(private val app: EngineAppApi) : ContactsApi, LinksApi, S
     override suspend fun turnOnQuickUnlock(setting: io.silencelen.andvari.core.app.QuickUnlockSetting) = app.turnOnQuickUnlock(setting)
     override fun turnOffQuickUnlock(setting: io.silencelen.andvari.core.app.QuickUnlockSetting) = app.turnOffQuickUnlock(setting)
     override fun quickUnlockNotNow(setting: io.silencelen.andvari.core.app.QuickUnlockSetting) = app.quickUnlockNotNow(setting)
+    override fun quickUnlockAskedInFront(setting: io.silencelen.andvari.core.app.QuickUnlockSetting) = app.quickUnlockAskedInFront(setting)
+    override fun quickUnlockNotNowInFront(setting: io.silencelen.andvari.core.app.QuickUnlockSetting) = app.quickUnlockNotNowInFront(setting)
 
     // bound: two-step sign-in (EngineTwoStep over the engine's WireTwoStep)
     override suspend fun openTwoStep(): PlainResult = app.twoStepFlow.openTwoStep()

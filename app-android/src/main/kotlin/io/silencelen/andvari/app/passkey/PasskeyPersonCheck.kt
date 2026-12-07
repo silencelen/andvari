@@ -8,21 +8,24 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
-/** What the person check answered for one sign-in request. */
+/** What the person check answered for one sign-in or creation request. */
 enum class PersonCheck {
     /** The person gave a biometric or the device's screen lock for this request. */
     VERIFIED,
 
-    /** The person said no to the prompt, or it failed after it was shown: the request ends, nothing is signed. */
+    /** The person said no to the prompt, or it failed after it was shown: the request ends, nothing is signed or saved. */
     CANCELLED,
 
-    /** The device can run no check at all (no screen lock set, no biometric hardware); nothing was shown. */
+    /**
+     * The device can run no check at all (no screen lock set, no biometric hardware); nothing was shown. A request
+     * that only prefers verification goes on with presence alone and no UV flag; one that requires it is refused.
+     */
     UNAVAILABLE,
 }
 
 /**
- * The person check for THIS sign-in request (spec 08: a biometric or the device's screen lock given for it; an open
- * vault alone is presence only). Whether a check can run at all is asked BEFORE anything is shown.
+ * The person check for THIS sign-in or creation request (spec 08: a biometric or the device's screen lock given for
+ * it; an open vault alone is presence only). Whether a check can run at all is asked BEFORE anything is shown.
  */
 fun interface PasskeyPersonCheck {
     suspend fun outcome(activity: FragmentActivity): PersonCheck
@@ -42,12 +45,22 @@ fun interface PasskeyPersonCheck {
             status == BiometricManager.BIOMETRIC_SUCCESS || status == BiometricManager.BIOMETRIC_STATUS_UNKNOWN
 
         /** The app's own: the system's biometric or screen-lock prompt under [PROMPT_TITLE]. */
-        val forApp: PasskeyPersonCheck = PasskeyPersonCheck { activity ->
+        val forApp: PasskeyPersonCheck = PasskeyPersonCheck { activity -> checked(activity, PROMPT_TITLE) }
+
+        /** The system prompt's title, the approved line for creating a passkey. */
+        internal const val CREATE_PROMPT_TITLE: String = "Confirm it's you to create a passkey"
+
+        /** The app's own for a creation: the same check and system prompt under [CREATE_PROMPT_TITLE]. */
+        val forCreate: PasskeyPersonCheck = PasskeyPersonCheck { activity -> checked(activity, CREATE_PROMPT_TITLE) }
+
+        /** UNAVAILABLE when [canPrompt] says no, asked before anything is shown; otherwise the prompt under [title]. */
+        private suspend fun checked(activity: FragmentActivity, title: String): PersonCheck {
             val status = runCatching { BiometricManager.from(activity).canAuthenticate(AUTHENTICATORS) }
                 .getOrDefault(BiometricManager.BIOMETRIC_STATUS_UNKNOWN)
-            if (canPrompt(status)) systemPrompt(activity, PROMPT_TITLE) else PersonCheck.UNAVAILABLE
+            return if (canPrompt(status)) systemPrompt(activity, title) else PersonCheck.UNAVAILABLE
         }
 
+        /** The prompt: success is VERIFIED, and an error once it was asked to show is CANCELLED. */
         private suspend fun systemPrompt(activity: FragmentActivity, title: String): PersonCheck = withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { cont ->
                 val prompt = BiometricPrompt(

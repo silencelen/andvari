@@ -235,7 +235,7 @@
     },
     "CARD_SAVED": {
       "file": "copy.ts",
-      "text": "Card saved to the hoard."
+      "text": "Card saved to your vault."
     },
     "CARD_SUBTITLE_NO_NUMBER": {
       "file": "copy.ts",
@@ -451,7 +451,7 @@
     },
     "HOARD_EMPTY": {
       "file": "copy.ts",
-      "text": "The hoard is empty."
+      "text": "No logins yet."
     },
     "IDENTITY_MISMATCH": {
       "file": "errors.ts",
@@ -519,7 +519,7 @@
     },
     "NOTHING_MATCHES": {
       "file": "copy.ts",
-      "text": "Nothing in the hoard matches “{0}”."
+      "text": "No logins match “{0}”."
     },
     "NOT_NOW": {
       "file": "copy.ts",
@@ -691,7 +691,7 @@
     },
     "SAVED_TO_HOARD": {
       "file": "copy.ts",
-      "text": "Saved to the hoard."
+      "text": "Saved to your vault."
     },
     "SAVE_APP_NO_ACCOUNT": {
       "file": "errors.ts",

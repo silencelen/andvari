@@ -204,12 +204,13 @@ class IphoneItemVersionsTest {
         val want = listOf(
             LABEL,
             "$ROOT.7.at", "$ROOT.7.name", "$ROOT.7.detail",
-            "$ROOT.7.password.value", "$ROOT.7.password.show.${b.login}", "$ROOT.7.password.copy.${b.login}",
+            "$ROOT.7.password", "$ROOT.7.password.show.${b.login}", "$ROOT.7.password.copy.${b.login}",
             "$ROOT.7.restore",
             "$ROOT.3.at", "$ROOT.3.name", "$ROOT.3.restore",
             HIDE, "$EDIT.${b.login}",
         )
         assertEquals(want, ids.subList(at, at + want.size))
+        assertEquals("$ROOT.7.password.value", assertIs<IphoneRow.Field>(b.row("$ROOT.7.password")).valueId)
         val label = assertIs<IphoneRow.Line>(b.row(LABEL))
         assertEquals(IphonePlaceholder.HISTORY, ph(label.text).placeholder)
         assertEquals(IphoneLineLook.QUIET, label.look)

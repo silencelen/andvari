@@ -515,8 +515,24 @@ object QuickUnlockRules {
      *  original one plus two — and a user who declines all three is never asked again. */
     const val QU_REOFFER_MAX = 2
 
-    /** Inputs to [reofferDecision] — the persisted triple, nothing else. */
-    data class ReofferInputs(val dismissed: Boolean, val unlocks: Int, val reoffers: Int)
+    /**
+     * Inputs to [reofferDecision] — the persisted triple, and whether the person said "Not now" to the question asked
+     * in front of the vault ([askInFront]), which ends every later return of the offer.
+     */
+    data class ReofferInputs(val dismissed: Boolean, val unlocks: Int, val reoffers: Int, val endedInFront: Boolean = false)
+
+    /**
+     * Inputs to [askInFront]: whether this is still the vault's first opening on this device for the account, whether
+     * the question in front was already shown there, and what the keeper says of the device now.
+     */
+    data class FrontInputs(val firstOpening: Boolean, val shown: Boolean, val available: Boolean, val allowed: Boolean, val enrolled: Boolean)
+
+    /**
+     * Whether the app asks, in front of the vault, to turn quick unlock on: once, right after the vault's first opening
+     * on this device for the account, only while the device can do it now and it is off. An app that never asks in
+     * front leaves the offer as before (the Settings card and its returns).
+     */
+    fun askInFront(i: FrontInputs): Boolean = i.firstOpening && !i.shown && i.available && i.allowed && !i.enrolled
 
     /** What to persist, and whether the offer re-opens. */
     data class ReofferOutcome(val unlocks: Int, val reoffers: Int, val reoffer: Boolean)
@@ -534,7 +550,7 @@ object QuickUnlockRules {
      *    one-and-done design was protecting, kept rather than traded away.
      */
     fun reofferDecision(i: ReofferInputs): ReofferOutcome {
-        if (!i.dismissed) return ReofferOutcome(i.unlocks, i.reoffers, false)
+        if (!i.dismissed || i.endedInFront) return ReofferOutcome(i.unlocks, i.reoffers, false)
         if (i.reoffers >= QU_REOFFER_MAX) return ReofferOutcome(i.unlocks, i.reoffers, false)
         val n = i.unlocks + 1
         return if (n < QU_REOFFER_AFTER) ReofferOutcome(n, i.reoffers, false)

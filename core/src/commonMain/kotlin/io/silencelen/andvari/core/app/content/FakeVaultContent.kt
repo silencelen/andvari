@@ -1018,9 +1018,14 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
      * Send [q], or queue it with no answer: the engine's verdicts on a durable cache. As the engine does, a write that
      * gets through sends what waited before it too, so nothing is left waiting behind it.
      */
-    private fun sendOrQueue(q: Queued): ItemResult<Written> {
+    private fun sendOrQueue(q: Queued, mustReachServer: Boolean = false): ItemResult<Written> {
         endsSessionAtNextSend?.let { end ->
             endsSessionAtNextSend = null
+            // A write that counts only once the server took it is never queued, as the engine sends it first: nothing waits.
+            if (mustReachServer) {
+                end()
+                return ItemResult.Failed(ItemFailure.Refused(io.silencelen.andvari.core.model.wire.WireErrors.REFRESH_REUSE, 401))
+            }
             // The server ends the session while this write is on its way: the write stays queued, as the engine's copy
             // in memory keeps it, and its sending fails as the engine's does there (the refused refresh). The content is
             // closed by then, so a save says nothing, and a delete is said at the next opening as one that may still be
@@ -1031,10 +1036,12 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         }
         scripted()?.let { return ItemResult.Failed(it) }
         if (offline) {
+            if (mustReachServer) return ItemResult.Failed(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.TRANSPORT))
             queue.add(q)
             return ItemResult.Ok(Written.QUEUED)
         }
-        drain()
+        // A write that must reach the server goes alone, as the engine sends it outside its queue.
+        if (!mustReachServer) drain()
         apply(q)
         return ItemResult.Ok(Written.APPLIED)
     }
@@ -1049,6 +1056,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         baseItemRev: Long?,
         onQueued: (() -> Unit)?,
         mutationId: String?,
+        mustReachServer: Boolean,
     ): ItemResult<SavedItem> {
         if (stopped) return ItemResult.Failed(ItemFailure.Halted)
         val existing = itemId?.let { item(it) ?: return ItemResult.Failed(ItemFailure.NotAllowed(ItemRefusal.ITEM_GONE)) }
@@ -1063,8 +1071,11 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         // The server's per-row verdict for a file it does not hold (spec 03 §5 `rejected`).
         if (!offline && doc.attachments.any { it.id !in blobs }) return ItemResult.Failed(ItemFailure.Refused("unknown_attachment", 400))
         val id = itemId ?: draftItemId ?: freshId()
-        onQueued?.invoke()
-        return when (val r = sendOrQueue(Queued(id, target, doc))) {
+        // As the engine does: a save that must reach the server is sent first and never queued, and one over an item
+        // whose changes still wait unsent is refused at once, with nothing sent or written.
+        if (mustReachServer && queue.any { it.itemId == id }) return ItemResult.Failed(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.TRANSPORT))
+        if (!mustReachServer) onQueued?.invoke()
+        return when (val r = sendOrQueue(Queued(id, target, doc), mustReachServer)) {
             is ItemResult.Ok -> ItemResult.Ok(SavedItem(id, r.value))
             is ItemResult.Failed -> r
         }

@@ -2014,9 +2014,10 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             else -> QuickUnlockState.OFF
         }
         val offer = st?.offerNow == true && state == QuickUnlockState.OFF && !accountStopped()
+        val front = st?.askInFront == true && state == QuickUnlockState.OFF && !accountStopped()
         val shown = quickShown
-        if (shown != null && shown.state == state && shown.offerNow == offer) return shown
-        return QuickUnlockSetting(state, offer).also { quickShown = it }
+        if (shown != null && shown.state == state && shown.offerNow == offer && shown.askInFront == front) return shown
+        return QuickUnlockSetting(state, offer, front).also { quickShown = it }
     }
 
     /**
@@ -2055,6 +2056,18 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     internal fun quickUnlockNotNow(setting: QuickUnlockSetting) {
         if (phase != AppPhase.UNLOCKED || snapshot.account?.quickUnlock !== setting) return
         quick?.notNow()
+        publish()
+    }
+
+    internal fun quickUnlockAskedInFront(setting: QuickUnlockSetting) {
+        if (phase != AppPhase.UNLOCKED || snapshot.account?.quickUnlock !== setting || !setting.askInFront) return
+        quick?.askedInFront()
+        publish()
+    }
+
+    internal fun quickUnlockNotNowInFront(setting: QuickUnlockSetting) {
+        if (phase != AppPhase.UNLOCKED || snapshot.account?.quickUnlock !== setting || setting.state != QuickUnlockState.OFF) return
+        quick?.notNowInFront()
         publish()
     }
 
@@ -2502,7 +2515,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
     /**
      * What waits in an open copy held in memory is kept for the next opening of the same account: at a lock, and where
      * the server ended the session. A write on its way then is in the queue and is kept with the rest: the lock or the
-     * end closes the content before its sending answers, so the person is not told at once that it failed. A save is
+     * end closes the content before its sending answers, so the person is not told at once that it failed (a write that
+     * counts only once the server took it is never in the queue: it is sent first, ItemEngine.sendFirst). A save is
      * not said at all; a delete is said at the next opening as one that may still be there (the line a lock gives it);
      * an import whose later batches were never sealed is said there with how many were saved and how many were not.
      * A copy the server
@@ -3716,6 +3730,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * it ([waitingAcrossLock]), for the same account only. That includes a save, a delete or an import on its way when the
      * end comes: the end closes the content first, so its answer is "not done" with no line, and nobody is told it was
      * not saved; it is kept, as a copy at rest keeps it, and its own mutation id makes a second sending of it a replay.
+     * A write that counts only once the server took it (a passkey that must reach the server) is the exception: it is
+     * never in the queue, at rest or in memory (ItemEngine.sendFirst).
      * A read-only opening of the copy holds what was kept and its lock keeps it again, the sign-in of that account takes
      * it into its opening, whose first sync sends it, and a sign-out of that account, the forgetting of its server or of
      * the account, or the app's close drops it. Another account cannot sign in here meanwhile.

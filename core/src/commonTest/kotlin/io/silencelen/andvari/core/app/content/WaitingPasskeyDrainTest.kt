@@ -262,7 +262,7 @@ class WaitingPasskeyDrainTest {
         val c = content(r, w)
         c.syncQuietly()
         val pk = record(r)
-        assertEquals(ActionResult.Ok, c.savePasskey(pk, null))
+        assertEquals(ActionResult.Ok, c.savePasskey(pk, null, mustReachServer = false))
         val itemId = c.state.items.single().itemId
         val doc = r.engine.item(itemId)?.doc
         put(r, w, pk, r.now - 1_000)
@@ -319,7 +319,7 @@ class WaitingPasskeyDrainTest {
         val c = content(r, w)
         c.syncQuietly()
         val pk = record(r)
-        assertEquals(ActionResult.Ok, c.savePasskey(pk.copy(privateKey = record(r).privateKey), null))
+        assertEquals(ActionResult.Ok, c.savePasskey(pk.copy(privateKey = record(r).privateKey), null, mustReachServer = false))
         val itemId = c.state.items.single().itemId
         put(r, w, pk, r.now - 1_000)
         val pushes = r.server.pushes.size

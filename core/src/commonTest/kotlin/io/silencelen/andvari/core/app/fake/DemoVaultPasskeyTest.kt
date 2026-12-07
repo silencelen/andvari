@@ -10,6 +10,7 @@ import io.silencelen.andvari.core.iphone.IphoneItemRows
 import io.silencelen.andvari.core.iphone.IphoneRow
 import io.silencelen.andvari.core.iphone.IphoneScreens
 import io.silencelen.andvari.core.iphone.IphoneVaultRows
+import io.silencelen.andvari.core.iphone.fieldValue
 import io.silencelen.andvari.core.iphone.model
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -81,8 +82,7 @@ class DemoVaultPasskeyTest {
         page.open("Google")
         val ids = page.ids()
         assertTrue(IphoneItemRows.PASSKEY in ids, "the passkey field")
-        val value = assertIs<IphoneRow.Line>(page.rows().single { it.id == "${IphoneItemRows.PASSKEY}.value" })
-        assertEquals("google.com", value.text.shown())
+        assertEquals("google.com", fieldValue(page.rows(), "${IphoneItemRows.PASSKEY}.value"))
         page.crashes.none()
     }
 

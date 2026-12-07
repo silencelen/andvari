@@ -29,6 +29,7 @@ class IphoneGalleryPlainWordsTest {
         is IphoneRow.Pick -> listOfNotNull(r.label, r.detail)
         is IphoneRow.Waiting -> listOf(r.text)
         is IphoneRow.Code -> listOf(r.label)
+        is IphoneRow.Field -> listOf(r.label, r.value)
         is IphoneRow.Scan -> listOf(r.label)
         is IphoneRow.Picture -> listOfNotNull(r.label)
         is IphoneRow.Ask -> listOf(r.question)
@@ -109,7 +110,11 @@ class IphoneGalleryPlainWordsTest {
                 "inputs.tick.disabled", "inputs.scan", "inputs.scan.disabled", "inputs.picture", "inputs.picture.none",
             ),
             "4" to ASKS,
-            "5" to listOf("lists.title", "lists.many") + (1..40).map { "lists.many/e" + it.toString().padStart(2, '0') },
+            "5" to listOf("lists.title", "lists.many") + (1..40).map { "lists.many/e" + it.toString().padStart(2, '0') } + listOf(
+                "lists.field.plain", "lists.field.plain.clip",
+                "lists.field.masked", "lists.field.masked.eye", "lists.field.masked.clip",
+                "lists.field.shown", "lists.field.shown.eye", "lists.field.shown.clip",
+            ),
             "4 over" to ASKS + listOf("asks.over", "asks.over.line", "asks.over.yes", "asks.over.no"),
         )
     }

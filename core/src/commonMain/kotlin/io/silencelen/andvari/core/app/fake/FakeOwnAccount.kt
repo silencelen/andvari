@@ -518,7 +518,21 @@ internal class FakeOwnAccount(private val app: FakeAppApi) : InstanceApi, Device
 
     override fun quickUnlockNotNow(setting: QuickUnlockSetting) {
         if (app.phase != AppPhase.UNLOCKED || app.snapshot.account?.quickUnlock !== setting) return
-        app.quickOffer = QuickUnlockRules.ReofferInputs(dismissed = true, unlocks = 0, reoffers = app.quickOffer.reoffers)
+        app.quickOffer = QuickUnlockRules.ReofferInputs(dismissed = true, unlocks = 0, reoffers = app.quickOffer.reoffers, endedInFront = app.quickOffer.endedInFront)
+        app.script.quickAskInFront = false
+        app.publish()
+    }
+
+    override fun quickUnlockAskedInFront(setting: QuickUnlockSetting) {
+        if (app.phase != AppPhase.UNLOCKED || app.snapshot.account?.quickUnlock !== setting || !setting.askInFront) return
+        app.script.quickAskInFront = false
+        app.publish()
+    }
+
+    override fun quickUnlockNotNowInFront(setting: QuickUnlockSetting) {
+        if (app.phase != AppPhase.UNLOCKED || app.snapshot.account?.quickUnlock !== setting || setting.state != QuickUnlockState.OFF) return
+        app.script.quickAskInFront = false
+        app.quickOffer = QuickUnlockRules.ReofferInputs(dismissed = true, unlocks = 0, reoffers = app.quickOffer.reoffers, endedInFront = true)
         app.publish()
     }
 

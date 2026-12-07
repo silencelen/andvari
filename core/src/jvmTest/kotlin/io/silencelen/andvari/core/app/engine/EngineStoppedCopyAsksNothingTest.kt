@@ -185,13 +185,14 @@ class EngineStoppedCopyAsksNothingTest {
         w("VaultContent.generatePassword/1") { c().generatePassword(GeneratorSettings(20, true, true, true, true, false)) }
         w("VaultContent.saveLogin/3") { c().saveLogin(null, RestoredStopRig.login("Walked"), null) }
         w("VaultContent.removePasskey/1") { c().removePasskey(bank()) }
-        w("VaultContent.savePasskey/2") {
+        w("VaultContent.savePasskey/3") {
             c().savePasskey(
                 io.silencelen.andvari.core.client.PasskeyRecord(
                     credentialId = "Y3JlZGVudGlhbA", rpId = "bank.test", userHandle = "dXNlcg", userName = "walker",
                     alg = -7, privateKey = "S0VZ", createdAt = now,
                 ),
                 "https://bank.test/",
+                mustReachServer = true,
             )
         }
         w("VaultContent.saveCard/3") { c().saveCard(null, any(), null) }
@@ -506,6 +507,8 @@ class EngineStoppedCopyAsksNothingTest {
         w("AccountSettingsApi.turnOnQuickUnlock/1") { se.turnOnQuickUnlock(acc()?.quickUnlock ?: any()) }
         w("AccountSettingsApi.turnOffQuickUnlock/1") { se.turnOffQuickUnlock(acc()?.quickUnlock ?: any()) }
         w("AccountSettingsApi.quickUnlockNotNow/1") { se.quickUnlockNotNow(acc()?.quickUnlock ?: any()) }
+        w("AccountSettingsApi.quickUnlockAskedInFront/1") { se.quickUnlockAskedInFront(acc()?.quickUnlock ?: any()) }
+        w("AccountSettingsApi.quickUnlockNotNowInFront/1") { se.quickUnlockNotNowInFront(acc()?.quickUnlock ?: any()) }
 
         // OperatorApi: this account is not the operator; every act of the console is walked all the same.
         val op = a.operatorApi

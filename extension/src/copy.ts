@@ -94,9 +94,9 @@ export const LOGINS_IN_HOARD_ONE = "{0} login in your vault";
 /** Approved wording: the count of logins, {0} of them. */
 export const LOGINS_IN_HOARD = "{0} logins in your vault";
 /** Approved wording (the released extension's own words): the list when the vault holds no login. */
-export const HOARD_EMPTY = "The hoard is empty.";
+export const HOARD_EMPTY = "No logins yet.";
 /** Approved wording (the released extension's own words): a search that matched nothing; {0} what was typed. */
-export const NOTHING_MATCHES = "Nothing in the hoard matches “{0}”.";
+export const NOTHING_MATCHES = "No logins match “{0}”.";
 /** Approved wording (the released extension's own words): a row's tooltip that opens the item. */
 export const VIEW_DETAILS = "View details";
 /** Approved wording (the released extension's own words): a row's second line when the login has no username. */
@@ -424,7 +424,7 @@ export const TOTP_COPIED_TOAST = "One-time code copied. Paste it when the site a
 /** Approved wording: the same toast's lead when the code could not be copied; the code follows. */
 export const TOTP_SHOWN_TOAST = "One-time code:";
 /** Approved wording (the released extension's own words): a card saved from the page. */
-export const CARD_SAVED = "Card saved to the hoard.";
+export const CARD_SAVED = "Card saved to your vault.";
 /** Approved wording (the released extension's own words): a card fill from the page needs the toolbar. */
 export const OPEN_FROM_TOOLBAR_TO_FILL_CARD = "Open andvari from the toolbar to fill this card";
 /** Approved wording (the released extension's own words): a fill wrote both the username and the password. */
@@ -440,7 +440,7 @@ export const STRONG_PASSWORD_FILLED = "Strong password filled";
 /** Approved wording: the banner's Not now, nothing was saved. */
 export const NOTHING_CHANGED = "Nothing was changed.";
 /** Approved wording (the released extension's own words): a login saved from the page. */
-export const SAVED_TO_HOARD = "Saved to the hoard.";
+export const SAVED_TO_HOARD = "Saved to your vault.";
 /** Approved wording (the released extension's own words): the in-page menu cannot be shown where it can't be confirmed unobstructed. */
 export const MENU_UNCONFIRMED = "This browser can't confirm andvari's menu is unobstructed — use the andvari toolbar icon instead";
 /** Approved wording (the released extension's own words): the in-page menu is covered by something on the page. */
