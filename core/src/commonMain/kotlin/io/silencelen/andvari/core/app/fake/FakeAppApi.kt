@@ -615,6 +615,14 @@ open class FakeAppApi(
         if (phase == AppPhase.UNLOCKED && !closed) networkReturns++
     }
 
+    /** As the engine: three wrong entries on a kit shown with a refusal wipe it as a lock does, and the notice says so. */
+    internal fun kitVoidedNotKept() {
+        val wiped = kitPart.wipeNotKeptAtLock(anotherKept = storedSession != null, threeWrong = true) ?: return
+        kitWiped = wiped
+        if (entryScreen == null) entryPart.reset(null, notConfirmed = entryPart.notConfirmedShown())
+        publish()
+    }
+
     override fun lock() {
         if (closed) return
         signInNotice = null
@@ -1896,10 +1904,16 @@ open class FakeAppApi(
         val (limit, warnBefore, warning) = KitScreen.idleLimits(
             io.silencelen.andvari.core.client.session.clampAutoLockSeconds(k.account.server.autoLockSeconds), k.notKeptLine != null,
         )
-        val void = if (k.replacesShown && k.step == io.silencelen.andvari.core.app.KitStep.REVEAL) CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID else null
-        return keepOf("kit", listOf(l), "${k.reason}:${k.step}:${k.groups}:${k.tries}:${k.account.kitSerial}:${k.account.email}:${k.notKeptLine}:$limit:$void") {
+        val void = when {
+            k.step != io.silencelen.andvari.core.app.KitStep.REVEAL -> null
+            k.afterThreeWrong -> CopyKey.KIT_NEW_AFTER_THREE_WRONG
+            k.replacesShown -> CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID
+            else -> null
+        }
+        val failed = k.checkFailed && k.step == io.silencelen.andvari.core.app.KitStep.NOT_MADE
+        return keepOf("kit", listOf(l), "${k.reason}:${k.step}:${k.groups}:${k.tries}:${k.account.kitSerial}:${k.account.email}:${k.notKeptLine}:$limit:$void:$failed") {
             KitScreen(k.reason, k.step, k.account.email, l, if (k.step == io.silencelen.andvari.core.app.KitStep.CONFIRM) k.groups else emptyList(), k.tries, k.notKeptLine,
-                limit, warnBefore, warning, void)
+                limit, warnBefore, warning, void, checkFailed = failed)
         }
     }
 

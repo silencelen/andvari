@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -138,6 +139,27 @@ private class PageBed(scene: FakeScene) {
         return groups
     }
 
+    /** From the confirm: three wrong entries void the kit, and the master password makes a new kit on its reveal. */
+    fun newKitAfterThreeWrong(): KitScreen {
+        for (round in 1..3) {
+            val f = fields(IphoneKitRows.ENTRY)
+            screens.rows
+            row<IphoneRow.Press>(IphoneKitRows.ENTRY + "confirm").tap.press(f.mapIndexed { i, id -> id to "Nw" + round + "k" + i + "z" }.toMap())
+            seen()
+            if (assertNotNull(kit).step != KitStep.CONFIRM) break
+        }
+        val void = assertNotNull(kit)
+        assertTrue(void.step == KitStep.NOT_MADE && void.checkFailed, "the bed: the third wrong entry voids the kit")
+        screens.actions.retryKit(void, FakeScenes.PASSWORD) {}
+        seen()
+        val now = assertNotNull(kit)
+        assertEquals(KitStep.REVEAL, now.step, "the bed: a new kit on its reveal")
+        // The bed's own calls are not the case's.
+        api.confirmed.clear()
+        api.retried.clear()
+        return now
+    }
+
     /** The ids of the confirm's fields under [p], one per group to type. */
     fun fields(p: String): List<String> = List(assertNotNull(kit).groupsToType.size.coerceAtMost(11)) { p + "group" + it }
 
@@ -147,7 +169,7 @@ private class PageBed(scene: FakeScene) {
 
 /** The ids of the confirm under [p] for [kit], in their order. */
 private fun confirmIds(p: String, kit: KitScreen): List<String> =
-    listOf(p + "title") + listOfNotNull((p + "tries").takeIf { kit.failedTries > 0 }) + listOf(p + "again") + List(kit.groupsToType.size) { p + "group" + it } + listOf(p + "confirm")
+    listOf(p + "title") + listOfNotNull((p + "tries").takeIf { kit.failedTries > 0 }) + List(kit.groupsToType.size) { p + "group" + it } + listOf(p + "confirm")
 
 /** Every text a row carries, and its id. */
 private fun textsOf(r: IphoneRow): List<String> = when (r) {
@@ -362,17 +384,19 @@ class IphoneKitPageTest {
             val b = PageBed(scene)
             b.m.wentAway()
             b.m.returnedToForeground()
-            assertTrue(b.m.kitCovered.value, "$scene: the bed: covered")
-            assertEquals(listOf(IphoneKitRows.ENTRY + "covered", IphoneKitRows.ENTRY + "showAgain"), b.ids(), "$scene: only the cover")
-            assertEquals(assertNotNull(IphoneSentences.kitCovered(true, false)).shown(), b.row<IphoneRow.Line>(IphoneKitRows.ENTRY + "covered").text.shown())
-            val again = b.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "showAgain")
-            assertEquals(IphoneSentences.placeholder(IphonePlaceholder.KIT_SHOW_AGAIN).shown(), again.label.shown())
-            again.tap.press(emptyMap())
-            assertFalse(b.m.kitCovered.value, "$scene: shown again")
             if (scene == FakeScene.KIT_CONFIRM) {
-                assertEquals(confirmIds(IphoneKitRows.ENTRY, assertNotNull(b.kit)), b.ids(), "$scene: the step again")
+                // The confirm shows no kit: a leave covers nothing, and the step stands as it was.
+                assertFalse(b.m.kitCovered.value, "$scene: not covered")
+                assertEquals(confirmIds(IphoneKitRows.ENTRY, assertNotNull(b.kit)), b.ids(), "$scene: the step")
                 assertEquals(0, b.api.documents, "$scene: nothing read")
             } else {
+                assertTrue(b.m.kitCovered.value, "$scene: the bed: covered")
+                assertEquals(listOf(IphoneKitRows.ENTRY + "covered", IphoneKitRows.ENTRY + "showAgain"), b.ids(), "$scene: only the cover")
+                assertEquals(assertNotNull(IphoneSentences.kitCovered(true, false)).shown(), b.row<IphoneRow.Line>(IphoneKitRows.ENTRY + "covered").text.shown())
+                val again = b.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "showAgain")
+                assertEquals(IphoneSentences.placeholder(IphonePlaceholder.KIT_SHOW_AGAIN).shown(), again.label.shown())
+                again.tap.press(emptyMap())
+                assertFalse(b.m.kitCovered.value, "$scene: shown again")
                 assertTrue(IphoneKitRows.ENTRY + "groups" in b.ids(), "$scene: the kit again")
                 assertEquals(1, b.api.documents, "$scene: read once, after the cover")
             }
@@ -542,17 +566,15 @@ class IphoneKitPageTest {
         assertEquals(null, b.m.kitHold.group(0), "the hold let go")
         b.crashes.none()
 
-        // A tap and a call kept from an older object of the kit, which stands again on its reveal as a new one.
+        // A tap and a call kept from an older kit, after a new one stands on its reveal.
         val o = PageBed(FakeScene.KIT_REVEAL)
         val old = assertNotNull(o.kit)
         val kept = o.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "savedNext")
         o.faulty.kit.proceedToConfirm(old)
         o.seen()
-        o.faulty.kit.showKitAgain(assertNotNull(o.kit))
-        o.seen()
-        val now = assertNotNull(o.kit)
-        assertEquals(KitStep.REVEAL, now.step, "the bed: the reveal again")
+        val now = o.newKitAfterThreeWrong()
         assertTrue(now !== old, "the bed: a new object")
+        o.screens.rows
         o.screens.actions.proceedKitToConfirm(old)
         assertTrue(o.api.proceeded.isEmpty(), "an older kit asks nothing")
         // The press acts on the list built at the tap: the kit at the tap, never the one it was drawn for.
@@ -665,10 +687,7 @@ class IphoneKitPageTest {
             assertEquals(IphoneText.ph(IphonePlaceholder.KIT_CONFIRM).shown(), confirm.label.shown(), p)
             assertEquals(b.fields(p), confirm.sends, "$p: it sends every field")
             assertTrue(confirm.enabled, p)
-            val again = b.row<IphoneRow.Press>(p + "again")
-            assertEquals(IphonePressStyle.SECOND, again.style, p)
-            assertEquals(IphoneText.ph(IphonePlaceholder.KIT_SHOW_AGAIN).shown(), again.label.shown(), p)
-            assertTrue(again.enabled, p)
+            assertEquals(listOf(p + "confirm"), b.all().filterIsInstance<IphoneRow.Press>().map { it.id }.filter { !it.startsWith("frame.") }, "$p: no press back to the kit")
             b.crashes.none()
         }
         // A wrong entry: the tries line, quiet, after the title.
@@ -707,14 +726,11 @@ class IphoneKitPageTest {
         val f = b.fields(IphoneKitRows.ENTRY)
         val texts = f.mapIndexed { i, id -> id to asTyped[i] }.toMap()
         val press = b.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "confirm")
-        val again = b.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "again")
         b.faulty.fake.script.holdNext()
         press.tap.press(texts)
         assertTrue(b.api.snapshot.busy, "the bed: awaited")
         press.tap.press(texts)
         b.screens.actions.confirmKit(kit, asTyped)
-        again.tap.press(emptyMap())
-        b.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "again").tap.press(emptyMap())
         b.screens.actions.showKitAgain(kit)
         b.faulty.fake.script.releaseHold()
         b.seen()
@@ -779,23 +795,21 @@ class IphoneKitPageTest {
             b.crashes.none()
             if (assertNotNull(b.kit).step != KitStep.CONFIRM) break
         }
-        assertEquals(KitStep.REVEAL, assertNotNull(b.kit).step, "the bed: the third wrong entry shows the kit again")
+        assertEquals(KitStep.NOT_MADE, assertNotNull(b.kit).step, "the bed: the third wrong entry voids the kit")
     }
 
     /** Attack: a press or a call kept from an older kit, made under the cover or on another step, asks the engine. */
     @Test
     fun aConfirmOrShowAgainKeptFromBeforeCoveredOrOnAnotherStepAsksNothing() {
-        // Under the cover.
+        // Under the cover: on the confirm only the fault's, as a leave covers no confirm.
         val c = PageBed(FakeScene.KIT_CONFIRM)
         val ck = assertNotNull(c.kit)
         val f = c.fields(IphoneKitRows.ENTRY)
         val confirm = c.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "confirm")
-        val again = c.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "again")
-        c.m.wentAway()
-        c.m.returnedToForeground()
+        c.faulty.failing = 1
+        c.m.tick()
         assertTrue(c.m.kitCovered.value, "the bed: covered")
         confirm.tap.press(f.mapIndexed { i, id -> id to asTyped[i] }.toMap())
-        again.tap.press(emptyMap())
         c.screens.actions.confirmKit(ck, asTyped)
         c.screens.actions.showKitAgain(ck)
         c.seen()
@@ -803,12 +817,10 @@ class IphoneKitPageTest {
         assertTrue(c.holdsNoTypedGroup(), "covered: nothing typed held")
         c.crashes.none()
 
-        // An older object of the kit, which stands again on its confirm as a new one.
+        // An older kit, after a new one stands on its confirm.
         val o = PageBed(FakeScene.KIT_CONFIRM)
         val old = assertNotNull(o.kit)
-        o.faulty.kit.showKitAgain(old)
-        o.seen()
-        o.faulty.kit.proceedToConfirm(assertNotNull(o.kit))
+        o.faulty.kit.proceedToConfirm(o.newKitAfterThreeWrong())
         o.seen()
         assertTrue(assertNotNull(o.kit) !== old && o.kit?.step == KitStep.CONFIRM, "the bed: a new object on the confirm")
         o.screens.actions.confirmKit(old, asTyped)
@@ -828,33 +840,25 @@ class IphoneKitPageTest {
         }
     }
 
-    /** Attack: Show the kit again asks twice or for another kit, the reveal reads the engine more than once, the fields come back filled. */
+    /** Attack: a call to show the kit again, made at the check, puts the kit back on its reveal, reads it or draws a group of it. */
     @Test
-    fun showAgainAsksOnceReadsTheKitOnceAndTheFieldsComeBackEmpty() {
+    fun showAgainAtTheCheckLeavesTheCheckReadsNothingAndDrawsNoGroup() {
         val b = PageBed(FakeScene.KIT_REVEAL)
         val groups = b.confirmFromReveal()
         val kit = assertNotNull(b.kit)
         val f = b.fields(IphoneKitRows.ENTRY)
         b.screens.rows
         f.forEachIndexed { i, id -> b.screens.typed(id, asTyped[i]) }
-        val resets = f.map { b.screens.form.resetOf(it) }
-        val again = b.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "again")
-        again.tap.press(emptyMap())
-        again.tap.press(emptyMap())
+        val before = b.api.documents
+        // The step offers no press back to the kit: the actions' function is called directly.
+        b.screens.actions.showKitAgain(kit)
         b.screens.actions.showKitAgain(kit)
         b.seen()
-        assertSame(kit, b.api.shownAgain.single(), "once, the kit at the tap")
-        assertEquals(resets.map { it + 1 }, f.map { b.screens.form.resetOf(it) }, "the fields forget their text")
-        assertEquals(KitStep.REVEAL, assertNotNull(b.kit).step)
+        assertSame(kit, b.api.shownAgain.single(), "once, the kit of the call")
+        assertEquals(KitStep.CONFIRM, assertNotNull(b.kit).step, "the engine leaves the kit at its check")
         for (n in 0 until 5) b.screens.rows
-        assertEquals(1, b.api.documents, "the reveal reads the kit once")
-        assertEquals(groups, b.row<IphoneRow.Code>(IphoneKitRows.ENTRY + "groups").groups)
-        b.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "savedNext").tap.press(emptyMap())
-        b.seen()
-        assertEquals(KitStep.CONFIRM, assertNotNull(b.kit).step, "the confirm again")
-        b.screens.rows
-        assertTrue(b.screens.form.keptTexts.values.none { t -> asTyped.any { t.contains(it.trim()) } }, "the fields are empty")
-        assertTrue(b.holdsNoTypedGroup(), "the hold holds nothing typed")
+        assertEquals(before, b.api.documents, "nothing of the kit is read")
+        assertTrue(b.all().none { r -> r is IphoneRow.Code || textsOf(r).any { t -> groups.any { t.contains(it) } } }, "no group is drawn")
         b.crashes.none()
     }
 
@@ -972,9 +976,7 @@ class IphoneKitPageTest {
         assertNotNull(kept.read(), "the bed: the earlier kit draws")
         o.faulty.kit.proceedToConfirm(old)
         o.seen()
-        o.faulty.kit.showKitAgain(assertNotNull(o.kit))
-        o.seen()
-        val now = assertNotNull(o.kit)
+        val now = o.newKitAfterThreeWrong()
         assertTrue(now !== old && now.step == KitStep.REVEAL, "the bed: a new kit on its reveal")
         val fresh = picture(o)
         assertNotNull(fresh.read(), "the bed: the kit on show draws")
@@ -1093,9 +1095,9 @@ class IphoneKitPageTest {
         b.crashes.none()
     }
 
-    /** Attack: the reveal after the third wrong entry is drawn from an older read, reads the engine more than once, or misses a group. */
+    /** Attack: after the third wrong entry the old kit is drawn again, from an older read or a fresh one. */
     @Test
-    fun theRevealAfterTheThirdWrongEntryReadsTheEngineAfresh() {
+    fun theThirdWrongEntryVoidsTheKitAndNothingOfItIsReadOrDrawnAgain() {
         val b = PageBed(FakeScene.KIT_CONFIRM)
         for (round in 1..3) {
             val f = b.fields(IphoneKitRows.ENTRY)
@@ -1107,14 +1109,13 @@ class IphoneKitPageTest {
             if (assertNotNull(b.kit).step != KitStep.CONFIRM) break
         }
         val kit = assertNotNull(b.kit)
-        assertEquals(KitStep.REVEAL, kit.step, "the bed: the third wrong entry shows the kit again")
+        assertEquals(KitStep.NOT_MADE, kit.step, "the bed: the third wrong entry voids the kit")
+        assertTrue(kit.checkFailed)
         val before = b.api.documents
         for (n in 0 until 5) b.screens.rows
-        assertEquals(before + 1, b.api.documents, "one fresh read over several drawings")
-        val groups = assertNotNull(b.api.inner.kit.kitDocument(kit)).groups
-        val code = b.row<IphoneRow.Code>(IphoneKitRows.ENTRY + "groups")
-        assertEquals(11, code.groups.size, "every group")
-        assertEquals(groups, code.groups, "the document's groups")
+        assertEquals(before, b.api.documents, "no read of the void kit over several drawings")
+        assertNull(b.api.inner.kit.kitDocument(kit), "the engine gives nothing of it")
+        assertTrue(b.all().none { it is IphoneRow.Code }, "no group of it is drawn")
         b.crashes.none()
     }
 
@@ -1144,6 +1145,99 @@ class IphoneKitPageTest {
         b.seen()
         assertEquals(null, kept.read(), "the model told")
         assertTrue(before.all { it == 0.toByte() }, "the array handed out is zeros once the model was told")
+        b.crashes.none()
+    }
+
+    /** The rows of a not-made kit under the journey's prefix, in their order. */
+    private val notMadeIds = listOf("notMade", "notMadeGap", "account", "password", "retry").map { IphoneKitRows.ENTRY + it }
+
+    /** Attack: after the third wrong entry the page says the kit could not be saved, which is untrue there. */
+    @Test
+    fun afterTheThirdWrongEntryThePageAsksForTheMasterPasswordToMakeANewKit() {
+        val b = PageBed(FakeScene.KIT_CONFIRM)
+        for (round in 1..3) {
+            val f = b.fields(IphoneKitRows.ENTRY)
+            b.screens.rows
+            b.row<IphoneRow.Press>(IphoneKitRows.ENTRY + "confirm").tap.press(f.mapIndexed { i, id -> id to "Tw" + round + "k" + i + "z" }.toMap())
+            b.seen()
+            if (assertNotNull(b.kit).step != KitStep.CONFIRM) break
+        }
+        val kit = assertNotNull(b.kit)
+        assertTrue(kit.step == KitStep.NOT_MADE && kit.checkFailed, "the bed: the third wrong entry voids the kit")
+        val line = b.row<IphoneRow.Line>(IphoneKitRows.ENTRY + "notMade")
+        assertEquals(IphoneSentences.key(CopyKey.KIT_THREE_WRONG_ENTER_PASSWORD).shown(), line.text.shown())
+        assertEquals(IphoneLineLook.PLAIN, line.look)
+        assertEquals(notMadeIds, b.ids(), "the not-made step's rows, as on every not-made kit")
+        val untrue = listOf(IphonePlaceholder.KIT_NOT_MADE, IphonePlaceholder.KIT_REPLACED_ELSEWHERE).map { IphoneSentences.placeholder(it).shown() }
+        assertTrue(b.all().none { r -> textsOf(r).any { t -> untrue.any { t.contains(it) } } }, "no sentence that the kit could not be saved")
+        b.crashes.none()
+    }
+
+    /** Attack: a kit voided by three wrong entries is said by its reason, here that a newer kit replaced it elsewhere. */
+    @Test
+    fun threeWrongEntriesAreSaidWhateverTheReasonOfTheKit() {
+        val b = PageBed(FakeScene.KIT_NOT_MADE)
+        val stood = assertIs<EntryScreen.Kit>(b.api.snapshot.entry)
+        val k = KitScreen(KitReason.REPLACED_ELSEWHERE, KitStep.NOT_MADE, stood.kit.email, stood.kit.instance, emptyList(), 0, checkFailed = true)
+        val s = b.api.snapshot
+        val snap = AppSnapshot(AppPhase.ENTRY, EntryScreen.Kit(assertNotNull(stood.flow), k), null, null, s.instance, s.oldData, false)
+        val list = IphoneKitRows.entry(b.screens.form, b.m, b.screens.rows.screenKey, { snap }, b.screens.actions)
+        assertEquals(IphoneSentences.key(CopyKey.KIT_THREE_WRONG_ENTER_PASSWORD).shown(), b.row<IphoneRow.Line>(IphoneKitRows.ENTRY + "notMade", list).text.shown())
+        val replaced = IphoneSentences.placeholder(IphonePlaceholder.KIT_REPLACED_ELSEWHERE).shown()
+        assertTrue(b.all(list).none { r -> textsOf(r).any { it.contains(replaced) } }, "not the replaced-elsewhere sentence")
+        assertEquals(notMadeIds, b.ids(list))
+        b.crashes.none()
+    }
+
+    /** Attack: an ordinary check says that it came back after a lock, or its rows move for a line it does not have. */
+    @Test
+    fun anOrdinaryCheckHasNoLineOfACheckComeBack() {
+        val journey = PageBed(FakeScene.KIT_CONFIRM)
+        val vault = PageBed(FakeScene.VAULTS)
+        vault.settingsKit(fails = false)
+        vault.confirmFromReveal()
+        for ((p, b) in listOf(IphoneKitRows.ENTRY to journey, IphoneKitRows.VAULT to vault)) {
+            val kit = assertNotNull(b.kit)
+            assertNull(kit.resumedLine, "$p: the bed: an ordinary check")
+            val ids = b.ids()
+            assertTrue(p + "resumed" !in ids && p + "titleLine" !in ids, "$p: $ids")
+            assertEquals(confirmIds(p, kit), ids, p)
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: the line above the check names a sentence of its own instead of the key the engine gives. */
+    @Test
+    fun theLineAboveACheckComeBackIsTheEnginesKey() {
+        val b = PageBed(FakeScene.KIT_CONFIRM)
+        val kit = assertNotNull(b.kit)
+        assertEquals(KitStep.CONFIRM, kit.step, "the bed: the check")
+        val stood = assertIs<EntryScreen.Kit>(b.api.snapshot.entry)
+        val other = KitScreen(kit.reason, kit.step, kit.email, kit.instance, kit.groupsToType, kit.failedTries, resumedLine = CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID)
+        val s = b.api.snapshot
+        val snap = AppSnapshot(AppPhase.ENTRY, EntryScreen.Kit(assertNotNull(stood.flow), other), null, null, s.instance, s.oldData, false)
+        val list = IphoneKitRows.entry(b.screens.form, b.m, b.screens.rows.screenKey, { snap }, b.screens.actions)
+        val title = b.row<IphoneRow.Title>(IphoneKitRows.ENTRY + "resumed", list)
+        assertEquals(IphoneSentences.key(CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID).shown(), title.text.shown())
+        val ids = listOf(IphoneKitRows.ENTRY + "resumed", IphoneKitRows.ENTRY + "titleLine") + confirmIds(IphoneKitRows.ENTRY, other).drop(1)
+        assertEquals(ids, b.ids(list))
+        b.crashes.none()
+    }
+
+    /** Attack: the new kit made after three wrong entries is announced as a failure, in red, or with a way to close it. */
+    @Test
+    fun theNewKitAfterThreeWrongEntriesHasAPlainFramedNotice() {
+        val b = PageBed(FakeScene.KIT_CONFIRM)
+        val now = b.newKitAfterThreeWrong()
+        assertEquals(CopyKey.KIT_NEW_AFTER_THREE_WRONG, now.earlierKitVoidLine, "the bed: the engine's key")
+        val notice = b.row<IphoneRow.Notice>(IphoneKitRows.ENTRY + "void")
+        assertEquals(IphoneTone.PLAIN, notice.tone)
+        assertTrue(notice.announce, "announced")
+        assertNull(notice.dismiss, "no close")
+        assertNull(notice.action, "no control")
+        assertEquals(IphoneSentences.key(CopyKey.KIT_NEW_AFTER_THREE_WRONG).shown(), notice.text.shown())
+        val ids = b.ids()
+        assertEquals(IphoneKitRows.ENTRY + "voidGap", ids.getOrNull(ids.indexOf(IphoneKitRows.ENTRY + "void") + 1), "$ids")
         b.crashes.none()
     }
 }

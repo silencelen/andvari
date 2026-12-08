@@ -71,6 +71,8 @@ describe("routes — the wiring doctrine, pinned on the source", () => {
   });
 
   it("the mount reads the fragment back (the refresh-returns-here half of the feature)", () => {
-    expect(vaultTsx).toContain('useState<View>(() => hashToView(typeof window === "undefined" ? "" : window.location.hash, isAdmin))');
+    // Settings first only while a kit made there waits at its check (openingView); otherwise the fragment decides.
+    expect(vaultTsx).toContain('openingView(typeof window === "undefined" ? "" : window.location.hash, isAdmin, ');
+    expect(vaultTsx).toContain("heldKitWaiting(holder, nowMs) ? \"settings\" : hashToView(hash, isAdmin)");
   });
 });

@@ -162,10 +162,13 @@ class FakeKitOnScreenTest {
         assertEquals(VaultUnlockResult.DONE, await { app.unlock(assertNotNull(app.snapshot.locked), PW) })
         val next = app.on<EntryScreen.Kit>().kit
         assertEquals(CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID, next.earlierKitVoidLine)
+        val groups = assertNotNull(app.kit.kitDocument(next)).groups
         app.kit.proceedToConfirm(next)
         assertNull(app.on<EntryScreen.Kit>().kit.earlierKitVoidLine, "only on the first step")
         app.kit.showKitAgain(app.on<EntryScreen.Kit>().kit)
-        app.saveKit()
+        val check = app.on<EntryScreen.Kit>().kit
+        assertEquals(KitStep.CONFIRM, check.step, "show again leaves the kit at its check")
+        assertEquals(KitConfirmResult.DONE, await { app.kit.confirmKit(check, check.groupsToType.map { groups[it - 1] }) })
         assertEquals(AppPhase.UNLOCKED, app.snapshot.phase)
 
         // Confirmed: a kit made in Settings replaces a confirmed one and says nothing of the kind; it has the policy's limit.

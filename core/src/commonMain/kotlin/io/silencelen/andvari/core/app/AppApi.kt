@@ -553,7 +553,8 @@ class KitWipedNotice internal constructor(
     val email: String,
     /**
      * [CopyKey.KIT_WIPED_AFTER_RECOVERY] or [CopyKey.KIT_WIPED_AFTER_REGISTRATION] where nothing stands in the way here;
-     * otherwise [CopyKey.KIT_WIPED_AFTER_RECOVERY_NOT_HERE] or [CopyKey.KIT_WIPED_AFTER_REGISTRATION_NOT_HERE].
+     * otherwise [CopyKey.KIT_WIPED_AFTER_RECOVERY_NOT_HERE] or [CopyKey.KIT_WIPED_AFTER_REGISTRATION_NOT_HERE]. Where three
+     * wrong entries on the kit's check wiped it, the `KIT_THREE_WRONG_*` twin of the same case.
      */
     val line: CopyKey,
     /**
@@ -589,8 +590,15 @@ class KitWipedNotice internal constructor(
     val namedKept: String? = null,
 ) {
     internal companion object {
-        /** [kitLine]: the kit's own refusal line ([KitScreen.notKeptLine]) while it still stands; null otherwise. */
-        fun of(recovery: Boolean, email: String, kitLine: CopyKey? = null, unseen: Boolean = false, namedKept: String? = null): KitWipedNotice {
+        /**
+         * [kitLine]: the kit's own refusal line ([KitScreen.notKeptLine]) while it still stands; null otherwise.
+         * [threeWrong]: three wrong entries on the kit's check wiped it; the line is then the `KIT_THREE_WRONG_*` twin of
+         * the `KIT_WIPED_*` line the same case takes.
+         */
+        fun of(
+            recovery: Boolean, email: String, kitLine: CopyKey? = null, unseen: Boolean = false, namedKept: String? = null,
+            threeWrong: Boolean = false,
+        ): KitWipedNotice {
             val why = kitLine?.let { KeptStops.whyFromKitLine(it) ?: CopyKey.KIT_NOT_HERE_WHY_NOT_OPENED }
             return KitWipedNotice(
                 email,
@@ -599,6 +607,10 @@ class KitWipedNotice internal constructor(
                     unseen && why == null -> CopyKey.KIT_WIPED_UNSEEN_AFTER_REGISTRATION
                     unseen && recovery -> CopyKey.KIT_WIPED_UNSEEN_AFTER_RECOVERY_NOT_HERE
                     unseen -> CopyKey.KIT_WIPED_UNSEEN_AFTER_REGISTRATION_NOT_HERE
+                    threeWrong && why == null && recovery -> CopyKey.KIT_THREE_WRONG_AFTER_RECOVERY
+                    threeWrong && why == null -> CopyKey.KIT_THREE_WRONG_AFTER_REGISTRATION
+                    threeWrong && recovery -> CopyKey.KIT_THREE_WRONG_AFTER_RECOVERY_NOT_HERE
+                    threeWrong -> CopyKey.KIT_THREE_WRONG_AFTER_REGISTRATION_NOT_HERE
                     why == null && recovery -> CopyKey.KIT_WIPED_AFTER_RECOVERY
                     why == null -> CopyKey.KIT_WIPED_AFTER_REGISTRATION
                     recovery -> CopyKey.KIT_WIPED_AFTER_RECOVERY_NOT_HERE

@@ -11705,13 +11705,14 @@ class IphoneTrustModel(
     }
 
     /**
-     * The app went to the background. A kit on show is covered first, whichever screen shows it. Answers whether the
-     * kit is covered, in this same call, so that the screen draws the cover before the system takes the picture of the
-     * app for its app switcher.
+     * The app went to the background. A kit on show is covered first, whichever screen shows it, unless it stands on
+     * its confirm step, which shows no kit and is left as it is so that it can be finished after the return
+     * ([coversAtLeave]). Answers whether the kit is covered, in this same call, so that the screen draws the cover
+     * before the system takes the picture of the app for its app switcher.
      *
      * The kit step before the vault opens (the sign-up kit, a kit made at an unlock, a kit after a recovery), while it
-     * shows the kit itself (the kit on screen, or its confirm step), is taken as [wentAway] takes a leaving: covered, and
-     * nothing locks now, so that the person may leave to read the kit they saved and come back to confirm it; a lock
+     * shows the kit itself (the kit on screen, or its confirm step), is taken as [wentAway] takes a leaving: nothing
+     * locks now, so that the person may leave to read the kit they saved and come back to confirm it; a lock
      * already due is made. The kit's own idle limit keeps running while the app is away, and [returnedToForeground]
      * locks before anything is drawn when it ran out; a return in time shows the same kit behind the cover. The app
      * closes the print panel on every trip, so a print the person had not yet sent is started again from the kit, which
@@ -11735,7 +11736,7 @@ class IphoneTrustModel(
             // The engine is told first, so that a kit it publishes from here on is known as never seen.
             contained { api.wentAway() }
             val s = snapshotOrNull()
-            if (s == null || kitOnShow(s)) covered = cover()
+            if (coversAtLeave(s)) covered = cover()
             if (s != null && entryKitShown(s)) {
                 lockIfDue(s)
             } else {
@@ -11751,7 +11752,9 @@ class IphoneTrustModel(
     /**
      * The app left the foreground in a way that does not lock now (an excursion such as a share sheet or the print
      * screen): nothing of it is on show, so a kit that comes on show from here on is locked away at once. A kit on show
-     * is covered, and the answer says so in this same call ([backgrounded]); a lock already due is made.
+     * is covered, and the answer says so in this same call ([backgrounded]); a lock already due is made. A kit on its
+     * confirm step is neither covered nor let go, so that the person may leave to read the kit where they saved it and
+     * finish the confirm after the return ([coversAtLeave]).
      */
     fun wentAway(): Boolean {
         var covered = false
@@ -11762,7 +11765,7 @@ class IphoneTrustModel(
             away = true
             contained { api.wentAway() }
             val s = snapshotOrNull()
-            if (s == null || kitOnShow(s)) covered = cover()
+            if (coversAtLeave(s)) covered = cover()
             if (s != null) lockIfDue(s)
             refreshKeepScreenOn()
         }
@@ -11790,6 +11793,17 @@ class IphoneTrustModel(
      * the kit was closed, so nothing shows it again ([uncoverKit] does nothing over it). False for the background's cover.
      */
     val kitCoveredByFault: StateFlow<Boolean> get() = kitCoverByFaultFlow
+
+    /**
+     * A leave of the app covers the kit on show in [s] (and an unknown state, to be safe), except a kit on its confirm
+     * step: that step shows no kit, and it proves that the person can read the kit where they saved it, so they leave
+     * to read it and come back to the same step, its typed groups and its idle count kept.
+     */
+    private fun coversAtLeave(s: AppSnapshot?): Boolean {
+        if (s == null) return true
+        val kit = kitUnderClock(s) ?: return false
+        return kit.step != KitStep.CONFIRM
+    }
 
     /** The kit on show is covered: out of the model's memory until the person uncovers it and it is read again. */
     private fun cover(): Boolean {

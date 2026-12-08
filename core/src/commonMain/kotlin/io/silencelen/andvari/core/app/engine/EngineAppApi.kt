@@ -2358,6 +2358,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                 // vault for filling, and leaves the kit to the app's next opening.
                 val kitLeft = forFilling && kept != null && label != null && !kept.recoveryConfirmed && !stopped
                 if (kept == null || label == null || kept.recoveryConfirmed || stopped || kitLeft) {
+                    // A kit confirmed meanwhile (here or on another device) leaves no check to come back to.
+                    if (kept == null || kept.recoveryConfirmed) kitPart.dropHeld()
                     // Spec 01 §7: the quiet re-key, once the vault is open, inside this opening, with the password it verified.
                     try {
                         openedWithoutKit = kitLeft
@@ -2372,7 +2374,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                     phase = AppPhase.ENTRY
                     entryPart.leave()
                     openedWithoutKit = false
-                    kitPart.make(forKit, KitReason.NEVER_SAVED, accountEmail ?: kept.emailNorm, label, kept.origin, inEntry = true) { opened() }
+                    // The check of a Settings kit held across the lock comes back for the same kit; otherwise a fresh kit.
+                    if (kitPart.resumeHeld { opened() }) forKit.fill('\u0000')
+                    else kitPart.make(forKit, KitReason.NEVER_SAVED, accountEmail ?: kept.emailNorm, label, kept.origin, inEntry = true) { opened() }
                 }
                 VaultUnlockResult.DONE
             }
@@ -2463,7 +2467,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             // watching: the lock wipes it on every road, and the screen the person comes back to says so once ([kitWiped]).
             val wiped = kitWipedAtLock()
             if (this::keeper.isInitialized && keeper.established != null && keeper.session != null) {
-                kitPart.drop()
+                // A Settings kit's check is held, sealed under the account's key, for the next unlock (EngineKit.dropAtLock).
+                kitPart.dropAtLock()
                 entryPart.drop()
                 keeper.lock()
                 phase = AppPhase.LOCKED
@@ -2478,7 +2483,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             return
         }
         if (phase != AppPhase.UNLOCKED) return
-        kitPart.drop()
+        // A Settings kit that reached its check is held, sealed under the account's key, for the next unlock.
+        kitPart.dropAtLock()
         // A vault opened for filling without its kit: the next unlock is with the password and makes the kit.
         openedWithoutKit = false
         // A two-step key being set up stays for the trip to the authenticator, while it is in time.
@@ -2507,6 +2513,21 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             phase = AppPhase.LOCKED
             publish()
         }
+    }
+
+    /**
+     * Three wrong entries on the check of a kit shown with the keeper's refusal: no session can make a new kit, so that kit
+     * is void and wiped as a lock wipes it, and the screen after says so once ([AppSnapshot.kitWiped]); the next sign-in
+     * makes a new kit, which replaces its piece at the server.
+     */
+    internal fun kitVoidedNotKept() {
+        if (kitWipedAtLock()) {
+            // The notice names the three wrong entries while this run lasts; a start after a close says the general line.
+            noticeMark?.let { m -> kitWiped = io.silencelen.andvari.core.app.KitWipedNotice.of(m.recovery, m.email, m.whyHere, m.unseen, m.namedKept, threeWrong = true) }
+            entryPart.afterKitWiped()
+        }
+        kitPart.drop()
+        publish()
     }
 
     /** Changes that wait in a copy held in memory only, kept across a lock for the next opening of the same account. */

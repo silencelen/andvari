@@ -184,6 +184,31 @@ class EngineKeptStopsTest {
         d.at<EntryScreen.KitEntry>()
     }
 
+    @Test fun threeWrongEntriesOnAKitShownWithARefusalWipeItAndTheNoticeSaysSo() = runBlocking<Unit> {
+        val server = FakeInstance(crypto)
+        val racing = Racing(server, WireRoute.RECOVERY_SELF_COMMIT)
+        val d = device(racing)
+        val old = register(d, "h.example", alice)
+        assertEquals(PlainResult.DONE, d.signOut())
+        toConfirm(d, old)
+        assertEquals(KitRecoverResult.DONE, d.entry.confirmKitRecovery(d.at()))
+        racing.meanwhile = { anotherAccountTaken(d, server.origin) }
+        assertEquals(ReplacePasswordResult.ANOTHER_ACCOUNT_KEPT, d.entry.chooseReplacementPassword(d.at(), replacement))
+        d.kit.proceedToConfirm(d.at<EntryScreen.Kit>().kit)
+        repeat(3) {
+            val confirm = d.at<EntryScreen.Kit>().kit
+            assertEquals(KitConfirmResult.MISMATCH, d.kit.confirmKit(confirm, listOf("xxxx", "xxxx", "xxxx")))
+        }
+        // Void: never on show again, its secret gone, and the screen after says the kit is gone.
+        assertNull(d.kitFlow.entryScreen)
+        assertFalse(d.kitFlow.holdsKitInTheClear)
+        assertNull(d.snapshot.entry as? EntryScreen.Kit)
+        // After a recovery, with another account kept here: the recovery's not-here form, with the refusal's line.
+        val notice = assertNotNull(d.snapshot.kitWiped)
+        assertEquals(CopyKey.KIT_THREE_WRONG_AFTER_RECOVERY_NOT_HERE, notice.line)
+        assertNotNull(notice.whyHere)
+    }
+
     @Test fun aKitTheServerTookWhileThisDeviceRefusedTheSessionIsShownKeptUntilConfirmedThenWiped() = runBlocking<Unit> {
         val server = FakeInstance(crypto)
         val racing = Racing(server, WireRoute.RECOVERY_SELF_COMMIT)
@@ -210,15 +235,14 @@ class EngineKeptStopsTest {
         val stale = device(server)
         toConfirm(stale, old)
         assertEquals(KitRecoverResult.KIT_NOT_ACCEPTED, stale.entry.confirmKitRecovery(stale.at()))
-        // A wrong confirm keeps it; after three, the kit is shown again, still readable.
+        // A wrong confirm keeps it: the check stays, with no way back to the kit.
         d.kit.proceedToConfirm(kit)
-        repeat(3) {
+        repeat(2) {
             val confirm = d.at<EntryScreen.Kit>().kit
             assertEquals(KitConfirmResult.MISMATCH, d.kit.confirmKit(confirm, listOf("xxxx", "xxxx", "xxxx")))
         }
-        val again = d.at<EntryScreen.Kit>().kit
-        assertNotNull(d.kit.kitDocument(again), "not wiped before the confirmation")
-        d.kit.proceedToConfirm(again)
+        d.kit.showKitAgain(d.at<EntryScreen.Kit>().kit)
+        assertEquals(io.silencelen.andvari.core.app.KitStep.CONFIRM, d.at<EntryScreen.Kit>().kit.step)
         val confirm = d.at<EntryScreen.Kit>().kit
         assertEquals(CopyKey.KIT_RECOVERED_NOT_KEPT, confirm.notKeptLine)
         assertEquals(KitConfirmResult.DONE, d.kit.confirmKit(confirm, confirm.groupsToType.map { doc.groups[it - 1] }))

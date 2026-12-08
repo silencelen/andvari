@@ -145,11 +145,10 @@ class KitKeptWhileAwayTest {
         m.returnedToForeground()
         m.onSnapshot(api.snapshot)
         assertEquals(0, api.locks)
-        assertTrue(m.kitCovered.value)
-        m.uncoverKit()
+        // The check step holds no kit: no cover is drawn over it, and the return is the step itself.
+        assertFalse(m.kitCovered.value)
         val back = assertIs<EntryScreen.Kit>(api.snapshot.entry).kit
         assertEquals(confirm.groupsToType, back.groupsToType, "the same step, the same groups asked for")
-        assertFalse(m.kitCovered.value)
     }
 
     // ---- only the kit itself on show is kept; the vault never opens behind the app ----
@@ -317,24 +316,20 @@ class KitKeptWhileAwayTest {
         assertTrue("ContentFillSession.HardLock.arm(applicationContext)" in finishing[0], finishing[0])
     }
 
-    // ---- the verify step: "Show the kit again" above the fields ----
+    // ---- the verify step: the title, the tries, the fields, Confirm; no way back to the kit ----
 
     @Test
-    fun theVerifyStepsShowAgainPressStandsAboveTheFieldsAsAFullWidthOutlinedButtonWithAnEye() {
+    fun theVerifyStepHasTheTitleTheTriesTheFieldsAndConfirmLastWithNoWayBackToTheKit() {
         val src = main("trust/KitScreens.kt")
         val confirm = src.substringAfter("private fun KitConfirm(").substringBefore("\n}\n")
-        val title = confirm.indexOf("kit.confirmLine?.let { Title(")
+        val title = confirm.indexOf("kitCheckTitle(kit)?.let { Title(")
         val tries = confirm.indexOf("Placeholder.KIT_FAILED_TRIES")
-        val again = confirm.indexOf("ShowKitAgain(")
         val fields = confirm.indexOf("NoCopyOut {")
         val main = confirm.indexOf("Main(UiText.ph(Placeholder.KIT_CONFIRM)")
-        assertTrue(title in 0 until tries && tries < again && again < fields && fields < main, "title, tries, the press, the fields, Confirm last")
-        assertFalse("Quieter(UiText.ph(Placeholder.KIT_SHOW_AGAIN)" in confirm, "no longer a quiet link after Confirm")
-        val press = src.substringAfter("private fun ShowKitAgain(").substringBefore("\n}\n")
-        assertTrue("OutlinedButton(" in press && "fillMaxWidth()" in press && "heightIn(min = 48.dp)" in press, press)
-        assertTrue("Icons.Default.Visibility" in press && "UiText.ph(Placeholder.KIT_SHOW_AGAIN)" in press, press)
-        assertTrue("this.kit.showKitAgain(kit)" in confirm)
-        // No copy out and the cover stay as they are.
+        assertTrue(title in 0 until tries && tries < fields && fields < main, "title, tries, the fields, Confirm last")
+        assertFalse("KIT_SHOW_AGAIN" in confirm, "no press back to the kit, above or after Confirm")
+        assertFalse("showKitAgain" in confirm)
+        // No copy out stays as it is.
         assertTrue("modifier = Modifier.semantics(properties = noCopyOutActions)" in confirm)
     }
 

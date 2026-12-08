@@ -317,6 +317,71 @@ internal object Shots {
         Drawn(m, page)
     }
 
+    /**
+     * The first kit's check typed wrong three times: the step that asks for the master password; with [makeNew], the new
+     * kit made with it, on its reveal; with [toCheck] as well, that new kit's check.
+     */
+    private fun threeWrong(makeNew: Boolean, toCheck: Boolean): () -> Drawn = at(FakeScene.KIT_CONFIRM) { api, m ->
+        fun kitOf() = requireNotNull(api.snapshot.entry as? io.silencelen.andvari.core.app.EntryScreen.Kit).kit
+        for (round in 1..3) {
+            val at = kitOf()
+            if (at.step != io.silencelen.andvari.core.app.KitStep.CONFIRM) break
+            m.run({ kit.confirmKit(at, at.groupsToType.map { "Zz" + round + "q" + it }) })
+        }
+        check(kitOf().checkFailed) { "the third wrong entry voids the kit" }
+        if (makeNew) m.run({ kit.retryKit(kitOf(), FakeScenes.PASSWORD) })
+        if (toCheck) m.act { kit.proceedToConfirm(kitOf()) }
+    }
+
+    /**
+     * A kit made in Settings, typed wrong once at its check, then a lock and an unlock: back at the same check, before the
+     * vault. The fake never comes back to a check after a lock, so this walks the shared code's REAL implementation
+     * ([io.silencelen.andvari.core.app.engine.EngineAppApi]) over its own test server, on this phone's stores in memory.
+     */
+    private fun resumedCheck(): () -> Drawn = {
+        val crypto = io.silencelen.andvari.core.crypto.createCryptoProvider()
+        val server = io.silencelen.andvari.core.client.onboard.FakeInstance(crypto)
+        val api = io.silencelen.andvari.core.app.engine.EngineAppApi(
+            io.silencelen.andvari.core.app.engine.AppEngine(
+                AppPlatform.ANDROID, "Pixel", io.silencelen.andvari.core.client.session.BearerTransport(mapOf(server.origin to server)),
+                io.silencelen.andvari.core.client.MemoryDeviceState(), io.silencelen.andvari.core.client.MemoryDeviceState(), crypto, { server.now },
+                baked = null, storeBuild = false, stores = null, main = Dispatchers.Unconfined, work = Dispatchers.Unconfined,
+            ),
+        )
+        val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), BuildConstants.JOIN_BASE, { 0L })
+        m.start()
+        val strong = "correct horse Battery 9 staple"
+        fun kitOf(): io.silencelen.andvari.core.app.KitScreen = requireNotNull(
+            (api.snapshot.entry as? io.silencelen.andvari.core.app.EntryScreen.Kit)?.kit ?: api.snapshot.account?.kit,
+        ) { "a kit on show: ${api.snapshot.phase} ${api.snapshot.entry}" }
+        fun <T> on(): T = @Suppress("UNCHECKED_CAST") (api.snapshot.entry as T)
+        runBlocking {
+            api.entry.openOwnServer(on())
+            api.entry.submitServerAddress(on(), "h.example")
+            api.entry.confirmTrustGate(on())
+            api.entry.createAccountHere(on())
+            api.entry.startSignUp(on(), "ada@example.com", true)
+            api.entry.verifySignUpCode(on(), server.codes.getValue("ada@example.com"))
+            api.entry.createAccount(on(), io.silencelen.andvari.core.app.NewAccountInput("", "Ada", strong, true))
+            val doc = requireNotNull(api.kit.kitDocument(kitOf()))
+            api.kit.proceedToConfirm(kitOf())
+            api.kit.confirmKit(kitOf(), kitOf().groupsToType.map { doc.groups[it - 1] })
+            check(api.snapshot.phase == io.silencelen.andvari.core.app.AppPhase.UNLOCKED) { "the vault is open" }
+            api.recovery.makeKit(strong)
+            api.kit.proceedToConfirm(kitOf())
+            api.kit.confirmKit(kitOf(), kitOf().groupsToType.map { "Zz1q$it" })
+            api.lock()
+            check(api.snapshot.phase == io.silencelen.andvari.core.app.AppPhase.LOCKED) { "locked" }
+            api.unlock(requireNotNull(api.snapshot.locked), strong)
+        }
+        val back = kitOf()
+        check(api.snapshot.phase == io.silencelen.andvari.core.app.AppPhase.ENTRY && back.resumedLine != null && back.failedTries == 1) {
+            "back at the check: ${api.snapshot.phase} ${back.step} ${back.resumedLine} ${back.failedTries}"
+        }
+        m.onSnapshot(api.snapshot)
+        Drawn(m)
+    }
+
     /** Sharing opened on one shared vault's own page, the vault [pick] names in [scene]'s account. */
     private fun vaultPage(scene: FakeScene, pick: (io.silencelen.andvari.core.app.AccountSnapshot) -> String): () -> Drawn = {
         val api = api(scene)
@@ -569,10 +634,14 @@ internal object Shots {
             val confirm = requireNotNull(api.snapshot.entry as? io.silencelen.andvari.core.app.EntryScreen.Kit).kit
             m.run({ kit.confirmKit(confirm, confirm.groupsToType.map { "zzzz" }) })
         })
-        s(signUp, "kit-confirm-covered-on-return", "The verify step after the app was left and opened again in time: the cover and its one press.", at(FakeScene.KIT_CONFIRM) { _, m ->
+        s(signUp, "kit-confirm-on-return", "The verify step after the app was left and opened again in time: the step itself, with no cover and no way back to the kit.", at(FakeScene.KIT_CONFIRM) { _, m ->
             m.backgrounded()
             m.returnedToForeground()
         })
+        s(signUp, "kit-three-wrong-password", "After the third wrong entry: the step asks for the master password to make a new kit.", threeWrong(makeNew = false, toCheck = false))
+        s(signUp, "kit-new-after-three-wrong", "The new kit after three wrong entries: its reveal, with the notice above the kit.", threeWrong(makeNew = true, toCheck = false))
+        s(signUp, "kit-new-after-three-wrong-check", "That new kit's check: the notice does not follow it there.", threeWrong(makeNew = true, toCheck = true))
+        s(signUp, "kit-check-resumed", "A kit made in Settings, typed wrong once, then a lock and an unlock: back at its check, the resumed line as its title and the tries line again.", resumedCheck())
         e(signUp, FakeScene.KIT_MAKING, "The recovery kit being made.")
         e(signUp, FakeScene.KIT_NOT_MADE, "The recovery kit could not be made.")
         s(signUp, "kit-registered-not-kept", "An account the server made while this phone refused its session (another account kept meanwhile): its first kit, with its line and how long the kit holds.", at(FakeScene.CREATE_ACCOUNT) { api, m ->

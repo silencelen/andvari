@@ -41,6 +41,7 @@ import { fmtDay, fmtDayYear, humanSize } from "./format";
 import { vaultLabel, vaultLabels } from "./vaultlabel";
 import { applyListView, type SortMode, type TypeFilter } from "./listview";
 import { hashToView, viewToHash } from "./routes";
+import { heldKitWaiting, type KitHolder } from "../vault/kithold";
 import { safeSiteHref } from "./safeurl";
 import { BackLink, BACK_GLYPH } from "./BackLink";
 import { Busy } from "./Busy";
@@ -81,6 +82,11 @@ import { endedUnconfirmed } from "./sessionend";
 import { CopyBeingRemovedError } from "../vault/policywipe";
 
 type View = "vault" | "sharing" | "health" | "settings" | "admin" | "trash";
+
+/** The view the vault opens on: Settings while a kit made there waits at its check for this account, else the address's. */
+export function openingView(hash: string, isAdmin: boolean, holder: KitHolder | null, nowMs: number): View {
+  return holder !== null && heldKitWaiting(holder, nowMs) ? "settings" : hashToView(hash, isAdmin);
+}
 
 /** Audit F11 landmark plumbing: the skip link's target, and the name of each place — used for
  *  the page <h1> of the two title-less branches and for the tab title, which was the static
@@ -247,7 +253,9 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
   // mounts AFTER the unlock gate — so a refresh on "#/health" unlocks and returns to Health.
   // Enroll fragments were already captured-and-stripped by module load, and "#recover" belongs
   // to the signed-out flow; both parse to the home view here (routes.ts is total).
-  const [view, setView] = useState<View>(() => hashToView(typeof window === "undefined" ? "" : window.location.hash, isAdmin));
+  const [view, setView] = useState<View>(() =>
+    openingView(typeof window === "undefined" ? "" : window.location.hash, isAdmin, settings?.opened ? { userId: settings.opened.userId, origin: settings.origin } : null, Date.now()),
+  );
   // Spec 01 §7: after a sign-in over this browser's copy sealed under another master password, the line that says so
   // shows above the view the vault opens on (whichever it is, Settings included), once: leaving that view ends it.
   const [copyLineView, setCopyLineView] = useState<View | null>(() => (copySealedElsewhere ? view : null));

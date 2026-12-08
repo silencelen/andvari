@@ -73,13 +73,13 @@ internal class FakeKitFlow(private val app: FakeAppApi) : KitApi {
      * As the engine's lock: the kit shown with a refusal is wiped, and what the notice says of it is answered (whether it
      * came after a recovery, its address, the refusal's line while it still stands); null when none was on show.
      */
-    fun wipeNotKeptAtLock(anotherKept: Boolean): io.silencelen.andvari.core.app.KitWipedNotice? {
+    fun wipeNotKeptAtLock(anotherKept: Boolean, threeWrong: Boolean = false): io.silencelen.andvari.core.app.KitWipedNotice? {
         val kit = loose ?: return null
         loose = null
         if ((app.entryScreen as? EntryScreen.Kit)?.kit?.notKeptLine != null) app.entryScreen = null
         val why = kit.notKeptLine?.takeIf { !kit.whileAnotherKept || anotherKept }
         return io.silencelen.andvari.core.app.KitWipedNotice.of(kit.reason != KitReason.FIRST_KIT, kit.account.email, why, unseen = !kit.seen,
-            namedKept = app.keptMark().ifEmpty { null })
+            namedKept = app.keptMark().ifEmpty { null }, threeWrong = threeWrong)
     }
 
     /** The app is on show again: the kit shown with a refusal is seen. */
@@ -108,6 +108,8 @@ internal class FakeKitFlow(private val app: FakeAppApi) : KitApi {
                 // As the engine: the server replaced the kit, so one shown here before and never confirmed is void.
                 kit.replacesShown = kit.account.kitShownUnconfirmed
                 kit.account.kitShownUnconfirmed = true
+                kit.afterThreeWrong = kit.checkFailed
+                kit.checkFailed = false
             }
         }
         put(kit)
@@ -159,11 +161,9 @@ internal class FakeKitFlow(private val app: FakeAppApi) : KitApi {
         put(kit)
     }
 
+    /** As the engine: refused; a kit at its check is never shown again, and on every other step nothing happens. */
     override fun showKitAgain(screen: KitScreen) {
-        val kit = shown(screen) ?: return
-        if (kit.step != KitStep.CONFIRM) return
-        kit.step = KitStep.REVEAL
-        put(kit)
+        shown(screen) ?: return
     }
 
     override suspend fun confirmKit(screen: KitScreen, typedGroups: List<String>): KitConfirmResult {
@@ -195,9 +195,15 @@ internal class FakeKitFlow(private val app: FakeAppApi) : KitApi {
         if (!right) {
             kit.tries++
             if (kit.tries >= 3) {
-                // After three wrong entries the kit is shown again (§10).
                 kit.tries = 0
-                kit.step = KitStep.REVEAL
+                if (kit === loose) {
+                    // As the engine: a kit shown with a refusal is void and wiped, as a lock wipes it.
+                    app.kitVoidedNotKept()
+                    return KitConfirmResult.MISMATCH
+                }
+                // As the engine: the kit is void and never shown again; a new one is made with the master password.
+                kit.checkFailed = true
+                kit.step = KitStep.NOT_MADE
             }
             put(kit)
             return KitConfirmResult.MISMATCH

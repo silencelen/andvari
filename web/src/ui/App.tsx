@@ -5,6 +5,7 @@ import type { ClientPolicyV2 as ClientPolicy } from "../api/wire";
 import { initSodium } from "../crypto/sodium";
 import { KdfPolicyError } from "../crypto/keys";
 import { Account } from "../vault/account";
+import { dropHeldKit } from "../vault/kithold";
 import { cardNamesOperator } from "../vault/pinstore";
 import { ANOTHER_ACCOUNT_SIGNED_IN, fill, kdfRefusalText, LOCK_INTERRUPTED_WORK, OFFLINE_COPY_OFFER, OPERATOR_NOT_ON_WEB, policyWipeText, REMADE_ACCOUNT_REMEMBERED, RESTORED_STOPPED, SIGN_OUT_KEPT_NOT_REMOVED, SIGN_OUT_NOT_CONFIRMED } from "./copy";
 import { RESTORE_STOP } from "../vault/restorestop";
@@ -383,6 +384,8 @@ export function App() {
 
   // `deletionUnknown` (account deletion): land on DeletionOutcomeUnknownCard for that account instead of the sign-in card.
   const signOut = useCallback(async (notice?: string, kind: "user" | SessionEndKind = "user", deletionUnknown?: { userId: string; email: string }) => {
+    // A kit waiting at its check across locks ends with the sign-out.
+    dropHeldKit();
     const uid = loadSession()?.userId ?? null;
     // A session the server ended: this profile still knows its account, so the first screen offers "Sign in" first.
     const knownEmail = kind === "user" ? undefined : loadSession()?.email || undefined;

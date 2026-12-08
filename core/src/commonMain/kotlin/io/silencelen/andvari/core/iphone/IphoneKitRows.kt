@@ -12,12 +12,13 @@ import io.silencelen.andvari.core.app.deviceDay
 /**
  * The recovery kit's page ([KitScreen]), in the journey ([EntryScreen.Kit], ids under [ENTRY]) and with a vault open
  * ([io.silencelen.andvari.core.app.AccountSnapshot.kit], ids under [VAULT]), in the Android app's order. While the model
- * covers the kit on its reveal or confirm step, only the cover: its line and, over the background's cover, the main
- * press that shows the kit again. Otherwise, above every step: the line that an earlier kit no longer works, the
- * refusal's lines and the idle warning, each in the error look; then the step. Making: its line with a spinner.
+ * covers the kit, only the cover: the background's cover on the reveal, its line and the main press that shows the kit
+ * again; the fault's cover on the reveal or confirm step, its line alone. Otherwise, above every step: the line that an earlier kit no longer works,
+ * in the error look, or, for a new kit made after three wrong entries, a plain framed notice; the refusal's lines and
+ * the idle warning, each in the error look; then the step. Making: its line with a spinner.
  * Not made: the line by the kit's reason, with the vault open what the recovery section said of it, the line that names
  * the account and the server, the master password and the main press that makes the kit again. The reveal draws the kit from the model's hold and its press on to the confirming
- * ([reveal]); the confirm draws the fields to type groups back and its two presses ([confirm]).
+ * ([reveal]); the confirm draws the fields to type groups back and its one press ([confirm]).
  */
 internal object IphoneKitRows {
     /** The prefix of every id of the journey's kit. */
@@ -50,8 +51,10 @@ internal object IphoneKitRows {
         kit ?: return emptyList()
         val rows = ArrayList<IphoneRow>()
         val covered = model.kitCovered.value
-        if (covered && (kit.step == KitStep.REVEAL || kit.step == KitStep.CONFIRM)) {
-            val byFault = model.kitCoveredByFault.value
+        val byFault = model.kitCoveredByFault.value
+        // The background's cover stands only over the reveal: the confirm shows no kit, and a person leaves it to read the
+        // kit where they saved it. The fault's cover stands over both.
+        if (covered && (kit.step == KitStep.REVEAL || (byFault && kit.step == KitStep.CONFIRM))) {
             IphoneSentences.kitCovered(true, byFault)?.let { rows += IphoneRow.Line(p + "covered", it, IphoneLineLook.PLAIN) }
             // The fault's cover: the kit was closed, and nothing shows it again.
             if (!byFault) {
@@ -63,7 +66,9 @@ internal object IphoneKitRows {
             return rows
         }
         kit.earlierKitVoidLine?.let {
-            rows += IphoneRow.Line(p + "void", IphoneSentences.key(it), IphoneLineLook.ERROR)
+            // A new kit after three wrong entries is no failure: plain ink in its own frame. Any other earlier kit: red.
+            rows += if (it == CopyKey.KIT_NEW_AFTER_THREE_WRONG) IphoneRow.Notice(p + "void", IphoneSentences.key(it), IphoneTone.PLAIN, true, null, null)
+            else IphoneRow.Line(p + "void", IphoneSentences.key(it), IphoneLineLook.ERROR)
             rows += IphoneRow.Gap(p + "voidGap")
         }
         val notKept = kit.notKeptLine
@@ -86,23 +91,25 @@ internal object IphoneKitRows {
     }
 
     /**
-     * The confirm step of [kit]: the title that names the groups to type; the tries line, quiet, only after a wrong
-     * entry; the second press back to the reveal ([IphoneActions.showKitAgain]), full width under the title and above
-     * the fields, so a person who needs the kit again finds it before typing; one field per group to type, labelled
-     * with the group's number, shown as typed but never learned or suggested, in a fixed-width face; last, the main
-     * press, which hands every field to [IphoneActions.confirmKit] for [kit], the kit at the tap, exactly as typed and
-     * in the order of the groups to type. Each press lets every field go at the tap, whatever follows; a field with
-     * nothing but spaces asks nothing.
+     * The confirm step of [kit]: the title that names the groups to type, or, where the engine says this is the check of
+     * a kit come back after a lock and an unlock ([KitScreen.resumedLine]), that line as the title, the engine's key as
+     * given, with the sentence that names the groups under it as a plain line; the tries line, quiet, only after a wrong
+     * entry; one field per group to type, labelled with the group's number, shown as typed but never learned or
+     * suggested, in a fixed-width face; last, the main press, which hands every field to [IphoneActions.confirmKit] for
+     * [kit], the kit at the tap, exactly as typed and in the order of the groups to type. The press lets every field go
+     * at the tap, whatever follows; a field with nothing but spaces asks nothing.
      */
     private fun confirm(form: IphoneForm, p: String, s: AppSnapshot, kit: KitScreen, actions: IphoneActions): List<IphoneRow> {
         val fields = List(kit.groupsToType.size) { p + "group" + it }
         val rows = ArrayList<IphoneRow>()
-        kit.confirmLine?.let { rows += IphoneRow.Title(p + "title", IphoneSentences.line(it), false, false) }
-        if (kit.failedTries > 0) rows += IphoneRow.Line(p + "tries", IphoneText.ph(IphonePlaceholder.KIT_FAILED_TRIES, kit.failedTries.toString()), IphoneLineLook.QUIET)
-        rows += form.press(p + "again", IphoneText.ph(IphonePlaceholder.KIT_SHOW_AGAIN), null, IphonePressStyle.SECOND, !s.busy, false, emptyList()) { _, run ->
-            run.answered(fields)
-            actions.showKitAgain(kit)
+        val resumed = kit.resumedLine
+        if (resumed != null) {
+            rows += IphoneRow.Title(p + "resumed", IphoneSentences.key(resumed), false, false)
+            kit.confirmLine?.let { rows += IphoneRow.Line(p + "titleLine", IphoneSentences.line(it), IphoneLineLook.PLAIN) }
+        } else {
+            kit.confirmLine?.let { rows += IphoneRow.Title(p + "title", IphoneSentences.line(it), false, false) }
         }
+        if (kit.failedTries > 0) rows += IphoneRow.Line(p + "tries", IphoneText.ph(IphonePlaceholder.KIT_FAILED_TRIES, kit.failedTries.toString()), IphoneLineLook.QUIET)
         kit.groupsToType.forEachIndexed { i, n ->
             rows += form.input(fields[i], IphoneText.ph(IphonePlaceholder.KIT_GROUP_FIELD, n.toString()), IphoneInputKind.NO_LEARN, true, false, false, false, null)
         }
@@ -184,7 +191,8 @@ internal object IphoneKitRows {
     }
 
     /**
-     * The step on which the kit was not made: the line by its reason; directly after it, where [said] is given, why the
+     * The step on which the kit was not made: the line by its reason, or, where three wrong entries on the check voided
+     * the kit ([KitScreen.checkFailed]), whatever the reason, the line that the master password makes a new kit; directly after it, where [said] is given, why the
      * kit was not made, in the error look the Recovery card gives its own answer; the account and the server the master
      * password is for (each a value in its slot, never in an id); the master password, hidden, its return key the press;
      * the main press, which asks [IphoneActions.retryKit] once for [kit], the kit at the tap, with the password exactly as
@@ -194,9 +202,13 @@ internal object IphoneKitRows {
     private fun notMade(form: IphoneForm, p: String, s: AppSnapshot, kit: KitScreen, said: IphoneText?, actions: IphoneActions): List<IphoneRow> {
         val field = p + "password"
         val retry = p + "retry"
-        val reason = if (kit.reason == KitReason.REPLACED_ELSEWHERE) IphonePlaceholder.KIT_REPLACED_ELSEWHERE else IphonePlaceholder.KIT_NOT_MADE
+        val line = when {
+            kit.checkFailed -> IphoneSentences.key(CopyKey.KIT_THREE_WRONG_ENTER_PASSWORD)
+            kit.reason == KitReason.REPLACED_ELSEWHERE -> IphoneSentences.placeholder(IphonePlaceholder.KIT_REPLACED_ELSEWHERE)
+            else -> IphoneSentences.placeholder(IphonePlaceholder.KIT_NOT_MADE)
+        }
         return listOfNotNull(
-            IphoneRow.Line(p + "notMade", IphoneSentences.placeholder(reason), IphoneLineLook.PLAIN),
+            IphoneRow.Line(p + "notMade", line, IphoneLineLook.PLAIN),
             said?.let { IphoneRow.Line(p + "notMadeSaid", it, IphoneLineLook.ERROR) },
             IphoneRow.Gap(p + "notMadeGap"),
             IphoneRow.Line(p + "account", IphoneText.of(CopyKey.MASTER_PASSWORD_FOR, kit.email, kit.instance.name, kit.instance.origin), IphoneLineLook.PLAIN),

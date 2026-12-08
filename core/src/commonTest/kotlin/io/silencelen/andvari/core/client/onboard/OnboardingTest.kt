@@ -378,12 +378,13 @@ class OnboardingTest {
         assertEquals(KitConfirm.Wrong, e.onboarding.confirmKit(kit, mapOf(99 to "x")))
         assertEquals(KitConfirm.Wrong, e.onboarding.confirmKit(kit, wrong))
         assertEquals(KitConfirm.Wrong, e.onboarding.confirmKit(kit, wrong))
-        assertEquals(KitConfirm.ShowAgain, e.onboarding.confirmKit(kit, wrong))
+        // The third wrong entry voids the kit: its secret is wiped, so even its right groups never confirm it.
+        assertEquals(KitConfirm.NewKitNeeded, e.onboarding.confirmKit(kit, wrong))
+        assertTrue(kit.secret.all { it == 0.toByte() })
         assertFalse(e.server.account("alice@example.com").recoveryConfirmed)
         val again = e.onboarding.kitChallenge(kit)
-        assertEquals(KitConfirm.Confirmed, e.onboarding.confirmKit(kit, again.associateWith { kit.groups[it - 1] }))
-        assertTrue(e.server.account("alice@example.com").recoveryConfirmed)
-        assertTrue(kit.secret.all { it == 0.toByte() })
+        assertEquals(KitConfirm.Wrong, e.onboarding.confirmKit(kit, again.associateWith { kit.groups[it - 1] }))
+        assertFalse(e.server.account("alice@example.com").recoveryConfirmed)
         assertNotNull(right)
     }
 

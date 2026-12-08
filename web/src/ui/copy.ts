@@ -434,8 +434,28 @@ export const KIT_RECOVER = "Recover {0} on {1} ({2})";
 export const KIT_RECOVER_SETS_PASSWORD = "This sets a new master password for that account, signs it out on its other devices and turns off two-step sign-in. You'll save a new recovery kit afterwards.";
 /** The field for a typed or pasted kit on the web (the web has no scanner). */
 export const KIT_PASTE_LABEL = "Your kit's text";
-/** The three tries are used up: the kit is shown again. */
-export const KIT_SHOWN_AGAIN = "Those groups don't match your kit. Here it is again: check what you saved, then type the groups again.";
+/** The three tries are used up: a new kit was made, and this line is shown with it at its reveal step. */
+export const KIT_SHOWN_AGAIN = "Those groups didn't match three times, so andvari made a new kit. The earlier one no longer works: destroy any copy of it, and save this one.";
+/** Above the groups when a Settings-made kit's check comes back after an unlock. */
+export const KIT_CHECK_RESUMED = "Finish checking your new recovery kit.";
+/** Above the password form after three wrong entries at a check brought back after an unlock (no password is kept). */
+export const KIT_THREE_WRONG_ENTER_PASSWORD = "Those groups didn't match three times. Enter your master password to make a new kit: it replaces the one you just saw.";
+/** Beside the spinner while a new kit is made after three wrong entries. */
+export const KIT_MAKING_NEW = "Making your new kit…";
+/** Before the reason when the new kit after three wrong entries could not be made (a retry is offered). */
+export const KIT_NEW_NOT_MADE = "No new kit was made.";
+/** Beside the spinner while a check held across a lock is opened again after the unlock. */
+export const KIT_CHECK_OPENING = "Getting your kit check back…";
+/** The Settings kit card before a new kit is made: the current kit stops working, and how long a check is kept. */
+export const KIT_NEW_VOIDS_OLD = "If andvari locks before you've finished checking the new kit, unlocking within 24 hours brings you back to the check, as long as this page wasn't closed or reloaded in between.";
+/**
+ * What stays after three wrong entries at the check of a kit the server holds without a session: each goes with the card's
+ * idle-limit line of the same flow and outcome (KIT_RECOVERY_STORED_KIT_GONE and the others below), and keeps its caution.
+ */
+export const KIT_THREE_WRONG_RECOVERY_STORED = "Those groups didn't match three times, so the new recovery kit was taken off the screen. Your new master password is set and your old kit no longer works. When the person who runs this server has told you what happened, sign in with your new master password: andvari then asks you to make a new kit.";
+export const KIT_THREE_WRONG_RECOVERY_UNKNOWN = "Those groups didn't match three times, so the new recovery kit was taken off the screen. Sign in with the new master password first: if that works, andvari asks you to make a new kit. If it's refused, nothing was changed: your old master password and your old recovery kit work as before.";
+export const KIT_THREE_WRONG_SIGNUP_STORED = "Those groups didn't match three times, so the recovery kit was taken off the screen. Your account exists with this email and master password. When the person who runs this server has told you what happened, sign in: andvari then asks you to make a new kit.";
+export const KIT_THREE_WRONG_SIGNUP_UNKNOWN = "Those groups didn't match three times, so the recovery kit was taken off the screen. Try to sign in with this email and master password: if the account exists, andvari asks you to make a new kit. If there's no such account, nothing was made.";
 /** A kit made for another server or another identity card than this one. */
 export const KIT_WRONG_SERVER = "This kit was made for a different server.";
 /** The kit was replaced (409 recovery_piece_stale). */

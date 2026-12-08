@@ -10,6 +10,7 @@ import { Account, deviceName } from "../vault/account";
 import { accountId, SELF_IDENTITY_MISMATCH, wipeOpened, type OpenedAccount } from "../vault/accountopen";
 import { boundAccountAt } from "../vault/selfidentity";
 import { EarlierAccountOffer, type EarlierOffer, earlierOfferFor, identityRefusal } from "./ForgetEarlier";
+import { kitOwedAtEntry } from "../vault/kithold";
 import { abandonKit, commitKitRecovery, confirmKit, currentAuthKey, type FreshKit, type KitCommitResult, type KitInput, type KitVerified, parseKitInput, PasswordRuleRefused, rotateKit, verifyKit } from "../vault/kitflow";
 import type { UnknownWhy } from "../vault/afterstore";
 import { canCreateAccount, completeSignup, openFromCopy, type PinOutcome, settlePin, signIn, startSignup, type UnlockResult, unlockSession } from "../vault/onboardflow";
@@ -1059,7 +1060,7 @@ function SignIn({ ctx, pin, cardNotice, onReady, onForget, lockedEmail, initialE
         case "opened": {
           const keys = r.session.accountKeys;
           const copySealedElsewhere = r.copySealedElsewhere === true;
-          if (!keys.recoveryConfirmed) {
+          if (kitOwedAtEntry(keys.recoveryConfirmed, { userId: r.opened.userId, origin: ctx.origin }, Date.now())) {
             try {
               const kit = await rotateFor(ctx, r.opened, email, password, r.wrap);
               setCapture({ opened: r.opened, keys, wrap: r.wrap, email, pin: r.pin, cardNotice: r.notice, kit, password, copySealedElsewhere, flow });
@@ -1325,7 +1326,7 @@ function Unlock({ ctx, policy, pin, cardNotice, session, onReady, onForget, onSe
           setErr(unlockRefusalText(r));
           return;
         case "opened":
-          if (!r.keys.recoveryConfirmed) {
+          if (kitOwedAtEntry(r.keys.recoveryConfirmed, { userId: r.opened.userId, origin: ctx.origin }, Date.now())) {
             try {
               const kit = await rotateFor(ctx, r.opened, session.email, password, r.wrap);
               setCapture({ opened: r.opened, keys: r.keys, wrap: r.wrap, email: session.email, pin: r.pin, cardNotice: r.notice, kit, password, flow });

@@ -68,6 +68,7 @@ object AutofillDebugLog {
         SELF_FILL, // the requester is andvari itself (self-guard)
         SIGNED_OUT, // no persisted session / empty token — no unlock row possible
         NO_FIELDS, // structure parsed but nothing fillable: no USERNAME/PASSWORD field and no PAN-anchored card form
+        FOCUS_NOT_PARSED, // the field in focus is not one of the parsed fields: the form's parsed fields are still answered
         LOCKED_ROW_SHOWN, // vault locked → "Unlock andvari" authentication row offered
         NO_ITEMS, // unlocked, fields present, but zero usable login items in the vault
         NO_URI_MATCH, // unlocked, login items exist, none match this app/site (fallback row shown)

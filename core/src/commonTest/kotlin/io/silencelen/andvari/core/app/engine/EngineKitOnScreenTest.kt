@@ -177,11 +177,14 @@ class EngineKitOnScreenTest {
         val next = a.at<EntryScreen.Kit>().kit
         assertEquals(KitStep.REVEAL, next.step)
         assertEquals(CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID, next.earlierKitVoidLine)
+        val doc = assertNotNull(a.kit.kitDocument(next))
         a.kit.proceedToConfirm(next)
         assertNull(a.at<EntryScreen.Kit>().kit.earlierKitVoidLine, "only the first step carries it")
         a.kit.showKitAgain(a.at<EntryScreen.Kit>().kit)
-        assertEquals(CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID, a.at<EntryScreen.Kit>().kit.earlierKitVoidLine, "the reveal again says it again")
-        confirmKit(a)
+        val still = a.at<EntryScreen.Kit>().kit
+        assertEquals(KitStep.CONFIRM, still.step, "show again leaves the kit at its check")
+        assertNull(still.earlierKitVoidLine, "still not on the step where it is typed back")
+        assertEquals(KitConfirmResult.DONE, a.kit.confirmKit(still, still.groupsToType.map { doc.groups[it - 1] }))
         assertEquals(AppPhase.UNLOCKED, a.snapshot.phase)
 
         // Confirmed: a kit made in Settings now replaces a confirmed one, and says nothing of the kind.

@@ -18,7 +18,7 @@ class KitScreen internal constructor(
      * system's random source; empty in every other step.
      */
     val groupsToType: List<Int>,
-    /** Wrong entries so far on this confirm; after three the kit is shown again. */
+    /** Wrong entries so far on this confirm; after three the kit is void and a new one is made ([checkFailed]). */
     val failedTries: Int,
     /**
      * The kit came with a refusal: the server holds it (a recovery or a registration was committed), but this device did
@@ -63,6 +63,19 @@ class KitScreen internal constructor(
      * device, or by a build of the app before this one, or one whose mark this device could not keep. Additive.
      */
     val earlierKitVoidLine: CopyKey? = null,
+    /**
+     * On [KitStep.CONFIRM], one line above the check: this is the check of a kit made in Settings, come back after a lock
+     * and an unlock ([CopyKey.KIT_CHECK_RESUMED]). A lock keeps such a kit, once it reached its check, sealed under the
+     * account's key and never in the clear, for a bounded time; the next unlock is back at the same check before the
+     * vault opens. Null on every other step and for every other kit. Additive.
+     */
+    val resumedLine: CopyKey? = null,
+    /**
+     * On [KitStep.NOT_MADE]: three wrong entries on the check voided the kit (it is wiped and never shown again), and a
+     * new kit is made with the master password ([KitApi.retryKit]); its reveal carries [CopyKey.KIT_NEW_AFTER_THREE_WRONG]
+     * as [earlierKitVoidLine]. False on every other step and for every other reason the kit is not made. Additive.
+     */
+    val checkFailed: Boolean = false,
 ) {
     /**
      * With [notKeptLine], on every step: how long the kit holds ([CopyKey.KIT_NOT_KEPT_HOLDS_UNTIL_SIGN_IN]). No session

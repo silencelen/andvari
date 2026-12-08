@@ -4,6 +4,7 @@ import android.app.assist.AssistStructure
 import android.os.Build
 import android.view.View
 import android.view.autofill.AutofillId
+import io.silencelen.andvari.core.client.autofill.BrowserCertPins
 import io.silencelen.andvari.core.client.autofill.CardForm
 import io.silencelen.andvari.core.client.autofill.FieldClassifier
 import io.silencelen.andvari.core.client.autofill.FieldKind
@@ -46,7 +47,8 @@ data class FieldOf<I>(
     /** The frame's scheme (`getWebScheme`, inherited with [webDomain]); null when the
      *  frame reports none. On an `http` frame only an address saved as http matches ([FillPlan.fieldMatches]). */
     val webScheme: String? = null,
-    /** The field is an HTML element (the node carries `htmlInfo`, or sits inside one that does).
+    /** The field is an HTML element (the node carries `htmlInfo`, or sits inside one that does), or a field of a
+     *  known browser's page, which a compatibility-mode browser hands over with no HTML details.
      *  In an app that is not a verified browser, such a field with no [webDomain] is a page of unknown address: it is
      *  never filled directly and never matched to the app's own login ([FillPlan.fieldFit]). */
     val isHtml: Boolean = false,
@@ -91,10 +93,82 @@ data class FormOf<I>(
      *  stray cc-ish field (a lone "expiration" input on a passport form) never wakes the
      *  service where it stayed silent before 0.7.0. */
     val fillable: Boolean get() = fields.isNotEmpty() || formKind != FormKind.LOGIN
+
+    /**
+     * The field in focus is one of the parsed fields. The platform shows an answer's row only on a view the answer
+     * names, so an answer for a form whose focus is elsewhere (a page the walk did not reach, or a browser's own
+     * view) would show nothing where the person is. Unknown focus counts as not parsed.
+     */
+    val focusParsed: Boolean get() = focusedId != null && focusedId in allIds
+
+    /**
+     * The views a request's answer names, or null for no answer. A form with fields is answered with all of them, also
+     * when the focus is elsewhere: the platform keeps one answer for its fill session and shows its rows on every view
+     * the answer names, while a null answer ends that session for the screen's fields. A form with nothing to fill
+     * gets no answer.
+     */
+    val answerIds: List<I>? get() = if (fillable) allIds else null
 }
 
 /** A frame identity for [ParsedForm.cardFillFrame]: [domain] null = native app / a frame with no domain. */
 data class FillFrame(val domain: String?)
+
+/**
+ * What the structure walk reads of a node. The app reads the platform's node through [PlatformNode]; a JVM test
+ * drives the same walk over a plain tree. The walk reads no text and no value.
+ */
+internal interface WalkNode<N : WalkNode<N, I>, I> {
+    val autofillId: I?
+    val importantForAutofill: Int
+    val webDomain: String?
+    val webScheme: String?
+
+    /** Non-null when the node is an HTML element. */
+    val htmlInfo: Any?
+    val className: String?
+
+    /** The HTML element's tag, when the node is one. */
+    val htmlTag: String? get() = null
+    val childCount: Int
+    fun getChildAt(index: Int): N
+}
+
+/** The platform's node, as the walk reads it. */
+internal class PlatformNode(val node: AssistStructure.ViewNode) : WalkNode<PlatformNode, AutofillId> {
+    override val autofillId: AutofillId? get() = node.autofillId
+    override val importantForAutofill: Int get() = node.importantForAutofill
+    override val webDomain: String? get() = node.webDomain
+    override val webScheme: String? get() = node.webScheme
+    override val htmlInfo: Any? get() = node.htmlInfo
+    override val className: String? get() = node.className
+    override val htmlTag: String? get() = node.htmlInfo?.tag
+    override val childCount: Int get() = node.childCount
+    override fun getChildAt(index: Int): PlatformNode = PlatformNode(node.getChildAt(index))
+}
+
+/** Where a known browser's page field sits, as far as the structure shows it ([StructureParser.walkTree]). */
+internal enum class FrameAt {
+    /** Under the page's root with no frame between: the top document. */
+    TOP,
+
+    /** Inside a nested frame. */
+    NESTED,
+
+    /** The structure does not show which frame holds it. */
+    UNTOLD,
+
+    /** Its frame reports its own address, which the fill rules match frame by frame. */
+    OWN_DOMAIN,
+}
+
+/**
+ * A node the walk keeps as a candidate field, with the frame's domain and scheme it sits in. [frame] is set for a
+ * known browser's page fields only.
+ */
+internal class Kept<N, I>(val node: N, val id: I, val domain: String?, val scheme: String?, val html: Boolean, val frame: FrameAt? = null)
+
+/** What a walk kept, and how many nodes it visited (never more than its node cap). */
+internal class Walked<N, I>(val kept: List<Kept<N, I>>, val visited: Int)
 
 /**
  * Walks the latest AssistStructure and classifies the WHOLE FORM ONCE via the pure-Kotlin
@@ -107,7 +181,25 @@ data class FillFrame(val domain: String?)
  * the tree so matching and frame clustering are per-frame.
  */
 object StructureParser {
-    private const val MAX_DEPTH = 25
+    /**
+     * How deep the walk goes. A browser that hands its page over through the platform's compatibility mode (Edge,
+     * Samsung Internet) hangs the page's accessibility tree under its own view tree, about 15 to 25 levels deep,
+     * and a login page's own tree adds tens of levels more: the old limit of 25 never reached the page. 128 leaves
+     * room for both while keeping the walk's recursion short on the callback's thread.
+     */
+    internal const val MAX_DEPTH = 128
+
+    /**
+     * How many nodes one walk visits, over every window together. The requesting app decides the structure's size,
+     * and the walk runs inside the platform's fill callback: the cap bounds that work. A large page's accessibility
+     * tree runs to a few thousand nodes; past the cap the rest of the structure is not read (a field there is not
+     * parsed, and no row is shown on it).
+     */
+    internal const val MAX_NODES = 10_000
+
+    /** The class a browser's web content reports for the root of its page (the platform WebView's class). */
+    internal const val WEB_VIEW_CLASS = "android.webkit.WebView"
+
     private const val CLASS_MASK = 0x0000000f // android.text.InputType.TYPE_MASK_CLASS
     private const val VARIATION_MASK = 0x00000ff0 // android.text.InputType.TYPE_MASK_VARIATION
 
@@ -123,11 +215,64 @@ object StructureParser {
         val html: Boolean,
     )
 
+    /** A browser andvari knows by package (the browser table, which holds every compatibility-mode browser it lists). */
+    internal fun isKnownBrowser(pkg: String): Boolean = pkg in BrowserCertPins.TABLE
+
+    /**
+     * The browsers the service serves through the platform's compatibility mode (the `compatibility-package` entries
+     * of its service declaration, kept in lockstep with it). Their page arrives with no frame addresses, so its frames
+     * can be told apart only by the structure's nodes.
+     */
+    internal val COMPAT_BROWSERS: Set<String> = setOf("com.sec.android.app.sbrowser", "com.sec.android.app.sbrowser.beta", "com.microsoft.emmx")
+
+    /**
+     * The compatibility-mode browsers whose structure is known to show each nested frame of a page as a node (another
+     * root of the WebView class, or an iframe element). A browser enters this set only once a structure taken from it,
+     * on a page with an iframe, shows that frame; until then no page field of it is filled, since a field inside a
+     * frame could not be told from one of the top document.
+     */
+    internal val FRAMES_SHOWN: Set<String> = emptySet()
+
+    internal fun isCompatBrowser(pkg: String): Boolean = pkg in COMPAT_BROWSERS
+
+    internal fun framesShownBy(pkg: String): Boolean = pkg in COMPAT_BROWSERS && pkg in FRAMES_SHOWN
+
+    /**
+     * The kept nodes a fill may reach. An app's nodes, and a browser's page fields whose frame reports its own address
+     * (matched frame by frame, as before), stay. A page field without a frame address of its own stays only when the
+     * structure places it in the top document ([FrameAt.TOP]) of a browser whose structure shows its frames
+     * ([framesShown]) and no page field of the request sits where its frame cannot be told; otherwise none of them
+     * stays. A field inside a nested frame never stays, whatever address it claims.
+     */
+    internal fun <N, I> fillableFrames(kept: List<Kept<N, I>>, framesShown: Boolean): List<Kept<N, I>> {
+        val untold = kept.any { it.frame == FrameAt.UNTOLD }
+        return kept.filter {
+            when (it.frame) {
+                null, FrameAt.OWN_DOMAIN -> true
+                FrameAt.TOP -> framesShown && !untold
+                FrameAt.NESTED, FrameAt.UNTOLD -> false
+            }
+        }
+    }
+
     fun parse(structure: AssistStructure, focusedId: AutofillId?): ParsedForm {
         val appPackage = structure.activityComponent?.packageName ?: ""
-        val candidates = ArrayList<Candidate>()
-        for (i in 0 until structure.windowNodeCount) {
-            walk(structure.getWindowNodeAt(i).rootViewNode, null, null, false, 0, candidates)
+        val roots = (0 until structure.windowNodeCount).map { PlatformNode(structure.getWindowNodeAt(it).rootViewNode) }
+        val walked = walkTree<PlatformNode, AutofillId>(roots, isKnownBrowser(appPackage), compat = isCompatBrowser(appPackage)).kept
+        val candidates = fillableFrames(walked, framesShownBy(appPackage)).map { k ->
+            val node = k.node.node
+            Candidate(
+                id = k.id,
+                signal = signalOf(node, k.domain),
+                domain = k.domain,
+                autofillType = node.autofillType,
+                // LIST nodes' choice labels: metadata describing the picker UI (what COULD
+                // be selected), never what the user typed — the walk stays value-blind.
+                options = node.autofillOptions?.map(CharSequence::toString) ?: emptyList(),
+                isNewPassword = isNewPassword(node),
+                scheme = k.scheme,
+                html = k.html,
+            )
         }
         val refined = CardForm.refine(candidates.map { it.signal })
         val fields = ArrayList<ParsedField>()
@@ -144,8 +289,79 @@ object StructureParser {
         return ParsedForm(fields, appPackage, ccFields, refined.formKind, focusedId)
     }
 
-    private fun walk(node: AssistStructure.ViewNode, inheritedDomain: String?, inheritedScheme: String?, inheritedHtml: Boolean, depth: Int, out: MutableList<Candidate>) {
-        if (depth > MAX_DEPTH) return
+    /**
+     * Walks every window's tree, depth first, at most [maxDepth] levels down and [maxNodes] nodes in all, and keeps
+     * each node that has an autofill id and does not opt out.
+     *
+     * In a known browser ([browser]) only the page's nodes are kept, never the browser's own views (its address bar,
+     * its search and toolbar fields): a node is the page's when it or a node above it is an HTML element or the
+     * page's root (the WebView class, which is how a compatibility-mode browser's page arrives, with no domain and no
+     * HTML details on its fields), or when a node above it reports the page's domain. A node that reports a domain
+     * for itself alone is not enough: in compatibility mode the platform sets the page's domain on the browser's
+     * address bar, which is the browser's own view. The page's fields are marked as page fields ([Kept.html]), so
+     * none is ever taken for a login of the browser app itself.
+     *
+     * Each page field of a known browser gets its [FrameAt]. In a compatibility-mode browser ([compat]) the page's root
+     * is the first node of the WebView class with no address on it or above it; a field under it is in the top
+     * document unless a frame node lies between: another node of the WebView class (a nested document), an iframe or
+     * frame element, or a node that reports an address of its own (the field itself included). A page field outside
+     * that root is [FrameAt.UNTOLD]. In another known browser a page field whose frame reports an address is
+     * [FrameAt.OWN_DOMAIN], and one with no frame address is [FrameAt.UNTOLD].
+     */
+    internal fun <N : WalkNode<N, I>, I> walkTree(
+        roots: List<N>,
+        browser: Boolean,
+        maxDepth: Int = MAX_DEPTH,
+        maxNodes: Int = MAX_NODES,
+        compat: Boolean = false,
+    ): Walked<N, I> {
+        val budget = Budget(maxNodes)
+        val out = ArrayList<Kept<N, I>>()
+        val ctx = WalkContext(browser, compat, maxDepth, budget)
+        for (root in roots) walk(root, Inherited(null, null, false, false, false, false), 0, ctx, out)
+        return Walked(out, budget.used)
+    }
+
+    private class Budget(val max: Int) {
+        var used = 0
+        val spent: Boolean get() = used >= max
+    }
+
+    private class WalkContext(val browser: Boolean, val compat: Boolean, val maxDepth: Int, val budget: Budget)
+
+    /** What a node passes down to its children. */
+    private class Inherited(
+        val domain: String?,
+        val scheme: String?,
+        val html: Boolean,
+        val page: Boolean,
+        /** Under the compatibility-mode page's root. */
+        val underRoot: Boolean,
+        /** A frame node lies between the page's root and here. */
+        val inFrame: Boolean,
+    )
+
+    private fun isFrameNode(node: WalkNode<*, *>): Boolean =
+        node.className == WEB_VIEW_CLASS ||
+            node.htmlTag.equals("iframe", ignoreCase = true) ||
+            node.htmlTag.equals("frame", ignoreCase = true) ||
+            !node.webDomain.isNullOrEmpty()
+
+    private fun <N : WalkNode<N, I>, I> walk(
+        node: N,
+        up: Inherited,
+        depth: Int,
+        ctx: WalkContext,
+        out: MutableList<Kept<N, I>>,
+    ) {
+        val budget = ctx.budget
+        val browser = ctx.browser
+        val inheritedDomain = up.domain
+        val inheritedScheme = up.scheme
+        val inheritedHtml = up.html
+        val inheritedPage = up.page
+        if (depth > ctx.maxDepth || budget.spent) return
+        budget.used++
         val important = node.importantForAutofill
         // A subtree marked NO_EXCLUDE_DESCENDANTS opts itself and its children out entirely.
         if (important == View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS) return
@@ -158,25 +374,29 @@ object StructureParser {
         // An HTML element, or anything inside one, is part of a web page whatever domain it reports
         // (the save side marks the same, SaveExtractor's `node.htmlInfo != null`).
         val html = node.htmlInfo != null || inheritedHtml
+        // Part of the page in a browser: see walkTree.
+        val page = html || inheritedPage || inheritedDomain != null || node.className == WEB_VIEW_CLASS
+        // The compatibility-mode page's root, and whether a frame node lies between it and this node: see walkTree.
+        val isRoot = ctx.compat && !up.underRoot && domain == null && node.className == WEB_VIEW_CLASS
+        val underRoot = up.underRoot || isRoot
+        val inFrame = up.inFrame || (up.underRoot && isFrameNode(node))
 
         val id = node.autofillId
-        if (id != null && important != View.IMPORTANT_FOR_AUTOFILL_NO) {
-            out.add(
-                Candidate(
-                    id = id,
-                    signal = signalOf(node, domain),
-                    domain = domain,
-                    autofillType = node.autofillType,
-                    // LIST nodes' choice labels: metadata describing the picker UI (what COULD
-                    // be selected), never what the user typed — the walk stays value-blind.
-                    options = node.autofillOptions?.map(CharSequence::toString) ?: emptyList(),
-                    isNewPassword = isNewPassword(node),
-                    scheme = scheme,
-                    html = html,
-                ),
-            )
+        if (id != null && important != View.IMPORTANT_FOR_AUTOFILL_NO && (!browser || page)) {
+            val frame = when {
+                !browser -> null
+                ctx.compat && underRoot -> if (inFrame) FrameAt.NESTED else FrameAt.TOP
+                ctx.compat -> FrameAt.UNTOLD
+                domain != null -> FrameAt.OWN_DOMAIN
+                else -> FrameAt.UNTOLD
+            }
+            out.add(Kept(node, id, domain, scheme, html || browser, frame))
         }
-        for (i in 0 until node.childCount) walk(node.getChildAt(i), domain, scheme, html, depth + 1, out)
+        val down = Inherited(domain, scheme, html, page, underRoot, inFrame)
+        for (i in 0 until node.childCount) {
+            if (budget.spent) break // no child is asked for once the budget is spent
+            walk(node.getChildAt(i), down, depth + 1, ctx, out)
+        }
     }
 
     /**

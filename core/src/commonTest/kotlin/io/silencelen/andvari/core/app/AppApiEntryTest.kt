@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -190,13 +191,19 @@ class AppApiEntryTest {
         assertNull(app.kit.kitDocument(confirm))
         assertNull(app.kit.kitDocument(reveal), "nor through the screen that is no longer on show")
 
-        // Three wrong entries show the kit again.
+        // Three wrong entries void the kit: it is never shown again, and a new one is made with the master password.
         assertEquals(KitConfirmResult.MISMATCH, app.kit.confirmKit(app.kitOnShow(), listOf("a", "b", "c")))
         assertEquals(1, app.kitOnShow().failedTries)
         assertEquals(KitConfirmResult.MISMATCH, app.kit.confirmKit(app.kitOnShow(), listOf("a", "b", "c")))
         assertEquals(KitConfirmResult.MISMATCH, app.kit.confirmKit(app.kitOnShow(), listOf("a", "b", "c")))
-        assertEquals(KitStep.REVEAL, app.kitOnShow().step)
+        assertEquals(KitStep.NOT_MADE, app.kitOnShow().step)
+        assertTrue(app.kitOnShow().checkFailed)
+        assertNull(app.kit.kitDocument(app.kitOnShow()))
         assertEquals(AppPhase.ENTRY, app.snapshot.phase)
+        assertEquals(KitConfirmResult.DONE, app.kit.retryKit(app.kitOnShow(), PW))
+        assertEquals(KitStep.REVEAL, app.kitOnShow().step)
+        assertEquals(CopyKey.KIT_NEW_AFTER_THREE_WRONG, app.kitOnShow().earlierKitVoidLine)
+        assertNotEquals(document.groups, assertNotNull(app.kit.kitDocument(app.kitOnShow())).groups)
 
         app.saveKit()
         assertEquals(AppPhase.UNLOCKED, app.snapshot.phase)
@@ -854,11 +861,14 @@ class AppApiEntryTest {
         assertNull(app.kit.kitDocument(app.kitOnShow()))
         assertEquals(KitConfirmResult.DONE, await { app.kit.retryKit(app.kitOnShow(), PW) })
         assertEquals(KitStep.REVEAL, app.kitOnShow().step)
-        assertFalse(first == assertNotNull(app.kit.kitDocument(app.kitOnShow())).groups)
+        val second = assertNotNull(app.kit.kitDocument(app.kitOnShow())).groups
+        assertFalse(first == second)
         app.kit.proceedToConfirm(app.kitOnShow())
         app.kit.showKitAgain(app.kitOnShow())
-        assertEquals(KitStep.REVEAL, app.kitOnShow().step)
-        app.saveKit()
+        assertEquals(KitStep.CONFIRM, app.kitOnShow().step, "show again leaves the kit at its check")
+        assertNull(app.kit.kitDocument(app.kitOnShow()), "nothing of the kit is read at its check")
+        val check = app.kitOnShow()
+        assertEquals(KitConfirmResult.DONE, await { app.kit.confirmKit(check, check.groupsToType.map { second[it - 1] }) })
         assertEquals(AppPhase.UNLOCKED, app.snapshot.phase)
 
         // A commit that has not landed yet is its own step.

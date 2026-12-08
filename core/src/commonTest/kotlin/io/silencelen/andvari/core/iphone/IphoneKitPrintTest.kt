@@ -239,7 +239,14 @@ class IphoneKitPrintTest {
                 "a newer kit" -> {
                     b.faulty.kit.proceedToConfirm(kit)
                     b.seen()
-                    b.faulty.kit.showKitAgain(assertNotNull(b.kit))
+                    // Three wrong entries void the kit; the master password makes a newer one on its reveal.
+                    for (n in 1..3) {
+                        val c = assertNotNull(b.kit)
+                        if (c.step != KitStep.CONFIRM) break
+                        b.m.run({ this.kit.confirmKit(c, c.groupsToType.map { "Pz" + n + "q" + it }) })
+                        b.seen()
+                    }
+                    b.m.run({ this.kit.retryKit(assertNotNull(b.kit), FakeScenes.PASSWORD) })
                     b.seen()
                     val now = assertNotNull(b.kit)
                     assertTrue(now !== kit && now.step == KitStep.REVEAL, "the bed: a newer kit on its reveal")

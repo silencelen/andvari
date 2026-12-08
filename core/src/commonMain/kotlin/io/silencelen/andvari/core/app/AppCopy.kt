@@ -482,7 +482,7 @@ enum class CopyKey(
      * confirmed every unlock asks for a kit again.
      */
     PEOPLE_BODY_OPERATOR_UNKNOWN("You signed in without linking from another device, so andvari can't check this list yet. It may be missing people, or show someone you removed or don't know. If you chose admin recovery, the server's admin could have added someone. Untick anyone you don't recognize."),
-    KIT_NEW_VOIDS_OLD("Your current kit stops working as soon as the new one is made. Until you've finished checking the new one, andvari shows it to you again each time you unlock."),
+    KIT_NEW_VOIDS_OLD("Your current kit stops working as soon as the new one is made. If andvari locks before you've finished checking it, unlocking within 24 hours brings you back to the check, as long as andvari wasn't closed in between."),
 
     /**
      * [LiveUpdates.line]: one quiet line on the open vault while live updates cannot connect. It
@@ -1257,6 +1257,18 @@ enum class CopyKey(
     /** As [KIT_WIPED_AFTER_RECOVERY_NOT_HERE], after a registration. */
     KIT_WIPED_AFTER_REGISTRATION_NOT_HERE("Your account was made, but your recovery kit was hidden to keep it safe. The next time you sign in to your account, andvari will offer you a new kit. This device can't sign in to it now: the line below says why."),
 
+    /** As [KIT_WIPED_AFTER_RECOVERY], where three wrong entries on the kit's check wiped it. */
+    KIT_THREE_WRONG_AFTER_RECOVERY("Those groups didn't match three times, so your recovery kit was taken off the screen, and your old kit no longer works. Sign in with your new master password and andvari will make you a new one."),
+
+    /** As [KIT_WIPED_AFTER_REGISTRATION], where three wrong entries on the kit's check wiped it. */
+    KIT_THREE_WRONG_AFTER_REGISTRATION("Your account was made, but those groups didn't match three times, so your recovery kit was taken off the screen. Sign in and andvari will offer you a new one."),
+
+    /** As [KIT_WIPED_AFTER_RECOVERY_NOT_HERE], where three wrong entries on the kit's check wiped it. */
+    KIT_THREE_WRONG_AFTER_RECOVERY_NOT_HERE("Those groups didn't match three times, so your recovery kit was taken off the screen, and your old kit no longer works. The next time you sign in with your new master password, andvari will make you a new one. This device can't sign in to it now: the line below says why."),
+
+    /** As [KIT_WIPED_AFTER_REGISTRATION_NOT_HERE], where three wrong entries on the kit's check wiped it. */
+    KIT_THREE_WRONG_AFTER_REGISTRATION_NOT_HERE("Your account was made, but those groups didn't match three times, so your recovery kit was taken off the screen. The next time you sign in to your account, andvari will offer you a new kit. This device can't sign in to it now: the line below says why."),
+
     /**
      * After a registration the server took, whose session this device refused for a fault of the account's identity
      * ([CreateAccountResult.ACCOUNT_MADE_IDENTITY_FAULT]); also the kit screen's line.
@@ -1464,6 +1476,21 @@ enum class CopyKey(
      * confirmed (a lock took it, or it was left).
      */
     KIT_EARLIER_NOT_CONFIRMED_VOID("An earlier recovery kit on this device was never confirmed and no longer works. Destroy any copy of it you wrote down, printed or saved, and save this one."),
+
+    /**
+     * [KitScreen.earlierKitVoidLine]: first on the reveal of the new kit made after three wrong entries on the check of
+     * the one before, which the new kit voided at the server.
+     */
+    KIT_NEW_AFTER_THREE_WRONG("Those groups didn't match three times, so andvari made a new kit. The earlier one no longer works: destroy any copy of it, and save this one."),
+
+    /** [KitScreen.resumedLine]: above the check of a kit made in Settings when that check comes back after an unlock. */
+    KIT_CHECK_RESUMED("Finish checking your new recovery kit."),
+
+    /**
+     * On [KitStep.NOT_MADE] with [KitScreen.checkFailed]: three wrong entries on the check; the master password makes a
+     * new kit, which replaces the one shown before. Not [KIT_NOT_MADE], which stays for a kit the server did not take.
+     */
+    KIT_THREE_WRONG_ENTER_PASSWORD("Those groups didn't match three times. Enter your master password to make a new kit: it replaces the one you just saw."),
 
     /** After a recovery's commit the server took, whose answer did not open the account here ([ReplacePasswordResult.COMMITTED_NOT_OPENED]). */
     RECOVERY_COMMITTED_NOT_OPENED("Your new master password is set, and your old recovery kit no longer works. The server's answer didn't open the account on this device, so this device keeps nothing of it and no new kit could be shown: sign in with the new master password, and andvari then shows you a new kit to save."),

@@ -275,15 +275,46 @@ class SharedTestServerWalksTest {
         assertEquals(KitReason.NEVER_SAVED, next.reason)
         assertEquals(KitStep.REVEAL, next.step)
         assertEquals(UiText.of(CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID).shown(), assertNotNull(kitVoidLine(next)).shown())
+        val doc = assertNotNull(a.kit.kitDocument(next))
         m.step { kit.proceedToConfirm(next) }
         val confirm = a.at<EntryScreen.Kit>().kit
         assertEquals(KitStep.CONFIRM, confirm.step)
         assertNull(kitVoidLine(confirm), "not where it is typed back")
         m.step { kit.showKitAgain(a.at<EntryScreen.Kit>().kit) }
-        assertNotNull(kitVoidLine(a.at<EntryScreen.Kit>().kit), "the reveal again says it again")
-        m.confirmKit()
+        val still = a.at<EntryScreen.Kit>().kit
+        assertEquals(KitStep.CONFIRM, still.step, "show again leaves the kit at its check")
+        assertNull(kitVoidLine(still), "still not where it is typed back")
+        assertEquals(KitConfirmResult.DONE, m.done { kit.confirmKit(still, still.groupsToType.map { doc.groups[it - 1] }) })
         assertEquals(AppPhase.UNLOCKED, a.snapshot.phase)
         assertTrue(server.account(alice).recoveryConfirmed, "the server holds the kit that was typed back")
+        assertNull(m.wentWrong.value)
+    }
+
+    @Test
+    fun threeWrongEntriesMakeANewKitAndTheOldOneIsNeverShownAgain() = walk {
+        val server = FakeInstance(crypto)
+        val a = app(server)
+        val m = model(a)
+        m.signUpToKit(alice)
+        val first = a.at<EntryScreen.Kit>().kit
+        val old = assertNotNull(a.kit.kitDocument(first)).groups
+        m.step { kit.proceedToConfirm(first) }
+        for (round in 1..3) {
+            val at = a.at<EntryScreen.Kit>().kit
+            if (at.step != KitStep.CONFIRM) break
+            assertEquals(KitConfirmResult.MISMATCH, m.done { kit.confirmKit(at, at.groupsToType.map { "Zz" + round + "q" + it }) })
+        }
+        val void = a.at<EntryScreen.Kit>().kit
+        assertEquals(KitStep.NOT_MADE, void.step, "the third wrong entry voids the kit")
+        assertTrue(void.checkFailed)
+        assertNull(a.kit.kitDocument(void), "the engine gives nothing of the old kit")
+        val screens = java.io.File("src/main/kotlin/io/silencelen/andvari/app/trust/KitScreens.kt").readText()
+        assertTrue("kit.checkFailed -> UiText.of(CopyKey.KIT_THREE_WRONG_ENTER_PASSWORD)" in screens, "the step asks for the master password")
+        m.done { kit.retryKit(void, strong) }
+        val next = a.at<EntryScreen.Kit>().kit
+        assertEquals(KitStep.REVEAL, next.step, "a new kit on its reveal")
+        assertEquals(UiText.of(CopyKey.KIT_NEW_AFTER_THREE_WRONG).shown(), assertNotNull(kitVoidLine(next)).shown())
+        assertTrue(assertNotNull(a.kit.kitDocument(next)).groups != old, "a new kit, not the old one")
         assertNull(m.wentWrong.value)
     }
 

@@ -257,14 +257,14 @@ class IphoneKitKeptThroughLeavingTest {
         a.b.crashes.none()
     }
 
-    /** Attack: the confirm step, with groups typed, is locked or replaced by a trip of the person to read the kit. */
+    /** Attack: the confirm step, with groups typed, is locked, covered, let go or replaced by a trip of the person to read the kit. */
     @Test
-    fun theConfirmStepWithGroupsTypedIsKeptCoveredUntilThePress() {
+    fun theConfirmStepWithGroupsTypedIsKeptUncoveredThroughTheTrip() {
         val a = LeavingBed()
         val limit = a.limit
         a.typedOnConfirm()
         val entry = assertIs<EntryScreen.Kit>(a.b.api.snapshot.entry, "the bed: the kit step")
-        assertTrue(a.b.m.backgrounded(), "covered at once")
+        assertFalse(a.b.m.backgrounded(), "not covered: the confirm shows no kit")
         assertEquals(0, a.b.api.locks, "nothing locks at the trip")
         a.b.clock.now += limit / 2
         a.b.m.returnedToForeground()
@@ -272,11 +272,8 @@ class IphoneKitKeptThroughLeavingTest {
         a.b.m.tick()
         assertEquals(0, a.b.api.locks, "nothing locks at the return")
         assertSame(entry, a.b.api.snapshot.entry, "the same kit step")
-        assertTrue(a.b.m.kitCovered.value, "covered at the return")
-        a.b.m.uncoverKit()
-        a.b.seen()
-        assertFalse(a.b.m.kitCovered.value, "shown after the press")
-        assertSame(entry, a.b.api.snapshot.entry, "still the same kit step")
+        assertFalse(a.b.m.kitCovered.value, "not covered at the return")
+        assertTrue(a.b.m.kitHold.typed(0)?.any { it != 0.toChar() } == true, "the typed groups still held")
         assertEquals(KitStep.CONFIRM, assertNotNull(a.b.kit).step, "on its confirm step")
         a.b.crashes.none()
     }

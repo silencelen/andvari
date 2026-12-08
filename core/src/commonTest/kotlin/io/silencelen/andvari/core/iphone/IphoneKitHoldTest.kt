@@ -217,6 +217,7 @@ class IphoneKitHoldTest {
         // A wrong group first: said on the kit as the confirm's answer, and the refusal stays.
         val reveal = assertNotNull(b.kit)
         assertTrue(b.m.kitHold.reveal(reveal))
+        val groups = (0 until b.m.kitHold.groupCount).map { assertNotNull(b.m.kitHold.group(it)).copyOf() }
         b.m.act { kit.proceedToConfirm(reveal) }
         b.seen()
         val confirm = assertNotNull(b.kit)
@@ -227,7 +228,13 @@ class IphoneKitHoldTest {
         assertEquals(refusal.result, b.m.kitRefusal.value?.result, "the refusal stays with the kit")
         b.m.act { kit.showKitAgain(assertNotNull((snapshot.entry as? EntryScreen.Kit)?.kit)) }
         b.seen()
-        b.typeBack()
+        // Show again leaves the kit at its check: the groups read on the reveal are typed back there.
+        val check = assertNotNull(b.kit)
+        assertEquals(KitStep.CONFIRM, check.step, "show again leaves the kit at its check")
+        b.m.kitHold.startTyping(check)
+        check.groupsToType.forEachIndexed { i, g -> b.m.kitHold.type(check, i, groups[g - 1]) }
+        b.m.confirmTypedKit(check)
+        b.seen()
         assertIs<EntryScreen.FirstRun>(b.api.snapshot.entry)
         val said = assertNotNull(b.m.saidOn(b.api.snapshot))
         assertEquals(refusal.result, said.result, "the refusal's result, not the confirm's DONE")

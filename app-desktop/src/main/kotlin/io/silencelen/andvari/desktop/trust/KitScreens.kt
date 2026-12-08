@@ -61,8 +61,9 @@ internal fun KitScreenView(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     val idleWarning = model.kitIdleWarning.collectAsState().value
     AuthColumn {
         // On the kit's first step, before anything else: this kit replaces one shown here and never confirmed, so what the
-        // person wrote down of that one no longer works (the shared code's line, set on the reveal only).
-        kit.earlierKitVoidLine?.let { Say(UiText.of(it), color = MaterialTheme.colorScheme.error) }
+        // person wrote down of that one no longer works (the shared code's line, set on the reveal only). After three wrong
+        // entries it is the new kit's notice, in a plain panel; otherwise it is in the error tone.
+        kit.earlierKitVoidLine?.let { if (kitVoidIsNotice(kit)) KitNotice(UiText.of(it)) else Say(UiText.of(it), color = MaterialTheme.colorScheme.error) }
         // The kit screen's idle limit is near, and the lock takes this kit off the screen: the shared code's line (a
         // click or a key keeps the kit). It cannot be drawn over a system dialog such as the print dialog, and this
         // toolkit announces no line that appears: so the app asks the operating system for attention on its window and
@@ -86,6 +87,33 @@ internal fun KitScreenView(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
         SaidHere(model, s)
     }
 }
+
+/**
+ * The kit's earlier-kit line is the notice of a new kit made after three wrong entries on the check
+ * ([CopyKey.KIT_NEW_AFTER_THREE_WRONG]): drawn as [KitNotice], not in the error tone, as nothing failed in the app.
+ */
+internal fun kitVoidIsNotice(kit: KitScreen): Boolean = kit.earlierKitVoidLine == CopyKey.KIT_NEW_AFTER_THREE_WRONG
+
+/**
+ * A notice above the kit that the person must read first: a panel on the raised surface, the column's full width, its
+ * words in the plain ink at the body size, with 16 between it and what follows.
+ */
+@Composable
+internal fun KitNotice(text: UiText) {
+    androidx.compose.material3.Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Say(text, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurface)
+    }
+    Gap(16)
+}
+
+/**
+ * The check step's title: after a lock and an unlock, the shared code's resumed line ([KitScreen.resumedLine]); otherwise
+ * the line naming the groups to type.
+ */
+internal fun kitCheckTitle(kit: KitScreen): UiText? = kit.resumedLine?.let { UiText.of(it) } ?: kit.confirmLine?.let { UiText.of(it) }
+
+/** Under a resumed check's title, the line naming the groups to type; null where that line is the title itself. */
+internal fun kitCheckUnderTitle(kit: KitScreen): UiText? = if (kit.resumedLine == null) null else kit.confirmLine?.let { UiText.of(it) }
 
 /** The kit on show in [s] when it is one this computer did not keep ([KitScreen.notKeptLine]); null otherwise. */
 internal fun notKeptKitOf(s: AppSnapshot): KitScreen? =
@@ -153,7 +181,13 @@ private fun KitNotMade(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
         }
     }
     WindowHead(null, kit.instance)
-    Say(if (kit.reason == KitReason.REPLACED_ELSEWHERE) UiText.ph(Placeholder.KIT_REPLACED_ELSEWHERE) else UiText.ph(Placeholder.KIT_NOT_MADE))
+    Say(
+        when {
+            kit.checkFailed -> UiText.of(CopyKey.KIT_THREE_WRONG_ENTER_PASSWORD)
+            kit.reason == KitReason.REPLACED_ELSEWHERE -> UiText.ph(Placeholder.KIT_REPLACED_ELSEWHERE)
+            else -> UiText.ph(Placeholder.KIT_NOT_MADE)
+        },
+    )
     Gap()
     // A screen that asks for an existing account's master password names the account and the instance (§4.4).
     Say(UiText.Plain(fillCopy(CopyKey.MASTER_PASSWORD_FOR, kit.email, kit.instance.name, kit.instance.origin)), style = MaterialTheme.typography.titleSmall)
@@ -206,7 +240,9 @@ private fun KitGroups(groups: List<String>) {
 @Composable
 private fun KitConfirm(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     val typed = remember(kit) { mutableStateOf(List(kit.groupsToType.size) { "" }) }
-    WindowHead(kit.confirmLine?.let { UiText.of(it) })
+    // A Settings kit's check come back after an unlock has the resumed line as its title, the groups to type under it.
+    WindowHead(kitCheckTitle(kit))
+    kitCheckUnderTitle(kit)?.let { Say(it) }
     if (kit.failedTries > 0) Quiet(UiText.ph(Placeholder.KIT_FAILED_TRIES, kit.failedTries.toString()))
     val ready = typed.value.all { it.isNotBlank() } && !s.busy
     val submit = { if (ready) typed.value.let { groups -> model.run({ this.kit.confirmKit(kit, groups) }) } }
@@ -216,8 +252,8 @@ private fun KitConfirm(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
             typed.value = typed.value.toMutableList().also { it[i] = v }
         }
     }
+    // No way back to the kit from here: the groups are read from the copy the person saved outside the app.
     Main(UiText.ph(Placeholder.KIT_CONFIRM), enabled = ready, busy = s.busy) { submit() }
-    Quieter(UiText.ph(Placeholder.KIT_SHOW_AGAIN), enabled = !s.busy) { model.act { this.kit.showKitAgain(kit) } }
 }
 
 /**

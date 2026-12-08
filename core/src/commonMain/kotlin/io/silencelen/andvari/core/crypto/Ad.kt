@@ -44,6 +44,12 @@ object Ad {
      *  so one member's ledger can never be served into another's slot on a shared endpoint. */
     fun usage(userId: String): ByteArray = join("usage", userId)
 
+    /**
+     * The secret of a recovery kit whose check is held across a lock, sealed under the UVK in memory only, bound to the
+     * account and to the kit's piece at the server, so it opens for no other account and as no other kit.
+     */
+    fun heldKit(userId: String, pieceId: String): ByteArray = join("held-kit", userId, pieceId)
+
     // ---- andvari/v2 (design 2026-11-15 §2.3) ----------------------------------------------------------
 
     private const val NS2 = "andvari/v2"

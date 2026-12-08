@@ -806,7 +806,8 @@ class Commands(private val c: Ctx) {
             when (val r = o.confirmKit(kit, typed)) {
                 KitConfirm.Confirmed -> return
                 KitConfirm.Wrong -> Term.console(console, "That doesn't match. Try again.")
-                KitConfirm.ShowAgain -> groups()
+                // The kit is void after three wrong entries and is never shown again.
+                KitConfirm.NewKitNeeded -> throw CliError("the groups didn't match three times, so this recovery kit won't be shown again; the next time you sign in to this account, andvari makes you a new kit (it replaces this one)")
                 is KitConfirm.Unrecorded -> throw CliError("the server did not record the kit confirmation (${r.code}); sign in to confirm it again")
             }
         }

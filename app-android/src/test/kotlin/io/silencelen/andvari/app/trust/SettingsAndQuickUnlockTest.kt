@@ -545,7 +545,7 @@ class SettingsAndQuickUnlockTest {
         assertNull(api.snapshot.entry)
         m.onSnapshot(api.snapshot)
         assertFalse(m.kitCovered.value, "the cover goes with the kit")
-        assertTrue(src("KitScreens.kt").contains("if (covered && (kit.step == KitStep.REVEAL || kit.step == KitStep.CONFIRM))"))
+        assertTrue(src("KitScreens.kt").contains("if (covered && kit.step == KitStep.REVEAL)"))
     }
 
     @Test

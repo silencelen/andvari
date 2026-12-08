@@ -2,6 +2,7 @@ package io.silencelen.andvari.desktop.trust
 
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.CodeResult
+import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CreateAccountResult
 import io.silencelen.andvari.core.app.DesktopAppApi
 import io.silencelen.andvari.core.app.EntryScreen
@@ -120,6 +121,68 @@ class RealEngineKitTest {
         } finally {
             api.close()
             dir.deleteRecursively()
+        }
+    }
+
+    /**
+     * Three wrong entries on the check void the kit, and the master password makes a new one: a call to show the kit
+     * again at the check leaves it at the check and reads nothing of it; after the third wrong entry the step asks for
+     * the master password and the engine gives nothing of the old kit; the new kit's reveal says the earlier one no
+     * longer works, and its groups are not the old ones.
+     */
+    @Test
+    fun threeWrongEntriesMakeANewKitAndTheOldOneIsNeverShownAgain() {
+        val server = FakeInstance(crypto)
+        val transport = BearerTransport(mapOf(server.origin to server))
+        val dir = java.nio.file.Files.createTempDirectory("andvari-realkit").toFile()
+        val api = engine(server, transport, dir)
+        val faults = ArrayList<String>()
+        try {
+            val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, faultLog = { faults += it })
+            m.start()
+            m.onSnapshot(api.snapshot)
+            m.act { entry.openOwnServer(at()) }
+            assertEquals(ServerResult.DONE, m.done { entry.submitServerAddress(at(), "h.example") })
+            assertEquals(ServerResult.DONE, m.done { entry.confirmTrustGate(at()) })
+            assertEquals(ServerResult.DONE, m.done { entry.createAccountHere(at()) })
+            assertEquals(SignUpStartResult.DONE, m.done { entry.startSignUp(at(), "ada@example.com", true) })
+            assertEquals(CodeResult.DONE, m.done { entry.verifySignUpCode(at(), server.codes.getValue("ada@example.com")) })
+            assertEquals(CreateAccountResult.DONE, m.done { entry.createAccount(at(), NewAccountInput("", "Ada", strong, true)) })
+
+            val first = api.at<EntryScreen.Kit>().kit
+            val old = assertNotNull(api.kit.kitDocument(first)).groups
+            m.act { kit.proceedToConfirm(first) }
+            m.onSnapshot(api.snapshot)
+            val confirm = assertNotNull(kitOnShow(api))
+            assertEquals(KitStep.CONFIRM, confirm.step)
+            m.act { kit.showKitAgain(confirm) }
+            m.onSnapshot(api.snapshot)
+            assertEquals(KitStep.CONFIRM, assertNotNull(kitOnShow(api)).step, "show again leaves the kit at its check")
+            assertNull(api.kit.kitDocument(assertNotNull(kitOnShow(api))), "nothing of the kit is read at its check")
+
+            for (round in 1..3) {
+                val at = assertNotNull(kitOnShow(api))
+                if (at.step != KitStep.CONFIRM) break
+                assertEquals(KitConfirmResult.MISMATCH, m.done { kit.confirmKit(at, at.groupsToType.map { "Zz" + round + "q" + it }) })
+                m.onSnapshot(api.snapshot)
+            }
+            val void = assertNotNull(kitOnShow(api))
+            assertEquals(KitStep.NOT_MADE, void.step, "the third wrong entry voids the kit")
+            assertTrue(void.checkFailed)
+            assertNull(api.kit.kitDocument(void), "the engine gives nothing of the old kit")
+            val screens = java.io.File("src/main/kotlin/io/silencelen/andvari/desktop/trust/KitScreens.kt").readText()
+            assertTrue("kit.checkFailed -> UiText.of(CopyKey.KIT_THREE_WRONG_ENTER_PASSWORD)" in screens, "the step asks for the master password")
+
+            m.done { kit.retryKit(void, strong) }
+            m.onSnapshot(api.snapshot)
+            val next = assertNotNull(kitOnShow(api))
+            assertEquals(KitStep.REVEAL, next.step, "a new kit on its reveal")
+            assertEquals(CopyKey.KIT_NEW_AFTER_THREE_WRONG, next.earlierKitVoidLine)
+            val now = assertNotNull(api.kit.kitDocument(next)).groups
+            assertTrue(now != old, "a new kit, not the old one")
+            assertEquals(emptyList(), faults, "nothing went wrong on the way")
+        } finally {
+            api.close()
         }
     }
 

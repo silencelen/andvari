@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -230,10 +231,12 @@ class KitSetDrawnTest {
         assertEquals(KitStep.CONFIRM, confirm.step)
         assertNull(confirm.earlierKitVoidLine, "only on the first step")
         draw(m, api)
-        // Drawn first in the kit's view, before the warning and every other line, in the error tone.
+        // Drawn first in the kit's view, before the warning and every other line, in the error tone (the new kit after three
+        // wrong entries draws its own line as a plain notice instead).
         val view = body("KitScreens.kt", "internal fun KitScreenView(").substringAfter("AuthColumn {")
         val first = view.lines().map { it.trim() }.first { it.isNotEmpty() && !it.startsWith("//") }
-        assertEquals("kit.earlierKitVoidLine?.let { Say(UiText.of(it), color = MaterialTheme.colorScheme.error) }", first)
+        assertEquals("kit.earlierKitVoidLine?.let { if (kitVoidIsNotice(kit)) KitNotice(UiText.of(it)) else Say(UiText.of(it), color = MaterialTheme.colorScheme.error) }", first)
+        assertFalse(kitVoidIsNotice(fresh), "the earlier kit's line is not the notice")
     }
 
     // ---- the way out beside a stop: the shared code's act ----

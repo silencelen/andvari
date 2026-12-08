@@ -1,7 +1,10 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppPhase
+import io.silencelen.andvari.core.app.CopyKey
+import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.KitConfirmResult
+import io.silencelen.andvari.core.app.KitScreen
 import io.silencelen.andvari.core.app.KitStep
 import io.silencelen.andvari.core.app.RecoveryChangeResult
 import io.silencelen.andvari.core.app.engine.RestoredStopRig
@@ -64,6 +67,26 @@ class IphoneNewKitRealEngineTest {
 
         fun nothingSaidOfTheKit(where: String) {
             assertTrue(ids().none { it == LINE || it == ENTRY_LINE || it == CARD_SAID }, "$where: ${ids()}")
+        }
+
+        /** A kit made in Settings taken to its check, then a lock and an unlock: the same check, back in the journey. */
+        fun checkBackAfterALock(): KitScreen {
+            openCard()
+            tap(MAKE_KIT, mapOf(CARD_FIELD to STRONG))
+            val kit = assertNotNull(e.app.snapshot.account?.kit, "the bed: a kit in Settings")
+            assertEquals(KitStep.REVEAL, kit.step, "the bed: its reveal")
+            e.app.kit.proceedToConfirm(kit)
+            seen()
+            assertEquals(KitStep.CONFIRM, e.app.snapshot.account?.kit?.step, "the bed: its check")
+            screens.actions.lock()
+            seen()
+            assertEquals(AppPhase.LOCKED, e.app.snapshot.phase, "the bed: locked")
+            m.run({ unlock(assertNotNull(snapshot.locked), STRONG) })
+            seen()
+            val back = assertIs<EntryScreen.Kit>(e.app.snapshot.entry, "the bed: the check before the vault").kit
+            assertEquals(KitStep.CONFIRM, back.step, "the bed: the check")
+            assertNotNull(back.resumedLine, "the bed: the engine says the check came back")
+            return back
         }
     }
 
@@ -147,6 +170,41 @@ class IphoneNewKitRealEngineTest {
         b.nothingSaidOfTheKit("after the unlock")
         assertTrue(b.all().none { r -> r is IphoneRow.Line && r.text.shown() == text }, "not drawn after the unlock")
         assertEquals(piece, b.server().pieceId, "the old kit still works")
+        b.crashes.none()
+    }
+
+    /** Attack: a check come back after a lock looks like any check, or the groups sentence is lost under its title. */
+    @Test
+    fun aCheckBackAfterALockSaysSoInItsTitle() {
+        val b = RealBed(crypto)
+        val back = b.checkBackAfterALock()
+        val p = IphoneKitRows.ENTRY
+        val want = listOf("resumed", "titleLine") + listOfNotNull("tries".takeIf { back.failedTries > 0 }) +
+            List(back.groupsToType.size) { "group$it" } + listOf("confirm")
+        assertEquals(want.map { p + it }, b.ids().filter { !it.startsWith("frame.") })
+        val title = assertIs<IphoneRow.Title>(b.row(p + "resumed"))
+        assertEquals(IphoneSentences.key(CopyKey.KIT_CHECK_RESUMED).shown(), title.text.shown())
+        val line = assertIs<IphoneRow.Line>(b.row(p + "titleLine"))
+        assertEquals(IphoneSentences.line(assertNotNull(back.confirmLine)).shown(), line.text.shown())
+        assertEquals(IphoneLineLook.PLAIN, line.look)
+        val fields = List(back.groupsToType.size) { p + "group$it" }
+        for (id in fields) assertEquals(IphoneInputKind.NO_LEARN, assertIs<IphoneRow.Input>(b.row(id)).kind, id)
+        val confirm = assertIs<IphoneRow.Press>(b.row(p + "confirm"))
+        assertEquals(IphonePressStyle.MAIN, confirm.style)
+        assertEquals(fields, confirm.sends)
+        b.crashes.none()
+    }
+
+    /** Attack: a check come back after a lock draws the kit, or a way back to it. */
+    @Test
+    fun aCheckBackAfterALockDrawsNothingOfTheKitAndNoWayToIt() {
+        val b = RealBed(crypto)
+        b.checkBackAfterALock()
+        val rows = b.all().filter { !it.id.startsWith("frame.") }
+        assertTrue(rows.none { it is IphoneRow.Code }, "no group of the kit")
+        assertTrue(rows.none { it is IphoneRow.Picture }, "no picture of the kit")
+        assertEquals(listOf(IphoneKitRows.ENTRY + "confirm"), rows.filterIsInstance<IphoneRow.Press>().map { it.id }, "no press but the confirm")
+        assertTrue(b.all().none { it.id.endsWith("showAgain") }, "no way to show the kit again")
         b.crashes.none()
     }
 }

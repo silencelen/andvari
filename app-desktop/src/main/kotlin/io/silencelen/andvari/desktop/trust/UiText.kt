@@ -239,7 +239,6 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     KIT_PRINT_STOPPED_BY_LOCK("said on the screen the app returns to when the lock stopped a print of the kit (Print pressed in the system's print dialog after the app locked, or the lock came while the page was printing): the lock stopped the print, so nothing of the kit comes out of the printer, or at most part of one page", words = "andvari locked while your kit was being printed, so the print was stopped: at most part of a page came out. Check the list of print jobs for a copy left behind."),
     KIT_PRINT_LEAVES("printing hands the kit to this computer's print system, which can keep a copy after it prints (a spool file, the printer's job history), and \"print to file\" saves one where you choose", words = "Printing hands your kit to this computer's print system, which may keep a copy after it prints, such as in its list of print jobs. Print to file saves a copy wherever you choose."),
     KIT_SAVED_NEXT("I have saved it", words = "I've saved my kit"),
-    KIT_SHOW_AGAIN("show the kit again", words = "Show the kit again"),
     KIT_GROUP_FIELD("group", words = "Group {0}"),
     KIT_CONFIRM("confirm", words = "Confirm"),
     KIT_FAILED_TRIES("wrong tries", words = "Tries used: {0} of 3"),

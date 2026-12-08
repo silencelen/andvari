@@ -200,8 +200,11 @@ sealed class KitConfirm {
     /** Not the groups asked for, or a wrong group. Ask again. */
     data object Wrong : KitConfirm()
 
-    /** Three wrong answers: show the kit again, then a new [Onboarding.kitChallenge]. */
-    data object ShowAgain : KitConfirm()
+    /**
+     * Three wrong answers: the kit is void here and its secret is wiped, so it can never be shown again. A new kit is made
+     * in its place (`PUT /recovery/self-setup`), which replaces its piece at the server the moment the server takes it.
+     */
+    data object NewKitNeeded : KitConfirm()
 
     /** The groups matched but the server did not record it ([code], or `unreachable`): try again. */
     data class Unrecorded(val code: String) : KitConfirm()
@@ -823,7 +826,7 @@ interface Onboarding {
     /** Abandon [step]: its derived keys are wiped. */
     fun cancelSignIn(step: SignIn.TotpRequired)
 
-    /** The three group indices (1..11, CSPRNG) the person is asked to type back; a new set after [KitConfirm.ShowAgain]. */
+    /** The three group indices (1..11, CSPRNG) the person is asked to type back; a new kit after [KitConfirm.NewKitNeeded]. */
     fun kitChallenge(kit: RevealedKit): List<Int>
 
     /** The person typed back the groups of [kitChallenge] (design §10); on a match, `POST /recovery/self/confirm`. */

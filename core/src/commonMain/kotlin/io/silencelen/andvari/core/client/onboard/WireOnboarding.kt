@@ -690,7 +690,8 @@ class WireOnboarding(
             if (kit.failures >= MAX_KIT_FAILURES) {
                 kit.failures = 0
                 kit.challenge = null
-                return KitConfirm.ShowAgain
+                kit.wipe()
+                return KitConfirm.NewKitNeeded
             }
             return KitConfirm.Wrong
         }

@@ -1,25 +1,40 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { composeKitQr, CONFIRM_GROUPS, confirmGroups, confirmMatches, kitGroups } from "../crypto/trust/recoverykit";
 import { decodeName } from "../crypto/trust/grammar";
 import { qrModules } from "../vendor/qrcode-generator";
 import type { WebPin } from "../vault/pinstore";
 import { accountId, type OpenedAccount } from "../vault/accountopen";
 import { confirmKit, type FreshKit, type KitWire } from "../vault/kitflow";
+import { dropHeldKit, heldKitWaiting, holdKitAtCheck, type KitHolder, openHeldKit } from "../vault/kithold";
 import { rotateKitFor, type SettingsSession } from "../vault/settingsflow";
 import { Busy } from "./Busy";
 import {
   fill,
   KIT_ACCOUNT_ID,
+  KIT_CHECK_OPENING,
+  KIT_CHECK_RESUMED,
   KIT_HOW_TO_RECOVER,
   KIT_IDLE_WARNING,
   KIT_KEEP_PRIVATE,
+  KIT_MAKING_NEW,
+  KIT_NEW_NOT_MADE,
+  KIT_NEW_VOIDS_OLD,
+  KIT_RECOVERY_STORED_KIT_GONE,
+  KIT_RECOVERY_UNKNOWN_KIT_GONE,
   KIT_REPLACED,
   KIT_ROTATE_BODY,
   KIT_ROTATE_DONE,
   KIT_ROTATE_TITLE,
   KIT_SHOWN_AGAIN,
+  KIT_THREE_WRONG_ENTER_PASSWORD,
+  KIT_THREE_WRONG_RECOVERY_STORED,
+  KIT_THREE_WRONG_RECOVERY_UNKNOWN,
+  KIT_THREE_WRONG_SIGNUP_STORED,
+  KIT_THREE_WRONG_SIGNUP_UNKNOWN,
   KIT_TITLE,
   KIT_TYPE_GROUPS,
+  SIGNUP_STORED_KIT_GONE,
+  SIGNUP_UNKNOWN_KIT_GONE,
 } from "./copy";
 import { kitRotateText } from "./reauthtext";
 import { Field } from "./Field";
@@ -29,7 +44,10 @@ import { useAutoLock } from "./useAutoLock";
 
 /** The kit's reveal and confirm screens hold a secret outside the vault: an idle cap bounds them (the old CR-02 rule). */
 export const KIT_IDLE_SECONDS = 300;
-/** §10: after this many failed confirmations the kit is shown again. */
+/**
+ * §10: after this many failed confirmations the kit is given up: a new kit replaces it on the server and is shown at its
+ * own reveal step (decided on 7 December 2026); the given-up kit is never shown again.
+ */
 export const KIT_MAX_TRIES = 3;
 
 /** The instance as the kit and every recovery screen name it: the card's name and its origin (§4.4, §10). */
@@ -49,6 +67,11 @@ export function KitCard({
   nowMs,
   onConfirmed,
   onTimeout,
+  onTriesUsed,
+  onCheck,
+  firstNotice,
+  atCheck,
+  checkLine,
 }: {
   secret: Uint8Array;
   email: string;
@@ -57,9 +80,22 @@ export function KitCard({
   nowMs: number;
   onConfirmed: () => void;
   onTimeout: () => void;
+  /**
+   * The tries are used up: the caller gives this kit up (and puts a new one in its place where a session can). Without it
+   * the check stays, with new groups to type and the tries counted afresh; the kit is not shown again.
+   */
+  onTriesUsed?: () => void;
+  /** The person said the kit is saved: the check begins. */
+  onCheck?: () => void;
+  /** A line shown above the kit at its reveal step. */
+  firstNotice?: string;
+  /** Start at the check (a check brought back after an unlock): the kit itself is not shown. */
+  atCheck?: boolean;
+  /** A line shown above the groups to type. */
+  checkLine?: string;
 }) {
-  const [step, setStep] = useState<"show" | "confirm">("show");
-  const [notice, setNotice] = useState("");
+  const [step, setStep] = useState<"show" | "confirm">(atCheck ? "confirm" : "show");
+  const [notice, setNotice] = useState(firstNotice ?? "");
   const [tries, setTries] = useState(0);
   const [choice, setChoice] = useState<number[]>(() => confirmGroups());
   const [typed, setTyped] = useState<string[]>(() => Array(CONFIRM_GROUPS).fill(""));
@@ -88,8 +124,7 @@ export function KitCard({
       if (n >= KIT_MAX_TRIES) {
         setTries(0);
         setChoice(confirmGroups());
-        setNotice(KIT_SHOWN_AGAIN);
-        setStep("show");
+        onTriesUsed?.();
         return;
       }
       setTries(n);
@@ -97,6 +132,7 @@ export function KitCard({
     return (
       <form onSubmit={submit} autoComplete="off">
         {warning}
+        {checkLine && <p>{checkLine}</p>}
         <p>{fill(KIT_TYPE_GROUPS, ...choice.map(String))}</p>
         {tries > 0 && <Msg kind="err">{`${KIT_MAX_TRIES - tries} ${KIT_MAX_TRIES - tries === 1 ? "try" : "tries"} left.`}</Msg>}
         {choice.map((g, i) => (
@@ -111,7 +147,6 @@ export function KitCard({
           </Field>
         ))}
         <button className="primary" disabled={typed.some((t) => t.trim() === "")}>Confirm</button>
-        <button type="button" className="link" onClick={() => setStep("show")}>Show the kit again</button>
       </form>
     );
   }
@@ -142,7 +177,7 @@ export function KitCard({
         <p className="muted">{KIT_HOW_TO_RECOVER}</p>
       </section>
       <button type="button" className="secondary" onClick={() => window.print()}>Print</button>
-      <button type="button" className="primary" onClick={() => { setNotice(""); setStep("confirm"); }}>I've saved it</button>
+      <button type="button" className="primary" onClick={() => { setNotice(""); setStep("confirm"); onCheck?.(); }}>I've saved it</button>
     </div>
   );
 }
@@ -164,7 +199,9 @@ export function KitIdleWarning({ active }: { active: boolean }) {
  * refusal [line] before anything is wiped, saved and typed back as at any kit, and its secret is wiped only on the way
  * out: typed back, or the idle cap after it was on screen (warned before it acts). [onSeen] then says the line that
  * stays: [line] after the kit was typed back, [gone] after the idle limit took it off the screen ([line] tells the person
- * to keep a kit that is then no longer shown; [gone] says it was taken away and what the next sign-in offers).
+ * to keep a kit that is then no longer shown; [gone] says it was taken away and what the next sign-in offers). Three
+ * wrong entries at the check also wipe the kit and take it off the screen: the line that stays is the one that goes with
+ * [gone] (same flow and outcome, same caution), since no session is kept here to make a new kit.
  */
 export function StoredKitCard({ line, gone, kit, email, pin, accountId: id, onSeen }: { line: string; gone: string; kit: FreshKit; email: string; pin: WebPin; accountId: string; onSeen: (stays: string) => void }) {
   const done = (stays: string) => () => {
@@ -174,9 +211,22 @@ export function StoredKitCard({ line, gone, kit, email, pin, accountId: id, onSe
   return (
     <>
       <Msg kind="err">{line}</Msg>
-      <KitCard secret={kit.secret} email={email} pin={pin} accountId={id} nowMs={Date.now()} onConfirmed={done(line)} onTimeout={done(gone)} />
+      <KitCard secret={kit.secret} email={email} pin={pin} accountId={id} nowMs={Date.now()} onConfirmed={done(line)} onTimeout={done(gone)} onTriesUsed={done(threeWrongLine(gone))} />
     </>
   );
+}
+
+/** Each idle-limit line of a stored kit, with the line that stays after three wrong entries in the same flow and outcome. */
+const THREE_WRONG_BY_GONE: ReadonlyMap<string, string> = new Map([
+  [KIT_RECOVERY_STORED_KIT_GONE, KIT_THREE_WRONG_RECOVERY_STORED],
+  [KIT_RECOVERY_UNKNOWN_KIT_GONE, KIT_THREE_WRONG_RECOVERY_UNKNOWN],
+  [SIGNUP_STORED_KIT_GONE, KIT_THREE_WRONG_SIGNUP_STORED],
+  [SIGNUP_UNKNOWN_KIT_GONE, KIT_THREE_WRONG_SIGNUP_UNKNOWN],
+]);
+
+/** The line after three wrong entries at a stored kit's check; a [gone] line without one keeps its own words. */
+export function threeWrongLine(gone: string): string {
+  return THREE_WRONG_BY_GONE.get(gone) ?? gone;
 }
 
 /**
@@ -185,7 +235,7 @@ export function StoredKitCard({ line, gone, kit, email, pin, accountId: id, onSe
  * [describe] words a failure. The secret is wiped on each way out (confirmed, replaced, timed out), not in an effect
  * cleanup: StrictMode's rehearsal unmount would wipe a kit still on screen.
  */
-export function KitGate({ wire, kit, email, pin, opened, rotate, describe, onDone, onTimeout }: {
+export function KitGate({ wire, kit, email, pin, opened, rotate, describe, onDone, onTimeout, onCannotRenew, onCheck, onGiveUp, firstNotice, atCheck, checkLine }: {
   wire: KitWire;
   kit: FreshKit;
   email: string;
@@ -195,11 +245,55 @@ export function KitGate({ wire, kit, email, pin, opened, rotate, describe, onDon
   describe: (e: unknown) => string;
   onDone: () => void;
   onTimeout: () => void;
+  /** Where no new kit can be made here (no password at hand), the given-up kit is handed back instead of rotated. */
+  onCannotRenew?: (why: "tries" | "replaced") => void;
+  /** The kit on show reached its check. */
+  onCheck?: (kit: FreshKit) => void;
+  /** The kit on show is given up (its tries used up, or replaced elsewhere); its bytes are already wiped. */
+  onGiveUp?: () => void;
+  /** For the first kit only: a line above it at its reveal step. */
+  firstNotice?: string;
+  /** For the first kit only: start at its check (brought back after an unlock), with checkLine above the groups. */
+  atCheck?: boolean;
+  checkLine?: string;
 }) {
   const [current, setCurrent] = useState(kit);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  // The kit after three wrong entries or a replaced kit: "busy" while the new one is made, "failed" when it could not be (retry offered).
+  const [renewing, setRenewing] = useState<"no" | "busy" | "failed">("no");
+  // Why the kit on show was given up, kept so that a retry shows the new kit with the line of that same reason.
+  const [givenUp, setGivenUp] = useState<"tries" | "replaced">("tries");
+  const [notice, setNotice] = useState(firstNotice ?? "");
+  const [round, setRound] = useState(0);
+  const renew = async (why: "tries" | "replaced") => {
+    setGivenUp(why);
+    setRenewing("busy");
+    setErr("");
+    try {
+      const next = await rotate();
+      setCurrent(next);
+      if (why === "tries") setNotice(KIT_SHOWN_AGAIN);
+      else setErr(KIT_REPLACED);
+      setRound((r) => r + 1);
+      setRenewing("no");
+    } catch (e) {
+      setErr(describe(e));
+      setRenewing("failed");
+    }
+  };
+  // Three wrong entries: this kit is given up and wiped, and a new kit replaces it on the server (the server keeps one
+  // piece per account, so the given-up kit opens nothing once the new one is stored).
+  const triesUsed = () => {
+    current.secret.fill(0);
+    onGiveUp?.();
+    if (onCannotRenew) {
+      onCannotRenew("tries");
+      return;
+    }
+    void renew("tries");
+  };
   const send = async () => {
     setBusy(true);
     setErr("");
@@ -211,15 +305,18 @@ export function KitGate({ wire, kit, email, pin, opened, rotate, describe, onDon
         return;
       }
       if (r.kind === "stale") {
-        setConfirmed(false);
-        setErr(KIT_REPLACED);
-        try {
-          const next = await rotate();
+        if (onCannotRenew) {
           current.secret.fill(0);
-          setCurrent(next);
-        } catch (e) {
-          setErr(describe(e));
+          onGiveUp?.();
+          onCannotRenew("replaced");
+          return;
         }
+        // The replaced kit is void: wiped and never drawn again; the busy view stands until its successor arrives.
+        current.secret.fill(0);
+        onGiveUp?.();
+        setConfirmed(false);
+        setNotice("");
+        await renew("replaced");
         return;
       }
       setErr(describe(r.error));
@@ -235,16 +332,41 @@ export function KitGate({ wire, kit, email, pin, opened, rotate, describe, onDon
       </div>
     );
   }
+  if (renewing !== "no") {
+    return (
+      <div>
+        {renewing === "failed" && (
+          <Msg kind="err">
+            {KIT_NEW_NOT_MADE}
+            {err && ` ${err}`}
+          </Msg>
+        )}
+        {renewing === "busy" ? (
+          <div role="status">
+            <Busy>{KIT_MAKING_NEW}</Busy>
+          </div>
+        ) : (
+          <button className="primary" onClick={() => void renew(givenUp)}>Try again</button>
+        )}
+      </div>
+    );
+  }
+  const first = current === kit;
   return (
     <>
       {err && <Msg kind="info">{err}</Msg>}
       <KitCard
-        key={current.pieceId ?? "kit"}
+        key={`${current.pieceId ?? "kit"}-${round}`}
         secret={current.secret}
         email={email}
         pin={pin}
         accountId={accountId(opened.identity.publicKey)}
         nowMs={Date.now()}
+        firstNotice={notice}
+        atCheck={first && atCheck}
+        checkLine={first && atCheck ? checkLine : undefined}
+        onTriesUsed={triesUsed}
+        onCheck={() => onCheck?.(current)}
         onConfirmed={() => {
           setConfirmed(true);
           void send();
@@ -271,10 +393,53 @@ export function RotateKitCard({ settings }: { settings: SettingsSession }) {
   const [done, setDone] = useState(false);
   const [kit, setKit] = useState<FreshKit | null>(null);
   const pin = settings.pins.pinFor(settings.origin);
+  // A kit made here that reached its check is held, sealed, across a lock (vault/kithold.ts); the card then opens at
+  // that check again. No password is kept across the lock: a new kit after that is made from this card's own form.
+  const holder: KitHolder | null = settings.opened ? { userId: settings.opened.userId, origin: settings.origin } : null;
+  const [resuming, setResuming] = useState(() => holder !== null && heldKitWaiting(holder, Date.now()));
+  const [resumed, setResumed] = useState(false);
+  const [afterTries, setAfterTries] = useState(false);
+  const kitRef = useRef<FreshKit | null>(null);
+  kitRef.current = kit;
+  // Every kit made on this card, the ones its gate made in place of a given-up kit included.
+  const madeKits = useRef<FreshKit[]>([]);
+  // Leaving the page with a kit (a lock, another view) wipes its bytes; a held one stays sealed.
+  useEffect(
+    () => () => {
+      kitRef.current?.secret.fill(0);
+      for (const k of madeKits.current) k.secret.fill(0);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!resuming || holder === null) return;
+    let live = true;
+    void openHeldKit(holder, settings.opened, Date.now()).then((k) => {
+      if (!live) {
+        k?.secret.fill(0);
+        return;
+      }
+      setResuming(false);
+      if (k !== null) {
+        setResumed(true);
+        setKit(k);
+      }
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resuming]);
 
+  // When each kit on this card was made: a held check is timed from its kit's making, not from reaching the check.
+  const madeAt = useRef(new WeakMap<FreshKit, number>());
   const rotate = async (): Promise<FreshKit> => {
     const r = await rotateKitFor(settings, password);
-    if (r.kind === "done") return r.value;
+    if (r.kind === "done") {
+      madeKits.current.push(r.value);
+      madeAt.current.set(r.value, Date.now());
+      return r.value;
+    }
     throw new KitRotateRefused(kitRotateText(r));
   };
   const start = async (e: React.FormEvent) => {
@@ -295,16 +460,34 @@ export function RotateKitCard({ settings }: { settings: SettingsSession }) {
     setKit(null);
     setPassword("");
     setDone(confirmed);
+    setResumed(false);
+    setAfterTries(false);
+    if (confirmed) dropHeldKit();
+    // The kit's own idle limit took it off the screen: a check still held comes straight back (the vault's lock bounds it).
+    else if (holder !== null && heldKitWaiting(holder, Date.now())) setResuming(true);
   };
 
   if (pin === null) return null;
+  if (resuming) {
+    return (
+      <div className="sheet">
+        <h2>{KIT_ROTATE_TITLE}</h2>
+        <div role="status">
+          <Busy>{KIT_CHECK_OPENING}</Busy>
+        </div>
+      </div>
+    );
+  }
+  // Three wrong entries at a check brought back after an unlock: the form says why it is shown, in place of its body.
+  const missed = afterTries && kit === null;
   return (
     <div className="sheet">
       <h2>{KIT_ROTATE_TITLE}</h2>
-      <Announcer text={done ? KIT_ROTATE_DONE : ""} />
+      <Announcer text={done ? KIT_ROTATE_DONE : missed ? KIT_THREE_WRONG_ENTER_PASSWORD : ""} />
       {done && <Msg kind="info">{KIT_ROTATE_DONE}</Msg>}
       {kit !== null ? (
         <KitGate
+          key={resumed ? "resumed" : "made"}
           wire={settings.wire}
           kit={kit}
           email={settings.account}
@@ -314,10 +497,29 @@ export function RotateKitCard({ settings }: { settings: SettingsSession }) {
           describe={(x) => (x instanceof KitRotateRefused ? x.message : kitRotateText({ kind: "unknown", error: x }))}
           onDone={() => close(true)}
           onTimeout={() => close(false)}
+          onCheck={(k) => {
+            const made = madeAt.current.get(k);
+            if (holder !== null && made !== undefined) void holdKitAtCheck(holder, settings.opened, k, made);
+          }}
+          onGiveUp={dropHeldKit}
+          onCannotRenew={
+            password === ""
+              ? (why) => {
+                  setKit(null);
+                  setResumed(false);
+                  setAfterTries(why === "tries");
+                  setErr(why === "replaced" ? KIT_REPLACED : "");
+                }
+              : undefined
+          }
+          firstNotice={afterTries ? KIT_SHOWN_AGAIN : undefined}
+          atCheck={resumed}
+          checkLine={resumed ? KIT_CHECK_RESUMED : undefined}
         />
       ) : (
         <form onSubmit={start}>
-          <p className="muted" style={{ marginTop: 0 }}>{KIT_ROTATE_BODY}</p>
+          {missed ? <Msg kind="info">{KIT_THREE_WRONG_ENTER_PASSWORD}</Msg> : <p className="muted" style={{ marginTop: 0 }}>{KIT_ROTATE_BODY}</p>}
+          <p className="muted">{KIT_NEW_VOIDS_OLD}</p>
           {err && <Msg kind="err">{err}</Msg>}
           <Field label="Master password">
             <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy} />

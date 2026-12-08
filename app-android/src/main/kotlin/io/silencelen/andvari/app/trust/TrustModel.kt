@@ -1436,9 +1436,12 @@ class TrustModel(
         kitScreen.drop()
     }
 
-    /** The kit on show is covered: out of the screens' memory until "Show the kit again" makes it again. */
+    /**
+     * The kit on show is covered: out of the screens' memory until "Show the kit again" makes it again. The step that
+     * asks for three groups holds no kit and is never covered: its typed groups still go, and the return is the step.
+     */
     private fun cover() {
-        kitCoverFlow.value = true
+        if (kitUnderClock(api.snapshot)?.step != KitStep.CONFIRM) kitCoverFlow.value = true
         kitScreen.drop()
     }
 

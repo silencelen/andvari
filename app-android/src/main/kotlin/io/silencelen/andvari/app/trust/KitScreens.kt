@@ -17,18 +17,11 @@ import android.print.pdf.PrintedPdfDocument
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -91,17 +84,19 @@ import java.util.Date
 internal fun KitScreenView(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     val covered by model.kitCovered.collectAsState()
     AuthColumn {
-        if (covered && (kit.step == KitStep.REVEAL || kit.step == KitStep.CONFIRM)) {
-            // Left in the background: the kit's document and QR are out of the composition until asked for again.
+        if (covered && kit.step == KitStep.REVEAL) {
+            // Left in the background: the kit's document and QR are out of the composition until asked for again. Only
+            // the kit step is covered: the step that asks for three groups holds no kit, and nothing there leads to it.
             Say(Placeholder.KIT_COVERED)
             Gap()
             Main(UiText.ph(Placeholder.KIT_SHOW_AGAIN), enabled = true, busy = false) { model.uncoverKit() }
             return@AuthColumn
         }
-        // Before anything else: this kit replaces one shown here before and never confirmed, which no longer works.
+        // Before anything else: this kit replaces one shown here before and never confirmed, which no longer works. After
+        // three wrong entries it is the new kit's notice, in a plain panel; otherwise it is in the error tone.
         kitVoidLine(kit)?.let {
-            Say(it, color = MaterialTheme.colorScheme.error)
-            Gap(8)
+            if (kitVoidIsNotice(kit)) KitNotice(it) else Say(it, color = MaterialTheme.colorScheme.error)
+            if (!kitVoidIsNotice(kit)) Gap(8)
         }
         // A kit the server took while this phone refused the session: why, and how long the kit holds, above the kit on
         // every step, until it is typed back (then the first screen says the refusal again, with its way out).
@@ -133,6 +128,33 @@ internal fun KitScreenView(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
 internal fun kitVoidLine(kit: KitScreen): UiText? = kit.earlierKitVoidLine?.let { UiText.of(it) }
 
 /**
+ * The kit's earlier-kit line is the notice of a new kit made after three wrong entries on the check
+ * ([CopyKey.KIT_NEW_AFTER_THREE_WRONG]): drawn as [KitNotice], not in the error tone, as nothing failed in the app.
+ */
+internal fun kitVoidIsNotice(kit: KitScreen): Boolean = kit.earlierKitVoidLine == CopyKey.KIT_NEW_AFTER_THREE_WRONG
+
+/**
+ * A notice above the kit that the person must read first: a panel on the raised surface, the column's full width, its
+ * words in the plain ink at the body size, with 16 between it and what follows.
+ */
+@Composable
+internal fun KitNotice(text: UiText) {
+    androidx.compose.material3.Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Say(text, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurface)
+    }
+    Gap(16)
+}
+
+/**
+ * The check step's title: after a lock and an unlock, the shared code's resumed line ([KitScreen.resumedLine]); otherwise
+ * the line naming the groups to type.
+ */
+internal fun kitCheckTitle(kit: KitScreen): UiText? = kit.resumedLine?.let { UiText.of(it) } ?: kit.confirmLine?.let { UiText.of(it) }
+
+/** Under a resumed check's title, the line naming the groups to type; null where that line is the title itself. */
+internal fun kitCheckUnderTitle(kit: KitScreen): UiText? = if (kit.resumedLine == null) null else kit.confirmLine?.let { UiText.of(it) }
+
+/**
  * What stands above a kit that came with a refusal ([KitScreen.notKeptLine]): the result's own words where they are not
  * the kit's line already, the kit's line, and how long the kit holds ([KitScreen.notKeptHoldsLine]: the next sign-in
  * shows a new one that replaces it). Nothing for every other kit.
@@ -145,7 +167,13 @@ internal fun kitRefusalLines(kit: KitScreen, refusal: TrustModel.KitRefusal?): L
 @Composable
 private fun KitNotMade(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     var password by remember { mutableStateOf("") }
-    Say(if (kit.reason == KitReason.REPLACED_ELSEWHERE) UiText.ph(Placeholder.KIT_REPLACED_ELSEWHERE) else UiText.ph(Placeholder.KIT_NOT_MADE))
+    Say(
+        when {
+            kit.checkFailed -> UiText.of(CopyKey.KIT_THREE_WRONG_ENTER_PASSWORD)
+            kit.reason == KitReason.REPLACED_ELSEWHERE -> UiText.ph(Placeholder.KIT_REPLACED_ELSEWHERE)
+            else -> UiText.ph(Placeholder.KIT_NOT_MADE)
+        },
+    )
     Gap()
     // A screen that asks for an existing account's master password names the account and the instance (§4.4).
     Say(UiText.Plain(fillCopy(CopyKey.MASTER_PASSWORD_FOR, kit.email, kit.instance.name, kit.instance.origin)), style = MaterialTheme.typography.titleSmall)
@@ -232,10 +260,11 @@ private fun KitConfirm(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     // The groups typed back live in the model's holder, which a lock empties ([KitScreenHold]).
     val hold = model.kitScreen
     val typed = hold.typed(kit, kit.groupsToType.size)
-    kit.confirmLine?.let { Title(UiText.of(it)) }
+    // A Settings kit's check come back after an unlock has the resumed line as its title, the groups to type under it.
+    kitCheckTitle(kit)?.let { Title(it) }
+    kitCheckUnderTitle(kit)?.let { Say(it) }
     if (kit.failedTries > 0) Quiet(UiText.ph(Placeholder.KIT_FAILED_TRIES, kit.failedTries.toString()))
-    // Where a person looks before typing: the kit is right here, with no need to leave the app for a saved copy.
-    ShowKitAgain(enabled = !s.busy) { model.act { this.kit.showKitAgain(kit) } }
+    // No way back to the kit from here: the groups are read from the copy the person saved outside the app.
     // What is typed back cannot be copied out: no Copy and no Cut, from the text menu or from a keyboard.
     NoCopyOut {
         kit.groupsToType.forEachIndexed { i, n ->
@@ -250,16 +279,6 @@ private fun KitConfirm(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     Main(UiText.ph(Placeholder.KIT_CONFIRM), enabled = typed.size == kit.groupsToType.size && typed.all { it.isNotBlank() } && !s.busy, busy = s.busy) {
         val groups = hold.typed(kit, kit.groupsToType.size)
         model.run({ this.kit.confirmKit(kit, groups) })
-    }
-}
-
-/** "Show the kit again" on the verify step: a full-width second button, an eye leading its words. */
-@Composable
-private fun ShowKitAgain(enabled: Boolean, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp)) {
-        Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Say(UiText.ph(Placeholder.KIT_SHOW_AGAIN))
     }
 }
 

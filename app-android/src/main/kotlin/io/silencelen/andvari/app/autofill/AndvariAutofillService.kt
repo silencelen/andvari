@@ -109,6 +109,13 @@ class AndvariAutofillService : AutofillService() {
             trace.finish(ctx, AutofillDebugLog.FillReason.NO_FIELDS)
             return null // no login field and no PAN-anchored card form — a card-only checkout proceeds
         }
+        // A focus outside the parsed fields (a field the parser does not classify, a page the walk did not reach, or a
+        // browser's own view) is logged, and the form is still answered with its parsed fields (FormOf.answerIds): the
+        // platform keeps one answer for its fill session and shows its rows when the person moves to a field it
+        // names, while a null answer would end that session for the screen's login fields.
+        if (!form.focusParsed) {
+            trace.finish(ctx, AutofillDebugLog.FillReason.FOCUS_NOT_PARSED)
+        }
 
         val inlineRequest: InlineSuggestionsRequest? =
             if (Build.VERSION.SDK_INT >= 30) request.inlineSuggestionsRequest else null

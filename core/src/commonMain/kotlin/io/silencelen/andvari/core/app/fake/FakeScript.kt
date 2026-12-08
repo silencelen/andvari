@@ -1485,6 +1485,12 @@ internal class FakeKitState(
     /** Made while a kit shown here before was never confirmed ([io.silencelen.andvari.core.app.KitScreen.earlierKitVoidLine]). */
     var replacesShown: Boolean = false
 
+    /** Three wrong entries voided the kit: the step is NOT_MADE until a new one is made. */
+    var checkFailed: Boolean = false
+
+    /** Made after three wrong entries voided the one before. */
+    var afterThreeWrong: Boolean = false
+
     /** The flow of the kit's screen in the signed-out journey: at the account's server. */
     val flow: FakeFlow = FakeFlow(account.server)
 }

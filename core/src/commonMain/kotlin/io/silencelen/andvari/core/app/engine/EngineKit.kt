@@ -12,6 +12,7 @@ import io.silencelen.andvari.core.client.account.Reauthed
 import io.silencelen.andvari.core.client.account.WireAccountSettings
 import io.silencelen.andvari.core.client.onboard.KitConfirm
 import io.silencelen.andvari.core.client.onboard.RevealedKit
+import io.silencelen.andvari.core.crypto.Ad
 import io.silencelen.andvari.core.model.wire.WireErrors
 
 /**
@@ -43,6 +44,15 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
 
         /** Published at least once while the app was on show ([EngineAppApi.away] false): it may have been seen. */
         var seen = false
+
+        /** Three wrong entries voided the kit on show: the step is [KitStep.NOT_MADE] until a new kit is made. */
+        var checkFailed = false
+
+        /** This kit was made after three wrong entries voided the one before ([KitScreen.earlierKitVoidLine]). */
+        var afterThreeWrong = false
+
+        /** This check came back after a lock and an unlock ([KitScreen.resumedLine]). */
+        var resumed = false
 
         fun wipe() {
             kit?.wipe()
@@ -127,10 +137,126 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
         return rotate(s, password)
     }
 
-    /** Leave the kit: its secret and any held password are wiped. */
+    /** Leave the kit: its secret and any held password are wiped, and so is a check held across a lock ([dropAtLock]). */
     fun drop() {
         showing?.wipe()
         showing = null
+        dropHeld()
+    }
+
+    /**
+     * The check of a kit made in Settings, held across a lock: everything but the kit's secret is what the check shows
+     * anyway (the account, the server, which groups are asked, the wrong entries so far); the secret is [sealed] under the
+     * account's own vault key (the UVK, [Ad.heldKit]), which the lock wipes and only an unlock with the master password
+     * brings back. Memory only: a restart forgets it, and the next unlock makes a fresh kit as before.
+     */
+    private class Held(
+        val origin: String,
+        val userId: String,
+        val email: String,
+        val instance: InstanceLabel,
+        val pieceId: String,
+        val accountId: String,
+        val groups: List<Int>,
+        val failed: Int,
+        val madeAtMs: Long,
+        val sealed: ByteArray,
+    )
+
+    private var held: Held? = null
+
+    /** The sealed secret of the check held across a lock, or null. */
+    internal val heldSealed: ByteArray? get() = held?.sealed
+
+    /** A kit's secret is in memory in the clear (a kit is on show). */
+    internal val holdsKitInTheClear: Boolean get() = showing?.kit != null
+
+    /** The check held across a lock goes. */
+    fun dropHeld() {
+        held?.sealed?.fill(0)
+        held = null
+    }
+
+    /**
+     * A lock: the kit on show goes, as [drop]. A kit made in Settings that reached its check is first held, its secret
+     * sealed under the account's key while that key is still here ([Held]); a kit still on its reveal, or any other kit,
+     * is wiped as before. With no kit on show, a check held before stays held.
+     */
+    fun dropAtLock() {
+        val s = showing
+        if (s != null) {
+            dropHeld()
+            if (s.reason == KitReason.MADE_IN_SETTINGS && s.step == KitStep.CONFIRM && s.notKept == null) held = seal(s)
+            s.wipe()
+            showing = null
+        }
+    }
+
+    private fun seal(s: Showing): Held? {
+        val kit = s.kit ?: return null
+        val est = app.keeper.established?.takeIf { it.origin == s.origin } ?: return null
+        val sealed = try {
+            est.account.uvk.use { k -> io.silencelen.andvari.core.crypto.Envelope.seal(app.crypto, k, kit.secret, Ad.heldKit(est.userId, kit.pieceId)) }
+        } catch (e: Exception) {
+            // The keys are gone already, or the seal failed: the kit is wiped, as a lock did before.
+            return null
+        }
+        return Held(s.origin, est.userId, s.email, s.instance, kit.pieceId, kit.accountId, s.groups, s.failed, s.madeAtMs, sealed)
+    }
+
+    /**
+     * At an unlock that asks for a kit before the vault: the check held across the lock comes back on show in the journey,
+     * on its check step for the same kit, when it is this account's at this server, it is not older than [HELD_CHECK_MS]
+     * and it opens under the account's key. [onDone] runs once it is confirmed. False (and the held check is gone) when it
+     * does not come back: the caller makes a fresh kit as before.
+     */
+    fun resumeHeld(onDone: () -> Unit): Boolean {
+        val h = held ?: return false
+        held = null
+        val now = app.engine.clock()
+        val est = app.keeper.established
+        if (est == null || est.origin != h.origin || est.userId != h.userId || now < h.madeAtMs || now - h.madeAtMs > HELD_CHECK_MS) {
+            h.sealed.fill(0)
+            return false
+        }
+        val pin = app.trust.pinFor(h.origin)
+        val secret = try {
+            est.account.uvk.use { k -> io.silencelen.andvari.core.crypto.Envelope.open(app.crypto, k, h.sealed, Ad.heldKit(h.userId, h.pieceId)) }
+        } catch (e: Exception) {
+            null
+        } finally {
+            h.sealed.fill(0)
+        } ?: return false
+        val qr = pin?.let { io.silencelen.andvari.core.trust.RecoveryKit.composeQr(h.origin, it.card0Hash, est.emailNorm, secret) }
+        if (qr == null) {
+            secret.fill(0)
+            return false
+        }
+        val kit = RevealedKit(io.silencelen.andvari.core.trust.RecoveryKit.groups(secret), qr, h.pieceId, h.accountId, secret)
+        kit.challenge = h.groups
+        kit.failures = h.failed
+        showing?.wipe()
+        val s = Showing(KitReason.MADE_IN_SETTINGS, h.email, h.instance, h.origin, inEntry = true, onDone)
+        s.kit = kit
+        s.step = KitStep.CONFIRM
+        s.groups = h.groups
+        s.failed = h.failed
+        s.madeAtMs = h.madeAtMs
+        s.resumed = true
+        showing = s
+        remake(s)
+        return true
+    }
+
+    /** Three wrong entries: the kit is void and wiped; the screen asks for the master password to make a new one. */
+    private fun voidAfterThreeWrong(s: Showing) {
+        s.wipe()
+        s.failed = 0
+        s.groups = emptyList()
+        s.resumed = false
+        s.checkFailed = true
+        s.step = KitStep.NOT_MADE
+        remake(s)
     }
 
     private fun remake(s: Showing) {
@@ -138,9 +264,15 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
         // Settings), five minutes where it keeps none; at most five minutes for a kit shown with a refusal.
         val policy = runCatching { app.policies.get(s.origin)?.autoLockSeconds }.getOrNull()
         val (limit, warnBefore, warning) = KitScreen.idleLimits(policy, s.notKept != null)
-        val void = if (s.replacesShown && s.step == KitStep.REVEAL) io.silencelen.andvari.core.app.CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID else null
+        val void = when {
+            s.step != KitStep.REVEAL -> null
+            s.afterThreeWrong -> io.silencelen.andvari.core.app.CopyKey.KIT_NEW_AFTER_THREE_WRONG
+            s.replacesShown -> io.silencelen.andvari.core.app.CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID
+            else -> null
+        }
+        val resumed = if (s.resumed && s.step == KitStep.CONFIRM) io.silencelen.andvari.core.app.CopyKey.KIT_CHECK_RESUMED else null
         s.screen = KitScreen(s.reason, s.step, s.email, s.instance, if (s.step == KitStep.CONFIRM) s.groups else emptyList(), s.failed, s.notKept,
-            limit, warnBefore, warning, void)
+            limit, warnBefore, warning, void, resumed, s.checkFailed && s.step == KitStep.NOT_MADE)
         if (!app.away) s.seen = true
         app.publish()
     }
@@ -169,6 +301,13 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
          * under the address delete it by name ([shownKey]).
          */
         const val SHOWN_KEY = "ovh.kit.shown|"
+
+        /**
+         * How long after its making a kit's check held across a lock can come back: one day. Long enough to fetch the
+         * saved kit from another device, a printer or a drawer and come back; short enough that a check given up on does
+         * not sit sealed in memory for good. Past it the next unlock makes a fresh kit, which voids this one at the server.
+         */
+        const val HELD_CHECK_MS = 24 * 60 * 60_000L
 
         /** The mark's key for [email] at [origin]: the address as the keeper normalises it (lowercased where it is not one). */
         fun shownKey(origin: String, email: String): String =
@@ -215,6 +354,10 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
                 s.madeAtMs = app.engine.clock()
                 // The server replaced the account's kit: one shown here before and never confirmed is void now.
                 s.replacesShown = shownBefore(s)
+                // After three wrong entries the reveal says that this new kit voided the one before.
+                s.afterThreeWrong = s.checkFailed
+                s.checkFailed = false
+                s.resumed = false
                 markShown(s)
                 remake(s)
                 KitConfirmResult.DONE
@@ -274,11 +417,12 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
         remake(s)
     }
 
+    /**
+     * Refused: once a kit is at its check, nothing in andvari shows it again (decided on 7 December 2026). At the check
+     * the step stays where it is and nothing of the kit reaches a screen; on every other step it does nothing, as before.
+     */
     override fun showKitAgain(screen: KitScreen) {
-        val s = on(screen) ?: return
-        if (s.step != KitStep.CONFIRM) return
-        s.step = KitStep.REVEAL
-        remake(s)
+        on(screen) ?: return
     }
 
     /** A confirmed kit opens the vault it was made for (its [Showing.onDone]). */
@@ -309,11 +453,9 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
                 remake(s)
                 KitConfirmResult.MISMATCH
             }
-            KitConfirm.ShowAgain -> {
-                s.failed = 0
-                s.groups = emptyList()
-                s.step = KitStep.REVEAL
-                remake(s)
+            // The kit is void (its secret is wiped already) and never on show again; a new one is made with the password.
+            KitConfirm.NewKitNeeded -> {
+                voidAfterThreeWrong(s)
                 KitConfirmResult.MISMATCH
             }
             is KitConfirm.Unrecorded -> when (r.code) {
@@ -339,16 +481,15 @@ internal class EngineKit(private val app: EngineAppApi) : KitApi {
      * The confirm of a kit shown with a refusal ([showNotKept]): the groups are checked on this device against the kit's
      * own secret, as the engine checks them before it tells the server; no session exists to record it there (the next
      * sign-in reads the server's own record and asks for a kit again where it holds none confirmed). Three wrong entries
-     * show the kit again. Only a match wipes the kit.
+     * void the kit: it is wiped as a lock wipes it, the screen after says so once ([EngineAppApi.kitVoidedNotKept]), and
+     * the next sign-in makes a new one, which replaces its piece at the server. Only a match or that wipe ends it.
      */
     private fun confirmNotKept(s: Showing, kit: RevealedKit, typedGroups: List<String>): KitConfirmResult {
         if (!io.silencelen.andvari.core.trust.RecoveryKit.confirmMatches(kit.secret, s.groups, typedGroups)) {
             s.failed++
             if (s.failed >= 3) {
-                s.failed = 0
-                s.groups = emptyList()
-                kit.challenge = null
-                s.step = KitStep.REVEAL
+                app.kitVoidedNotKept()
+                return KitConfirmResult.MISMATCH
             }
             remake(s)
             return KitConfirmResult.MISMATCH
