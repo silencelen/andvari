@@ -335,6 +335,27 @@ internal object Shots {
         Drawn(m, SignedInPage.SHARING, null, work.vaultId, over = { io.silencelen.andvari.app.trust.LeaveQuestionDialog(work.name, false, onCancel = {}) {} })
     }
 
+    /**
+     * The remove question over a shared vault's members, as Remove on Bo's row opens it: the page's own dialog
+     * ([io.silencelen.andvari.app.trust.RemoveMemberDialog]); a drawing cannot press Remove.
+     */
+    private fun removeAsked(): () -> Drawn = {
+        val api = api(FakeScene.MEMBERS)
+        val m = model(api)
+        val members = requireNotNull(api.snapshot.account?.members)
+        val bo = members.members.first { (it.who as? io.silencelen.andvari.core.app.PersonName.Contact)?.label == "Bo" }
+        Drawn(m, SignedInPage.SHARING, null, members.vault.vaultId, over = { io.silencelen.andvari.app.trust.RemoveMemberDialog(bo, onCancel = {}, onMove = {}) {} })
+    }
+
+    /** A password-only sign-in to an account with two contacts whose recovery the server's admin can also do. */
+    private fun peopleListWithAdminRecovery(api: FakeAppApi, m: TrustModel) {
+        val me = api.script.publicInstance.addAccount(FakeScenes.EMAIL, FakeScenes.PASSWORD)
+        me.whoCanRecover = io.silencelen.andvari.core.app.WhoCanRecover.ME_OR_OPERATOR
+        me.addContact("Bo", compared = true)
+        me.addContact("Cy", compared = false)
+        m.run({ entry.submitSignIn(requireNotNull(snapshot.entry as? io.silencelen.andvari.core.app.EntryScreen.SignIn), FakeScenes.EMAIL, FakeScenes.PASSWORD) })
+    }
+
     /** "Dana", a contact already, answers a connect link of this account under a new key: the creator's prompt. */
     private fun contactAnswersUnderANewKey(api: FakeAppApi): io.silencelen.andvari.core.app.AccountPrompt.KeyChanged {
         val dana = requireNotNull(api.script.unnamedDeviceAddsContact("Dana"))
@@ -1025,6 +1046,7 @@ internal object Shots {
         sh(FakeScene.PROMPT_KEEP_OPERATOR_RECOVERY, "The prompt to keep the operator's recovery.")
         sh(FakeScene.PROMPT_CONNECTION_NOT_MADE, "The prompt that a connection was not made.")
         sh(FakeScene.PEOPLE_LIST, "The people list after an account is made.")
+        s(sharing, "people-list-admin-recovery", "The same list for an account whose recovery the server's admin can also do: its line says so.", at(FakeScene.SIGN_IN, SignedInPage.SHARING) { api, m -> peopleListWithAdminRecovery(api, m) })
         sh(FakeScene.CONTACTS, "People: contacts, compared or not.")
         sh(FakeScene.CONTACTS_NOT_REVIEWED, "People: the list was put off.")
         sh(FakeScene.COMPARE_WAITING, "Compare codes: waiting for the other person.")
@@ -1096,6 +1118,7 @@ internal object Shots {
         s(sharing, "vault-settings-writer", "A shared vault's own page for a writer: the role, members, save its items elsewhere, leave.", vaultPage(FakeScene.VAULTS) { a -> a.vaults.first { it.name == "Work" }.vaultId })
         s(sharing, "vault-settings-writer-leave-ask", "Leave on a writer's vault page asks first: the question naming the vault, the line under it, Cancel and Leave vault.", leaveAsked())
         s(sharing, "vault-settings-members", "The members, opened from the vault's own page.", vaultPage(FakeScene.MEMBERS) { a -> requireNotNull(a.members).vault.vaultId })
+        s(sharing, "vault-settings-members-remove-ask", "Remove on a member's row asks first: the question naming the person, the warning under it, Cancel, Move everything and Remove.", removeAsked())
         s(sharing, "vault-settings-move-waiting", "A vault whose deletion by Move everything is signed and waiting: read-only on this device, said on its page.") {
             val api = api(FakeScene.VAULTS)
             val m = model(api)

@@ -37,7 +37,7 @@ for JSON fields. In addition:
 | `b64` | unpadded base64url of some bytes; the row gives the cap, in characters of the encoded string unless it says "decoded" |
 | `frame` | a `b64` holding one signed-statement frame (spec 01 §5.1); the row names the purpose |
 | `envelope` | a `b64` holding one AEAD envelope (spec 02 §2) |
-| `sealed` | a `b64` holding one `crypto_box_seal` ciphertext |
+| `sealed` | a `b64` holding one sealed blob, `id ‖ seal` (spec 01 §6.7); the id is `0x02`, the hybrid seal of spec 01 §6.8 |
 | `emailText` | the address as the person typed it; the server derives `emailNorm` (§0.3) and refuses an address that has none |
 | `platform` | one of `android`, `ios`, `windows`, `macos`, `linux`, `web`, `cli`, `extension` |
 | `text` | a JSON string of 1 to 256 UTF-16 characters, well formed (no lone surrogate), with none of the code points the `name` type refuses (spec 01 §5.1: the controls, U+00AD, U+061C, U+180E, U+200B–U+200F, U+2028–U+202E, U+2060–U+2064, U+2066–U+206F, U+FEFF, U+FFF9–U+FFFB), so no direction override, zero-width character or line or paragraph separator; no normalisation, and unlike `name` a leading or trailing space is allowed (device names, display names; rule of 2026-11-16). A refusal is the field's `400 bad_<field>` (`bad_device`, `bad_display_name`). Clients draw it as plain text |
@@ -243,7 +243,7 @@ index is a defect.
 | 66 | `POST /device-links/{linkId}/pickup` | none, V | `{proof, authKey, totp?, device}` | `200 {inner, session: SessionResponse}` | `404 link_unknown`; `410 link_expired`; `403 bad_proof`; `409 link_state`; `401 invalid_credentials`; `401 totp_required` | `login` per IP; email backoff (§8) | §16.6 |
 | 67 | `DELETE /device-links/{linkId}` | session, V | — | `200 ok` | `404 link_unknown` | write 60/h | §16.2 |
 | **Operator-assisted recovery** |
-| 68 | `POST /recovery/requests` | none, **R** | `{email, rPub, pollHash, platform, mailboxValue?}` | `202 {requestId}` | `400 bad_mailbox_value`; `400 invalid_email`; `503 mail_unavailable` | `recovery_request` 5/h per IP; 5 per 24-hour window per address, silent (still `202`); past it, with a mailbox value, 5 more per window (`recovery_request_mailbox`, §18.1) | §18.1 |
+| 68 | `POST /recovery/requests` | none, **R** | `{email, rPub, rKem, pollHash, platform, mailboxValue?}` | `202 {requestId}` | `400 bad_mailbox_value`; `400 invalid_email`; `503 mail_unavailable` | `recovery_request` 5/h per IP; 5 per 24-hour window per address, silent (still `202`); past it, with a mailbox value, 5 more per window (`recovery_request_mailbox`, §18.1) | §18.1 |
 | 69 | `POST /recovery/requests/{requestId}/verify` | none, **R** | `{code}` | `200 {state, holdEndsAt}` | `400 bad_code`; `409 request_state` (the right code of a request its owner cancelled) | 5 per request; `recovery_request_verify` 20/h per IP | §18.2 |
 | 70 | `POST /recovery/requests/{requestId}/veto` | session, **R** | `{statement}` | `200 ok` | `404 request_unknown`; `400 bad_frame`; `400 non_canonical`; `400 bad_statement`; `400 bad_signer`; `400 bad_signature` | write 60/h | §18.3 |
 | 71 | `POST /recovery/requests/{requestId}/poll` | none, **R** | `{pollSecret}` | `200 {state, holdEndsAt?}` or `200 {state: "ready", sealed, encryptedIdentitySeed, identityPub, commitHash}` | `404 request_unknown` | `recovery_poll` 60/min per IP | §18.4 |
@@ -361,7 +361,7 @@ revocation: the bell reconnects on its ladder (§6), with a fresh ticket.
 | `GET /items/deleted` | 8 MiB | One page (§5.1): at most 65,536 rows of at most 125 bytes, 8,192,012 bytes. |
 | `GET /instance` | 1 MiB | The card chain (§17.1) before any Trust Gate: each card or rotation statement a frame of at most 1,125 bytes, about 1.5 KB as base64. |
 | `GET /vaults/{id}/log` | 2 MiB | One page: at most 500 entries (§10.6) of at most 1,500 characters (§10.3), with the head. |
-| `GET` and `PUT /account/state`, `PUT /account/recovery` | 2 MiB | A sealed state of at most 1 MiB of base64 (§3), with its frame. |
+| `GET` and `PUT /account/state`, `PUT /account/recovery` | 5 MiB | A sealed state of at most 4 MiB of base64 (§3), with its frame. |
 | `GET /usage` | 1 MiB | A sealed ledger of at most 512 KiB (§3). |
 | Device link poll and pickup | 256 KiB | A sealed bundle of at most 64 KiB of plaintext (`inner`, about 87 KiB as base64), the `outer` and a session. |
 | `GET /hibp/range/{prefix}` | 256 KiB | The padded range the HIBP service answers, relayed: about a thousand lines, about 40 KiB today. |
@@ -372,7 +372,7 @@ revocation: the bell reconnects on its ladder (§6), with a fresh ticket.
 | `/selfhost/{file}` | 256 MiB | The self-hosting files. |
 | `/downloads/{file}` | 512 MiB | An app installer. |
 | `/downloads/manifest.json`, `/selfhost` | 4 MiB | The manifest and the self-hosting page. |
-| Every other route | 64 KiB | One short JSON object, `ok`, or a short text: the largest are a session (§2, with its account keys and genesis) and a link's offer (at most 2,732 characters). |
+| Every other route | 64 KiB | One short JSON object, `ok`, or a short text: the largest are a session (§2, with its account keys and genesis) and a link's offer (at most 4,311 characters). |
 
 **Known limits: where an honest server at its default configuration can send more than the cap.** The caps are not
 raised to hide these; each is lifted by paging the answer, and until then a client refuses such an answer as above,
@@ -395,8 +395,8 @@ which leaves that account unable to complete the read on that route.
   rows are never pruned while known (§16.8), and every sign-in that does not present a kept `deviceSecret` adds one,
   so the list is paged (§16.7): at most 500 rows of at most about 1.1 KB to an answer, about 550 KB.
 - **`GET /links/answers`**: an answer waits until the creator's device acknowledges it, for up to 30 days, and an
-  account may create 30 links a day. A row of the largest answer (2,732 characters) is about 2.9 KB, so about 360
-  waiting answers fill 1 MiB. Lifted by paging the list.
+  account may create 30 links a day. A row of the largest answer (4,311 characters, with the answerer's ML-KEM
+  key) is about 4.5 KB, so about 230 waiting answers fill 1 MiB. Lifted by paging the list.
 - **`GET /instance`**: about 690 card and rotation frames of the largest size fill 1 MiB; the server keeps every one.
   An operator does not sign that many in practice. Lifted by a checkpoint or by paging the chain.
 - **Only when an operator raises a limit:** `GET /vaults/{id}/members` (no per-vault member limit; about 2,000
@@ -1063,11 +1063,11 @@ server re-prompts authoritatively), durable cache OFF.
   or a withheld blob after one was seen, is a rollback, merged so that nothing the local copy holds is
   lost. The server alone can withhold or roll back, never forge; any holder of the UVK can write
   (spec 05 R35). Native clients keep the high-water mark and their sealed copy in the durable device
-  state. `sealedState` is capped at **1 MiB of base64** (`ACCOUNT_STATE_SEALED_MAX = 1,048,576`
-  characters, about 768 KiB of plaintext) on `GET` and `PUT /account/state` and inside
+  state. `sealedState` is capped at **4 MiB of base64** (`ACCOUNT_STATE_SEALED_MAX = 4,194,304`
+  characters, about 3 MiB of plaintext) on `GET` and `PUT /account/state` and inside
   `PUT /account/recovery` (`400 bad_account_state` over it, or empty). That covers the largest account
-  the limits allow (500 vault memberships, at most 1,000 contacts and 1,000 contact tombstones, spec
-  02 §9) with about 30% to spare. Version-pinned, NOT audited. Vectors:
+  the limits allow (500 vault memberships, at most 1,000 contacts, each with its full ML-KEM key, and
+  1,000 contact tombstones, spec 02 §9) with about 30% to spare. Version-pinned, NOT audited. Vectors:
   `spec/test-vectors/accountstate.json`.
 - `PUT /account/password { currentAuthKey, newAuthKey, newKdfSalt, newKdfParams, newWrappedUvk }` —
   atomic; server verifies currentAuthKey, swaps verifier + salt + params + wrappedUvk, revokes all
@@ -1127,8 +1127,8 @@ posture (spec 04 §2).
     or for the operator account itself → `400 operator_recovery_unavailable`;
   - `operator` with a missing or malformed escrow, or a `fingerprint` other than the newest card's
     `recoveryFp` → `400 bad_escrow`;
-  - `operator` with an escrow whose `sealed` does not decode to exactly `456 + E` bytes (its algorithm
-    id, spec 01 §6.7, included), `E` the
+  - `operator` with an escrow whose `sealed` does not decode to exactly `1,544 + E` bytes (its
+    algorithm id `0x02` and the hybrid seal, spec 01 §6.7–§6.9, included), `E` the
     length of the unpadded base64url of the account's `emailNorm` (the one size of a version-3 copy,
     spec 04 §3) → `400 escrow_wrong_form`;
   
@@ -1152,7 +1152,8 @@ exists only to re-seal after a **rotation statement signed offline by the outgoi
   (`400 escrow_wrong_form`); then each rotation, in order, must verify: purpose 0x08, its
   `instanceId` the instance's, its `fromFp` equal to the current escrow's fingerprint (for the first)
   or to the previous rotation's `toFp`, and its signer the recovery key `fromFp` names
-  (`ed25519_pk_to_curve25519(signerPub)` hashes to `fromFp`); and the last `toFp` must equal
+  (the recovery fingerprint of `ed25519_pk_to_curve25519(signerPub)` with the statement's `fromKem`
+  and `fromPqSig` equals `fromFp`, spec 04 §1, §5); and the last `toFp` must equal
   `fingerprint`. Any failure, an empty list, or more than 64 rotations is `409 escrow_not_due`.
 - **Effect:** the new blob replaces the stored one (no copy of the old blob is retained). Audited
   `escrow_self_reseal`.
@@ -2113,7 +2114,7 @@ and §11 are authenticated, version-checked and audited with ids only, never nam
 | `entry` | `frame`, purpose 0x03, at most 1,500 characters | every kind | the signed entry |
 | `metaBlob` | `envelope`, at most 4 KiB | `genesis` | the vault's encrypted metadata (spec 02 §4) |
 | `wrappedVk` | `envelope`, at most 1 KiB | `genesis`, `accept` | the signer's owner wrap of the vault key under its UVK, with the genesis-bound AD `andvari/v2\|vk-shared\|{vaultId}\|{userId}\|{genesisHash}` (spec 01 §6). For `accept` the client opens it again before posting (a round-trip check). |
-| `grant` | `sealed`, at most 2,100 characters | `add` | the 0x01 grant, sealed to `memberKey` (spec 01 §6) |
+| `grant` | `sealed`, at most 3,551 characters | `add` | the 0x01 grant, sealed with the hybrid seal to `memberKey` and the member's ML-KEM key (spec 01 §6.3, §6.8) |
 
 A required field that is missing or fails its type is `400 bad_<field>` (`bad_meta_blob`,
 `bad_wrapped_vk`, `bad_grant`). A side field the kind does not take is `400 bad_request`.
@@ -3226,8 +3227,8 @@ wrong code is audited `signup_verify_fail`.
   "device": {"platform": <platform>, "name": <text>, "deviceSecret": <b64_32>} }
 ```
 
-`auth` has exactly one key. `answer` (a register link only) is the link answer of §15.1, at most 2,732
-characters. The client chooses `userId` (the AEAD ADs bind it). Key-material caps are as before:
+`auth` has exactly one key. `answer` (a register link only) is the link answer of §15.1, at most 4,311
+characters. `genesis` is the version-3 genesis (spec 01 §5.4). The client chooses `userId` (the AEAD ADs bind it). Key-material caps are as before:
 `wrappedUvk`, `wrappedVk` and `recoveryWrappedUvk` ≤ 1 KiB, `metaBlob` ≤ 4 KiB,
 `encryptedIdentitySeed` ≤ 1 KiB.
 
@@ -3461,7 +3462,8 @@ above).
 
 **URL.** `https://andvaripass.com/l#v2.<O>.<S>.<F>`, where `O = b64url(UTF-8(origin))` of the instance,
 `S = b64url(s)` for a 32-byte CSPRNG secret `s`, and `F` the creator fingerprint
-`b64url(SHA-256(creator's identityPub)[0..16])`, or `-` for a host-minted link. Parsing is total
+`b64url(F3 of the creator[0..16])` (spec 01 §5.6: the identity key, the ML-KEM key's hash and the
+post-quantum signature place), or `-` for a host-minted link. Parsing is total
 (null on any malformed input, `bad_link`): the whole URL or the fragment alone, the fragment with or
 without its `#`; white space stripped first, where white space means space, tab, LF and CR only (a
 form feed or a vertical tab is not stripped, so the input is `bad_link`); at most 512 characters,
@@ -3476,17 +3478,29 @@ QR carries the full URL in byte mode at error-correction level M. The page at
 for register, setup and enrol links `registerToken` (`b64_32`), stored by the server only as
 `tokenHash = b64url(SHA-256(ASCII(registerToken)))`.
 
-**Offer.** A connect or register offer is a 0x06 frame (spec 01 §5.1), sealed as
-`Envelope(offerKey, frame, AD = "andvari/v2|link-offer|" + linkId)`, at most 2,732 characters. A
+**Keyed frame.** A signed offer or answer carries its signer's full ML-KEM-768 key beside the frame:
+the envelope's plaintext is `frame ‖ ek`, where `ek` is the last 1,184 bytes and the frame everything
+before them. The frame's version-3 statement names the key's hash (`fromKem`, spec 01 §5.1), and a
+reader checks `SHA-256(ek)` against it (`kem_mismatch`) before it uses the key. The key travels here
+because the other side needs the whole key to seal to it later (a grant), the statement can hold only
+its hash, and the server keeps no directory of keys.
+
+**Offer.** A connect or register offer is a keyed 0x06 frame, version 3 (spec 01 §5.1), sealed as
+`Envelope(offerKey, frame ‖ ek, AD = "andvari/v2|link-offer|" + linkId)`, at most 4,311 characters. A
 setup or enrol offer is canonical JSON (`setup-offer`, `enrol-offer`, spec 01 §5.1) under the same
-envelope and AD. After opening, a plaintext that starts with the bytes `61 76 73 02` is a frame and
-must be purpose 0x06; one that starts with `{` is host JSON and its `purpose` must be `setup-offer` or
-`enrol-offer`; anything else is `unknown_format`. The offer's kind (the frame's `kind`, or `setup` or
+envelope and AD. After opening, a plaintext that starts with the bytes `61 76 73 02` is a keyed frame
+and must be purpose 0x06 (a plaintext of fewer than `103 + 1,184` bytes is `bad_frame`); one that
+starts with `{` is host JSON and its `purpose` must be `setup-offer` or `enrol-offer`; anything else
+is `unknown_format`. The offer's kind (the frame's `kind`, or `setup` or
 `enrol`) **must equal** the `kind` the server reports for the link, or the client stops
 (`kind_mismatch`): nothing is sent and nothing is pinned.
 
-**Answer.** A 0x07 frame signed by the answerer, sealed as `Envelope(answerKey, frame, AD =
-"andvari/v2|link-answer|" + linkId)`, at most 2,732 characters.
+**Answer.** A keyed 0x07 frame, version 3, signed by the answerer, sealed as `Envelope(answerKey,
+frame ‖ ek, AD = "andvari/v2|link-answer|" + linkId)`, at most 4,311 characters; `ek` is the
+answerer's key, and the statement names both sides' keys by hash (`toKem`, `fromKem`).
+
+Contacts linked before F3 must link again: their pins hold no ML-KEM key, so nothing can be sealed
+to them, and their F no longer matches.
 
 **The name an account goes by in its links** (rule of 2026-11-17). A connect or register offer and an
 answer carry the name of the account that signs them: the person's own word to the people they
@@ -3532,7 +3546,7 @@ being equal to its own. Vectors: the `typedCode` rows of `spec/test-vectors/link
 expiry and the milliseconds left by the server's clock.
 
 - `linkId` `b64_16`; `kind` `"connect"` or `"register"` (`setup` and `enrol` are minted on the host,
-  never here: `400 bad_kind`); `offer` an `envelope` ≤ 2,732 characters; `expiresAt` `ms`;
+  never here: `400 bad_kind`); `offer` an `envelope` ≤ 4,311 characters; `expiresAt` `ms`;
   `tokenHash` 43 characters, required for `register` and absent for `connect` (`400 bad_token_hash`).
 - By the server's clock, `now < expiresAt <= now + max + 10 min`, with `max` 7 days for `connect` and
   72 hours for `register`; anything else is `400 bad_expiry`. The server stores the value as sent,
@@ -3570,7 +3584,7 @@ it is returned to any caller. An app that finds `answered` on a link it did not 
 ### 15.4 Answer
 
 `POST /links/{linkId}/answer { answer }` → `ok`. Authenticated as the answerer; `answer` an
-`envelope` ≤ 2,732 characters. **Checks, in order:** the row exists and is not revoked
+`envelope` ≤ 4,311 characters. **Checks, in order:** the row exists and is not revoked
 (`404 link_unknown`); its kind is `connect` (`409 kind_mismatch`); it is unexpired (`410 link_expired`);
 its state is `open` (`409 link_used`: the first answer wins); the caller is not its creator
 (`400 cannot_target_self`). Then, in one transaction: store `answer`, `answererUserId`, `answeredAt`,
@@ -3628,7 +3642,7 @@ The web client never creates, opens, answers or processes a link (spec 05 T6).
    server's answer, each with its own copy; `link_used` is an `answered` link this device did not
    answer);
 3. `unopenable` (the offer does not open under `offerKey` with its AD, or its envelope is larger than
-   2,732 characters, which is refused before any key is derived);
+   4,311 characters, which is refused before any key is derived);
 4. `unknown_format` and `kind_mismatch` (recognising the offer and comparing its kind with the
    server's, §15.1). `kind_mismatch` is returned as soon as it can be known: from the form alone,
    before any parse, when the form already contradicts the server's `kind` (a signed frame where the
@@ -3636,9 +3650,10 @@ The web client never creates, opens, answers or processes a link (spec 05 T6).
    from a signed offer's own `kind` right after its strict parse (step 5), and from a host offer's
    own `purpose` right after it is recognised (a `setup-offer` where the server reported `enrol`, or
    the reverse); a host offer that is not recognised is `non_canonical` or `unknown_format` first;
-5. for a signed offer (connect, register): the parse verdicts (spec 01 §5.1); `kind_mismatch` (the
-   frame's `kind` is not the server's); `creator_mismatch`
-   (`fromKey` does not hash to `F`); `signer_not_pinned_key`; `bad_signature`. For host JSON (setup,
+5. for a signed offer (connect, register): the parse verdicts (spec 01 §5.1, `needs_newer_andvari`
+   for a filled `fromPqSig` among them); `kind_mismatch` (the frame's `kind` is not the server's);
+   `kem_mismatch` (the carried key does not hash to `fromKem`); `creator_mismatch` (F3 of `fromKey`,
+   `fromKem` and `fromPqSig` does not begin with `F`); `signer_not_pinned_key`; `bad_signature`. For host JSON (setup,
    enrol): printable ASCII and a JSON object with a string `purpose` (RFC 8259 exactly, as spec 01
    §5.1 defines it), else `non_canonical`; a `purpose`
    other than `setup-offer` and `enrol-offer`, `unknown_format`; the template's own parse verdicts; and
@@ -3660,10 +3675,11 @@ anything sent.
 
 **Creator**, processing `GET /links/answers`, in order: `unknown_link` (no device-state record for
 `linkId`: a record dropped at expiry or revocation means the answer is ignored, whatever the server
-says); `unopenable` (the answer does not open under `answerKey`); the parse verdicts;
-`signer_not_pinned_key` (the signer against the answer's own `fromKey`); `bad_signature`;
-`link_mismatch`; `offer_mismatch` (`offerHash` against the record's); `misaddressed` (`to` or `toKey`
-is not this account); `reported_answerer_mismatch` (`from` against the server's `answererUserId`). Then
+says); `unopenable` (the answer does not open under `answerKey`); the parse verdicts (a filled
+`fromPqSig` or `toPqSig` is `needs_newer_andvari`); `kem_mismatch` (the carried key does not hash to
+`fromKem`); `signer_not_pinned_key` (the signer against the answer's own `fromKey`); `bad_signature`;
+`link_mismatch`; `offer_mismatch` (`offerHash` against the record's); `misaddressed` (`to`, `toKey` or
+`toKem` is not this account's); `reported_answerer_mismatch` (`from` against the server's `answererUserId`). Then
 the `key_changed` check, pin with `compared = false`, post the reveal, release attached shares only once
 `compared = true` or by a per-vault release behind a warning, delete the secret, and acknowledge. The
 answerer's check of the reveal against `commit` is `bad_reveal`.
@@ -3695,7 +3711,12 @@ unpadded base64url text and digests lowercase hex.
 | `proof` | over `"andvari/v2\|device-link\|pickup\|" + linkId + "\|" + nPub` |
 | `proofHash` | `hexLower(SHA-256(ASCII(proof)))`, over the 43-character `proof` string |
 | `approveMac` | over `"andvari/v2\|device-link\|approve\|" + linkId + "\|" + hexLower(SHA-256(raw outer))`: it covers `outer` only |
-| comparison code | `u32be(SHA-256("andvari/v2\|device-link\|code\|" + linkId + "\|" + nPub + "\|" + b64url(nonceN) + "\|" + b64url(nonceE))[0..4]) mod 10^6`, six digits zero-padded |
+| comparison code | `u32be(SHA-256("andvari/v2\|device-link\|code\|" + linkId + "\|" + nPub + "\|" + nKemHash + "\|" + b64url(nonceN) + "\|" + b64url(nonceE))[0..4]) mod 10^6`, six digits zero-padded |
+
+`nKemHash` is `hexLower(SHA-256(raw nKem))`. The claim `mac` covers `nKem` as well (`"…\|" + nPub +
+"\|" + nKemHash + "\|" + name + …`, in that place), and so does the comparison code, because N's
+ML-KEM key is one of the two keys `outer` is sealed to (spec 01 §6.8): a key the server could swap
+unseen would leave `outer` guarded by X25519 alone.
 
 ### 16.2 States, create and cancel
 
@@ -3728,16 +3749,18 @@ session exists before pickup, so a timeout leaves nothing to revoke.
 
 `GET /device-links/{linkId}` (the session of the device that created the link; another device of the
 account, like another account, gets `404 link_unknown`) →
-`{ state, expiresAt, claim?: { nPub, name, platform, commitN, mac }, nonceE?, nonceN? }`, each optional
+`{ state, expiresAt, claim?: { nPub, nKem, name, platform, commitN, mac }, nonceE?, nonceN? }`, each optional
 field present once it exists. `expiresAt` is the current state's deadline (§16.2's timeout column),
 not the creation-time expiry. E verifies `mac` (a mismatch is an anomaly). **E fixes the claim when it
-draws `nonceE`**: a later answer showing a different claim (`nPub`, `name`, `platform` or `commitN`)
+draws `nonceE`**: a later answer showing a different claim (`nPub`, `nKem`, `name`, `platform` or `commitN`)
 makes E cancel the link.
 
 ### 16.4 N claims
 
-`POST /device-links/{linkId}/claim { nPub, name, platform, commitN, mac }` → `ok`, unauthenticated,
-sent only to the origin N pinned. `nPub` `b64_32` (an ephemeral X25519 key), `name` the `name` type
+`POST /device-links/{linkId}/claim { nPub, nKem, name, platform, commitN, mac }` → `ok`,
+unauthenticated, sent only to the origin N pinned. `nPub` `b64_32` (an ephemeral X25519 key), `nKem`
+the unpadded base64url of an ephemeral ML-KEM-768 encapsulation key (exactly 1,579 characters, 1,184
+bytes; N makes the key pair fresh for the link and drops it with the link), `name` the `name` type
 (unpadded base64url of 1–64 UTF-8 bytes, spec 01 §5.1), `platform` from §0.1's list, `commitN`
 `hex64`, `mac` `b64_32`. The server cannot check `mac` (it has no `s`) and stores the claim as sent.
 The first claim wins: a link not `open` is `409 link_claimed`. Bucket 10 per minute per IP. Audited
@@ -3772,9 +3795,10 @@ on the new device". **The digits must be typed into E**, and are compared as tex
 
 - `POST /device-links/{linkId}/approve { outer, inner, approveMac }` → `ok`. E's session, after Face ID,
   fingerprint or the master password on E. The state must be `revealed` (`409 link_state`).
-  - `outer = 0x01 ‖ crypto_box_seal(nPub, {"v":2,"origin":…,"userId":…,"email":…})` (the algorithm id
-    first, spec 01 §6.7: N refuses any other id, and a seal without one, as `needs_newer_andvari`
-    before it opens anything), a `sealed` ≤ 1,400
+  - `outer` = the hybrid seal (spec 01 §6.8, id `0x02`, purpose `device-link-outer`) to `nPub` and
+    `nKem` of `{"v":2,"origin":…,"userId":…,"email":…}` (the algorithm id first, spec 01 §6.7: N
+    refuses `0x01` as `old_seal` and any other id, and a seal without one, as `needs_newer_andvari`
+    before it opens anything), a `sealed` ≤ 2,851
     characters: just enough for N to sign in (`origin` the instance's origin, `email` the `emailNorm`).
     N decodes it **strictly** — exactly these keys, `v` the number 2, `origin` in the `origin` grammar,
     `userId` a `uuid`, `email` an `emailNorm` — because it gates the password prompt. The plaintext is
@@ -4004,8 +4028,9 @@ stored rotation's `toFp`, and its signer the recovery key `fromFp` names; otherw
 
 ### 17.4 The recovery public key
 
-`GET /recovery-pubkey` (**R**) → `200` with the instance recovery public key as bare base64url text
-(the body is not JSON). It answers `404 not_found` when the newest card's `recoveryFp` is `none` or no
+`GET /recovery-pubkey` (**R**) → `200` with the instance recovery public key as bare text
+`<x25519>.<mlkem>` (the body is not JSON): the 43-character base64url of the X25519 key, a `.`, and
+the 1,579-character base64url of the ML-KEM-768 key (spec 04 §1). It answers `404 not_found` when the newest card's `recoveryFp` is `none` or no
 recovery key is configured. Before card 0 exists it serves the configured recovery key (private
 instances only; on a public one the route is `404`, §18.6). A client checks it against the card's `recoveryFp` at full length before
 it seals to it (spec 04 §2).
@@ -4042,9 +4067,10 @@ veto) are spec 04 §7.
 
 ### 18.1 Opening a request
 
-`POST /recovery/requests { email, rPub, pollHash, platform, mailboxValue? }` → `202 { requestId }`.
+`POST /recovery/requests { email, rPub, rKem, pollHash, platform, mailboxValue? }` → `202 { requestId }`.
 Unauthenticated. `email` an `emailText`; `rPub` a `b64_32` (a fresh X25519 key whose secret stays on
-the requesting device); `pollHash` the `hex64` SHA-256 of a 32-byte `pollSecret` the device keeps;
+the requesting device); `rKem` the 1,579-character base64url of a fresh ML-KEM-768 key whose secret
+stays there too (the answer is sealed to both, spec 04 §7); `pollHash` the `hex64` SHA-256 of a 32-byte `pollSecret` the device keeps;
 `platform` from §0.1's list, **self-reported**: every list that shows it says so. `requestId` is a
 `b64_16`. `mailboxValue`, optional (the way out below): absent or `null` is none; otherwise a string of
 at most 64 characters, the mailbox value as the person typed it; anything else (not a string, or a
@@ -4329,7 +4355,9 @@ kit through the capture gate before the vault opens.
   `ready` (an answer is stored and not yet committed, so it can still be replaced, below). `state` is
   new and additive: a client that does not find it reads the row as `holding` or `awaiting_operator`
   from `holdEndsAt`. `email` is the account's `emailNorm`, the address the request was made for.
-  `accountId` is the 32-hex short identity fingerprint as the server holds it: a client never offers it
+  `accountId` is the 32-hex short identity fingerprint as the server holds it (F3, spec 01 §5.6,
+  which the server computes from the stored genesis, or the identity step for an operator account
+  that took one): a client never offers it
   as a value to copy into `recovery-cli` or to check a person against (rule of 2026-11-16: nothing
   the server says is offered as something to check against), and `platform` is self-reported. Before
   a row is shown or copied, a client checks each field: `requestId` a `b64_16`, `userId` a uuid, `email` an `emailNorm`, `accountId` 32 lowercase
@@ -4366,7 +4394,8 @@ kit through the capture gate before the vault opens.
   (`404 request_unknown`); the request is verified and past its hold, or fulfilled and not yet
   committed, and in either case not vetoed and not past its lifetime (`409 request_state`);
   `requestKey` is the row's `rPub` (`400 request_key_mismatch`: an answer made for another request);
-  `sealed` decodes to exactly `525 + E` bytes, `E` the length of the unpadded base64url of the
+  `sealed` decodes to exactly `1,613 + E` bytes (the hybrid seal of a version-4 token, spec 04 §7),
+  `E` the length of the unpadded base64url of the
   account's `emailNorm` (`400 bad_sealed`: a cut or over-long answer, or one made for another
   address). The server stores `sealed` for the poll and `commitHash` for the commit (§18.5).
   **An upload can be repeated until the commit** (rule of 2026-11-16): a later upload replaces the

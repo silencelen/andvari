@@ -17,7 +17,7 @@ sealed interface CallerVerdict {
     /** True when the signature covers the caller's own clientDataHash (a browser builds clientDataJSON itself). */
     val usesCallersClientDataHash: Boolean
 
-    /** A browser on the shipped list, signed with a release certificate the list names, asking for [origin]. */
+    /** A browser on the shipped list, known by a release certificate the list names (see [CallerOrigin]), asking for [origin]. */
     data class Browser(val origin: String, val packageName: String) : CallerVerdict {
         override val usesCallersClientDataHash: Boolean get() = true
     }
@@ -63,11 +63,25 @@ fun interface SiteVouching {
 /**
  * Decides who may ask andvari for a passkey and for which origin, failing closed at every doubt.
  *
- * - A caller that names a web origin is a browser. It counts only when it is on [browserList] (the shipped copy of
- *   Google's list of privileged apps, release certificates only) AND the certificate it signs with now is one the list
- *   names for that package; androidx's own `getOrigin` must agree. Its origin must then be https and its host the rpId
- *   or a name under it. andvari's own browser pins and any on-device approval never count here: a browser's word on
- *   the origin can name any site.
+ * - A caller that names a web origin is a browser. It counts only when its package is on [browserList] (the shipped
+ *   copy of Google's list of privileged apps, release certificates only) AND, under that package's own entry, the list
+ *   names the original certificate of its verified signing lineage; androidx's own `getOrigin` must agree. Its origin
+ *   must then be https and its host the rpId or a name under it. andvari's own browser pins and any on-device approval
+ *   never count here: a browser's word on the origin can name any site.
+ * - The lineage is the caller's SigningInfo as the platform hands it over in [CallingAppInfo] (read by the system from
+ *   the calling package's installed signing details, never from anything the caller sends). A browser with one signer
+ *   must sign with the LAST certificate of that lineage, which must not be empty ([Refusal.SIGNER_IN_DOUBT] otherwise),
+ *   and the list must name its FIRST certificate: a browser that rotated its key (APK signature scheme v3) is known by
+ *   the certificate it started with, which is the certificate Google's list names and the one `getOrigin` checks. A
+ *   certificate in the middle of the lineage, or only the current one, does not count. A browser with several signers
+ *   has no lineage: every one of its signers must be listed.
+ * - Why this is as safe as requiring the current certificate: the platform reports past certificates only from a
+ *   proof-of-rotation lineage it verified at install, in which each certificate signed the next. A lineage that starts
+ *   at a listed certificate can only be made with that certificate's private key, and whoever holds that key would pass
+ *   the stricter check too, by signing with it directly. The per-certificate capabilities a lineage carries are not
+ *   read: the holder of the original key can grant every one of them, so requiring one would stop no attacker. What
+ *   remains is the same for every reader of the list: a browser that rotated away from a leaked key stays trusted
+ *   until the list drops that key, so the shipped copy is refreshed from Google's list at each release.
  * - A caller that names no origin is an app. It counts only when the rpId's site vouches for its package and its
  *   current certificate (Digital Asset Links, [SiteVouching]); its origin is `android:apk-key-hash:` and the
  *   unpadded base64url of its certificate's SHA-256.
@@ -97,12 +111,12 @@ class CallerOrigin(browserList: String?, private val site: SiteVouching) {
             val list = browsers ?: return CallerVerdict.Refused(Refusal.NO_BROWSER_LIST)
             val listJson = browserListJson ?: return CallerVerdict.Refused(Refusal.NO_BROWSER_LIST)
             val listed = list[caller.packageName] ?: return CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER)
-            val current: List<Signature> = when {
+            val named: List<Signature> = when {
                 signers.hasMultipleSigners -> apkSigners
-                else -> listOfNotNull(currentSigner(apkSigners, signers.signingCertificateHistory))
+                else -> listOfNotNull(originalOfLineage(apkSigners, signers.signingCertificateHistory))
             }
-            if (current.isEmpty()) return CallerVerdict.Refused(Refusal.SIGNER_IN_DOUBT)
-            if (!current.all { fingerprintOf(it.toByteArray()) in listed }) return CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER)
+            if (named.isEmpty()) return CallerVerdict.Refused(Refusal.SIGNER_IN_DOUBT)
+            if (!named.all { fingerprintOf(it.toByteArray()) in listed }) return CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER)
             val origin = try {
                 caller.getOrigin(listJson)
             } catch (e: IllegalStateException) {
@@ -164,8 +178,18 @@ class CallerOrigin(browserList: String?, private val site: SiteVouching) {
         private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
 
         /**
-         * The one certificate the caller signs with now: exactly one APK signer, and, when the platform gives a
-         * signing history, that signer is its last (newest) entry. Anything else is doubt.
+         * The certificate a single-signer browser is listed by: the FIRST (original) entry of its signing lineage,
+         * once [currentSigner] found the lineage consistent; null when it is not. Only the first entry is ever
+         * returned: a certificate in the middle or at the end of the lineage never stands for the browser.
+         */
+        private fun originalOfLineage(apkSigners: List<Signature>, history: List<Signature>): Signature? {
+            currentSigner(apkSigners, history) ?: return null
+            return history.first()
+        }
+
+        /**
+         * The one certificate the caller signs with now: exactly one APK signer, and the platform's signing history
+         * is not empty and ends with that signer (its newest entry). Anything else is doubt.
          */
         private fun currentSigner(apkSigners: List<Signature>, history: List<Signature>): Signature? {
             val signer = apkSigners.singleOrNull() ?: return null

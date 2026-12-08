@@ -698,7 +698,7 @@ export const ONE_TAP_TITLE = "People you've connected with";
  * on the web yet, so that clause is still to be wired.
  */
 export const ONE_TAP_BODY =
-  "You signed in without linking from another device, so andvari can't yet tell whether this list is current. The server keeps it sealed under your account's key. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Whoever holds your account's key could: a page from a dishonest server while you used andvari on the web. Untick anyone you don't recognize.";
+  "You signed in without linking from another device, so andvari can't check this list yet. It may be missing people, or show someone you removed or don't know. Untick anyone you don't recognize.";
 export const ONE_TAP_CONFIRM = "Use these on this device";
 export const ONE_TAP_LATER = "Later";
 /** PLACEHOLDER: a contact made on another device, waiting for one tap here. `{name}` is plain text. §6.9 words it

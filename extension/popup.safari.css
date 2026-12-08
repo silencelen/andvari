@@ -24,8 +24,12 @@ body {
 /*
  * The sheet has detents: pulled up, it is nearly as tall as the screen. The desktop popup caps its list at 400 px
  * (a desktop popup may not exceed 600), which left the list short and the bottom bar floating mid-sheet. Here the page
- * is a full-height column: the header and the notices keep their height, the open view takes all the rest and scrolls
- * inside itself, and the bottom bar stays at the bottom at every detent. Nothing else scrolls.
+ * is a full-height column: the header keeps its height, the scroll region between it and the bottom bar (the notices
+ * and the open view, as in the desktop popup) takes all the rest and scrolls as one, and the bottom bar stays at the
+ * bottom at every detent. Nothing else scrolls.
+ *
+ * The rules for the page's children name the popup as popup.css does (body:has(> .pop-head)), so they weigh as much
+ * as the rules they replace and, coming later, win. A plain `body >` rule weighs less and would lose to them.
  */
 html {
   height: 100%;
@@ -40,21 +44,14 @@ body {
   overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-body > * {
+body:has(> .pop-head) > * {
   flex: 0 0 auto;
 }
-body > .unlocked:not([hidden]),
-body > .detail:not([hidden]),
-body > .locked:not([hidden]) {
+body:has(> .pop-head) > .pop-scroll {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: none;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-}
-body > .unlocked:not([hidden]) {
-  /* A column of its own: the search row stays put and only the list (.vault-scroll) scrolls. */
-  overflow-y: hidden;
 }
 body > .pop-foot {
   margin-top: auto;

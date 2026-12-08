@@ -203,13 +203,93 @@ class CallerOriginTest {
     }
 
     @Test
-    fun aBrowserWhoseCurrentCertificateIsNotListedIsRefusedEvenIfItsFirstOneIs() {
-        // The list names only the browser's FIRST certificate; it now signs with another one.
+    fun aBrowserWhoseFirstCertificateIsListedIsAcceptedAfterItRotatedToAnother() {
+        // The list names only the browser's FIRST certificate; it now signs with another one, which the first one
+        // signed over to it in the lineage the platform verified at install.
         val list = browserList("com.android.chrome" to listOf("release" to chromeRelease))
         val rotated = signing(listOf(chromeTest), history = listOf(chromeRelease, chromeTest))
-        assertIs<CallerVerdict.Refused>(
+        val browser = assertIs<CallerVerdict.Browser>(
             CallerOrigin(list, FakeSite()).check(caller("com.android.chrome", rotated, "https://example.com"), "example.com"),
         )
+        assertEquals("https://example.com", browser.origin)
+    }
+
+    private val edgeOriginal = Signature("a browser's original release certificate".toByteArray())
+    private val edgeCurrent = Signature("the same browser's rotated release certificate".toByteArray())
+    private val edgeMiddle = Signature("a certificate between the two".toByteArray())
+    private val edgePkg = "com.microsoft.emmx"
+
+    private fun edgeList(vararg certs: Signature) = browserList(edgePkg to certs.map { "release" to it })
+
+    private fun asEdge(list: String, signing: SigningInfo, pkg: String = edgePkg) =
+        CallerOrigin(list, FakeSite()).check(caller(pkg, signing, "https://webauthn.io"), "webauthn.io")
+
+    @Test
+    fun aRotatedBrowserWhoseOriginalCertificateIsListedGetsItsOrigin() {
+        val rotated = signing(listOf(edgeCurrent), history = listOf(edgeOriginal, edgeCurrent))
+        val browser = assertIs<CallerVerdict.Browser>(asEdge(edgeList(edgeOriginal), rotated))
+        assertEquals("https://webauthn.io", browser.origin)
+        assertEquals(edgePkg, browser.packageName)
+    }
+
+    @Test
+    fun aRotatedBrowserWhoseOnlyListedCertificateIsItsCurrentOneIsRefused() {
+        val rotated = signing(listOf(edgeCurrent), history = listOf(edgeOriginal, edgeCurrent))
+        assertEquals(CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER), asEdge(edgeList(edgeCurrent), rotated))
+    }
+
+    @Test
+    fun aBrowserWhoseApkSignerIsNotTheLastCertificateOfItsLineageIsInDoubt() {
+        val list = edgeList(edgeOriginal, edgeCurrent)
+        // Signs with the original although the lineage says it rotated away from it.
+        val stale = signing(listOf(edgeOriginal), history = listOf(edgeOriginal, edgeCurrent))
+        assertEquals(CallerVerdict.Refused(Refusal.SIGNER_IN_DOUBT), asEdge(list, stale))
+        // Signs with a certificate the lineage does not hold at all.
+        val foreign = signing(listOf(appCert), history = listOf(edgeOriginal, edgeCurrent))
+        assertEquals(CallerVerdict.Refused(Refusal.SIGNER_IN_DOUBT), asEdge(list, foreign))
+    }
+
+    @Test
+    fun aBrowserWhoseCurrentCertificateIsUnlistedAndWhoseLineageReachesNoListedOneIsRefused() {
+        val list = edgeList(edgeOriginal)
+        // No rotation: its one certificate is the start of its lineage, and it is not listed.
+        assertEquals(CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER), asEdge(list, signedBy(appCert)))
+        // Rotated, but from a certificate the list does not name either.
+        val rotated = signing(listOf(appCert), history = listOf(oldAppCert, appCert))
+        assertEquals(CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER), asEdge(list, rotated))
+    }
+
+    @Test
+    fun aBrowserWhoseOnlyListedCertificateIsInTheMiddleOfItsLineageIsRefused() {
+        val lineage = signing(listOf(edgeCurrent), history = listOf(edgeOriginal, edgeMiddle, edgeCurrent))
+        assertEquals(CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER), asEdge(edgeList(edgeMiddle), lineage))
+        assertIs<CallerVerdict.Browser>(asEdge(edgeList(edgeOriginal), lineage))
+    }
+
+    @Test
+    fun aListedOriginalCertificateCountsOnlyForThePackageItIsListedFor() {
+        // The original certificate is listed, but for another package: the caller's own package has no entry.
+        val rotated = signing(listOf(edgeCurrent), history = listOf(edgeOriginal, edgeCurrent))
+        assertEquals(
+            CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER),
+            asEdge(edgeList(edgeOriginal), rotated, pkg = "org.example.unlistedbrowser"),
+        )
+        // The caller's package is listed, with only another package's certificate under it.
+        val twoApps = browserList(edgePkg to listOf("release" to appCert), "com.android.chrome" to listOf("release" to edgeOriginal))
+        assertEquals(CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER), asEdge(twoApps, rotated))
+    }
+
+    @Test
+    fun aBrowserWithSeveralSignersNeedsEveryOneOfThemListed() {
+        val two = signing(listOf(edgeOriginal, edgeCurrent))
+        assertEquals(CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER), asEdge(edgeList(edgeOriginal), two))
+        assertEquals(CallerVerdict.Refused(Refusal.NOT_A_LISTED_BROWSER), asEdge(edgeList(edgeCurrent), two))
+        assertIs<CallerVerdict.Browser>(asEdge(edgeList(edgeOriginal, edgeCurrent), two))
+    }
+
+    @Test
+    fun aBrowserWithNoCertificateAtAllIsInDoubt() {
+        assertEquals(CallerVerdict.Refused(Refusal.SIGNER_IN_DOUBT), asEdge(edgeList(edgeOriginal), SigningInfo()))
     }
 
     @Test

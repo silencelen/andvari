@@ -717,6 +717,7 @@ class IphoneAboveWaitingNoticesTest {
             val ask = assertIs<IphoneRow.Ask>(b.all().single { it.id == "$at.undo.ask" })
             val label = if (kind == WaitingUndo.REMOVE_MEMBER) IphonePlaceholder.VAULT_REMOVE_MEMBER else IphonePlaceholder.ROLE_CHANGE_CONFIRM
             assertEquals("$at.undo.ask.yes", ask.yes.id)
+            assertEquals(if (kind == WaitingUndo.REMOVE_MEMBER) IphonePressStyle.DANGER else IphonePressStyle.SECOND, ask.yes.style, "$kind: the look of the yes")
             assertEquals(IphoneSentences.placeholder(label).shown(), ask.yes.label.shown(), "$kind: the yes as the undo")
             assertEquals("$at.undo.ask.cancel", ask.no.id)
             assertEquals(IphoneText.of(CopyKey.CANCEL).shown(), ask.no.label.shown(), "$kind: Cancel")

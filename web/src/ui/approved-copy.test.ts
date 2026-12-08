@@ -56,7 +56,7 @@ describe("the design's own words", () => {
   it("the one-tap list (§8.5), the share prompt and the connect-first line (§3.6), and the clock-ahead refusal (§3.3)", () => {
     expect(C.ONE_TAP_TITLE).toBe("People you've connected with");
     expect(C.ONE_TAP_BODY).toBe(
-      "You signed in without linking from another device, so andvari can't yet tell whether this list is current. The server keeps it sealed under your account's key. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Whoever holds your account's key could: a page from a dishonest server while you used andvari on the web. Untick anyone you don't recognize.",
+      "You signed in without linking from another device, so andvari can't check this list yet. It may be missing people, or show someone you removed or don't know. Untick anyone you don't recognize.",
     );
     expect(C.ONE_TAP_CONFIRM).toBe("Use these on this device");
     expect(C.ONE_TAP_LATER).toBe("Later");

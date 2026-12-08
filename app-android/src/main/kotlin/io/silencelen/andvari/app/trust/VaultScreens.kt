@@ -301,10 +301,10 @@ private fun VaultActions(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
     // The way out of the vault last, at the end of the row, as the current app's "Delete vault…" and "Leave".
     if (owner && !v.deleted && v.writable) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
-            Quieter(UiText.ph(Placeholder.VAULT_DELETE), enabled = !s.busy) { model.run({ vaults.deleteVault(v) }) }
+            GiveUpPress(UiText.ph(Placeholder.VAULT_DELETE), enabled = !s.busy) { model.run({ vaults.deleteVault(v) }) }
         }
     } else if (v.role != null && !owner && v.log != VaultLogState.REMOVED && v.log != VaultLogState.PURGED) {
-        Quieter(UiText.ph(Placeholder.VAULT_LEAVE), enabled = !s.busy) { leaving.press() }
+        GiveUpPress(UiText.ph(Placeholder.VAULT_LEAVE), enabled = !s.busy) { leaving.press() }
     }
     // Leaving is asked first, as other acts that cannot be undone here: only the question's yes leaves.
     if (leaving.open) LeaveQuestionDialog(v.name, s.busy, onCancel = { leaving.cancel() }) { leaving.yes { model.run({ vaults.leaveVault(v) }) } }
@@ -515,20 +515,32 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
     model.membersWarning.collectAsState().value
     model.membersWarningOn(screen)?.let { MembersWarningView(model, s, it) }
     removing?.let { m ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            text = { Say(CopyKey.REMOVE_MEMBER_WARNING) },
-            confirmButton = { TextButton(onClick = { removing = null; model.run({ vaults.removeMember(m) }) }) { Say(Placeholder.VAULT_REMOVE_MEMBER) } },
-            dismissButton = {
-                ButtonRow {
-                    TextButton(onClick = { removing = null; moveEverythingRemoving(model, m) }) { Say(CopyKey.MOVE_EVERYTHING) }
-                    TextButton(onClick = { removing = null }) { Say(CopyKey.CANCEL) }
-                }
-            },
-        )
+        RemoveMemberDialog(m, onCancel = { removing = null }, onMove = { removing = null; moveEverythingRemoving(model, m) }) { removing = null; model.run({ vaults.removeMember(m) }) }
     }
     Quieter(UiText.ph(Placeholder.CLOSE), enabled = !s.busy) { model.act { vaults.closeMembers() } }
     HorizontalDivider()
+}
+
+/**
+ * The question before removing a member: its title names the person, the warning is the line under it, and Cancel
+ * comes first (a dismiss is Cancel), then moving everything, then the remove itself.
+ */
+@Composable
+internal fun RemoveMemberDialog(member: MemberRow, onCancel: () -> Unit, onMove: () -> Unit, onRemove: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Say(UiText.ph(Placeholder.VAULT_REMOVE_MEMBER_ASK, personLine(member.who).shown())) },
+        text = { Say(CopyKey.REMOVE_MEMBER_WARNING) },
+        // Three answers do not fit one line on a phone: they stand one under another in one slot, the way out on top,
+        // so that none is cut off and the dialog's own button row does not put Remove above Cancel.
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = onCancel) { Say(CopyKey.CANCEL) }
+                TextButton(onClick = onMove) { Say(CopyKey.MOVE_EVERYTHING) }
+                TextButton(onClick = onRemove) { Say(Placeholder.VAULT_REMOVE_MEMBER) }
+            }
+        },
+    )
 }
 
 /**

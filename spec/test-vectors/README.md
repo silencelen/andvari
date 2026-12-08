@@ -290,6 +290,54 @@ row normalises to one. `enrolllink.json`
 is the v1 enroll link, which carries its address verbatim and is on design §15's deletion list; its
 non-ASCII addresses are not under this rule and were not touched.
 
+## Post-quantum engine vectors (`ml-kem-768.json`)
+
+`ml-kem-768.json` proves, before any product code uses ML-KEM, that every engine the apps would
+ship computes the same ML-KEM-768 (FIPS 203) and X25519 results, and refuses the same inputs.
+It is written by `tools/pq-vectors/jvm/PqVectors.java` (`emit`, Bouncy Castle) and graded by the
+same program (`check`: Bouncy Castle; `check-lazysodium`: the desktop's X25519) and by
+`tools/pq-vectors/node/` (`node --test`: libsodium.js, @noble/post-quantum, @noble/curves, each
+named by the folder it is installed in; see the comments at the top of `engines.mjs`). Neither is
+part of a product build, and no product package or Gradle file names these libraries.
+
+- `accumulated`: the known answers of the Go standard library's `crypto/mlkem` TestAccumulated
+  (the C2SP CCTV accumulated vectors), 100 and 10,000 iterations of key generation, encapsulation,
+  decapsulation and implicit rejection over a SHAKE128 stream. They tie every engine to FIPS 203
+  without trusting the file's own outputs; `emit` writes nothing unless Bouncy Castle meets both.
+- `cases` (6): seed `d || z`, `ek`, the 2400-byte `dk`, `m`, `ct`, `ss`, and three `rejections`
+  each (a bit flipped at either end of `ct`, a foreign `ct`) whose `ss` also equals
+  `SHAKE256(z || ct)`, the implicit-rejection value. The graders also check that `dk` ends with `z`.
+- `refusals`: 13 ML-KEM inputs that FIPS 203's input checks refuse (the `ek` modulus check, the
+  `dk` hash check, every wrong length) and 7 X25519 points of small order (all-zero result).
+  An engine that does not refuse one itself is graded a second time with the input checks of
+  `withInputChecks` in front of it, and its result lines name what it leaves to them: the
+  product's own code must make exactly those checks before calling that engine.
+- `x25519`: RFC 7748 section 6.1 and one exchange per case (`seed[0..32)` and `seed[32..64)`).
+- `combiner`: empty; the hybrid combiner's vectors come with its specification.
+
+The C library (libsodium 1.0.22 for the iPhone) reads the same file: `crypto_kem_mlkem768_seed_keypair`,
+`crypto_kem_mlkem768_enc_deterministic` and `crypto_kem_mlkem768_dec` take its inputs as they stand.
+
+## Hybrid seal and F3 (planned)
+
+The hybrid pieces write these files, beside `ml-kem-768.json` above (spec 01 §5.6, §5.7, §6.8, §6.9). Every engine (the Kotlin
+reference on the JVM and Android, the web engine, the extension's engine, and the iPhone's native
+library) must produce identical bytes from them on the first day; a mismatch stops the work. Their
+values come from running the engines and an independent oracle, never from this text.
+
+| File (planned) | What it pins | Source |
+|---|---|---|
+| `ml-kem-768.json` (exists, above) | ML-KEM-768 key generation from `d ‖ z`, encapsulation with a fixed message, decapsulation, the input checks and implicit rejection; refusal rows every engine must refuse the same way (an `ek` failing the modulus check, an `ek`, `ct` or `dk` of the wrong length, a tampered `ct` whose implicit-rejection secret is identical on every engine) and rows proving that the 64-byte seed means `d ‖ z` in each library's seed form | the C2SP accumulated known answers (Go `crypto/mlkem` TestAccumulated) and Bouncy Castle 1.87 after it meets them; no NIST ACVP file is used |
+| `hybrid-seal.json` | the seal of spec 01 §6.8 with fixed `eph` and a fixed ML-KEM message: `ssK`, `ct`, `ssX`, `ikm`, `info`, `okm`, key, nonce and the blob, for each purpose, for a plaintext of 0 bytes and of the largest size each purpose allows; open rows: every refusal (`old_seal`, `needs_newer_andvari`, a short blob, a flipped byte in `eph`, `ct` or the tag, a low-order `eph` giving an all-zero `ssX`, the wrong purpose, a changed associated data, another recipient), each `unopenable` after the id and identical on every engine | an independent oracle beside the Kotlin reference |
+| `f3.json` | the account ML-KEM seed from an identity seed (spec 01 §5.6), the resulting `ek`, `SHA-256(ek)`, F3 with the empty place, its short form and the link's `F`; the recovery key's seed, keys and fingerprint (spec 04 §1); rows for a filled place, which every reader refuses as `needs_newer_andvari` | an independent oracle beside the Kotlin reference |
+| `statement-v3.json` | the version-3 templates of spec 01 §5.1 (genesis, link offer and answer, rotation, identity step): canonical frames, the longest link offer, and every parse verdict, `pqsig` included | hand-authored rows, frames signed by the reference |
+| `identity-step.json` | the operator account's step (spec 01 §5.7): an accepted step, and each refusal (another account, a version-3 genesis, a second step, a wrong `genesisHash`, a key mismatch) | hand-authored rows, frames signed by the reference |
+| `hybrid-sizes.json` | the sizes of spec 01 §6.9: each cap at and one past its limit, the exact recovery copy and answer sizes for addresses of 5, 17 and 254 octets | written from the spec text |
+
+The existing files that name the old forms (`sealed-prefix.json`, `links.json`, `devicelink.json`,
+`escrow-v3.json`, `recovery-v3.json`, `answer-reader.json`, `accountgenesis.json`, `fingerprint.json`,
+`sharedgrant-v2.json`) gain rows for the new forms in the pieces that change each behaviour.
+
 ## Rules
 
 1. **Never edit a vector to make a failing test pass.** A red vector means an engine

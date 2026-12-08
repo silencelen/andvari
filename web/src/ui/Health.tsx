@@ -87,6 +87,12 @@ export function breachVerdict(byItem: Map<string, BreachEntry> | null, row: { it
   return e.count;
 }
 
+/** The "Unchecked" tile's tone: a login not yet checked is not at fault, so a count above nought
+ *  carries no tone (the tile's quiet default), and nought is good. */
+export function uncheckedTileTone(unchecked: number): "good" | undefined {
+  return unchecked > 0 ? undefined : "good";
+}
+
 /** bug-web--1: rows derive from Vault's `items` prop, whose identity changes on every applied
  *  sync — the old `store` prop never changed identity, so a memo keyed on it computed once per
  *  mount and the WS dirty-bell's live updates froze the whole view until a navigate-away.
@@ -272,7 +278,7 @@ export function Health({ items: given, client, userId, onOpenItem, store, onChan
         <Tile label="Breached" value={breached === null ? "—" : String(breached)} tone={breached === null || (breached === 0 && scanIncomplete) ? undefined : breached > 0 ? "bad" : "good"} hint={breached === null ? "run a scan" : undefined} />
         {/* Active clusters only — an acknowledged "not duplicates" must not keep the tile red. */}
         <Tile label="Duplicates" value={String(dupes.filter((d) => !d.dismissed).length)} tone={dupes.some((d) => !d.dismissed) ? "bad" : "good"} />
-        <Tile label="Unchecked" value={String(staleSummary.unchecked)} tone={staleSummary.unchecked > 0 ? "bad" : "good"} />
+        <Tile label="Unchecked" value={String(staleSummary.unchecked)} tone={uncheckedTileTone(staleSummary.unchecked)} />
         <Tile label="Failing" value={String(staleSummary.failing)} tone={staleSummary.failing > 0 ? "bad" : "good"} />
       </div>
 
@@ -573,7 +579,7 @@ function Duplicates({ clusters: givenClusters, items: given, roleFor, store, vau
                 {/* The vault tag Vault's list rows carry (audit F03) — on EVERY row here,
                     personal included: which vault a copy is in is the one thing that decides
                     whether removing it touches anybody else. */}
-                <span className="tag" style={{ color: "var(--gold-text)" }}>{vaultLabel(m.vaultId)}</span>
+                <span className="tag vault-name" style={{ color: "var(--gold-text)" }}>{vaultLabel(m.vaultId)}</span>
                 <span className="muted">
                   {/* H131: the same relative form the Staleness tab beside it uses. This row used
                       to print a raw numeric locale date, so one Health view spoke three time

@@ -13,6 +13,7 @@ import androidx.credentials.provider.CreateEntry
 import androidx.credentials.provider.ProviderCreateCredentialRequest
 import androidx.fragment.app.FragmentActivity
 import io.silencelen.andvari.app.autofill.ContentFillSession
+import io.silencelen.andvari.app.autofill.FillLog
 import io.silencelen.andvari.app.autofill.OneUseTokens
 import io.silencelen.andvari.app.trust.AndroidKeyWrap
 import io.silencelen.andvari.core.app.ActionResult
@@ -226,7 +227,8 @@ internal object PasskeyCreation {
 
     /**
      * The caller, then the exclude list. [check] is asked once, about the request's rpId: it may ask the site over the
-     * network, which no earlier step does. A browser must have sent a 32-byte clientDataHash. Only for a caller that
+     * network, which no earlier step does. A refused caller is logged once, by the refusal's name and its package
+     * only ([FillLog]). A browser must have sent a 32-byte clientDataHash. Only for a caller that
      * may speak for the rpId is the vault asked which passkeys it holds there ([VaultContent.passkeyExcludes]); one of
      * them on the request's exclude list declines the creation with nothing made.
      */
@@ -234,7 +236,10 @@ internal object PasskeyCreation {
         val request = picked.request
         val verdict = check(picked.caller, request.rpId)
         val hash = when (verdict) {
-            is CallerVerdict.Refused -> return refused(CreateRefusal.SECURITY)
+            is CallerVerdict.Refused -> {
+                FillLog.passkeyCreateRefused(picked.caller.packageName, verdict.reason)
+                return refused(CreateRefusal.SECURITY)
+            }
             is CallerVerdict.Browser -> picked.callersClientDataHash?.takeIf { it.size == 32 } ?: return refused()
             is CallerVerdict.App -> null
         }

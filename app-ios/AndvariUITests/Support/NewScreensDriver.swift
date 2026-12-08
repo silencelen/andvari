@@ -1985,7 +1985,9 @@ extension UITestCase {
         if !reachNewRow(field) {
             print("feature: the two-step card's code field could not be brought where it can be tapped; typing is tried as it stands")
         }
-        if Authenticator.secondsLeft < 6 { Thread.sleep(forTimeInterval: Double(Authenticator.secondsLeft + 1)) }
+        // The code is made at the start of a fresh 30-second step: on a slow machine the typing and the press take most
+        // of a minute, and a code made late in its step would reach the server after the last step it is taken in.
+        Thread.sleep(forTimeInterval: Double(Authenticator.secondsLeft + 1))
         guard let code = Authenticator.code(base32: key) else {
             XCTFail("no code can be made from the setup's key \(key); \(newFeatureOnShow(newTwoStepKey))", file: file, line: line)
             return false
@@ -2012,11 +2014,6 @@ extension UITestCase {
         let press = newTwoStepTurnOff
         let offRow = newTwoStepTurnOnField
         for attempt in 1...2 {
-            Thread.sleep(forTimeInterval: Double(Authenticator.secondsLeft + 1))
-            guard let code = Authenticator.code(base32: key) else {
-                XCTFail("no code can be made from the setup's key \(key); \(newFeatureOnShow())", file: file, line: line)
-                return false
-            }
             if !waitUntil(30, { field.exists && codeField.exists && press.exists }) {
                 dumpTree(app, as: "no-two-step-turn-off")
                 XCTFail("the two-step card's password field, code field and Turn off press did not all stand within 30 s; \(newFeatureOnShow(press))", file: file, line: line)
@@ -2031,6 +2028,13 @@ extension UITestCase {
                 print("feature: the two-step card's code field could not be brought where it can be tapped; typing is tried as it stands")
             }
             clearField(codeField)
+            // The code is made only now, at the start of a fresh step, after the password is typed: made before the
+            // slow typing, it was too old for the server when the press came.
+            Thread.sleep(forTimeInterval: Double(Authenticator.secondsLeft + 1))
+            guard let code = Authenticator.code(base32: key) else {
+                XCTFail("no code can be made from the setup's key \(key); \(newFeatureOnShow())", file: file, line: line)
+                return false
+            }
             enter(code, into: codeField, what: "the two-step card's code field of Turn off", file: file, line: line)
             pressNew(press, "the two-step card's Turn off press", file: file, line: line)
             if waitUntil(60, { offRow.exists }) { return true }

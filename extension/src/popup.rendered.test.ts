@@ -9,16 +9,178 @@ const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.ur
 const css = read("../popup.css");
 const popup = read("./popup.ts");
 
-test("the popup is one column capped at Chrome's 600px, and only the vault gives up height", () => {
+test("the popup is one column capped at Chrome's 600px, and only the scroll region gives up height", () => {
   // A card notice above the 400px vault pushed the message, Lock and Sign out out of the popup.
   assert.ok(css.includes("body:has(> .pop-head) { display: flex; flex-direction: column; max-height: 600px; }"));
   assert.ok(css.includes("body:has(> .pop-head) > * { flex: none; }"));
-  assert.ok(css.includes("body:has(> .pop-head) > .unlocked { flex: 0 1 auto; min-height: 110px; }"));
+  assert.ok(css.includes("body:has(> .pop-head) > .pop-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; }"));
   // A long message under the sign-in form takes the decorative hero's room.
   assert.ok(css.includes("body:has(#msg:not([hidden])) #locked .hero { display: none; }"));
   // Scoped to the popup: the options page and the connector window share this file.
   assert.ok(read("../popup.html").includes('<header class="pop-head">'));
   assert.ok(!read("../options.html").includes("pop-head") && !read("../connector.html").includes("pop-head"));
+});
+
+/** Every declaration block whose selector list names [selector] exactly, joined (later blocks after earlier ones). */
+const declarationsOf = (sheet: string, selector: string): string =>
+  [...sheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter((m) => m[1]!.split(",").map((s) => s.replace(/\s+/g, " ").trim()).includes(selector))
+    .map((m) => m[2]!)
+    .join(";");
+
+test("the scroll region ends where the footer starts: what it cannot fit scrolls inside it, never under the footer", () => {
+  // At the browser's tallest popup, notices above the search took the open vault's room. A box that shrinks without
+  // clipping lets the rest (the search, the Save in rows) run on below it, where the footer is drawn over it. The
+  // scroll region scrolls what it cannot fit, so its bottom is the top of the message strip and the footer.
+  const region = declarationsOf(css, "body:has(> .pop-head) > .pop-scroll");
+  assert.match(region, /(?:^|;)\s*overflow-y:\s*auto\s*(?:;|$)/, "the region scrolls what it cannot fit");
+  assert.ok(!/(?:^|;)\s*overflow(?:-y)?:\s*visible/.test(region), "and never lets it run on under the footer");
+  // The footer stays in the column's flow after the region and the message strip: nothing places it over them.
+  const html = read("../popup.html");
+  const unlockedAt = html.indexOf('\n    <section id="unlocked" class="unlocked" hidden>');
+  const regionEnd = html.indexOf('\n    </div>\n', unlockedAt);
+  const msgAt = html.indexOf('\n    <div id="msg" class="msg" hidden></div>');
+  const footAt = html.indexOf('\n    <footer class="pop-foot">');
+  assert.ok(unlockedAt > 0 && regionEnd > unlockedAt && msgAt > regionEnd && footAt > msgAt, "body's children, in this order");
+  const foot = declarationsOf(css, ".pop-foot");
+  assert.ok(!/(?:^|;)\s*(?:position|inset|top|bottom|z-index)\s*:/.test(foot), "the footer is not positioned");
+  // And it has the popup's own background with the hairline on top, so nothing could show through it.
+  assert.match(foot, /(?:^|;)\s*background:\s*var\(--bg\)\s*(?:;|$)/);
+  assert.match(foot, /(?:^|;)\s*border-top:\s*1px solid var\(--edge\)\s*(?:;|$)/);
+  // Both are the popup's existing tokens, in both themes.
+  for (const block of [":root", ':root[data-theme="light"]', ':root[data-theme="dark"]']) {
+    const tokens = declarationsOf(css, block);
+    assert.match(tokens, /--bg:\s*#[0-9a-f]{6}/i, `${block} defines --bg`);
+  }
+  assert.match(declarationsOf(css, ":root"), /--edge:\s*/, ":root defines --edge");
+});
+
+// Every rule of a sheet, one entry per selector of its list, so a rule is found whatever else shares its list.
+const safariCss = read("../popup.safari.css");
+const splitList = (list: string): string[] => {
+  const out: string[] = [];
+  let depth = 0;
+  let at = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] === "(") depth++;
+    else if (list[i] === ")") depth--;
+    else if (list[i] === "," && depth === 0) { out.push(list.slice(at, i)); at = i + 1; }
+  }
+  out.push(list.slice(at));
+  return out.map((s) => s.replace(/\s+/g, " ").trim()).filter((s) => s !== "");
+};
+const everyRule = (sheet: string) =>
+  [...sheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => splitList(m[1]!).map((sel) => ({ sel, body: m[2]! })));
+const valueOf = (body: string, prop: string) => new RegExp(`(?:^|[;\\s])${prop}:\\s*([^;]+?)\\s*(?:;|$)`).exec(body)?.[1];
+/** The element a selector styles: its last compound, with what stands inside :has() and :not() left out. */
+const subjectOf = (sel: string): string => {
+  let s = sel;
+  for (let i = 0; i < 4; i++) s = s.replace(/\([^()]*\)/g, "()");
+  return s.split(/\s*[>+~]\s*|\s+/).pop() ?? "";
+};
+const names = (subject: string, tokens: readonly string[]) => tokens.some((t) => new RegExp(`${t.replace(".", "\\.")}(?![\\w-])`).test(subject));
+/** How much a rule lets its element shrink in a flex column (undefined: the rule does not say). */
+const shrinkOf = (body: string): number | undefined => {
+  const own = valueOf(body, "flex-shrink");
+  if (own !== undefined) return Number(own);
+  const flex = valueOf(body, "flex");
+  if (flex === undefined) return undefined;
+  if (flex === "none") return 0;
+  const parts = flex.split(/\s+/);
+  return parts.length >= 2 && /^\d/.test(parts[1]!) ? Number(parts[1]) : 1;
+};
+const scrollsY = (body: string) => /^(auto|scroll)$/.test(valueOf(body, "overflow-y") ?? valueOf(body, "overflow")?.split(/\s+/).pop() ?? "");
+/** The markup inside the scroll region, from its opening tag to the tag that closes it. */
+const regionMarkup = (): string => {
+  const html = read("../popup.html");
+  const open = html.indexOf('<div class="pop-scroll">');
+  if (open < 0) return "";
+  const tags = /<div\b|<\/div>/g;
+  tags.lastIndex = open + 1;
+  let depth = 1;
+  for (let m = tags.exec(html), n = 0; m && n < 10_000; m = tags.exec(html), n++) {
+    depth += m[0] === "</div>" ? -1 : 1;
+    if (depth === 0) return html.slice(open, m.index);
+  }
+  return "";
+};
+// The blocks that stand between the header and the footer, and the open vault's own.
+const blockTokens = [
+  ".host-grant-cta", ".update-banner", ".update-quiet", ".must-change-strip", ".grants-waiting",
+  ".locked", ".confirm-server", ".detail", ".unlocked", "#unlocked", ".qu-offer", "#qu-offer", "#qu-enroll",
+  ".toolbar", ".save-vault", "#save-vault", ".vault-scroll", "#vault-scroll",
+] as const;
+
+test("the notices and the open vault's blocks keep their full height: they sit in the one scroll region and never shrink", () => {
+  const region = regionMarkup();
+  for (const id of ["host-grant-cta", "autofill-grant", "update", "update-quiet", "card-notice", "grants-waiting", "wrong-vault", "timer-notice", "captures-lost", "confirm-server", "locked", "unlocked", "qu-offer", "save-vault", "vault-scroll", "detail"]) {
+    assert.ok(region.includes(` id="${id}"`), `${id} is inside the scroll region`);
+  }
+  for (const out of ['class="pop-head"', 'id="msg"', 'class="pop-foot"']) assert.ok(!region.includes(out), `${out} stays fixed`);
+  // Each block in the region and in the open vault is told not to shrink; it is scrolled past instead.
+  const rules = everyRule(css);
+  assert.ok(rules.some((r) => r.sel === ".pop-scroll > *" && shrinkOf(r.body) === 0), "the region's blocks do not shrink");
+  assert.ok(rules.some((r) => r.sel === ".unlocked > *" && shrinkOf(r.body) === 0), "the open vault's blocks do not shrink");
+  // And no rule, in either sheet, gives one of them a height of its own, a shrink or a clip.
+  for (const [sheet, text] of [["popup.css", css], ["popup.safari.css", safariCss]] as const) {
+    for (const r of everyRule(text).filter((x) => names(subjectOf(x.sel), blockTokens))) {
+      const shrink = shrinkOf(r.body);
+      assert.ok(shrink === undefined || shrink === 0, `${sheet}: ${r.sel} may shrink`);
+      assert.equal(valueOf(r.body, "height"), undefined, `${sheet}: ${r.sel} has a height`);
+      assert.ok([undefined, "none"].includes(valueOf(r.body, "max-height")), `${sheet}: ${r.sel} has a max-height`);
+      assert.ok(!/(?:^|[;\s])overflow(?:-[xy])?:/.test(r.body), `${sheet}: ${r.sel} clips or scrolls on its own`);
+    }
+  }
+});
+
+test("exactly one region scrolls, between the header and the footer; the popup's page itself does not", () => {
+  assert.deepEqual(everyRule(css).filter((r) => scrollsY(r.body)).map((r) => r.sel), ["body:has(> .pop-head) > .pop-scroll"]);
+  assert.deepEqual(everyRule(safariCss).filter((r) => scrollsY(r.body)).map((r) => r.sel), ["body:has(> .pop-head) > .pop-scroll"]);
+  // The region may shrink to nothing, so no other child of the column has to give way or push the page past 600px.
+  const column = everyRule(css).filter((r) => r.sel.startsWith("body:has(> .pop-head) > "));
+  for (const r of column) {
+    if (r.sel === "body:has(> .pop-head) > .pop-scroll") {
+      assert.equal(shrinkOf(r.body), 1, "the region gives up height");
+      assert.equal(valueOf(r.body, "min-height"), "0", "down to nothing");
+    } else {
+      assert.ok([undefined, 0].includes(shrinkOf(r.body)), `${r.sel} may shrink`);
+      assert.equal(valueOf(r.body, "min-height"), undefined, `${r.sel} holds a minimum height`);
+    }
+  }
+  // In the Safari sheet the page stays still too.
+  assert.ok(everyRule(safariCss).some((r) => r.sel === "body" && valueOf(r.body, "overflow") === "hidden"));
+});
+
+test("the scroll region is the containing block of what it holds, so a hidden label inside it cannot make the page scroll", () => {
+  // A visually hidden label is absolute. With the page as its containing block it was placed outside the region's
+  // clip, and the page itself scrolled by its height. A positioned region places it, and clips it, like the rest.
+  assert.equal(valueOf(declarationsOf(css, ".visually-hidden"), "position"), "absolute");
+  assert.match(regionMarkup(), /class="visually-hidden"/, "a visually hidden label sits inside the region");
+  // The last position any rule gives the region: popup.css alone on the desktop, then popup.safari.css in Safari.
+  const positionOf = (sheets: readonly string[]) =>
+    sheets
+      .flatMap((s) => everyRule(s))
+      .filter((r) => names(subjectOf(r.sel), [".pop-scroll"]))
+      .map((r) => valueOf(r.body, "position"))
+      .filter((v) => v !== undefined)
+      .pop();
+  assert.equal(positionOf([css]), "relative", "the desktop region is positioned");
+  assert.equal(positionOf([css, safariCss]), "relative", "the Safari region is positioned");
+});
+
+test("the rule holds whatever selector names the open vault or its list, in the Safari sheet too", () => {
+  const vault = [".unlocked", "#unlocked", ".vault-scroll", "#vault-scroll"];
+  const found: string[] = [];
+  for (const [sheet, text] of [["popup.css", css], ["popup.safari.css", safariCss]] as const) {
+    for (const r of everyRule(text).filter((x) => names(subjectOf(x.sel), vault))) {
+      found.push(r.sel);
+      assert.ok(!/(?:^|[;\s])overflow(?:-[xy])?:/.test(r.body), `${sheet}: ${r.sel} clips or scrolls the open vault`);
+      assert.ok([undefined, 0].includes(shrinkOf(r.body)), `${sheet}: ${r.sel} lets the open vault shrink`);
+      assert.equal(valueOf(r.body, "min-height"), undefined, `${sheet}: ${r.sel} sizes the open vault`);
+      assert.ok([undefined, "none"].includes(valueOf(r.body, "max-height")), `${sheet}: ${r.sel} caps the open vault`);
+    }
+  }
+  assert.ok(found.includes(".unlocked") && found.includes(".vault-scroll"), found.join(" | "));
 });
 
 test("a card row gives its text the row's width: the buttons stand under it and the destination line wraps", () => {

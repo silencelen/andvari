@@ -1602,6 +1602,27 @@ tripwire sees only what the watched suites run; core's Android and iPhone tests 
 so they cannot seal under an erased one; the cost is that their keys stay in memory until the garbage collector frees
 them.
 
+**R49 What the hybrid seal covers, and what stays on elliptic curves alone** (spec 01 §5.6, §5.7,
+§6.8). Grants, recovery copies, assisted-recovery answers and device links'
+`outer` are sealed to X25519 and ML-KEM-768 together, so a recording of them stays closed if either
+algorithm fails, and F3 hashes both keys so that a person who compared a link has checked both. What
+is **not** covered: (a) every signature (account statements, the vault log, cards, rotations,
+assisted-recovery answers' signatures) is Ed25519 alone, so whoever can forge Ed25519 can still forge
+what those signatures guard; F3 leaves an empty place for a post-quantum signature key for a later
+version. (b) **The operator account's step to F3** (spec 01 §5.7) binds its ML-KEM key with an Ed25519
+signature alone. It is only as strong as Ed25519, the same as card 0, which names that account by its
+Ed25519 key and stays as it is: whoever can forge Ed25519 can forge the step, give the operator account
+an ML-KEM key of their own, and so read what is sealed to that account later; they could equally sign
+a new card. Card 0 and this step are the instance's two trust roots that rest on one curve; a new card
+0 would need a new release of every store build and is not made. Clients do not compare the step
+between installs: a device refuses a second step once it holds one, but a new install takes the first
+one it is served, so a server working with such a forger could show different steps to different new
+installs until a link's F3 comparison exposes it. (c) The ML-KEM libraries chosen for the web and the
+extension have no audit we know of, and the extension's says it has no side-channel protection; the
+cross-engine vectors prove the same bytes, not the absence of a leak. The extension only derives its
+own ML-KEM key there (for the genesis check) and opens no hybrid seal, so no page or remote party can
+make it decapsulate and time it; a later change that has it decapsulate must keep that true.
+
 ## Quick-unlock at-rest secret (A7, Android — spec 01 §8.1)
 
 Enabling quick unlock changes the at-rest story of exactly one asset: a

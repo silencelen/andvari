@@ -122,7 +122,7 @@ class AppApiAccountTest {
         assertTrue(list.people.none { it.currentHere })
         assertEquals(CopyKey.PEOPLE_BODY, list.body)
         assertEquals(CopyKey.PEOPLE_BODY_OPERATOR, AccountPrompt.PeopleList(emptyList(), operatorClause = true).body)
-        assertTrue(CopyKey.PEOPLE_BODY_OPERATOR.english.contains(", or the operator, because you chose operator recovery."))
+        assertTrue(CopyKey.PEOPLE_BODY_OPERATOR.english.contains("Because you chose admin recovery, the server's admin could have added someone."))
         assertFalse(app.hasPrompt<AccountPrompt.NewPerson>(), "the list stands in for the one-tap prompts")
 
         // "Later" changes nothing, and the list is put away: it does not come back by itself at the next unlock.

@@ -100,7 +100,7 @@ describe("Health rows — keyed on the live items array, not the identity-stable
  */
 describe("Health duplicates — every row names its vault, and so does the confirm", () => {
   it("the vault badge is the one Vault's list rows use, on EVERY member row", () => {
-    expect(healthTsx).toContain('<span className="tag" style={{ color: "var(--gold-text)" }}>{vaultLabel(m.vaultId)}</span>');
+    expect(healthTsx).toContain('<span className="tag vault-name" style={{ color: "var(--gold-text)" }}>{vaultLabel(m.vaultId)}</span>');
     // Same fallback wording as Vault.tsx's badge when a name can't be resolved.
     expect(healthTsx).toContain('vaultNameById.get(vaultId) ?? "shared"');
   });

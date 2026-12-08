@@ -14,6 +14,7 @@ import androidx.credentials.provider.CallingAppInfo
 import androidx.credentials.provider.ProviderCreateCredentialRequest
 import androidx.fragment.app.FragmentActivity
 import io.silencelen.andvari.app.autofill.ContentFillSession
+import io.silencelen.andvari.app.autofill.FillLog
 import io.silencelen.andvari.app.autofill.OneUseTokens
 import io.silencelen.andvari.app.store.ROBOLECTRIC_SDK
 import io.silencelen.andvari.app.trust.AndroidKeyWrap
@@ -322,6 +323,27 @@ class PasskeyCreateTest {
         assertEquals(emptyList(), vault.reads, "the exclude list is not read for a caller that may not speak for the site")
         assertEquals(emptyList(), vault.saved)
         assertEquals(emptyList(), vault.otherCalls)
+    }
+
+    @Test
+    fun eachRefusedCallerIsLoggedOnceByItsReasonAndPackageOnly() {
+        val lines = mutableListOf<String>()
+        val kept = FillLog.sink
+        FillLog.sink = { lines += it }
+        try {
+            val browserCaller = CallingAppInfo("com.android.chrome", signing(listOf(appCert)), "https://login.example.com")
+            for (reason in Refusal.entries) {
+                lines.clear()
+                val (step, _) = vetted(CountingVault(), provider(createJson(), browserCaller, browserHash)) { _, _ -> CallerVerdict.Refused(reason) }
+                assertEquals(CreateRefusal.SECURITY, assertIs<CreateStep.Refused>(step).error)
+                assertEquals(listOf("passkey create refused reason=${reason.name} pkg=com.android.chrome"), lines, "$reason")
+            }
+            lines.clear()
+            vetted(CountingVault(), provider(createJson(), browserCaller, browserHash), browser)
+            assertEquals(emptyList(), lines, "a caller that may speak for the site is not logged as refused")
+        } finally {
+            FillLog.sink = kept
+        }
     }
 
     @Test

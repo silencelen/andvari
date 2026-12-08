@@ -115,6 +115,28 @@ class MembersPressTest {
     }
 
     @Test
+    fun theRemoveQuestionNamesThePersonOverTheWarningWithCancelFirst() {
+        val (api, m) = at()
+        open(api, m, "Family")
+        val bo = named(api, "Bo")
+        val question = "Remove {0} from this vault?".replace("{0}", personLine(bo.who).shown())
+        val d = page(api, m)
+        try {
+            pressed(d, label(Placeholder.VAULT_REMOVE_MEMBER))
+            val asked = d.topLayerLines()
+            assertTrue(question in asked, "the question names the person: $asked")
+            assertTrue(CopyKey.REMOVE_MEMBER_WARNING.english in asked, "the warning is the line under it: $asked")
+            val cancel = asked.indexOf(UiText.of(CopyKey.CANCEL).shown())
+            val move = asked.indexOf(CopyKey.MOVE_EVERYTHING.english)
+            assertTrue(cancel >= 0 && move >= 0 && cancel < move, "Cancel comes first: $asked")
+            assertTrue(asked.indexOf(question) < asked.indexOf(CopyKey.REMOVE_MEMBER_WARNING.english), "the question is the title: $asked")
+        } finally {
+            d.close()
+        }
+        assertEquals(question, UiText.ph(Placeholder.entries.single { it.name == "VAULT_REMOVE_MEMBER_ASK" }, personLine(bo.who).shown()).shown())
+    }
+
+    @Test
     fun theRemoveQuestionRemovesOnConfirmAndLeavesTheListOnCancel() {
         val (api, m) = at()
         open(api, m, "Family")

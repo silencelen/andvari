@@ -81,11 +81,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Restore libsodium
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: core/build/libsodium
-          key: libsodium-ios-${{ hashFiles('scripts/ci/build-libsodium-ios.sh') }}
+      # libsodium is not taken from the runner's cache here. The builds that are signed and shipped come from this
+      # workflow, so every run fetches the pinned release, checks its SHA-256 and builds it: prepare.sh runs
+      # scripts/ci/build-libsodium-ios.sh, which stops before it unpacks a file with another hash. The two test
+      # workflows keep their cache of the built library.
 
       - name: Kotlin/Native tools cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

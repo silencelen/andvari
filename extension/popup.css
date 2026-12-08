@@ -166,11 +166,17 @@ body {
 }
 /* Chrome caps the popup at 600px, and a card notice or a message above the 400px vault
    pushed the message, Lock and Sign out below the fold, where nobody saw them. The popup (the page with .pop-head;
-   options and the connector share this file) is now one column capped at 600: everything keeps its height except the
-   unlocked vault, which gives up rows (its list scrolls) to make room. */
+   options and the connector share this file) is now one column capped at 600. The header, the message strip and the
+   footer keep their height; everything between them (the notices and the open view) is one scroll region, which
+   gives up height down to nothing. Inside it no block shrinks: each keeps its full height and is scrolled past, so
+   nothing is drawn over anything and the page itself never scrolls. The region is positioned, so a visually hidden
+   label inside it (absolute) is placed and clipped within it; with the page as its containing block, the page
+   scrolled by that label's height. */
 body:has(> .pop-head) { display: flex; flex-direction: column; max-height: 600px; }
 body:has(> .pop-head) > * { flex: none; }
-body:has(> .pop-head) > .unlocked { flex: 0 1 auto; min-height: 110px; }
+body:has(> .pop-head) > .pop-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.pop-scroll { display: flex; flex-direction: column; position: relative; }
+.pop-scroll > * { flex: none; }
 /* A message under the sign-in form (link_required is long): the decorative hero gives its room to it. */
 body:has(#msg:not([hidden])) #locked .hero { display: none; }
 
@@ -379,10 +385,10 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
 .kdf .cap { margin-top: 6px; font-size: 11.5px; color: var(--ink-faint); text-align: center; }
 
 /* ---- unlocked view: search + generator + current-site + all-items lists (web .item idiom, popup-scaled) ---- */
-/* Chrome caps the popup viewport at 600px. Budget: header ~63 (two-row since 2026-07-18: brand+dot
-   over the full-width origin) + this + #msg ~50 + footer ~80 must stay under that even with the
-   message strip visible — so 400, and #all-list scrolls internally. */
-.unlocked { display: flex; flex-direction: column; max-height: 400px; }
+/* The open view takes its full height and scrolls with the notices above it, in the popup's one scroll region:
+   it has no cap and no scroll box of its own, and none of its blocks shrinks. */
+.unlocked { display: flex; flex-direction: column; }
+.unlocked > * { flex: none; }
 .toolbar { display: flex; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--edge); }
 .toolbar input { flex: 1; min-width: 0; }
 .gen-toggle { flex: none; font-size: 15px; line-height: 1; padding: 6px 10px; }
@@ -392,10 +398,9 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
   padding: 10px 14px 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em;
   color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* ONE scroll region for This site + All logins + Cards (the dynamic Cards section lands inside it) —
-   a single continuous list, not three nested overflow boxes. Grows into the .unlocked column's
-   remaining height (min-height:0 lets it actually shrink-to-scroll inside the flex parent). */
-.vault-scroll { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
+/* This site + All logins + Cards (the dynamic Cards section lands inside it) read as a single continuous list.
+   It grows to its full length inside the popup's one scroll region, so there is never a second scroll bar. */
+.vault-scroll { flex: none; }
 .list { padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
 /* The inner lists no longer scroll independently — the wrapper owns the single scrollbar. */
 #site-list, #all-list { flex: none; }
@@ -532,7 +537,7 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
 /* ---- footer: lock + open web vault, then diagnostics (ping + hoard count) ---- */
 .pop-foot {
   display: flex; flex-direction: column; gap: 5px;
-  padding: 10px 14px; border-top: 1px solid var(--edge);
+  padding: 10px 14px; border-top: 1px solid var(--edge); background: var(--bg);
 }
 .foot-row { display: flex; align-items: center; gap: 10px; }
 #open-vault, #count { margin-left: auto; }

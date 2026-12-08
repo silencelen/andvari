@@ -36,7 +36,17 @@ Written with the iPhone's passkey piece.
 
 ### 4.2 Android
 
-Written with Android's passkey piece.
+A caller that names a web origin is taken as a browser only when its package is on the shipped
+copy of Google's list of privileged apps and the list names, under that package, the original
+certificate of its verified signing lineage. A browser with several signers must have every signer
+listed.
+
+Residual risk: a browser that rotated its signing key away from a leaked original stays trusted
+until Google drops that certificate from its list. The shipped copy is therefore refreshed from
+Google's list at each release, and each refresh records the source URL, the downloaded file's
+sha256, the diff against the previous copy and its reviewer.
+
+The rest of this section is written with Android's passkey piece.
 
 ### 4.3 Browser extension
 

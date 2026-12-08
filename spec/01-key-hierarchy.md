@@ -182,13 +182,15 @@ recoveryAuthKey = HKDF-SHA-256(ikm = recoverySecret, salt = empty, info = "andva
   secret is derived at unlock from the UVK-sealed seed, the seed is wiped right after, and the
   secret is held for the session like `identityPriv` and never persisted. Its only use is signing the
   statements of §5.1, each through its own flow.
-- **Identity fingerprint** = lowercase-hex `SHA-256(identityPub)` (same construction as
-  the recovery fingerprint, spec 04 §1); short form = first **32 hex chars (128 bits)**,
+- **Identity fingerprint** = lowercase-hex **F3** (§5.6), which hashes `identityPub` together with
+  the account's ML-KEM key and an empty place for a later post-quantum signature key; the recovery
+  key's fingerprint is built the same way (spec 04 §1). Before F3 it was `SHA-256(identityPub)`; that
+  form is no longer computed for any account. Short form = first **32 hex chars (128 bits)**,
   displayed as 8 groups of 4 on two lines `xxxx xxxx xxxx xxxx / xxxx xxxx xxxx xxxx`
   (security review 2026-10: a 64-bit/16-hex prefix is a grindable truncated second
-  preimage). It MUST be computed over the **seed-derived** public key
-  (`boxKeypairFromSeed(identitySeed).publicKey`), NEVER over the `identityPub` the server
-  returns in account keys. The server cannot forge `identitySeed` (it is UVK-sealed), so a
+  preimage). It MUST be computed over the **seed-derived** public keys
+  (`boxKeypairFromSeed(identitySeed).publicKey` and the ML-KEM key of §5.6), NEVER over the
+  `identityPub` the server returns in account keys. The server cannot forge `identitySeed` (it is UVK-sealed), so a
   client unlocking MUST derive the pubkey from the decrypted seed and treat a mismatch
   against the server-sent `identityPub` as a security fault. Displaying a hash of the
   server-supplied value would let a malicious server pass an out-of-band check while
@@ -262,7 +264,11 @@ through statement); no prefix is added.
 | 0x08 | `recovery-rotation` | in the clear, served with the card chain | the outgoing recovery-key signing key | spec 04 §5 |
 | 0x09 | `assisted-recovery` | `crypto_box_seal` to the request key | the recovery-key signing key | spec 04 §7 |
 | 0x0A | `recovery-veto` | in the clear, posted to the server | the account | spec 04 §7 |
+| 0x0B | `identity-step` | in the clear, served with the account keys | the account | §5.7 |
 | others | — | — | — | reserved: `bad_frame` |
+
+Where the table says `crypto_box_seal`, the seal is the hybrid seal of §6.8 (id `0x02`) for the
+grant (0x01), the recovery copy (0x02) and the assisted-recovery answer (0x09).
 
 **Value grammar.** Every value comes from a closed grammar that never needs escaping:
 
@@ -279,7 +285,8 @@ through statement); no prefix is added.
 | `name` | unpadded base64url of UTF-8 bytes, decoded length 1..64, re-encoding identically. The decoded text is valid UTF-8 and contains none of U+0000–U+001F, U+007F–U+009F, U+00AD, U+061C, U+180E, U+200B–U+200F, U+2028–U+202E, U+2060–U+2064, U+2066–U+206F, U+FEFF, U+FFF9–U+FFFB, and no leading or trailing U+0020. The list is explicit so that no engine's Unicode tables decide the outcome. No normalisation is applied; clients render it only as plain text. |
 | `email_b64n` | unpadded base64url of the ASCII bytes of an `emailNorm` (§5.5), decoded 3..254 bytes and re-encoding identically; or the literal `"none"`. The decoded bytes must already be normal: `emailNorm` of them must equal them exactly, so an uppercase letter or a surrounding space inside is `non_canonical` |
 | `email_b64` | the `email_b64n` grammar without the literal `"none"`: always an address (spec 04 §3, §7). It keeps `email_b64n`'s bound of 3..254 decoded bytes; the lower bound is never reached, since an `emailNorm` has at least 5 octets (`l@d.d`) |
-| `v` | the `int` type; step 6 below then requires `v == 2`, or `v == 3` for the two version-3 templates. So `-1`, `02`, `2.0` and `"2"` are `non_canonical`, and `1` or `3` is `bad_statement` under a version-2 template |
+| `v` | the `int` type; step 6 below then requires `v == 2`, or `v == 3` for the version-3 templates. So `-1`, `02`, `2.0` and `"2"` are `non_canonical`, and `1` or `3` is `bad_statement` under a version-2 template |
+| `pqsig` | the place for a post-quantum signature key in F3 (§5.6). Today only the literal `"none"` (the empty place). Any other value of 1 to 200 printable ASCII characters is not `non_canonical` but **`needs_newer_andvari`**, decided at step 4: a later version fills the place, and a reader that cannot check the key it names must refuse the statement, never read it as empty |
 | enumerated literals | where a template lists literals (the log's `kind`, the card's and the setup offer's `"public"\|"private"`, the link offer's `"connect"\|"register"`), they are a type of their own: any other value is `non_canonical` |
 
 A JSON value that fails its type is `non_canonical`. A template whose fields are well formed but
@@ -308,6 +315,27 @@ recovery-veto:      {"v":2,"purpose":"recovery-veto","requestId":<b64_16>,"userI
 escrow-uvk v3:        {"v":3,"purpose":"escrow-uvk","userId":<uuid>,"email":<email_b64>,"identityKey":<b64_32>,"recoveryFp":<hex64>,"issuedAt":<ms>,"key":<b64_32>}
 assisted-recovery v3: {"v":3,"purpose":"assisted-recovery","instanceId":<uuid>,"userId":<uuid>,"email":<email_b64>,"requestId":<b64_16>,"requestKey":<b64_32>,"commit":<b64_32>,"uvk":<b64_32>,"issuedAt":<ms>}
 ```
+
+**Version-3 templates for F3** (§5.6). Every statement that names an account's identity for a reader
+to pin or compare also names the rest of F3: `kemKey` is `hexLower(SHA-256(ML-KEM-768 encapsulation
+key))`, a `hex64`, and `pqSig` the `pqsig` place. These templates are the only ones a client
+produces for these purposes:
+
+```
+account-genesis v3:   {"v":3,"purpose":"account-genesis","userId":<uuid>,"identityKey":<b64_32>,"kemKey":<hex64>,"pqSig":<pqsig>,"instanceId":<uuid>,"personalVaultId":<uuid>,"createdAt":<ms>}
+link-offer v3:        {"v":3,"purpose":"link-offer","linkId":<b64_16>,"kind":"connect"|"register","origin":<origin>,"instanceId":<uuid>,"cardHash":<hex64>,"from":<uuid>,"fromKey":<b64_32>,"fromKem":<hex64>,"fromPqSig":<pqsig>,"name":<name>,"commit":<hex64>,"expiresAt":<ms>,"issuedAt":<ms>}
+link-answer v3:       {"v":3,"purpose":"link-answer","linkId":<b64_16>,"offerHash":<hex64>,"to":<uuid>,"toKey":<b64_32>,"toKem":<hex64>,"toPqSig":<pqsig>,"from":<uuid>,"fromKey":<b64_32>,"fromKem":<hex64>,"fromPqSig":<pqsig>,"name":<name>,"nonce":<b64_32>,"issuedAt":<ms>}
+recovery-rotation v3: {"v":3,"purpose":"recovery-rotation","instanceId":<uuid>,"fromFp":<hex64>,"fromKem":<hex64>,"fromPqSig":<pqsig>,"toFp":<hex64>,"issuedAt":<ms>}
+identity-step v3:     {"v":3,"purpose":"identity-step","userId":<uuid>,"identityKey":<b64_32>,"kemKey":<hex64>,"pqSig":<pqsig>,"genesisHash":<hex64>,"issuedAt":<ms>}
+```
+
+The hash of the ML-KEM key goes into the statement, not the key itself, because the key is 1,184
+bytes and a statement is at most 1,024; the full key travels beside the frame where a reader needs it
+(spec 03 §15.1) and is checked against this hash before it is used. Readers of 0x05, 0x06, 0x07 and
+0x08 accept only the version-3 template, so a version-2 statement of these purposes is
+`bad_statement`; the one exception is the operator account's version-2 genesis under §5.7. The longest
+link offer, at the longest origin and name, is about 940 bytes under version 3, inside the 1,024-byte
+cap; the vectors pin that case.
 
 The frame is unchanged (magic `avs\x02`, the same purpose codes). Which templates a reader accepts is
 the owning section's rule: spec 04 §4's opener of a recovery copy accepts both templates of 0x02, each
@@ -380,9 +408,10 @@ also check the acting account (spec 02 §10.3, §5.2, §6.3). The key each helpe
 | Purpose | Key the helper is handed |
 |---|---|
 | 0x05 genesis | the account's own seed-derived **Ed25519** signing key, compared byte for byte, on every client; the server, which holds no seed, checks the signer against `identityPub` through its X25519 image and stores `signerPub` |
-| 0x06 link offer | the offer's `fromKey`, once it has passed the link's `F` (`creator_mismatch` otherwise) |
+| 0x0B identity step | the same key as the account's genesis, compared the same way (§5.7) |
+| 0x06 link offer | the offer's `fromKey`, once `fromKey`, `fromKem` and `fromPqSig` have passed the link's `F` (`creator_mismatch` otherwise) |
 | 0x07 link answer | the answer's own `fromKey`: proof of possession, which the comparison code authenticates later |
-| 0x08 rotation | the recovery key of the verifier's current fingerprint (its consent, or the card's); a `fromFp` that is not that fingerprint is `fp_mismatch`, checked right after the parse (the fingerprint is inside the statement) and before the signer |
+| 0x08 rotation | the recovery key of the verifier's current fingerprint (its consent, or the card's); a `fromFp` that is not that fingerprint is `fp_mismatch`, checked right after the parse (the fingerprint is inside the statement) and before the signer; then the recovery fingerprint (spec 04 §1) of the signer's X25519 image with `fromKem` and `fromPqSig` must equal `fromFp` (`signer_not_pinned_key`) |
 | 0x09 assisted recovery | the recovery key that the pinned card's `recoveryFp` names |
 | 0x0A veto | the account's stored identity key (the server verifies it) |
 
@@ -590,13 +619,17 @@ flow (a `/d` link only on "Link from your other device", a kit only on the kit-r
 
 - The registering client signs exactly one genesis, at registration, and sends it in the register
   body (spec 03 §14.3). No client API can mint a second one.
+- The genesis is version 3 (§5.1): it names the account's ML-KEM key by its hash (`kemKey`) and the
+  empty post-quantum signature place (`pqSig` = `"none"`), so the genesis fixes every input of F3.
 - The server checks that the signer maps to `identityPub`, that `identityKey` is `identityPub`, that
   `userId` and `personalVaultId` equal the body's and that `instanceId` is its own; it stores the
-  frame and serves it as `AccountKeys.genesis`.
+  frame and serves it as `AccountKeys.genesis`. It cannot check `kemKey` (it holds no seed) and does
+  not try.
 - **At every unlock**, after deriving the identity key from the seed, a client runs these checks, each
   with its own verdict, in order: the parse verdicts (§5.1); the signer maps to the seed-derived key
   (the extension: `signerPub` equals its own Ed25519 key) — `signer_not_pinned_key`; the signature —
-  `bad_signature`; `identityKey` equals the seed-derived X25519 key — `identity_mismatch`; `userId`
+  `bad_signature`; `identityKey` equals the seed-derived X25519 key and `kemKey` the hash of the
+  seed-derived ML-KEM key (§5.6) — `identity_mismatch`; `userId`
   equals the session's — `user_mismatch`; `instanceId` equals the pinned card's —
   `instance_mismatch`; the served `personalWrap.vaultId` equals `personalVaultId` when a wrap is
   served — `personal_vault_mismatch`. Every one shows the same identity security fault (the
@@ -621,7 +654,10 @@ All new labels live in the `andvari/v2|` namespace. Every HKDF is HKDF-SHA-256 w
 | Link register token | `token = b64url(HKDF(ikm = s, info = "andvari/v2\|link\|register", L = 32))`; the server stores `tokenHash = b64url(SHA-256(ASCII(token)))` |
 | Code commitment (both kinds of link) | `commit = hexLower(SHA-256("andvari/v2\|code-commit\|" + b64url(nonce)))`, `nonce` 32 CSPRNG bytes kept by the committing side until it reveals it |
 | Link comparison code | `u32be(SHA-256("andvari/v2\|link\|code\|" + side + "\|" + linkId + "\|" + offerHash + "\|" + answerHash + "\|" + b64url(nonceA) + "\|" + b64url(nonceB))[0..4]) mod 10^6`, zero-padded to 6 digits, where `side` is the literal `creator` or `answerer`. **There are two codes, one per side:** the link's creator shows the `creator` code and the answerer shows the `answerer` code, and each app accepts as typed input only the OTHER side's code. |
-| Link creator fingerprint | `F = b64url(SHA-256(raw 32 bytes of the creator's identityPub)[0..16])` |
+| Link creator fingerprint | `F = b64url(F3 of the creator[0..16])`: the first 16 bytes of the creator's F3 (§5.6) |
+| Account ML-KEM seed | `HKDF(ikm = identitySeed, info = "andvari/v2\|account-mlkem768", L = 64)` (§5.6) |
+| F3 label | the ASCII bytes `andvari/v2\|identity-f3` (§5.6) |
+| Hybrid seal label | the ASCII bytes `andvari/v2\|seal\|x25519mlkem768` (§6.8) |
 | Device-link id | `b64url(HKDF(ikm = s, info = "andvari/v2\|device-link\|id", L = 16))` |
 | Device-link MAC key | `HKDF(ikm = s, info = "andvari/v2\|device-link\|mac", L = 32)`; MAC inputs in spec 03 §16.1 |
 | Device-link comparison code | `u32be(SHA-256("andvari/v2\|device-link\|code\|" + linkId + "\|" + nPub + "\|" + b64url(nonceN) + "\|" + b64url(nonceE))[0..4]) mod 10^6` |
@@ -657,6 +693,114 @@ All new labels live in the `andvari/v2|` namespace. Every HKDF is HKDF-SHA-256 w
 
 The AEAD envelope format is spec 02 §2. Vectors: `spec/test-vectors/encodings.json`, `links.json`,
 `devicelink.json`.
+
+### 5.6 The account's ML-KEM key and the fingerprint F3
+
+**The account's ML-KEM-768 key** (FIPS 203) is derived from the identity seed and never stored:
+
+```
+kemSeed      = HKDF-SHA-256(ikm = identitySeed, salt = empty, info = "andvari/v2|account-mlkem768", L = 64)
+(ek, dk)     = ML-KEM-768.KeyGen_internal(d = kemSeed[0..32), z = kemSeed[32..64))
+```
+
+- `kemSeed` is the 64-byte seed `d ‖ z` of FIPS 203 §6.1 (`KeyGen_internal`), the same 64 bytes that
+  libraries take as an ML-KEM "seed" private key. Deriving it from the identity seed means the recovery
+  kit, which already recovers the identity seed, recreates the key unchanged, and no new secret is
+  stored or carried anywhere.
+- The info is its own label, so the ML-KEM seed is independent of the X25519 and Ed25519 keys that
+  libsodium derives from the same identity seed through SHA-512.
+- The ML-KEM key never joins the X25519 and Ed25519 keys, which share one scalar by design (§5): it
+  has its own seed from its own label, so no key of one algorithm is ever used in another.
+- `ek` is 1,184 bytes and `dk` 2,400 bytes. `dk` is derived at unlock in the same step as the signing
+  key, before the identity seed is wiped, held for the session like `identityPriv`, never persisted;
+  `kemSeed` is wiped as soon as the key pair is made (§2, "Zeroization").
+- **The account's own `ek` comes only from its seed**, never from anything the server serves; the
+  self-identity backstop (§5) covers it, since the kept record's key and the seed together give F3,
+  and a seed that gives another F3 than the genesis names is the identity fault (§5.4).
+- **Seed import is required of every engine.** An engine whose library cannot make a key pair from a
+  given `d ‖ z` cannot hold an account's key; the cross-engine vectors (spec/test-vectors README,
+  "Hybrid seal and F3") prove the same `ek` from the same seed on every engine before any account
+  uses it.
+
+**F3**, the identity fingerprint (the account ID, the link's `F`, every pin and comparison):
+
+```
+F3 = SHA-256( ASCII("andvari/v2|identity-f3") ‖ 0x00
+            ‖ identityPub                  (32 bytes, the X25519 identity key)
+            ‖ SHA-256(ek)                  (32 bytes)
+            ‖ pqSigPlace )                 (3 bytes today)
+
+pqSigPlace = alg (1 byte) ‖ len (2 bytes, big-endian) ‖ value (len bytes)
+empty      = 0x00 ‖ 0x00 0x00             (alg 0, length 0, no value)
+```
+
+- Every input has a fixed length except the place, which carries its own length, so no two inputs can
+  give the same bytes.
+- The Ed25519 signing key is not an input: `identityPub` already fixes it through the joint-key
+  mapping (§5), and the signature check that follows that mapping proves it.
+- In byte form, an `alg` of 0 with a length other than 0 is malformed and refused wherever it is met;
+  any other `alg` is `needs_newer_andvari` (next point).
+- **The place is defined now and empty.** Every account made today has `pqSigPlace = 00 00 00`, and
+  every statement that names an identity says so with `pqSig` = `"none"` (§5.1). A later version that
+  gives accounts a post-quantum signature key fills the place (an algorithm id other than 0 and the
+  key's SHA-256 as the value) under the same formula, so the formula, and every place that computes
+  it, stays as it is; that account's F3 then changes, as any key change does.
+- **A filled place today.** A statement whose `pqSig` is not `"none"` is refused as
+  `needs_newer_andvari` (§5.1, the `pqsig` grammar), and so is a pin, a QR or a link that names one; a
+  reader never computes F3 as if the place were empty, because that would accept a key the account
+  vouches for without checking it.
+- **Display.** The short form stays the first 32 hex characters of `hexLower(F3)`, shown in the same 8
+  groups of 4 (§5), and the link's `F` stays 16 bytes; no shorter form appears anywhere.
+- **The old F and F3 are never compared.** A contact pinned before F3 holds no ML-KEM key; it is shown
+  as "link again", never matched against an F3 and never re-pinned without a new link.
+- **Where F3 replaces the old F.** Every place that hashed `identityPub` alone now computes F3: the
+  link's `F` (§5.5, spec 03 §15.1); the identity QR and the in-person `ifp` field, which carry F3 in
+  full; a grant's `fingerprint` field in the older grant forms, wherever a reader still meets one;
+  contact pins (spec 02 §9), which keep `identityPub`, the full `ek` and `pqSig`, and compare all
+  three; the genesis (§5.4), which names every input; the account ID on the recovery kit and in every
+  notice; and the server's own short form for the operator's list and its mails (spec 03 §18.6), which
+  it computes from the stored genesis. The Trust Gate's operator key short form is not an account's F3:
+  it names the card's Ed25519 key (§5.2), and card 0 stays as it is.
+- **Why both keys are hashed into F3 rather than signed.** An account's statements are signed only
+  with Ed25519. If elliptic curves fail, a signed statement binding the ML-KEM key could be forged
+  along with everything else, while a hash that people compared through a link still holds.
+
+### 5.7 An existing account's step to F3 (purpose 0x0B)
+
+Every account registered from this version on has a version-3 genesis and needs no step. The one
+account that cannot be registered again is the **operator account** of an instance whose card 0
+already names it (its uuid and Ed25519 key, §5.2): a new account would have a key card 0 does not name,
+and card 0 stays as it is. That account takes one step instead:
+
+- **The frame.** One 0x0B statement, version 3 (§5.1): its `userId`, its seed-derived `identityKey`,
+  `kemKey` (the hash of its seed-derived ML-KEM key), `pqSig` `"none"`, `genesisHash` = `H(its genesis
+  frame)` and `issuedAt`. It is signed by the account's Ed25519 joint key, the same key that signed its
+  genesis, and it chains to that genesis through `genesisHash`. The account's uuid and keys do not
+  change.
+- **Who may take it: the operator account only.** The server stores a step only from the session of an
+  account named as `operator` by a card of its chain, only when that account's stored genesis is
+  version 2, and only once: **at most one step per account chain**, and a second is refused, because
+  otherwise whoever can later forge Ed25519 could move the operator's ML-KEM key to one of their own and
+  receive what is sealed to it. Every other request is refused (`403 not_operator`, `409 step_taken`,
+  `400 bad_step`). A client accepts a version-2 genesis only together with a step that passes the checks
+  below and only for an account some card of the pinned chain names as `operator`; any other version-2
+  genesis is the identity fault (§5.4). The reason: every other account is wiped and registered again
+  with a version-3 genesis, so allowing the step elsewhere would only open a weaker way in for accounts
+  that do not need one.
+- **Checks at every unlock** of such an account, after the version-2 genesis passes §5.4: the parse
+  verdicts; the signer equals the account's own Ed25519 key, and equals the `operatorSignKey` of the
+  card that names the account as `operator` (`signer_not_pinned_key`); the signature
+  (`bad_signature`); `genesisHash` equals `H(genesis)`, and `userId`, `identityKey` and `kemKey` equal
+  the account's own (`identity_mismatch`). Each shows the identity security fault. F3 then comes from the
+  step's fields. A device keeps the hash of the first step it accepted with the account's identity
+  record (§5) and refuses any other step for that account as the identity fault; a new install has no
+  such record, so a server working with whoever can forge Ed25519 could show different first steps to
+  different new installs, and only a later link's F3 comparison would tell (spec 05 R49).
+- **Served** with the account keys as `AccountKeys.identityStep`, beside the genesis; absent for an
+  account with a version-3 genesis.
+- **Its strength.** The step binds the ML-KEM key with an Ed25519 signature alone, so it is only as
+  strong as Ed25519, exactly as card 0 is (spec 05 R49). People who link with the operator account
+  after the step pin its F3 like any other account's.
 
 ## 6. Vault keys — everything is a vault
 
@@ -707,13 +851,14 @@ rotation exists, P6).
 An owner shares a vault's key with a new member by signing an `add` entry in the vault's log (spec 02
 §10.1) and a `vault-grant` statement with `from` = the owner, `to` = the member, `toKey` = the
 member's key as the `add` names it (`memberKey`), `vaultId`, `grantId` equal to the `add`'s,
-`issuedAt` and `vk`; it seals the frame to `memberKey` as `0x01 ‖ crypto_box_seal` (§6.7). The server
-delivers it on the member's grant row as `signedGrant` (spec 03 §4). The recipient runs these checks in
-order; the first failure is the verdict:
+`issuedAt` and `vk`; it seals the frame with the hybrid seal (§6.8, id `0x02`, purpose `grant`) to
+`memberKey` and the member's ML-KEM key from the owner's contact pin, whose hash the pin's F3 covers.
+The server delivers it on the member's grant row as `signedGrant` (spec 03 §4). The recipient runs
+these checks in order; the first failure is the verdict:
 
-1. The first byte is an algorithm id this client opens, 0x01 (`needs_newer_andvari` for any other id,
-   for an empty blob, and for a seal written without the id: §6.7); then the seal opens with its
-   identity keypair (`unopenable`).
+1. The first byte is `0x02` (`old_seal` for `0x01`; `needs_newer_andvari` for any other id, for an
+   empty blob, and for a seal written without the id: §6.7); then the seal opens with its identity
+   key pair and its ML-KEM key (`unopenable`).
 2. The frame checks of §5.1, for purpose 0x01: `unknown_format` for another magic (a bare JSON grant
    included), `bad_frame` for a plaintext that is too short or a frame of another purpose.
 3. Strict parse (`non_canonical`, `bad_statement`; `from != to` is a template rule).
@@ -810,13 +955,16 @@ Every blob sealed to a public key is `id ‖ seal`, with a one-byte algorithm id
 
 | id | seal |
 |---|---|
-| `0x01` | `crypto_box_seal` (X25519, XSalsa20-Poly1305): the only id written and opened today |
-| `0x02` | reserved for a hybrid post-quantum seal (X-Wing); not written or opened today |
+| `0x01` | `crypto_box_seal` (X25519, XSalsa20-Poly1305): the form before the hybrid seal; no longer written for the purposes below |
+| `0x02` | the hybrid seal, X25519 + ML-KEM-768 (§6.8): written and opened for every purpose below |
 | any other | unassigned |
 
 This covers grants (§6.3 and the account's older grant forms), the recovery copy (spec 04 §3) and the
 device link's `outer` (spec 03 §16). A reader reads the id first, before any key is used, and opens
-only an id it knows. Any other id, an empty blob, and a seal written without the id are refused with
+only an id it knows. **For these purposes a reader opens only `0x02`**: a `0x01` blob is refused as
+**`old_seal`** and kept as found, never opened, because opening it would let whoever can break X25519
+alone choose the weaker form for a key the account expects under both. Any other id, an empty blob,
+and a seal written without the id are refused with
 the named state **`needs_newer_andvari`**: the data is a form a newer andvari wrote, never `unopenable`
 and never a crash. Such a blob is never retried under another id and never opened as a bare seal; a
 reader does not guess whether a blob has an id. A client keeps such data as it found it (it does not
@@ -824,7 +972,7 @@ purge or rewrite it). Data written before the id existed is refused the same way
 fallback for it.
 
 Not covered, because each already names its form: the assisted-recovery answer (its token version
-`andvari-answer:3:` names the seal inside, spec 04 §7), the device queues (their outside `v`, 2 since
+`andvari-answer:4:` names the hybrid seal inside, spec 04 §7), the device queues (their outside `v`, 2 since
 the id was added: an entry of another `v` is kept, sealed, neither opened nor removed), the records a
 client seals for its own storage on a device (kept moves, kept saves with files, the list of automatic
 saves, the attachment key of a restore that is under way: a bare `crypto_box_seal` behind an HMAC-SHA-256 whose key comes from the UVK
@@ -832,6 +980,121 @@ by HKDF with info `andvari local record v1|<purpose>`; that info names the form,
 its own info and so its own MAC key, and the two are told apart without guessing), and the
 symmetric envelopes, which carry their own version and algorithm bytes (spec 02 §2). Attachments are
 symmetric secretstream data and seal nothing to a public key. Vectors: `sealed-prefix.json`.
+
+### 6.8 The hybrid seal (id 0x02): X25519 + ML-KEM-768
+
+A sealed blob that must stay closed if either X25519 or ML-KEM-768 fails, combined in the manner of
+the X25519MLKEM768 group of TLS 1.3 (RFC 10024), not the X-Wing draft. It is a construction of this
+specification and is graded by its own vectors (spec/test-vectors README, "Hybrid seal and F3").
+
+**Recipient keys.** `pkX`, an X25519 public key (32 bytes), and `ek`, an ML-KEM-768 encapsulation key
+(FIPS 203, 1,184 bytes), each the recipient's and each authenticated by the purpose's own anchor
+(table below) before a sender uses it. A sender seals these purposes only as `0x02`, never `0x01`:
+`ek` must hash to the `SHA-256(ek)` its anchor covers (a pin's F3, the recovery fingerprint, the
+request code, the device-link MAC), and a key that does not, or a missing key, stops the seal as a
+security fault; there is no fall-back to X25519 alone, which would hand the choice of form to whoever
+supplies the key. `ek` is checked (exactly 1,184 bytes and the FIPS 203 §7.2 modulus check: every
+12-bit coefficient below 3,329) when it is pinned and again before every encapsulation; where a
+library does not check, the shared code does, so that every engine refuses the same keys.
+
+**Seal** (`purpose` one of the ASCII strings in the table below):
+
+1. Check `ek` as above; a key that fails is not sealed to.
+2. `(ssK, ct) = ML-KEM-768.Encaps(ek)`: `ssK` 32 bytes, `ct` 1,088 bytes.
+3. A fresh X25519 key pair `(eph, ephSecret)`, and `ssX = X25519(ephSecret, pkX)`. An all-zero `ssX`
+   (a recipient key of small order) stops the seal; `ephSecret` is wiped after use. This is the same
+   contributory check `crypto_box_seal` makes.
+4. `ikm = ssK ‖ ssX`: the ML-KEM shared secret first, then the X25519 shared secret, the order of
+   RFC 10024, so that libraries and reviewers who know the TLS combiner see the same input.
+5. `okm = HKDF-SHA-256(ikm, salt = empty, info, L = 56)`, with
+   `info = ASCII("andvari/v2|seal|x25519mlkem768") ‖ 0x00 ‖ ct ‖ eph ‖ SHA-256(ek) ‖ pkX ‖ ASCII(purpose)`.
+   Every part but the last has a fixed length and `purpose` comes from the closed list in the table
+   below, so no two sets of inputs give the same bytes and the purpose needs no delimiter. This info
+   is raw bytes, the one exception to §5.5's rule that inputs are text.
+6. `key = okm[0..32)`, `nonce = okm[32..56)`; `aead = XChaCha20-Poly1305-IETF(key, nonce,
+   ad = 0x02 ‖ ASCII(purpose), plaintext)`, ciphertext followed by its 16-byte tag. The associated
+   data repeats the algorithm id and the purpose so that a blob moved to another id or purpose fails
+   the tag itself, not only the parse. `key`, `okm`, `ssK`, `ssX` and `ikm` are wiped.
+7. The blob is `0x02 ‖ eph (32) ‖ ct (1,088) ‖ aead`.
+
+**Why the info binds what it binds.** TLS binds both ciphertexts and the keys through its transcript
+hash; a seal has no transcript, so the info carries them, and then a break of one of the two
+algorithms cannot be used to move a seal to another recipient, another ciphertext or another purpose.
+Hashing `ek` keeps the info short while still binding the whole key.
+
+**Why the nonce is derived, not random.** **Each derived key seals exactly one message**: a seal
+makes its own `eph` and its own ML-KEM encapsulation, and nothing ever encrypts a second plaintext
+under `key`. That invariant is what makes a nonce from the same HKDF output safe; deriving it saves
+24 bytes and removes a second dependence on the random source, as `crypto_box_seal` does with its own
+derived nonce. **No shipped interface takes a caller's `eph` or ML-KEM message**: only test code may
+fix them for the vectors, because a reused pair would give a reused key and nonce.
+
+**Open**, in order, the first failure deciding: the id byte (§6.7); a blob shorter than
+`1 + 32 + 1,088 + 16` bytes is `unopenable` (so `ct` is always exactly 1,088 bytes); `ssK =
+ML-KEM-768.Decaps(dk, ct)` (ML-KEM's implicit rejection gives a wrong secret, never an error, for a
+damaged `ct`); `ssX = X25519(skX, eph)`, all-zero is `unopenable` (whether the library returns an
+error, throws, or returns zeros that the shared code must test for); the same HKDF and associated data
+with the reader's own `pkX` and `ek`; the AEAD (`unopenable`). Every failure after the id is the one
+verdict `unopenable`, with the same outcome for a damaged `ct` and a damaged tag, so a reader cannot be
+used to tell which half failed.
+
+**No legacy read rule.** No reader opens `0x01` for these purposes, on any instance: every account
+that held such data is registered again, and a self-hosted instance with older data starts over the
+same way.
+
+**Overhead.** Exactly **1,137 bytes** over the plaintext: id 1, `eph` 32, `ct` 1,088, tag 16 (the `0x01`
+form's overhead was 49 bytes). No nonce is stored.
+
+**Purposes**, each with its recipient keys and the anchor that authenticates them:
+
+| `purpose` | Blob | Recipient keys | Anchor |
+|---|---|---|---|
+| `grant` | the shared-vault grant (§6.3) | the member's `identityPub` and account ML-KEM key | the owner's contact pin, made through a link and compared by F3 |
+| `recovery-copy` | the recovery copy (spec 04 §3) | the instance recovery key's X25519 key and ML-KEM key | the pinned card's `recoveryFp`, the recovery fingerprint over both keys (spec 04 §1) |
+| `recovery-answer` | the assisted-recovery answer (spec 04 §7) | the request key pair the device made, `rPub` and `rKem` | the request code the person reads to the operator, which covers both (spec 04 §7) |
+| `device-link-outer` | a device link's `outer` (spec 03 §16.6) | the new device's ephemeral `nPub` and `nKem` | the claim's MAC under the link secret and the comparison code, which cover both (spec 03 §16.1) |
+
+**Links do not seal.** Link offers and answers are envelopes under keys derived from the link's
+secret (spec 03 §15.1), so they need no seal; they now carry the signer's full ML-KEM key beside the
+frame so that the other side can pin it (spec 03 §15.1).
+
+**Not covered, unchanged:** the records a client seals for its own storage, the device queues and the
+symmetric envelopes (§6.7, last paragraph). They are either symmetric, which ML-KEM does not
+strengthen, or sealed and opened on one device, which leaves nothing on the wire to collect.
+
+**Not kept yet.** No engine writes or opens `0x02` yet; until each one does, it refuses `0x02` as
+`needs_newer_andvari`, as §6.7 says of an id it does not know.
+
+### 6.9 Sizes with the hybrid seal, and the server limits that change
+
+Every blob below grows by 1,088 bytes (`ct`), plus 1,184 bytes where a full ML-KEM key travels.
+
+| Value | Before | With the hybrid seal |
+|---|---|---|
+| grant `sealed` (`signedGrant`, the `add` side data) | at most 2,100 characters | at most **3,551 characters** (2,663 bytes: the old 1,575 plus 1,088) |
+| recovery copy | exactly `456 + E` bytes | exactly **`1,544 + E` bytes** (`E` as in spec 04 §3) |
+| assisted-recovery answer, sealed part | exactly `525 + E` bytes | exactly **`1,613 + E` bytes** (the seal without its id byte; the token's version names it) |
+| device link `outer` | at most 1,400 characters | at most **2,851 characters** (2,138 bytes: the old 1,050 plus 1,088) |
+| link offer and answer envelope | at most 2,732 characters | at most **4,311 characters** (3,233 bytes: the old 2,049 plus the 1,184-byte key) |
+| account state (`sealedState`) | at most 1,048,576 characters | at most **4,194,304 characters**: each contact now keeps the full ML-KEM key, about 1.6 KB, so 1,000 contacts add about 1.6 MB |
+
+Each new cap keeps the room the old one had and adds exactly what the new form needs.
+
+**Server limits that change** (server code, under the freeze lift for this work; none of them is a
+database column, and this specification changes none of the code):
+
+1. the grant side data cap (spec 03 §10.2) and the grant route's own check;
+2. the link offer and answer cap at create, answer and register (spec 03 §14.3, §15.2, §15.4);
+3. the device link `outer` cap and the claim's new `nKem` field (spec 03 §16.4, §16.6);
+4. the exact recovery copy size at register, `PUT /account/recovery` and `PUT /escrow/self` (spec 03
+   §3.1, §3.2, §14.3);
+5. the exact answer size and the token version at `fulfil` (spec 03 §18.6), and the request's new
+   `rKem` field (spec 03 §18.1);
+6. the served recovery public key's form and the start-up check of its fingerprint (spec 03 §17.4,
+   spec 04 §1);
+7. `ACCOUNT_STATE_SEALED_MAX` and the body cap of the account state routes (spec 03 §3);
+8. the version-3 genesis at register, the rotation's version 3 where the server verifies one, the
+   identity step's route and storage (§5.7), and the server's short form of an account from F3.
 
 ## 7. Password change and KDF upgrade
 

@@ -303,10 +303,10 @@ enum class CopyKey(
 
     /** §8.5: the one-tap list on a device that signed in with only the password. */
     PEOPLE_TITLE("People you've connected with"),
-    PEOPLE_BODY("You signed in without linking from another device, so andvari can't yet tell whether this list is current. The server keeps it sealed under your account's key. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Whoever holds your account's key could: a page from a dishonest server while you used andvari on the web. Untick anyone you don't recognize."),
+    PEOPLE_BODY("You signed in without linking from another device, so andvari can't check this list yet. It may be missing people, or show someone you removed or don't know. Untick anyone you don't recognize."),
 
     /** §8.5: the same, for an account whose recovery record says operator. */
-    PEOPLE_BODY_OPERATOR("You signed in without linking from another device, so andvari can't yet tell whether this list is current. The server keeps it sealed under your account's key. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Whoever holds your account's key could: a page from a dishonest server while you used andvari on the web, or the operator, because you chose operator recovery. Untick anyone you don't recognize."),
+    PEOPLE_BODY_OPERATOR("You signed in without linking from another device, so andvari can't check this list yet. It may be missing people, or show someone you removed or don't know. Because you chose admin recovery, the server's admin could have added someone. Untick anyone you don't recognize."),
     PEOPLE_USE("Use these on this device"),
     PEOPLE_LATER("Later"),
 
@@ -481,7 +481,7 @@ enum class CopyKey(
      * the kit they hold stops working the moment the new one is made, and until the new one is
      * confirmed every unlock asks for a kit again.
      */
-    PEOPLE_BODY_OPERATOR_UNKNOWN("You signed in without linking from another device, so andvari can't yet confirm this list. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Someone acting as your account could: a dishonest server's page while you used andvari on the web, or the server's admin, if you chose admin recovery. Untick anyone you don't recognize."),
+    PEOPLE_BODY_OPERATOR_UNKNOWN("You signed in without linking from another device, so andvari can't check this list yet. It may be missing people, or show someone you removed or don't know. If you chose admin recovery, the server's admin could have added someone. Untick anyone you don't recognize."),
     KIT_NEW_VOIDS_OLD("Your current kit stops working as soon as the new one is made. Until you've finished checking the new one, andvari shows it to you again each time you unlock."),
 
     /**

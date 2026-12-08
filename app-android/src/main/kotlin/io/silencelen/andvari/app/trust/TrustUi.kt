@@ -219,6 +219,15 @@ internal fun Quieter(text: UiText, enabled: Boolean = true, onClick: () -> Unit)
     TextButton(onClick = onClick, enabled = enabled) { Say(text) }
 }
 
+/**
+ * A press that gives something up (leaving or deleting a vault): a text press like [Quieter] in its own place, its
+ * words in the app's danger colour, with no chevron, so every app marks such a press the same way.
+ */
+@Composable
+internal fun GiveUpPress(text: UiText, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Say(text) }
+}
+
 @Composable
 internal fun Field(label: UiText, value: String, keyboard: KeyboardType = KeyboardType.Text, mono: Boolean = false, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
     OutlinedTextField(

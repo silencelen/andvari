@@ -150,13 +150,17 @@ private fun PasswordsTab(h: HealthView) {
     }
 }
 
-/** One of the summary's tiles: its label, its number, and whether the number is bad (null: no verdict, neutral). */
-internal class HealthTile(val label: Placeholder, val value: String, val bad: Boolean?, val hint: String? = null)
+/**
+ * One of the summary's tiles: its label, its number as drawn, whether the number is bad (null: no verdict, the quiet
+ * tone), and the number as the screen reader says it ([spoken], the drawn number unless they differ).
+ */
+internal class HealthTile(val label: Placeholder, val value: String, val bad: Boolean?, val hint: String? = null, val spoken: String = value)
 
 /**
- * The summary as the current app's seven tiles, in its order. A count above nought is bad; nought is good; breaches
- * never checked ("?") and a breach count the content qualifies ([HealthTilesView.breachedHint], which the Breached
- * tile says under its label, as the current app's does) are neither.
+ * The summary as the current app's seven tiles, in its order. A count above nought is bad; nought is good. Neither:
+ * breaches never checked (drawn as a dash, said as "?"), a breach count the content qualifies
+ * ([HealthTilesView.breachedHint], which the Breached tile says under its label, as the current app's does), and
+ * logins not yet checked above nought, since a login not yet checked is not at fault.
  */
 internal fun healthTiles(t: io.silencelen.andvari.core.app.HealthTilesView): List<HealthTile> {
     fun n(label: Placeholder, v: Int, judged: Boolean = true) = HealthTile(label, v.toString(), if (judged) v > 0 else null)
@@ -166,7 +170,7 @@ internal fun healthTiles(t: io.silencelen.andvari.core.app.HealthTilesView): Lis
         n(Placeholder.HEALTH_TILE_WEAK, t.weak),
         n(Placeholder.HEALTH_TILE_REUSED, t.reused),
         HealthTile(
-            Placeholder.HEALTH_TILE_BREACHED, breached?.toString() ?: "?",
+            Placeholder.HEALTH_TILE_BREACHED, breached?.toString() ?: "—",
             when {
                 breached == null -> null
                 breached > 0 -> true
@@ -174,17 +178,18 @@ internal fun healthTiles(t: io.silencelen.andvari.core.app.HealthTilesView): Lis
                 else -> false
             },
             t.breachedHint,
+            spoken = breached?.toString() ?: "?",
         ),
         n(Placeholder.HEALTH_TILE_DUPLICATES, t.duplicates),
-        n(Placeholder.HEALTH_TILE_UNCHECKED, t.unchecked),
+        HealthTile(Placeholder.HEALTH_TILE_UNCHECKED, t.unchecked.toString(), if (t.unchecked > 0) null else false),
         n(Placeholder.HEALTH_TILE_FAILING, t.failing),
     )
 }
 
 /**
  * The current app's tiles: small cards in the surface-variant tone that wrap onto the next line, each with its number
- * in the title size (red when bad, the primary tone when good, quiet without a verdict) over its label; one
- * announcement per tile ("label: number"), so the tone is never the only signal.
+ * in the title size (red when bad, the ok green when good, quiet without a verdict) over its label; one announcement
+ * per tile ("label: number"), so the tone is never the only signal.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -198,13 +203,13 @@ private fun HealthTiles(tiles: List<HealthTile>) {
             val tone = when (tile.bad) {
                 null -> MaterialTheme.colorScheme.onSurfaceVariant
                 true -> MaterialTheme.colorScheme.error
-                false -> MaterialTheme.colorScheme.primary
+                false -> MaterialTheme.colorScheme.tertiary
             }
             val label = UiText.ph(tile.label)
             androidx.compose.material3.Card(
                 colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.clearAndSetSemantics {
-                    contentDescription = label.shown() + ": " + tile.value + (tile.hint?.let { " · $it" } ?: "")
+                    contentDescription = label.shown() + ": " + tile.spoken + (tile.hint?.let { " · $it" } ?: "")
                 },
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {

@@ -81,7 +81,7 @@ POLICY_COPY_REMOVED_NOTHING_LOST	{1} doesn't allow a saved copy of your vault on
 POLICY_COPY_REMOVED_NONE_KNOWN_LOST	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. No change that hadn't synced is known to be lost.
 VAULT_CLOSED_DELETION_MAY_BE_WAITING	A change to this vault is waiting for the server, and andvari can't tell whether it's the vault's deletion. Until its move is finished, nothing can be added or changed in it here. You can still copy items out.
 TRASH_LIST_INCOMPLETE	andvari couldn't load the whole trash from the server, so it isn't shown. Try again later, and tell the server's admin if it keeps happening.
-PEOPLE_BODY_OPERATOR_UNKNOWN	You signed in without linking from another device, so andvari can't yet confirm this list. On its own, the server can hide people or bring back someone you removed, but it can't add anyone. Someone acting as your account could: a dishonest server's page while you used andvari on the web, or the server's admin, if you chose admin recovery. Untick anyone you don't recognize.
+PEOPLE_BODY_OPERATOR_UNKNOWN	You signed in without linking from another device, so andvari can't check this list yet. It may be missing people, or show someone you removed or don't know. If you chose admin recovery, the server's admin could have added someone. Untick anyone you don't recognize.
 DELETION_UNKNOWN_FORGET_UNSENT	{0} changes on this device haven't synced yet. If you continue, they're lost.
 DELETION_UNKNOWN_FORGET_ONE_UNSENT	1 change on this device hasn't synced yet. If you continue, it's lost.
 DELETION_UNKNOWN_FORGET_UNSENT_CANNOT_TELL	andvari can't tell whether changes on this device have synced. If you continue, any that haven't are lost.

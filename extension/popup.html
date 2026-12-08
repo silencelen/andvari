@@ -27,6 +27,10 @@
       <span id="server-origin" class="server-origin" tabindex="0"></span>
     </header>
 
+    <!-- One scroll region between the fixed header and the fixed message strip and footer: the notices and the open
+         view scroll together, each at its full height. Its blocks keep the body's indent. -->
+    <div class="pop-scroll">
+
     <!-- Firefox first-run route (design §5.1): host permissions are optional-by-default there, so a
          fresh install has no grant for the configured origin and every fetch fails as "unreachable".
          When the grant is missing this actionable strip routes to the options page — the only place a
@@ -272,6 +276,8 @@
       </div>
       <div id="detail-body" class="detail-body"></div>
     </section>
+
+    </div>
 
     <!-- Shared message strip: unlock errors, ping results, copy failures — both views. -->
     <div id="msg" class="msg" hidden></div>

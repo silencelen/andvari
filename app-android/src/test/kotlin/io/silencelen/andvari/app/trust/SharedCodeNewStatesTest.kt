@@ -79,10 +79,10 @@ class SharedCodeNewStatesTest {
 
     @Test
     fun thePeopleListsBodyCanBeTheOperatorUnknownLine() {
-        // Named by its key; it says the server's admin may act as the account if admin recovery was chosen.
+        // Named by its key; it says the server's admin could have added someone if admin recovery was chosen.
         val body = UiText.of(CopyKey.PEOPLE_BODY_OPERATOR_UNKNOWN)
         assertFalse(CopyKey.PEOPLE_BODY_OPERATOR_UNKNOWN.reserved, "the shared code has a line for it")
-        assertTrue(body.shown().contains("or the server's admin, if you chose admin recovery"), body.shown())
+        assertTrue(body.shown().contains("If you chose admin recovery, the server's admin could have added someone."), body.shown())
         // Both places the list's body shows read it from the shared code's PeopleList.body, whichever key it is.
         val people = src("PeopleScreens.kt")
         assertEquals(2, Regex("""Say\(p\.body\)""").findAll(people).count())

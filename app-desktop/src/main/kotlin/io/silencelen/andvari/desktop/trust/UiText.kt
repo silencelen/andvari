@@ -667,6 +667,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     VAULT_LEAVE_QUESTION_UNNAMED("leave this vault?", words = "Leave this vault?"),
     VAULT_LEAVE_LINE("what leaving a vault does", words = "You'll lose access to it on all your devices, and changes to it that haven't synced are lost. Everyone else keeps it, and only its owner can add you back."),
     VAULT_LEAVE_YES("leave the vault, in the danger look", words = "Leave vault"),
+    VAULT_REMOVE_MEMBER_ASK("remove this person from this vault? (person)", words = "Remove {0} from this vault?"),
     VAULT_SAVE_ELSEWHERE("save its items in my own vault", words = "Copy its items to your personal vault"),
     VAULT_NAME_FIELD("vault name", words = "Vault name"),
     VAULT_CREATE("create a shared vault", words = "Create a shared vault"),

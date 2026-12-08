@@ -145,7 +145,7 @@ class VaultPagesFollowCurrentAppTest {
             ),
             never.map { it.label },
         )
-        assertEquals(listOf("4", "1", "0", "?", "2", "0", "3"), never.map { it.value })
+        assertEquals(listOf("4", "1", "0", "—", "2", "0", "3"), never.map { it.value })
         assertEquals(listOf(null, true, false, null, true, false, true), never.map { it.bad }, "the logins count is no verdict; nought is good")
         assertEquals("run a scan", never[3].hint, "the content's hint stands under the Breached tile")
 

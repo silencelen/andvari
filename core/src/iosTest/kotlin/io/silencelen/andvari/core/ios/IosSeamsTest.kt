@@ -203,7 +203,7 @@ class IosSeamsTest {
             assertEquals(SaveQueued.NO_ACCOUNT, fill.queueSave("shop.example", "me", "pw"))
             val queue = FileSaveQueue("$dir/saves")
             val key = createCryptoProvider().boxKeypairFromSeed(ByteArray(32) { 7 })
-            queue.publish("""{"v":1,"origin":"https://home.example","userId":"u1","identityPub":"${Bytes.toB64(key.publicKey)}"}""".encodeToByteArray())
+            queue.publish("""{"v":2,"origin":"https://home.example","userId":"u1","identityPub":"${Bytes.toB64(key.publicKey)}"}""".encodeToByteArray())
             // Three saves in a row (the system's sessionID says "1" for each): three entries, none replacing another.
             assertEquals(SaveQueued.QUEUED, fill.queueSave("shop.example", "me", "pw"))
             assertEquals(SaveQueued.QUEUED, fill.queueSave("shop.example", "me", "pw2"))
@@ -227,7 +227,7 @@ class IosSeamsTest {
             fm.createFileAtPath("$dir/saves/stray.bin", contents = "x".encodeToByteArray().toNSData(), attributes = null)
             assertEquals(entries.keys, queue.entries().keys, "only the listed, bounded entries are read")
             assertFalse(fm.fileExistsAtPath("$dir/saves/q-huge.json") || fm.fileExistsAtPath("$dir/saves/stray.bin"), "the rest is removed")
-            assertEquals("""{"v":1,"origin":"https://home.example","userId":"u1","identityPub":"${Bytes.toB64(key.publicKey)}"}""", queue.publication()?.decodeToString(), "the key file is not an entry")
+            assertEquals("""{"v":2,"origin":"https://home.example","userId":"u1","identityPub":"${Bytes.toB64(key.publicKey)}"}""", queue.publication()?.decodeToString(), "the key file is not an entry")
             queue.remove(entries.keys.first())
             assertEquals(2, queue.entries().size)
             queue.clear()

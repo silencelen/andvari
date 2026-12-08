@@ -50,18 +50,20 @@ struct RowManyItem: Identifiable {
 
 /// One entry of a long list, a row with the padding and the least height of a row. In the vault's item list it is the
 /// item's row: the item's tile, then its name and, where there is one, its second line in a monospaced type, cut in the
-/// middle where it is too long. In another list: its title, its detail under it where there is one, and a chevron at
+/// middle where it is too long. Each of the two takes one line, and up to two at the accessibility text sizes, where
+/// the tile is level with the top of the name. In another list: its title, its detail under it where there is one, and a chevron at
 /// the right. A tap hands the entry's own tap to the shared code with no texts.
 struct RowEntryView: View {
     let entry: IphoneEntry
     let identifier: String
     var tiled: Bool = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button {
             RowNames.press(entry.tap, typed: [:])
         } label: {
-            HStack(spacing: RowLook.entryTileGap) {
+            HStack(alignment: tiled && typeSize.isAccessibilitySize ? .top : .center, spacing: RowLook.entryTileGap) {
                 if tiled {
                     // An entry carries no kind yet, so the tile shows the title's initial.
                     ItemGlyph(name: RowNames.words(entry.title), type: "")
@@ -90,10 +92,10 @@ struct RowEntryView: View {
         if tiled {
             VStack(alignment: .leading, spacing: RowLook.entryLineGap) {
                 RowWords(text: entry.title, font: .body.weight(.semibold), color: Palette.ink)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 if let detail = entry.detail {
                     RowWords(text: detail, font: .footnote.monospaced(), color: Palette.inkDim)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         .truncationMode(.middle)
                 }
             }

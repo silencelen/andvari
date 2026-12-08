@@ -105,7 +105,7 @@ class LeaveAsksFirstTest {
     @Test
     fun thePageWiresThePressThroughTheQuestion() {
         val page = src("VaultScreens.kt")
-        assertTrue(page.contains("Quieter(UiText.ph(Placeholder.VAULT_LEAVE), enabled = !s.busy) { leaving.press() }"), "the press only asks")
+        assertTrue(page.contains("GiveUpPress(UiText.ph(Placeholder.VAULT_LEAVE), enabled = !s.busy) { leaving.press() }"), "the press only asks")
         assertTrue(
             page.contains("if (leaving.open) LeaveQuestionDialog(v.name, s.busy, onCancel = { leaving.cancel() }) { leaving.yes { model.run({ vaults.leaveVault(v) }) } }"),
             "Cancel and a dismiss close the question; only the yes leaves",

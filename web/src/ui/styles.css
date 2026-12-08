@@ -598,6 +598,8 @@ label.prompt { font-size: 13px; color: var(--ink-dim); }
    that isn't `.item` (same restating idiom as .tag.brand/.tag.expired below); the gold tone is
    inline, exactly as on Vault's own row badge, so the two read as the same mark. */
 .dupe-member .tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; border: 1px solid var(--edge); border-radius: 5px; padding: 2px 6px; }
+/* A shared vault's name, as on the list's chip: shown as it was typed, never in forced capitals. */
+.dupe-member .tag.vault-name { text-transform: none; }
 .dupe-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 /* An acknowledged "not duplicates" group (2026-08-18) — one quiet line + its Restore. */
 .dupe-dismissed { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }

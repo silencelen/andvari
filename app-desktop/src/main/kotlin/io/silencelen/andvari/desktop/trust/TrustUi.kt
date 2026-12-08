@@ -437,6 +437,19 @@ internal fun Quieter(text: UiText, enabled: Boolean = true, onClick: () -> Unit)
     TextButton(onClick = guarded(onClick = onClick), enabled = enabled, modifier = mark, interactionSource = source) { Say(text) }
 }
 
+/**
+ * A press that gives something up (leaving or deleting a vault): a text press like [Quieter] in its own place, with its
+ * focus mark, its words in the app's danger colour and no chevron, so every app marks such a press the same way.
+ */
+@Composable
+internal fun GiveUpPress(text: UiText, enabled: Boolean = true, onClick: () -> Unit) {
+    val (source, mark) = focusMark(text.shown())
+    TextButton(
+        onClick = guarded(onClick = onClick), enabled = enabled, modifier = mark, interactionSource = source,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+    ) { Say(text) }
+}
+
 /** A dialog's text button (its way out, its confirm), with the focus mark every control of the path has. */
 @Composable
 internal fun DialogButton(text: UiText, enabled: Boolean = true, onClick: () -> Unit) {

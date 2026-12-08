@@ -1,9 +1,12 @@
 package io.silencelen.andvari.app.autofill
 
+import io.silencelen.andvari.app.passkey.Refusal
+
 /**
  * One line in the system log, at level I under [TAG], for each step of a fill: when the system asks, how the request
  * was answered, how an unlock or a browser trust step ended, and when the system connects or leaves. So a fill that
- * showed nothing can be told apart from one that was never asked.
+ * showed nothing can be told apart from one that was never asked. A passkey creation refused for its caller gets one
+ * line too, naming why.
  *
  * A line holds the requesting package, enums, counts and times only. Never a field value, a user name, a host, an
  * address or an item's name: a package that is not a plain package name is written as `?`. Every call is throw-proof,
@@ -64,6 +67,9 @@ internal object FillLog {
     fun unlock(result: UnlockResult) = emit { "unlock result=${result.name}" }
 
     fun trust(result: TrustResult) = emit { "trust result=${result.name}" }
+
+    /** A passkey creation refused because the caller may not speak for the site: the reason and the package only. */
+    fun passkeyCreateRefused(pkg: String?, reason: Refusal) = emit { "passkey create refused reason=${reason.name} pkg=${pkg(pkg)}" }
 
     fun connected() = emit { "service connected" }
 

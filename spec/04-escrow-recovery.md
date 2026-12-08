@@ -21,8 +21,19 @@ recovery paths:
   `crypto_sign_seed_keypair(seed)` (spec 01 §5.5), which signs rotation statements (§5) and
   assisted-recovery payloads (§7); verifiers require `ed25519_pk_to_curve25519(signerPub)` to equal
   the recovery public key that the pinned card's `recoveryFp` names.
-- **Fingerprint** `recoveryFp` = lowercase hex SHA-256 of the 32-byte public key; the **short form**
-  is its first **32 hex chars (128 bits)**, grouped in 4s.
+- **The recovery ML-KEM key.** The same seed yields an ML-KEM-768 key pair:
+  `HKDF-SHA-256(ikm = seed, salt = empty, info = "andvari/v2|recovery-mlkem768", L = 64)` is the
+  64-byte `d ‖ z` of FIPS 203 `KeyGen_internal`, as for an account's key (spec 01 §5.6). So the
+  recovery sheet is unchanged, and the offline tool remakes both keys from it. Recovery copies are
+  sealed to both keys with the hybrid seal (spec 01 §6.8).
+- **Fingerprint** `recoveryFp` = lowercase hex of
+  `SHA-256(ASCII("andvari/v2|recovery-f3") ‖ 0x00 ‖ recoveryPub (32) ‖ SHA-256(recoveryKem) (32) ‖ 00 00 00)`,
+  F3's construction (spec 01 §5.6) with its own label and the same empty post-quantum signature place.
+  Both keys are hashed in because a client trusts the recovery key only through this fingerprint on
+  the card: an ML-KEM key the fingerprint did not cover could be swapped by the server. The **short
+  form** is its first **32 hex chars (128 bits)**, grouped in 4s. A card that names a fingerprint of
+  the form before this one (`SHA-256(recoveryPub)` alone) matches no served key, so clients seal
+  nothing to it until the operator rotates to a new key (§5).
 - The instance card carries `recoveryFp` (spec 01 §5.2), or `none` when the instance offers no
   operator recovery. `andvari setup` offers the key ceremony only on a private instance with mail
   configured (assisted recovery needs the emailed code); without it, and on a public instance under
@@ -33,8 +44,9 @@ recovery paths:
   twice and stored with it.
 - The private seed MUST NEVER exist in: git, any backup system, any object store or cloud, the server,
   or the disk of any always-on machine. `recovery-cli` holds it in memory only during a ceremony.
-- Server env pins `ANDVARI_RECOVERY_PUBKEY` and `ANDVARI_RECOVERY_FINGERPRINT`. The server checks at
-  load that the fingerprint is the SHA-256 of the pubkey and REFUSES TO START otherwise; an instance
+- Server env pins `ANDVARI_RECOVERY_PUBKEY` (the `<x25519>.<mlkem>` text of spec 03 §17.4) and
+  `ANDVARI_RECOVERY_FINGERPRINT`. The server checks at load that the fingerprint is the recovery
+  fingerprint of both keys and REFUSES TO START otherwise; an instance
   with neither is unconfigured and starts with operator recovery off.
 
 ## 2. Pinning and consent (defense against key substitution)
@@ -55,7 +67,8 @@ A client seals an escrow blob (§3) only when **all** of these hold:
 1. its account-state record says `operator`;
 2. the pinned card's `recoveryFp` equals the consented `fp`, or follows from it by a chain of valid
    rotation statements (§5);
-3. the served recovery public key hashes to that `recoveryFp` at full length;
+3. the served recovery public keys (X25519 and ML-KEM, spec 03 §17.4) give that `recoveryFp` at full
+   length (§1);
 4. its **own device-state mirror** of the recovery record agrees (below);
 5. the pinned card's `kind` is not `public` (variant R, below).
 
@@ -133,9 +146,10 @@ already have made."
 
 ## 3. Escrow blob
 
-`sealed = 0x01 ‖ crypto_box_seal(recoveryPub, SignedStatement)` (the algorithm id first, spec 01
-§6.7; the canary and the older copy forms carry it too) — the spec 01 §5.1 frame with purpose code
-`0x02` (`escrow-uvk`), signed with the account's joint Ed25519 key (spec 01 §5). **A recovery copy
+`sealed` = the hybrid seal (spec 01 §6.8: id `0x02`, purpose `recovery-copy`) of the SignedStatement
+to `recoveryPub` and the recovery ML-KEM key (§1), exactly `1,544 + E` bytes (spec 01 §6.9). The
+SignedStatement is the spec 01 §5.1 frame with purpose code `0x02` (`escrow-uvk`), signed with the
+account's joint Ed25519 key (spec 01 §5). A `0x01` copy is refused as `old_seal` (spec 01 §6.7). **A recovery copy
 says whose it is** (rule of 2026-11-16): its statement, version 3, carries the account's
 address, inside what the account's own key signs:
 
@@ -153,7 +167,8 @@ address, inside what the account's own key signs:
 - Keys appear in exactly the order shown; the statement is at most 1,024 bytes (spec 01 §5.1), which
   the longest address (254 octets, 339 characters of base64url) keeps it under.
 - The sealing client MUST meet §2's conditions; `recoveryFp` is the pinned card's, and
-  `hex(SHA-256(recoveryPub)) == recoveryFp` IN FULL (64 hex). The signer key MUST map to `identityKey`.
+  the recovery fingerprint of the served keys (§1) equals `recoveryFp` IN FULL (64 hex). The signer key
+  MUST map to `identityKey`.
 - **Every seal is version 3**: at registration (`recovery.escrow`), on `PUT /account/recovery` (turning
   operator recovery on) and at a re-seal after a signed rotation (`PUT /escrow/self`). A client that
   cannot name the address seals nothing.
@@ -470,16 +485,19 @@ Everything it prints goes through the tool's escaping function.
 A card that changes `recoveryFp` does **not** by itself cause any re-seal.
 
 **Signed rotation (normal case).** The operator runs `recovery-cli rotate --instance <uuid> --to
-<newPub>` offline (`--to` the new recovery public key, base64url); it reads the **outgoing** recovery
-seed from its printed sheet. It produces a 0x08 statement (spec 01 §5.1)
-`{"v":2,"purpose":"recovery-rotation","instanceId":<uuid>,"fromFp":<hex64>,"toFp":<hex64>,"issuedAt":<ms>}`,
-signed by the outgoing seed's signing key. The operator stores it (`PUT /instance/rotation`, spec 03
+<newPub>` offline (`--to` the new recovery public keys in the `<x25519>.<mlkem>` text of spec 03
+§17.4, read from the new key's file, never typed); it reads the **outgoing** recovery
+seed from its printed sheet. It produces a 0x08 statement, version 3 (spec 01 §5.1)
+`{"v":3,"purpose":"recovery-rotation","instanceId":<uuid>,"fromFp":<hex64>,"fromKem":<hex64>,"fromPqSig":"none","toFp":<hex64>,"issuedAt":<ms>}`,
+signed by the outgoing seed's signing key; `fromKem` is the hash of the outgoing ML-KEM key, which a
+verifier needs to recompute `fromFp` from the signer, since the fingerprint now covers both keys. The operator stores it (`PUT /instance/rotation`, spec 03
 §17.3), then signs the card with the new `recoveryFp` (spec 03 §17.2). The server serves rotations beside the
 card chain.
 
 - A client verifies, in order: the parse; `fromFp` is its current fingerprint
   (`fp_mismatch`); the signer against the key `fromFp` names
-  (`ed25519_pk_to_curve25519(signerPub)` hashes to `fromFp`, `signer_not_pinned_key`); the signature
+  (the recovery fingerprint of `ed25519_pk_to_curve25519(signerPub)` with `fromKem` and `fromPqSig`
+  equals `fromFp`, `signer_not_pinned_key`; a filled `fromPqSig` is `needs_newer_andvari`); the signature
   (`bad_signature`); then the `instanceId` (`instance_mismatch`), and that the last `toFp` of the chain it followed is the card's value; it updates its consent to `toFp` and re-seals at its next unlock — only with its own
   mirror (§2), otherwise it asks.
 - The re-seal is `PUT /escrow/self {sealed, fingerprint, rotations}` (spec 03 §3.2), which needs a
@@ -699,10 +717,23 @@ answer; and copy that says plainly who can ask.
 1. **The person asks.** On a fresh install, "I lost my master password **and** my recovery kit" → "Ask
    the operator for help". The screen says: "Anyone who gets into your email can ask too. The operator
    waits 7 days and checks with you, and your other devices can cancel." The app makes an X25519 pair
-   `(rPub, rSec)` and a 32-byte `pollSecret`, kept in device state protected like a session until
-   commit, veto or 30 days, and opens the request (spec 03 §18.1). It shows the **request code**
-   `hexLower(SHA-256("andvari/v2|recovery-request|code|" + b64url(rPub)))[0..24]` as six groups of four
-   (96 bits): "Read this to the operator when they contact you."
+   `(rPub, rSec)`, a fresh ML-KEM-768 pair `(rKem, rKemSecret)` and a 32-byte `pollSecret`, kept in
+   device state protected like a session until commit, veto or 30 days, and opens the request (spec 03
+   §18.1). It shows the **request code**
+   `hexLower(SHA-256("andvari/v2|recovery-request|code|" + b64url(rPub) + "|" + hexLower(SHA-256(rKem))))[0..24]`
+   as six groups of four (96 bits): "Read this to the operator when they contact you." The code covers
+   both keys because the answer is sealed to both (spec 01 §6.8): a key the code did not cover could be
+   swapped by the server, leaving the answer guarded by X25519 alone.
+
+   **The hybrid answer (token version 4).** The answer is sealed with the hybrid seal (spec 01 §6.8,
+   purpose `recovery-answer`) to `rPub` and `rKem`, and its sealed part is the seal without its id
+   byte, exactly `1,613 + E` bytes, because the token's version names the seal. The token is
+   `andvari-answer:4:<requestId>:<requestKey>:<commitHash>:<sealed>`, with every rule below that names
+   version 3 or `525 + E` reading version 4 and `1,613 + E`; a version-3 token is refused as
+   `not_an_answer` by the reader and as `old_seal` by the device. `<requestKey>` stays the text of
+   `rPub`; `recovery-cli assist` takes the request key as `--request-key <rPub>.<rKem>` (the 43
+   characters of `rPub`, a `.`, the 1,579 characters of `rKem`), copied, not typed, and checks the
+   request code against both before it seals.
 2. **The person proves the address** with the emailed 6-digit code (spec 03 §18.2). The hold starts.
    A request the account's owner cancelled before its code was entered (a password change, a switch to
    "Only me", a recovery) is told so only here, and for the device that asked it is a final stop: it

@@ -435,7 +435,7 @@ class IphoneSharingRemoveMemberTest {
         val q = b.ask(b.rem(ann))
         val more = assertIs<IphoneRow.Press>(q.body.last())
         assertEquals(listOf(b.yes(ann), b.cancel(ann), b.moveAll(ann)), listOf(q.yes.id, q.no.id, more.id))
-        assertEquals(listOf(IphonePressStyle.SECOND, IphonePressStyle.QUIET, IphonePressStyle.QUIET), listOf(q.yes.style, q.no.style, more.style))
+        assertEquals(listOf(IphonePressStyle.DANGER, IphonePressStyle.QUIET, IphonePressStyle.QUIET), listOf(q.yes.style, q.no.style, more.style))
         assertEquals(listOf(true, true, true), listOf(q.yes.enabled, q.no.enabled, more.enabled))
         assertEquals(IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER).shown(), q.yes.label.shown())
         assertEquals(IphoneText.of(CopyKey.CANCEL).shown(), q.no.label.shown())

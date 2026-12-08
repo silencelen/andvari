@@ -1018,8 +1018,8 @@ server-visible table — the property §8 states holds unchanged.
 ## 9. Account-state records
 
 `GET/PUT /account/state` (spec 03 §3) carries ONE opaque blob per account,
-`Envelope(UVK, JSON, "andvari/v1|account-state|{userId}")`, capped at 1 MiB of base64
-(`ACCOUNT_STATE_SEALED_MAX = 1,048,576` characters, about 768 KiB of plaintext). Its JSON document holds
+`Envelope(UVK, JSON, "andvari/v1|account-state|{userId}")`, capped at 4 MiB of base64
+(`ACCOUNT_STATE_SEALED_MAX = 4,194,304` characters, about 3 MiB of plaintext; spec 01 §6.9). Its JSON document holds
 the records below and its own `seq`: the authenticated counter that "older" and "newer" refer to. The
 `seq` the server serves beside the blob is only its compare-and-set token.
 
@@ -1032,7 +1032,7 @@ never blocks anything.
 
 | Record | Shape | Merge rule |
 |---|---|---|
-| `contacts` | `userId → {userId, identityPub, label: <name>, method: "link", verifiedAt, compared: bool, madeOn: <deviceId>}`, plus tombstones | Per `userId`: the newest `verifiedAt` wins, and a tombstone not older than a pin removes it (an unpin's tombstone is pushed to the removed pin's `verifiedAt`, so the newest human act wins whatever the clocks say). A different key for the same `userId` is never merged silently: the record keeping the key this device already uses stays, and the other goes to the key-change prompt (spec 03 §15.9). `compared` merges as OR between records with the same key; a record with a different key starts at `false`. `method` has the single value `"link"`; a decoder refuses any other. |
+| `contacts` | `userId → {userId, identityPub, kemKey, pqSig, label: <name>, method: "link", verifiedAt, compared: bool, madeOn: <deviceId>}`, plus tombstones; `kemKey` is the contact's full ML-KEM-768 key (unpadded base64url, 1,579 characters, 1,184 bytes) taken from a link and checked against the link's F3, `pqSig` the literal `"none"` (spec 01 §5.6) | Per `userId`: the newest `verifiedAt` wins, and a tombstone not older than a pin removes it (an unpin's tombstone is pushed to the removed pin's `verifiedAt`, so the newest human act wins whatever the clocks say). "The key" below is the three of `identityPub`, `kemKey` and `pqSig` together, which F3 covers; a record whose `pqSig` is not `"none"` is kept as found and not used (`needs_newer_andvari`). A different key for the same `userId` is never merged silently: the record keeping the key this device already uses stays, and the other goes to the key-change prompt (spec 03 §15.9). `compared` merges as OR between records with the same key; a record with a different key starts at `false`. `method` has the single value `"link"`; a decoder refuses any other. |
 | `vaults` | `vaultId → {genesisHash, seq, hash}`, plus `parted` once set | `genesisHash` is immutable: a copy with another genesis for the same `vaultId` is an anomaly, and the local record stays. Otherwise the higher `seq` wins. The same `seq` with a different `hash` is a **fork** (§10.5). A removed vault keeps its record, so a re-add of the same vault is checked against the same genesis. |
 | `accepted` | `vaultId → {owner, addSeq, at, decision: "accept" \| "decline"}` | The higher `addSeq` wins per vault. For the same `addSeq`, `decline` wins whatever `at` says (a leave is final for that `add`); between two records with the same decision the newest `at` wins. A record whose `addSeq` is not the `seq` of this account's latest `add` in the verified log answers nothing, so the person is asked again (§10.4).  A device that **creates** a vault writes `{owner: its own account, addSeq: 0, decision: "accept"}` (`0` stands for the genesis: no `add` has that position). A device that signs, or verifies, a `leave` or `remove` of this account writes `"decline"` for the current `addSeq`. Both exist for the extension, which reads `decision` only and so opens no wrap, owner wraps included, of a vault without an `accept` record (spec 01 §6.5). |
 | `recovery` | `{posture: "private" \| "operator", fp: <hex64> \| "none", at}` | The newest `at` wins; ties go to `private`. A device acts on an `operator` record only with its own mirror (spec 04 §2). |
@@ -1083,8 +1083,9 @@ cannot be advanced is not written (`account_state_damaged`); the merged document
 
 **Size.** An account holds **at most 1,000 contacts** (the app refuses a new one beyond that) and at
 most 1,000 contact tombstones (the oldest dropped first). Each shared vault adds a `vaults` and an
-`accepted` record (about 350 bytes), so the 500-membership limit needs about 175 KB; in all the largest
-account the limits allow needs about 541 KB of the 786 KB of room. **Vault records are batched:** a
+`accepted` record (about 350 bytes), so the 500-membership limit needs about 175 KB; each contact's
+ML-KEM key adds about 1.6 KB, so 1,000 contacts add about 1.6 MB; in all the largest account the limits
+allow needs about 2.2 MB of the about 3.1 MB of room. **Vault records are batched:** a
 device writes a new vault's record at once, and later heads at most once every 10 minutes; a stale
 record is still a valid lower bound for §10.4 (e).
 

@@ -1745,16 +1745,17 @@ internal object IphoneVaultRows {
      * enabled by [free], and its Cancel ([IphoneActions.cancelWaitingUndo]).
      */
     private fun waitingUndoAskRow(form: IphoneForm, n: WaitingNotice, at: String, label: IphoneText, number: Long, actions: IphoneActions, free: Boolean): IphoneRow {
-        val yes = form.press("$at.${IphoneSharingRows.COPY_YES}", label, null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+        val back = n.roleBack
+        val removing = n.undo != WaitingUndo.CHANGE_ROLE_BACK || back == null
+        val yes = form.press("$at.${IphoneSharingRows.COPY_YES}", label, null, if (removing) IphonePressStyle.DANGER else IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
             actions.confirmWaitingUndo(number) { run.done() }
         }
         val no = form.press("$at.${IphoneSharingRows.COPY_NO}", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
             actions.cancelWaitingUndo(number)
             run.done()
         }
-        val back = n.roleBack
         val who = n.names?.let { IphoneSharingRows.personLine(it) } ?: CopyKey.MEMBER_UNVERIFIED.english
-        if (n.undo != WaitingUndo.CHANGE_ROLE_BACK || back == null) {
+        if (removing) {
             val (removal, warning) = IphoneSharingRows.memberRemoveQuestion(who, "$at.${IphoneSharingRows.REMOVE_WARNING}")
             return IphoneRow.Ask(at, removal, listOf(warning), yes, no, false)
         }

@@ -183,10 +183,10 @@ private fun VaultActions(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
         if (owner && v.deleted) {
             Quieter(UiText.ph(Placeholder.VAULT_RESTORE), enabled = !s.busy) { model.run({ vaults.restoreVault(v) }) }
         } else if (owner && v.writable) {
-            Quieter(UiText.ph(Placeholder.VAULT_DELETE), enabled = !s.busy) { model.run({ vaults.deleteVault(v) }) }
+            GiveUpPress(UiText.ph(Placeholder.VAULT_DELETE), enabled = !s.busy) { model.run({ vaults.deleteVault(v) }) }
             Quieter(UiText.of(CopyKey.MOVE_EVERYTHING), enabled = !s.busy) { model.run({ vaults.openMoveEverything(v) }) }
         } else if (v.role != null && !owner && v.log != VaultLogState.REMOVED && v.log != VaultLogState.PURGED) {
-            Quieter(UiText.ph(Placeholder.VAULT_LEAVE), enabled = !s.busy) { leaving.press() }
+            GiveUpPress(UiText.ph(Placeholder.VAULT_LEAVE), enabled = !s.busy) { leaving.press() }
         }
     }
     // Leaving is asked first, as other acts that cannot be undone here: only the question's yes leaves.
@@ -383,6 +383,7 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
     removing?.let { m ->
         AlertDialog(
             onDismissRequest = { removing = null },
+            title = { Say(UiText.ph(Placeholder.VAULT_REMOVE_MEMBER_ASK, personLine(m.who).shown())) },
             text = { Say(CopyKey.REMOVE_MEMBER_WARNING) },
             // The way out comes first and is the dialog's dismiss; the design's own alternative sits beside it.
             dismissButton = {

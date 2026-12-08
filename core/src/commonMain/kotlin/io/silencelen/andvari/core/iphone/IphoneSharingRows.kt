@@ -520,7 +520,7 @@ internal object IphoneSharingRows {
         val at = "$MEMBER_REMOVE.$number"
         val free = actions.sharingCreateFree
         if (actions.memberRemoveAsked == number) {
-            val yes = form.press("$at.$COPY_YES", IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
+            val yes = form.press("$at.$COPY_YES", IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER), null, IphonePressStyle.DANGER, free, false, emptyList()) { _, run ->
                 actions.confirmRemoveMember(number) { run.done() }
             }
             val no = form.press("$at.$COPY_NO", IphoneText.of(CopyKey.CANCEL), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->

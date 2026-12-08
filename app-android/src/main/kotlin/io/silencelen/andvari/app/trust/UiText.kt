@@ -693,6 +693,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     WAITING_UNDO_CONTACT_NOT_HERE("they are not a contact on this device; nothing was changed", words = "They aren't one of your contacts on this device now. Nothing was changed."),
     WAITING_UNDO_VAULT_GONE("this vault is not on this device now; nothing was changed", words = "This vault isn't on this device now. Nothing was changed."),
     ROLE_CHANGE_ASK("change this person's role? (person), (new role)", words = "Make {0} a {1}?"),
+    VAULT_REMOVE_MEMBER_ASK("remove this person from this vault? (person)", words = "Remove {0} from this vault?"),
     ROLE_CHANGE_CONFIRM("change role", words = "Change role"),
     ROLE_WRITER_ALLOWS("a writer can add, change and delete this vault's items", words = "A writer can add, change and delete the items in this vault."),
     ROLE_READER_ALLOWS("a reader can see this vault's items but not change them", words = "A reader can see the items in this vault but can't change them."),
