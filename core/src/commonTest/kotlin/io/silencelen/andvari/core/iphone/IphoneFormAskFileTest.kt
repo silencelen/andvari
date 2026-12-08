@@ -302,7 +302,7 @@ class IphoneFormAskFileTest {
         assertEquals("presses.fileAfterRun", ids[ids.size - 3], "directly under the press that returns a file after its run")
         assertEquals(1, ids.count { it == "presses.fileAsked" })
         assertEquals(
-            listOf("presses.title", "presses.main", "presses.second", "presses.quiet", "presses.danger", "presses.choice", "presses.under", "presses.disabled", "presses.busy", "presses.slow", "presses.slow.answer", "presses.file", "presses.clip", "presses.gap", "presses.pick.one", "presses.pick.two", "presses.pick.three", "presses.pick.disabled", "presses.pick.line", "presses.fileAfterRun"),
+            listOf("presses.title", "presses.main", "presses.second", "presses.quiet", "presses.danger", "presses.choice", "presses.under", "presses.disabled", "presses.busy", "presses.bar.leading", "presses.bar.trailing", "presses.bar.disabled", "presses.slow", "presses.slow.answer", "presses.file", "presses.clip", "presses.gap", "presses.pick.one", "presses.pick.two", "presses.pick.three", "presses.pick.disabled", "presses.pick.line", "presses.fileAfterRun"),
             ids.dropLast(2),
             "every row above it in its old order",
         )

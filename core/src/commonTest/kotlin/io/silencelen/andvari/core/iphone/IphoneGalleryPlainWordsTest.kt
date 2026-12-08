@@ -96,7 +96,7 @@ class IphoneGalleryPlainWordsTest {
             ),
             "2" to listOf(
                 "presses.title", "presses.main", "presses.second", "presses.quiet", "presses.danger", "presses.choice", "presses.under",
-                "presses.disabled", "presses.busy", "presses.slow", "presses.slow.answer", "presses.file", "presses.clip", "presses.gap",
+                "presses.disabled", "presses.busy", "presses.bar.leading", "presses.bar.trailing", "presses.bar.disabled", "presses.slow", "presses.slow.answer", "presses.file", "presses.clip", "presses.gap",
                 "presses.pick.one", "presses.pick.two", "presses.pick.three", "presses.pick.disabled", "presses.pick.line",
                 "presses.fileAfterRun", "presses.fileAsked", "presses.fileEnd",
             ),

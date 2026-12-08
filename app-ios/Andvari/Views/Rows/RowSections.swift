@@ -59,6 +59,11 @@ enum RowSections {
              is IphoneRow.Code, is IphoneRow.Many, is IphoneRow.Field:
             return .inSection
         case let r as IphoneRow.Press:
+            // A press of the list's own rows that the bar draws; a press that says the bar but stands inside another row
+            // is drawn in the page as a row, so nothing is lost.
+            if shape.inBar(r) {
+                return .elsewhere
+            }
             switch RowPressKind.of(r) {
             case .danger:
                 return .ownSection

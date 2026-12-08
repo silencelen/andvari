@@ -4,7 +4,7 @@ package io.silencelen.andvari.core.iphone
  * The gallery of rows: lists that hold every kind of row in every look, style, tone and kind, and every behaviour a
  * row has (an echo that changes a title, a press that sends two of three inputs, a reset after an answer and none after
  * a fault, a return-key chain, an input that starts with a text, a tick and a pick that change a line, an ask with a body in place and over the screen, a
- * notice with its two presses, waiting in its three forms, a busy press, a press that returns a file, a press that gives
+ * notice with its two presses, waiting in its three forms, a busy press, presses in the top bar, a press that returns a file, a press that gives
  * a clip and says each one on its page's line, a field with an eye and a clip press at its right). The Swift view
  * is walked over it. None of its words is a sentence for a person, and none is a line of the app's: each is plain text
  * whose parts, joined by [PARTS], say what the row shows. Only a build made for developers shows the gallery.
@@ -95,6 +95,11 @@ internal class IphoneGallery(private val form: IphoneForm) {
         add(form.press("presses.under", g("a press with a line under it"), g("the line under it"), IphonePressStyle.CHOICE, true, false, emptyList(), saying("pressed", "with a line under it")))
         add(form.press("presses.disabled", g("a press that is not enabled"), null, IphonePressStyle.MAIN, false, false, emptyList(), saying("a press that is not enabled ran")))
         add(form.press("presses.busy", g("a busy press"), null, IphonePressStyle.MAIN, true, true, emptyList(), saying("a busy press ran")))
+        // Presses that stand in the top bar, one at each edge, and one at the trailing edge that is not enabled: drawn in
+        // the bar, they take no room in the page, so no row below them moves.
+        add(form.barPress("presses.bar.leading", g("a bar press", "leading"), IphonePressStyle.QUIET, true, IphonePressPlace.BAR_LEADING, "star", saying("pressed", "bar leading")))
+        add(form.barPress("presses.bar.trailing", g("a bar press", "trailing"), IphonePressStyle.QUIET, true, IphonePressPlace.BAR_TRAILING, "bell", saying("pressed", "bar trailing")))
+        add(form.barPress("presses.bar.disabled", g("a bar press that is not enabled"), IphonePressStyle.QUIET, false, IphonePressPlace.BAR_TRAILING, "moon", saying("a bar press that is not enabled ran")))
         // In flight until the next press answers it: busy meanwhile, and a second press of it does nothing.
         add(form.press("presses.slow", g("a press that waits for its answer"), null, IphonePressStyle.SECOND, true, false, emptyList()) { _, run -> slow = run })
         add(form.press("presses.slow.answer", g("answer the waiting press"), null, IphonePressStyle.QUIET, form.running("presses.slow"), false, emptyList()) { _, run ->

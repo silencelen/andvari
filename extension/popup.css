@@ -427,11 +427,10 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
 }
 .item .fill-btn:hover { color: var(--btn-ink); background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); border-color: transparent; }
 
-/* Copy affordances reveal on row hover (and keyboard focus); fixed min-width so the
-   "✓" copied flash doesn't reflow the row. A hidden row's buttons are not laid out at all, so they hold no room in it
-   and the username beside them shows whole. */
-.item .acts { display: none; gap: 4px; flex: none; }
-.item:hover .acts, .item:focus-within .acts { display: flex; }
+/* Copy affordances; fixed min-width so the "✓" copied flash doesn't reflow the row. They are always laid out: no hover
+   or focus changes their display or visibility. On a touch screen the first tap on a row is also its hover, and Safari
+   on a phone sends no click for a tap whose hover makes hidden content appear, so a row would need two taps. */
+.item .acts { display: flex; gap: 4px; flex: none; }
 .acts .fill-btn { min-width: 46px; text-align: center; }
 /* A login row: the name and username take the whole line beside the tile and never give their width to a chip. The
    code (and, on the This site row, the buttons) stand on a line of their own under them, starting where the name
@@ -442,10 +441,17 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
 /* The This site row is the one a person is about to use: its buttons show at all times, on the code's line. */
 #site-list .item .acts { display: flex; }
 #site-list .item .acts:empty { display: none; }
-/* An All logins row: the buttons the pointer or the focus shows sit over the right end of the row, on the row's own
-   background, out of the row's flow, so the row keeps its height as the pointer moves down the list. */
+/* An All logins row: the buttons sit over the right end of the row, on the row's own background, out of the row's
+   flow, so they take no width and the row keeps its height as the pointer moves down the list. At rest they are
+   see-through and take no pointer, so a tap or a click anywhere on the row opens it. They stay in the focus order, so
+   Tab and Shift+Tab both reach them, and they show as soon as one of the row's controls has the focus, or while a
+   pointer that can hover rests on the row (a touch screen has no such pointer: there a tap only opens the row). */
 #all-list .item { position: relative; }
-#all-list .item .acts { position: absolute; top: 0; bottom: 0; right: 10px; align-items: center; padding-left: 8px; background: var(--bg-raised); }
+#all-list .item .acts { position: absolute; top: 0; bottom: 0; right: 10px; align-items: center; padding-left: 8px; background: var(--bg-raised); opacity: 0; pointer-events: none; transition: opacity 0.14s; }
+#all-list .item:focus-within .acts { opacity: 1; pointer-events: auto; }
+@media (hover: hover) {
+  #all-list .item:hover .acts { opacity: 1; pointer-events: auto; }
+}
 /* A card row: the text (name, masked number, where a fill would go) gets the row's width beside the glyph, and the
    buttons stand on a line of their own under it. The destination line wraps, and breaks inside an address that has no
    break, so it is never cut off. The name and the masked number stay one line each. */

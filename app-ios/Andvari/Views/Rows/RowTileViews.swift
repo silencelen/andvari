@@ -39,7 +39,7 @@ struct RowTileGrid: View {
 /// One count as a tile on the raised colour: its number in the count's tone, its words under it and, where one
 /// qualifies the number, the hint under those; the words and the hint take two lines each. A screen reader meets the
 /// tile as one element that says the line's own words, and the tile carries the line's id. A line without a tile draws
-/// nothing here.
+/// nothing here. The tiles of one row of the grid end together, each with its contents at its top.
 struct RowTileView: View {
     let row: IphoneRow.Line
 
@@ -67,7 +67,7 @@ struct RowTileView: View {
                     .lineLimit(2)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, RowLook.tilePadH)
         .padding(.vertical, RowLook.tilePadV)
         .background(Palette.raised, in: RoundedRectangle(cornerRadius: RowLook.radius, style: .continuous))

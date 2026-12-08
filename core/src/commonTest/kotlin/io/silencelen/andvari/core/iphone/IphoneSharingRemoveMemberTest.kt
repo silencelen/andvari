@@ -335,12 +335,14 @@ class IphoneSharingRemoveMemberTest {
         assertEquals(emptyList(), b.api.removed)
         assertEquals(emptyList(), b.api.asked())
         assertEquals(
-            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), b.moveAll(ann), b.yes(ann), b.cancel(ann), M + "offer." + b.actions.memberNumber(ann), who(1), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), M + "add", M_CLOSE),
+            listOf(M_TITLE, who(0), b.role(ann), b.rem(ann), b.rem(ann) + ".warning", b.moveAll(ann), b.yes(ann), b.cancel(ann), M + "offer." + b.actions.memberNumber(ann), who(1), b.role(bo), b.rem(bo), M + "offer." + b.actions.memberNumber(bo), M + "add", M_CLOSE),
             b.mine(),
         )
         val q = b.ask(b.rem(ann))
-        assertEquals(IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING).shown(), q.question.shown())
-        val more = assertIs<IphoneRow.Press>(q.body.single())
+        assertEquals(IphoneText.ph(IphonePlaceholder.VAULT_REMOVE_MEMBER_ASK, IphoneSharingRows.personLine(ann.who)).shown(), q.question.shown())
+        assertEquals(IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING).shown(), assertIs<IphoneRow.Line>(q.body.first()).text.shown())
+        assertEquals(2, q.body.size)
+        val more = assertIs<IphoneRow.Press>(q.body.last())
         assertEquals(IphonePressStyle.QUIET, more.style)
         assertEquals(IphoneText.of(CopyKey.MOVE_EVERYTHING).shown(), more.label.shown())
         assertEquals(b.yes(ann), q.yes.id)
@@ -378,6 +380,80 @@ class IphoneSharingRemoveMemberTest {
         assertEquals(listOf(b.rem(ann)), b.all().filterIsInstance<IphoneRow.Ask>().map { it.id })
         assertEquals(emptyList(), b.api.removed)
         assertEquals(emptyList(), b.api.asked())
+        b.crashes.none()
+    }
+
+    /** Attack: a question that names nobody, or names the person otherwise than their own line does, or fills a name twice. */
+    @Test
+    fun theQuestionNamesThePersonAsTheirMemberLineDoes() {
+        val b = Bed()
+        val ann = person("ann", "Ann")
+        val brace = person("brace", "{0} and {1} {{x}} }{")
+        val checked = MemberRow(VAULT_A, "uid-srv", PersonName.Unverified("srv-k9"), RoleInVault.READER, false)
+        val unknown = MemberRow(VAULT_A, "uid-unknown", PersonName.Unverified(null), RoleInVault.WRITER, false)
+        b.ready(ann, brace, checked, unknown)
+        for ((place, m) in listOf(ann, brace, checked, unknown).withIndex()) {
+            val line = IphoneSharingRows.personLine(m.who)
+            val own = assertIs<IphoneRow.Line>(b.row(who(place)), "its member line").text.shown()
+            assertTrue(own.startsWith(line), "the member line names them: $own")
+            b.tap(b.rem(m))
+            val q = b.ask(b.rem(m)).question
+            assertEquals(IphoneText.ph(IphonePlaceholder.VAULT_REMOVE_MEMBER_ASK, line).shown(), q.shown(), "the question for $line")
+            assertTrue(q.shown().contains(line), "the name stands as it is, filled once: ${q.shown()}")
+        }
+        b.crashes.none()
+    }
+
+    /** Attack: the warning left as the question, or drawn after the press, or in another look, or the press Move everything lost. */
+    @Test
+    fun theWarningStandsAsAPlainLineUnderTheQuestionBeforeMoveEverything() {
+        val b = Bed()
+        val ann = person("ann", "Ann")
+        b.ready(ann)
+        b.tap(b.rem(ann))
+        val q = b.ask(b.rem(ann))
+        assertEquals(2, q.body.size, "the body")
+        val warning = assertIs<IphoneRow.Line>(q.body[0])
+        assertEquals(b.rem(ann) + ".warning", warning.id)
+        assertEquals(IphoneLineLook.PLAIN, warning.look)
+        assertEquals(IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING).shown(), warning.text.shown())
+        val more = assertIs<IphoneRow.Press>(q.body[1])
+        assertEquals(b.moveAll(ann), more.id)
+        assertEquals(IphonePressStyle.QUIET, more.style)
+        assertEquals(IphoneText.of(CopyKey.MOVE_EVERYTHING).shown(), more.label.shown())
+        assertTrue(q.question.shown() != warning.text.shown(), "the question is not the warning")
+        b.crashes.none()
+    }
+
+    /** Attack: the yes, the cancel or Move everything changed in id, style, state or call when the words moved. */
+    @Test
+    fun theYesTheCancelAndMoveEverythingStandAndActAsBefore() {
+        val b = Bed()
+        val ann = person("ann", "Ann")
+        b.ready(ann)
+        b.tap(b.rem(ann))
+        val q = b.ask(b.rem(ann))
+        val more = assertIs<IphoneRow.Press>(q.body.last())
+        assertEquals(listOf(b.yes(ann), b.cancel(ann), b.moveAll(ann)), listOf(q.yes.id, q.no.id, more.id))
+        assertEquals(listOf(IphonePressStyle.SECOND, IphonePressStyle.QUIET, IphonePressStyle.QUIET), listOf(q.yes.style, q.no.style, more.style))
+        assertEquals(listOf(true, true, true), listOf(q.yes.enabled, q.no.enabled, more.enabled))
+        assertEquals(IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER).shown(), q.yes.label.shown())
+        assertEquals(IphoneText.of(CopyKey.CANCEL).shown(), q.no.label.shown())
+
+        b.tap(q.no)
+        assertNull(b.actions.memberRemoveAsked, "the cancel closes it")
+        assertEquals(emptyList(), b.api.removed)
+
+        b.tap(b.rem(ann))
+        b.tap(b.press(b.moveAll(ann)))
+        assertNull(b.actions.memberRemoveAsked, "Move everything closes it")
+        assertEquals(emptyList(), b.api.removed, "and removes nobody")
+
+        b.tap(b.rem(ann))
+        b.now += HOLD
+        b.tap(b.press(b.yes(ann)))
+        assertEquals(1, b.api.removed.size, "the yes removes")
+        assertSame(ann, b.api.removed[0])
         b.crashes.none()
     }
 
@@ -731,7 +807,7 @@ class IphoneSharingRemoveMemberTest {
         val removes = ids.filter { it.contains(".remove.") }
         val unlists = ids.filter { it.contains(".unlist.") }
         val gone = fifty.count { it.deletedByOperator }
-        assertEquals(50 - gone + 3, removes.size, "the presses, the question, its line, the yes and the cancel")
+        assertEquals(50 - gone + 4, removes.size, "the presses, the question, its line, the yes and the cancel")
         assertEquals(gone, unlists.size)
         assertTrue((removes + unlists).all { it.startsWith(M) }, "$removes $unlists")
         for (id in ids) assertFalse(id.contains("uid-"), "a user's id in an id: $id")

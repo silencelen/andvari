@@ -304,4 +304,57 @@ class IphoneBarPressTest {
         assertFalse(leading.busy)
         b.crashes.none()
     }
+
+    /** The one bar press [make] builds, drawn alone by a list read of [key] over the gallery's form: a tap is offered only so. */
+    private fun barListed(b: RowsBed, key: String, make: () -> IphoneRow.Press): IphoneRow.Press {
+        var made: IphoneRow.Press? = null
+        b.form.list(key, false, false, false) { listOf(make().also { made = it }) }
+        return assertNotNull(made)
+    }
+
+    /** Attack: a press in the bar that is not enabled, or one that is busy, runs all the same. */
+    @Test
+    fun aTapOnABarPressThatIsNotEnabledOrBusyRunsNothing() {
+        val b = RowsBed()
+        val runs = ArrayList<IphoneRun>()
+        val off = barListed(b, "bar:off") {
+            b.form.barPress("case.off", IphoneText.Plain("Off"), IphonePressStyle.QUIET, false, IphonePressPlace.BAR_TRAILING, "moon") { _, run -> runs += run }
+        }
+        assertFalse(off.enabled, "the bed: not enabled")
+        off.tap.press(emptyMap())
+        assertTrue(runs.isEmpty(), "a press in the bar that is not enabled runs nothing")
+        assertFalse(b.form.running("case.off"))
+
+        val make = {
+            b.form.barPress("case.slow", IphoneText.Plain("Slow"), IphonePressStyle.QUIET, true, IphonePressPlace.BAR_LEADING, "star") { _, run -> runs += run }
+        }
+        val first = barListed(b, "bar:slow", make)
+        assertFalse(first.busy, "the bed: not busy before its tap")
+        first.tap.press(emptyMap())
+        assertEquals(1, runs.size, "the bed: the enabled press runs")
+        val busy = barListed(b, "bar:slow", make)
+        assertTrue(busy.busy, "busy while its run is in flight")
+        assertEquals(IphonePressPlace.BAR_LEADING, busy.place, "busy: still in the bar")
+        busy.tap.press(emptyMap())
+        first.tap.press(emptyMap())
+        assertEquals(1, runs.size, "a busy press in the bar runs nothing")
+        runs[0].done()
+        barListed(b, "bar:slow", make).tap.press(emptyMap())
+        assertEquals(2, runs.size, "after its answer it runs again")
+        b.crashes.none()
+    }
+
+    /** Attack: a press built for the bar with no symbol, which would stand there as an empty picture. */
+    @Test
+    fun theBarsBuilderRefusesAnEmptySymbol() {
+        val b = RowsBed()
+        for (place in listOf(IphonePressPlace.BAR_LEADING, IphonePressPlace.BAR_TRAILING)) {
+            val refused = assertFailsWith<IllegalArgumentException>(place.name) {
+                b.form.barPress("case.empty", IphoneText.Plain("Case"), IphonePressStyle.QUIET, true, place, "") { _, run -> run.done() }
+            }
+            assertEquals("a press in the bar has a symbol", refused.message, place.name)
+        }
+        assertFalse(b.form.running("case.empty"))
+        b.crashes.none()
+    }
 }

@@ -33,12 +33,8 @@ class IphoneRowsEveryKindTest {
      */
     private val notDrawnYet: Set<Class<*>> = emptySet()
 
-    /**
-     * Values of a row's enums the iPhone app cannot draw yet, so no gallery page shows them: a press in the top bar is
-     * drawn in the rows until the app learns the bar. A value leaves this set when its gallery row is added; while it is
-     * here, the gallery must not show it.
-     */
-    private val valuesNotDrawnYet: Set<Any> = setOf(IphonePressPlace.BAR_LEADING, IphonePressPlace.BAR_TRAILING)
+    /** Values of a row's enums the iPhone app cannot draw yet: none, every value is drawn. */
+    private val valuesNotDrawnYet: Set<Any> = emptySet()
 
     /** Attack: a kind of row, or a look, a style, a tone or a kind of input, that no gallery list holds. */
     @Test

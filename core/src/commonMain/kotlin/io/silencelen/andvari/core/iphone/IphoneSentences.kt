@@ -574,6 +574,7 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     ROLE_WRITER_ALLOWS("a writer can add, change and delete this vault's items", words = "A writer can add, change and delete the items in this vault."),
     ROLE_READER_ALLOWS("a reader can see this vault's items but not change them", words = "A reader can see the items in this vault but can't change them."),
     VAULT_REMOVE_MEMBER("remove", words = "Remove"),
+    VAULT_REMOVE_MEMBER_ASK("remove this person from this vault? (person)", words = "Remove {0} from this vault?"),
     VAULT_OFFER_OWNERSHIP("offer ownership", words = "Make owner"),
     LINK_RELEASE_SHARE("share now", words = "Share now"),
     VAULT_ADD_MEMBER("add someone", words = "Add someone"),

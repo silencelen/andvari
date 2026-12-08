@@ -1,7 +1,9 @@
 import AndvariCore
 import SwiftUI
+import UIKit
 
-// The page's bar: a page reached by Back shows its title in the bar's middle instead of in the page.
+// The page's bar: a page reached by Back shows its title in the bar's middle instead of in the page, and a press of the
+// list that says it stands in the bar is drawn there, at the edge it names.
 
 /// Which title row of a page stands in the bar.
 enum RowBar {
@@ -30,5 +32,43 @@ struct RowBarTitleView: View {
             .truncationMode(.tail)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(RowNames.id(row))
+    }
+}
+
+/// A press that stands in the bar: its system symbol, in the bar's tint and at the size the system gives a bar item,
+/// with its words as what a screen reader reads. While it is busy a spinner stands in the symbol's place. Where the row
+/// has no symbol, or the system knows none of that name, its words stand there instead, so a press is never invisible.
+/// It is enabled and pressed as a press in the rows is.
+struct RowBarPressView: View {
+    let row: IphoneRow.Press
+    let shape: RowShape
+    @ObservedObject var desk: RowDesk
+
+    var body: some View {
+        Button {
+            desk.press(row, shape: shape)
+        } label: {
+            face
+        }
+        .disabled(!desk.canPress(row, shape: shape))
+        .accessibilityLabel(Text(verbatim: RowNames.words(row.label)))
+        .accessibilityIdentifier(RowNames.id(row))
+    }
+
+    @ViewBuilder
+    private var face: some View {
+        if row.busy {
+            ProgressView()
+        } else if let symbol = RowBarPressView.known(row.symbol) {
+            Image(systemName: symbol)
+        } else {
+            RowWords(text: row.label, font: .body, color: Palette.goldText)
+        }
+    }
+
+    /// The symbol's name where the system knows a symbol of that name; nil for none, an empty one or an unknown one.
+    static func known(_ symbol: String?) -> String? {
+        guard let symbol, !symbol.isEmpty, UIImage(systemName: symbol) != nil else { return nil }
+        return symbol
     }
 }

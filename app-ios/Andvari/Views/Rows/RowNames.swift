@@ -47,6 +47,11 @@ enum RowNames {
     static var styleDanger: IphonePressStyle { IphonePressStyle.danger }
     static var styleChoice: IphonePressStyle { IphonePressStyle.choice }
 
+    /// Where a press stands: in the top bar at its leading or its trailing edge. Kotlin's `BAR_LEADING` and
+    /// `BAR_TRAILING`; other likely spelling: `.bar_leading`, `.bar_trailing`.
+    static var placeBarLeading: IphonePressPlace { IphonePressPlace.barLeading }
+    static var placeBarTrailing: IphonePressPlace { IphonePressPlace.barTrailing }
+
     /// The input kind for a person's name. Kotlin's `NAME`; it may cross as `.name_`, beside the enum's own `name`.
     static var kindName: IphoneInputKind {
         IphoneInputKind.name

@@ -85,9 +85,24 @@ struct RowListView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(true)
             .toolbar {
+                // The way back where the page has one, then each press that stands at the bar's leading edge.
+                // On a page with neither, the item holds nothing.
                 ToolbarItem(placement: .topBarLeading) {
-                    if let back = shape.back {
-                        RowBackView(row: back)
+                    if shape.back != nil || !shape.barLeading.isEmpty {
+                        HStack {
+                            if let back = shape.back {
+                                RowBackView(row: back)
+                            }
+                            ForEach(shape.barLeading, id: \.id) { press in
+                                RowBarPressView(row: press, shape: shape, desk: desk)
+                            }
+                        }
+                    }
+                }
+                // Each press that stands at the bar's trailing edge, in the list's order.
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    ForEach(shape.barTrailing, id: \.id) { press in
+                        RowBarPressView(row: press, shape: shape, desk: desk)
                     }
                 }
                 // A page reached by Back shows its title here, in the bar's middle, and not in the page.

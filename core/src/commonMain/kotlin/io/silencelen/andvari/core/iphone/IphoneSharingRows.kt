@@ -187,6 +187,9 @@ internal object IphoneSharingRows {
     const val MEMBER_ROLE = "vault.sharing.members.role"
     const val ROLE_ALLOWS = "allows"
 
+    /** The plain line under a member's removal question, by the question's id: what the removal does and does not do. */
+    const val REMOVE_WARNING = "warning"
+
     /**
      * A member's press Remove and its question, and Remove from the list, by the model's number of the member; the
      * question's press Move everything ends in [MOVE_EVERYTHING].
@@ -505,7 +508,8 @@ internal object IphoneSharingRows {
      * The press Remove of [m], directly after its press Change role and under the same condition, in Android's quieter
      * look; it is enabled while nothing is busy and no ask of the page runs, an owner too, as on Android, and it only
      * opens the question ([IphoneActions.removeMember]). Where that question stands for [m]
-     * ([IphoneActions.memberRemoveAsked]), it stands in the press's place: the engine's warning, then the press Move
+     * ([IphoneActions.memberRemoveAsked]), it stands in the press's place: the question naming the person, the engine's
+     * warning as a plain line under it, then the press Move
      * everything, quiet as Android draws it beside Cancel and enabled as the yes is, which closes the question and opens
      * the move's page for [m], the row it was drawn with ([IphoneActions.moveEverythingRemoving]); its yes
      * ([IphoneActions.confirmRemoveMember]) and its cancel ([IphoneActions.cancelRemoveMember]).
@@ -526,7 +530,8 @@ internal object IphoneSharingRows {
             val more = form.press("$at.$MOVE_EVERYTHING", IphoneText.of(CopyKey.MOVE_EVERYTHING), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
                 actions.moveEverythingRemoving(number, m) { run.done() }
             }
-            return listOf(IphoneRow.Ask(at, memberRemoveQuestion(), listOf(more), yes, no, false))
+            val (question, warning) = memberRemoveQuestion(personLine(m.who), "$at.$REMOVE_WARNING")
+            return listOf(IphoneRow.Ask(at, question, listOf(warning, more), yes, no, false))
         }
         return listOf(
             form.press(at, IphoneSentences.placeholder(IphonePlaceholder.VAULT_REMOVE_MEMBER), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
@@ -536,8 +541,14 @@ internal object IphoneSharingRows {
         )
     }
 
-    /** The question before a member's removal, as Android asks it: the engine's warning. */
-    internal fun memberRemoveQuestion(): IphoneText = IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING)
+    /**
+     * The question before the removal of [who] (a person's line), as Android asks it: the person, and the line of id
+     * [warningId] under it with the engine's warning. The line is plain, not quiet: a line that says what the yes does
+     * is read as it stands.
+     */
+    internal fun memberRemoveQuestion(who: String, warningId: String): Pair<IphoneText, IphoneRow.Line> =
+        IphoneText.ph(IphonePlaceholder.VAULT_REMOVE_MEMBER_ASK, who) to
+            IphoneRow.Line(warningId, IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING), IphoneLineLook.PLAIN)
 
     /**
      * The question before a change of the role of [who] (a person's line) to [role], as Android asks it: the person and

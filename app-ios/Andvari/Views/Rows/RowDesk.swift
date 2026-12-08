@@ -27,8 +27,8 @@ struct RowAsked: Hashable {
 }
 
 /// What the row views need to know of the whole list: every input with its reset number, every press by its id
-/// (the rows inside a notice and an ask included), the inputs that start with a text, the way back drawn in the bar, and
-/// the question drawn over the screen.
+/// (the rows inside a notice and an ask included), the inputs that start with a text, the way back and the presses drawn
+/// in the bar, and the question drawn over the screen.
 struct RowShape {
     let key: String
     let resets: [String: Int32]
@@ -37,6 +37,10 @@ struct RowShape {
     let starts: [String: IphoneRow.Input]
     let back: IphoneRow.Back?
     let over: IphoneRow.Ask?
+    /// The presses of the list's own rows (not one inside a question or a notice) that say they stand in the top bar,
+    /// at its leading and at its trailing edge, in the list's order.
+    let barLeading: [IphoneRow.Press]
+    let barTrailing: [IphoneRow.Press]
     /// The key and every input with its reset number: it changes exactly when a typed text may have to be forgotten.
     let signature: String
 
@@ -73,12 +77,21 @@ struct RowShape {
         walk(list.rows)
         var back: IphoneRow.Back?
         var over: IphoneRow.Ask?
+        var barLeading: [IphoneRow.Press] = []
+        var barTrailing: [IphoneRow.Press] = []
         for row in list.rows {
             if back == nil, let found = row as? IphoneRow.Back {
                 back = found
             }
             if over == nil, let found = row as? IphoneRow.Ask, found.over {
                 over = found
+            }
+            if let press = row as? IphoneRow.Press {
+                if press.place == RowNames.placeBarLeading {
+                    barLeading.append(press)
+                } else if press.place == RowNames.placeBarTrailing {
+                    barTrailing.append(press)
+                }
             }
         }
         key = list.screenKey
@@ -87,7 +100,14 @@ struct RowShape {
         self.starts = starts
         self.back = back
         self.over = over
+        self.barLeading = barLeading
+        self.barTrailing = barTrailing
         signature = list.screenKey + "|" + resets.keys.sorted().map { "\($0)=\(resets[$0] ?? 0)" }.joined(separator: "|")
+    }
+
+    /// Whether this very press is one the bar draws: compared by identity, as the way back is.
+    func inBar(_ press: IphoneRow.Press) -> Bool {
+        barLeading.contains { $0 === press } || barTrailing.contains { $0 === press }
     }
 }
 

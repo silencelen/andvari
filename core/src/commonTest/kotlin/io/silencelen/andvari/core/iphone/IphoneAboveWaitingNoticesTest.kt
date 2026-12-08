@@ -721,7 +721,10 @@ class IphoneAboveWaitingNoticesTest {
             assertEquals("$at.undo.ask.cancel", ask.no.id)
             assertEquals(IphoneText.of(CopyKey.CANCEL).shown(), ask.no.label.shown(), "$kind: Cancel")
             if (kind == WaitingUndo.REMOVE_MEMBER) {
-                assertEquals(IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING).shown(), ask.question.shown(), "the engine's warning")
+                val who = IphoneSharingRows.personLine(assertNotNull(n.names, "the bed: the member named"))
+                assertEquals(IphoneText.ph(IphonePlaceholder.VAULT_REMOVE_MEMBER_ASK, who).shown(), ask.question.shown(), "the question names the person")
+                assertEquals(IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING).shown(), b.line("$at.undo.ask.warning").text.shown(), "the engine's warning under it")
+                assertEquals(listOf("$at.undo.ask.warning"), ask.body.map { it.id }, "the warning is its only body row")
             } else {
                 val back = assertNotNull(n.roleBack)
                 val who = IphoneSharingRows.personLine(assertNotNull(n.names, "the bed: the member named"))
@@ -753,6 +756,26 @@ class IphoneAboveWaitingNoticesTest {
             assertTrue(b.ids().none { ".undo.ask" in it }, "$kind: the question went")
             b.crashes.none()
         }
+    }
+
+    /** Attack: the removal's question for a notice whose member this device does not know names nobody, or a name of the wrong words. */
+    @Test
+    fun aRemovalQuestionForAMemberNotCheckedNamesThemAsAPersonNotChecked() {
+        val b = Bed()
+        b.foundFor("Family", WaitingKind.ADD, "uid-nobody", null, WaitingUndo.REMOVE_MEMBER)
+        val n = b.account().waitingNotices.single()
+        val at = b.at(n)
+        val who = IphoneSharingRows.personLine(assertNotNull(n.names, "the bed: a name for the member"))
+        assertEquals(CopyKey.MEMBER_UNVERIFIED.english, who, "the bed: a person who is not checked")
+        b.tap("$at.undo")
+        val ask = assertIs<IphoneRow.Ask>(b.all().single { it.id == "$at.undo.ask" })
+        assertEquals(IphoneText.ph(IphonePlaceholder.VAULT_REMOVE_MEMBER_ASK, CopyKey.MEMBER_UNVERIFIED.english).shown(), ask.question.shown())
+        val warning = assertIs<IphoneRow.Line>(ask.body.single())
+        assertEquals("$at.undo.ask.warning", warning.id)
+        assertEquals(IphoneLineLook.PLAIN, warning.look)
+        assertEquals(IphoneText.of(CopyKey.REMOVE_MEMBER_WARNING).shown(), warning.text.shown())
+        assertTrue(ask.question.shown() != warning.text.shown(), "the question is not the warning")
+        b.crashes.none()
     }
 
     /** A way the model itself hides the list and comes back. */

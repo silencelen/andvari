@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -452,11 +453,13 @@ internal fun UnlockCard(
                 // #25: geometry, not the raw ᛅ codepoint — this overlay renders over arbitrary
                 // apps, exactly where a tofu box would undercut the anti-spoof brand signal.
                 SigilMark(BrandSigil, 40.dp)
-                Text("Unlock andvari", style = MaterialTheme.typography.titleLarge)
-                Text(email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Centred, so that at a large font the wrapped lines stay under the centred mark.
+                Text("Unlock andvari", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                Text(email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 if (notice != null) {
                     Spacer(Modifier.height(8.dp))
-                    Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                    // Information about the session, not a failure: the quiet colour; errors under the field stay red.
+                    Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.height(16.dp))
                 // a11yand-07: this overlay is a ONE-field password form rendered over another
@@ -482,7 +485,7 @@ internal fun UnlockCard(
                     // of which announce; these overlay activities were outside that sweep, so a
                     // TalkBack user who mistypes their master password mid-fill heard NOTHING.
                     // Assertive, like ErrorBar — this is the service's most consequential error.
-                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
                 }
                 Spacer(Modifier.height(16.dp))
                 Button(
@@ -491,7 +494,7 @@ internal fun UnlockCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     // a11yand-08: name the busy spinner with the button's action (see PrimaryButton).
-                    if (busy) CircularProgressIndicator(Modifier.height(18.dp).semantics { contentDescription = "Unlock"; stateDescription = "working" }, strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = "Unlock"; stateDescription = "working" }, strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                     else Text("Unlock")
                 }
                 TextButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }

@@ -1740,7 +1740,7 @@ internal object IphoneVaultRows {
 
     /**
      * The question an undo on a member asks first, as Android asks it, in the place of the undo's press, its id [at]: for
-     * a removal the engine's warning, for a role back the person [n] names and the role it names with what that role
+     * a removal the person [n] names with the engine's warning as a plain line under it, for a role back the person [n] names and the role it names with what that role
      * allows, as the Sharing page asks them; its yes with the undo's own [label] ([IphoneActions.confirmWaitingUndo]),
      * enabled by [free], and its Cancel ([IphoneActions.cancelWaitingUndo]).
      */
@@ -1753,8 +1753,11 @@ internal object IphoneVaultRows {
             run.done()
         }
         val back = n.roleBack
-        if (n.undo != WaitingUndo.CHANGE_ROLE_BACK || back == null) return IphoneRow.Ask(at, IphoneSharingRows.memberRemoveQuestion(), emptyList(), yes, no, false)
         val who = n.names?.let { IphoneSharingRows.personLine(it) } ?: CopyKey.MEMBER_UNVERIFIED.english
+        if (n.undo != WaitingUndo.CHANGE_ROLE_BACK || back == null) {
+            val (removal, warning) = IphoneSharingRows.memberRemoveQuestion(who, "$at.${IphoneSharingRows.REMOVE_WARNING}")
+            return IphoneRow.Ask(at, removal, listOf(warning), yes, no, false)
+        }
         val (question, allows) = IphoneSharingRows.roleChangeQuestion(who, back, "$at.${IphoneSharingRows.ROLE_ALLOWS}")
         return IphoneRow.Ask(at, question, listOf(allows), yes, no, false)
     }

@@ -128,6 +128,28 @@ final class RowGalleryUITests: XCTestCase {
         XCTAssertFalse(element("rows-gallery-next").isEnabled, "the last page offers a next page; \(describeScreen())")
     }
 
+    func testThePressesInTheTopBarAreButtonsThatPressAsTheRowsDo() {
+        app.launchArguments = ["-AndvariNewEngine", "-AndvariRowGallery"]
+        app.launch()
+
+        require("words.title", "the gallery's first page")
+        next()
+        require("notices.caution", "the notices page")
+        next()
+
+        // Page 3: presses. Its presses in the top bar are buttons there: the enabled one says so on the page's line
+        // when pressed, and the one that is not enabled is not enabled.
+        require("presses.main", "the presses page")
+        let leading = requireButton("presses.bar.leading", "the press at the bar's leading edge")
+        let trailing = requireButton("presses.bar.trailing", "the press at the bar's trailing edge")
+        let disabled = requireButton("presses.bar.disabled", "the press in the bar that is not enabled")
+        enabled(leading, "the press at the bar's leading edge")
+        enabled(trailing, "the press at the bar's trailing edge")
+        leading.tap()
+        require("presses.said", "the line a press in the bar says")
+        XCTAssertFalse(disabled.isEnabled, "the press in the bar that is not enabled can be tapped; \(describeScreen())")
+    }
+
     /// The element with this id, scrolled to: a lazy list builds an entry only once it comes near the screen, so the
     /// screen is swiped up, at most twelve times, until the entry is there and can be tapped.
     private func scrollTo(_ id: String, _ what: String) -> XCUIElement {
@@ -156,6 +178,15 @@ final class RowGalleryUITests: XCTestCase {
 
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// The button with this id, wherever it stands, the top bar included; it must come within the wait.
+    private func requireButton(_ id: String, _ what: String) -> XCUIElement {
+        let found = app.buttons.matching(identifier: id).firstMatch
+        if !found.waitForExistence(timeout: wait) {
+            XCTFail("no button \(what) (\(id)); \(describeScreen())")
+        }
+        return found
     }
 
     /// To the next page. The page's own label must change: a tap right after the app came up has been seen to do

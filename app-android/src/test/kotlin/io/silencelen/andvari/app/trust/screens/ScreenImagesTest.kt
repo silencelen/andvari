@@ -1180,6 +1180,27 @@ internal object Shots {
         s(autofill, "autofill-unlock", "Autofill while the vault is locked: unlock with the master password, with the hint where quick unlock is switched on.", window {
             io.silencelen.andvari.app.autofill.UnlockCard("ada@example.com", false, null, true, null, {}, {})
         })
+        // The unlock card as the passkey unlocks draw it (no hint), in each of its states.
+        fun unlockCard(busy: Boolean = false, error: String? = null, notice: String? = null) = window {
+            io.silencelen.andvari.app.autofill.UnlockCard("ada@example.com", busy, error, false, notice, {}, {})
+        }
+        val signedOut = io.silencelen.andvari.app.trust.UiText.ph(io.silencelen.andvari.app.trust.Placeholder.FILL_FROM_COPY).shown()
+        val wrongPassword = requireNotNull(io.silencelen.andvari.app.trust.UiText.forResult(io.silencelen.andvari.core.app.VaultUnlockResult.WRONG_PASSWORD, 60)).shown()
+        s(autofill, "unlock-card", "The unlock card with no hint, nothing typed.", unlockCard())
+        s(autofill, "unlock-card-busy", "The unlock card while the unlock runs: the spinner in the button, Cancel off.", unlockCard(busy = true))
+        s(autofill, "unlock-card-notice-signed-out", "The unlock card after the server ended the session: the notice above the field.", unlockCard(notice = signedOut))
+        s(autofill, "unlock-card-notice-and-error", "The notice above the field and an error under it, each in its own colour.", unlockCard(error = wrongPassword, notice = signedOut))
+        val errors = linkedMapOf<String, String>()
+        for (r in io.silencelen.andvari.core.app.VaultUnlockResult.entries) {
+            if (r == io.silencelen.andvari.core.app.VaultUnlockResult.DONE) continue
+            io.silencelen.andvari.app.trust.UiText.forResult(r, 60)?.shown()?.let { errors.putIfAbsent(it, "password-${r.name.lowercase().replace('_', '-')}") }
+        }
+        for (r in io.silencelen.andvari.core.app.QuickUnlockResult.entries) {
+            io.silencelen.andvari.app.trust.quickUnlockWords(r, 60)?.shown()?.let { errors.putIfAbsent(it, "quick-${r.name.lowercase().replace('_', '-')}") }
+        }
+        for ((words, name) in errors) {
+            s(autofill, "unlock-card-error-$name", "The unlock card with the error under the field for $name.", unlockCard(error = words))
+        }
         s(autofill, "autofill-save-new", "A login typed into a site, offered to be saved: the site, the user name and the password unshown.", window {
             io.silencelen.andvari.app.autofill.SaveCard(io.silencelen.andvari.app.autofill.LoginPlan.New, "shop.example.com", "ada@example.com", false, null, {}, {})
         })

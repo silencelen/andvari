@@ -37,7 +37,7 @@ test("a card row gives its text the row's width: the buttons stand under it and 
   for (const l of css.split("\n").filter((x) => x.startsWith(".item.card"))) assert.ok(!l.includes("#site-list") && !l.includes("#all-list"), l);
   assert.ok(popup.includes('r.className = "item";'), "login rows keep the plain item class");
   assert.ok(css.includes(".acts .fill-btn { min-width: 46px;"));
-  assert.ok(css.includes(".item:hover .acts, .item:focus-within .acts { display: flex; }"));
+  assert.ok(css.includes("#all-list .item:focus-within .acts { opacity: 1; pointer-events: auto; }"));
 });
 
 // Read from the style sheet's text: each rule is the selector list and its declarations up to the closing brace.
@@ -62,27 +62,76 @@ test("a card row shows its buttons at rest, and no later rule takes that back", 
   assert.deepEqual(after.map((r) => r.sel), []);
 });
 
-test("a login row's hidden buttons take no width: they are not laid out until the row is pointed at or holds the focus", () => {
-  assert.equal(displayOf(only(".item .acts")), "none");
-  // Hidden by not being drawn at all, never by a see-through or invisible box that still holds its room in the row.
-  for (const r of rules.filter((x) => /\.acts/.test(x.sel))) {
-    assert.equal(opacityOf(r.body), undefined, r.sel);
+// The rules inside the style sheet's pointer-that-can-hover block, and the sheet without that block.
+const hoverBlockRe = /@media \(hover: hover\) \{([\s\S]*?)\n\}/g;
+const uncommented = css.replace(/\/\*[\s\S]*?\*\//g, (c) => " ".repeat(c.length));
+const hoverOnly = [...uncommented.matchAll(hoverBlockRe)].map((m) => m[1]).join("\n");
+const outsideHover = uncommented.replace(hoverBlockRe, "");
+const rulesIn = (text: string) => [...text.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+// A rule that can reach a login row's buttons: not the detail view's, not a card row's.
+const loginActs = (sel: string) => /\.acts\b/.test(sel) && !/^\.detail|\.item\.card/.test(sel) && !sel.split(",").every((s) => /^\s*\.detail|\.item\.card/.test(s));
+
+test("a login row's buttons are always laid out: no hover or focus changes their display or visibility", () => {
+  // A touch screen's first tap on a row is also its hover. Safari on a phone sends no click for a tap whose hover makes
+  // hidden content appear (a display or visibility change), so one tap must change neither.
+  assert.equal(displayOf(only(".item .acts")), "flex");
+  for (const r of rules.filter((x) => loginActs(x.sel) && /:hover|:focus-within|:focus\b/.test(x.sel))) {
+    assert.equal(displayOf(r.body), undefined, r.sel);
     assert.equal(declOf(r.body, "visibility"), undefined, r.sel);
   }
-  // Only the card row and the This site row show them at rest.
-  for (const r of rules.filter((x) => displayOf(x.body) !== undefined && displayOf(x.body) !== "none" && /\.acts\b/.test(x.sel) && !x.sel.startsWith(".detail") && !/:hover|:focus-within/.test(x.sel))) {
-    assert.ok([".item.card .acts", "#site-list .item .acts"].includes(r.sel), r.sel);
+  // At rest no rule takes them out of the layout, except a row with nothing to copy.
+  for (const r of rules.filter((x) => loginActs(x.sel) && !/:empty/.test(x.sel))) {
+    assert.ok(displayOf(r.body) === undefined || displayOf(r.body) === "flex", r.sel);
+    assert.equal(declOf(r.body, "visibility"), undefined, r.sel);
   }
 });
 
-test("the pointer or the focus on a row still shows its buttons, for every row", () => {
-  assert.equal(displayOf(only(".item:hover .acts, .item:focus-within .acts")), "flex");
-  // Tab still reaches each of them in the order open, code, buttons, and each keeps its spoken name.
+test("an All logins row's buttons at rest take no width, are see-through and take no tap or click", () => {
+  const acts = only("#all-list .item .acts");
+  assert.equal(declOf(acts, "position"), "absolute", "out of the row's flow, so they take no width");
+  assert.equal(opacityOf(acts), "0");
+  assert.equal(declOf(acts, "pointer-events"), "none", "a tap or click on the row reaches the row, not a hidden button");
+  // The only other rules that touch them are the ones that show them.
+  for (const r of rules.filter((x) => loginActs(x.sel) && x.sel.includes("#all-list") && x.sel !== "#all-list .item .acts")) {
+    assert.ok(/:hover|:focus-within/.test(r.sel), r.sel);
+  }
+});
+
+test("focus within an All logins row shows its buttons and makes them clickable", () => {
+  const shown = only("#all-list .item:focus-within .acts");
+  assert.equal(opacityOf(shown), "1");
+  assert.equal(declOf(shown, "pointer-events"), "auto");
+});
+
+test("only a pointer that can hover shows an All logins row's buttons by resting on the row", () => {
+  const inHover = rulesIn(hoverOnly).filter((r) => r.sel === "#all-list .item:hover .acts");
+  assert.equal(inHover.length, 1, "the hover reveal sits in @media (hover: hover)");
+  assert.equal(opacityOf(inHover[0].body), "1");
+  assert.equal(declOf(inHover[0].body, "pointer-events"), "auto");
+  // Outside that block no hover rule reaches a login row's buttons, so on a touch screen a tap is only a tap.
+  for (const r of rulesIn(outsideHover).filter((x) => loginActs(x.sel))) assert.ok(!/:hover/.test(r.sel), r.sel);
+});
+
+test("Tab and Shift+Tab both reach an All logins row's buttons, in the order open, code, buttons", () => {
+  // They stay in the focus order: nothing removes them from it at rest, so going back from the next row reaches them
+  // as going forward from the row's open control does, and focus within the row shows them (above).
   const rowSource = popup.slice(popup.indexOf("function row(it: MatchItem)"), popup.indexOf("// ---- item detail"));
   assert.ok(rowSource.indexOf("r.append(glyph, body);") < rowSource.indexOf("r.append(totpChip(it.itemId));"));
   assert.ok(rowSource.indexOf("r.append(totpChip(it.itemId));") < rowSource.indexOf("r.append(acts);"));
-  assert.ok(!/tabIndex = -1|inert/.test(rowSource));
+  assert.ok(!/tabIndex = -1|inert|\.hidden = true|setAttribute\("hidden"/.test(rowSource));
+  const btn = popup.slice(popup.indexOf("function actBtn("), popup.indexOf("function flash("));
+  assert.ok(btn.includes('document.createElement("button")'));
+  assert.ok(!/tabIndex = -1|inert/.test(btn));
   assert.ok(popup.includes('b.setAttribute("aria-label", title);'));
+  // A button inside a box that is not laid out is not in the focus order: the box at rest must be laid out.
+  for (const sel of [".item .acts", "#all-list .item .acts"]) {
+    assert.notEqual(displayOf(only(sel)) ?? "flex", "none", sel);
+    assert.equal(declOf(only(sel), "visibility"), undefined, sel);
+  }
+  for (const r of rules.filter((x) => /\.acts\b/.test(x.sel) && /\.fill-btn|button/.test(x.sel))) {
+    assert.notEqual(displayOf(r.body), "none", r.sel);
+    assert.equal(declOf(r.body, "visibility"), undefined, r.sel);
+  }
 });
 
 test("a login row's name and username take the row's whole width beside the tile: the chips give way to a line below", () => {
