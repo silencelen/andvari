@@ -1,6 +1,6 @@
 // The desktop popup (popup.ts as the Chrome bundle) drawn against a stand-in DOM, driven as a person drives it: its
 // buttons pressed (a pointer down, a key down, a click), its fields filled, and its worker a function of the test's. The
-// stand-in keeps what the popup sets on each element (text, hidden, focus) so a test reads the screen as drawn.
+// stand-in keeps what the popup sets on each element (text, hidden, focus, attributes) so a test reads the screen as drawn.
 import vm from "node:vm";
 import * as esbuild from "esbuild";
 
@@ -11,6 +11,7 @@ function fakeElement(page: { active: unknown }, id = ""): Record<string, unknown
   const listeners: Record<string, ((e: unknown) => unknown)[]> = {};
   const noop = (): undefined => undefined;
   const kids: Record<string, unknown>[] = [];
+  const attrs = new Map<string, string>();
   const base: Record<string, unknown> = {
     id,
     hidden: true,
@@ -34,9 +35,9 @@ function fakeElement(page: { active: unknown }, id = ""): Record<string, unknown
     appendChild: (n: Record<string, unknown>) => (kids.push(n), n),
     replaceChildren: (...n: Record<string, unknown>[]) => void kids.splice(0, kids.length, ...n),
     ownerDocument: { createElement: () => fakeElement(page) },
-    getAttribute: () => null,
-    setAttribute: noop,
-    removeAttribute: noop,
+    getAttribute: (name: string) => attrs.get(name) ?? null,
+    setAttribute: (name: string, value: unknown) => void attrs.set(name, String(value)),
+    removeAttribute: (name: string) => void attrs.delete(name),
     querySelector: () => null,
     querySelectorAll: () => [],
     closest: () => null,
@@ -74,6 +75,8 @@ export async function drawPopup(answer: Answer, entry = "../popup.ts", build: { 
   const page = { active: null as unknown };
   const clock = { now: 1_000 };
   const elements = new Map<string, Record<string, unknown>>();
+  /** Every element the page made, in order, also those it places where the stand-in keeps no tree. */
+  const created: Record<string, unknown>[] = [];
   const byId = (id: string): Record<string, unknown> => {
     if (!elements.has(id)) elements.set(id, fakeElement(page, id));
     return elements.get(id)!;
@@ -106,7 +109,11 @@ export async function drawPopup(answer: Answer, entry = "../popup.ts", build: { 
   };
   const document = {
     getElementById: (id: string) => (id === "server-details" || id === "other-site-confirm" ? null : byId(id)),
-    createElement: () => fakeElement(page),
+    createElement: () => {
+      const made = fakeElement(page);
+      created.push(made);
+      return made;
+    },
     createElementNS: () => fakeElement(page),
     createTextNode: (t: string) => Object.assign(fakeElement(page), { textContent: t }),
     querySelector: () => null,
@@ -177,6 +184,8 @@ export async function drawPopup(answer: Answer, entry = "../popup.ts", build: { 
     manifestReads: () => manifestReads,
     /** Every element the page reached by its id, by id. */
     reached: () => [...elements.keys()],
+    /** Every element the page made, in order. */
+    created: () => [...created],
     /** The page's intervals still running. */
     liveIntervals: () => intervals.filter((i) => !i.cleared),
     dispose: () => {

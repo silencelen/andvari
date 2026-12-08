@@ -52,7 +52,8 @@ struct RowManyItem: Identifiable {
 /// item's row: the item's tile, then its name and, where there is one, its second line in a monospaced type, cut in the
 /// middle where it is too long. Each of the two takes one line, and up to two at the accessibility text sizes, where
 /// the tile is level with the top of the name. In another list: its title, its detail under it where there is one, and a chevron at
-/// the right. A tap hands the entry's own tap to the shared code with no texts.
+/// the right. A tap hands the entry's own tap to the shared code with no texts. Where the entry has spoken words, a
+/// screen reader hears them in place of its second line.
 struct RowEntryView: View {
     let entry: IphoneEntry
     let identifier: String
@@ -97,6 +98,7 @@ struct RowEntryView: View {
                     RowWords(text: detail, font: .footnote.monospaced(), color: Palette.inkDim)
                         .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         .truncationMode(.middle)
+                        .modifier(SpokenLabel(words: entry.spoken.map { RowNames.words($0) }))
                 }
             }
         } else {
@@ -104,6 +106,7 @@ struct RowEntryView: View {
                 RowWords(text: entry.title, font: .body, color: Palette.ink)
                 if let detail = entry.detail {
                     RowWords(text: detail, font: .footnote, color: Palette.inkDim)
+                        .modifier(SpokenLabel(words: entry.spoken.map { RowNames.words($0) }))
                 }
             }
         }

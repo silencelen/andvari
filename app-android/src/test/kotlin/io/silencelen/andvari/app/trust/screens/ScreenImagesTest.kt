@@ -25,6 +25,8 @@ import io.silencelen.andvari.app.trust.QuickUnlockOfferBody
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import io.silencelen.andvari.app.trust.TrustModel
 import io.silencelen.andvari.app.trust.LocalDrawnAsk
 import io.silencelen.andvari.app.trust.SignOutAsk
@@ -491,6 +493,38 @@ internal object Shots {
     private fun filled(): (FakeAppApi, TrustModel) -> Unit = { _, m -> fill(content(m)) }
 
     private fun itemNamed(m: TrustModel, name: String): String = content(m).state.items.first { it.name == name }.itemId
+
+    /** A made-up long password, to show that its stand-in is as long as a short one's. */
+    private const val LONG_PW = "Demo-Water-Harbor-Lantern-Quartz-Meadow-71"
+
+    /**
+     * The item view's own rows for a short and a long password, a card's number and its code, in one window: all hidden,
+     * or all shown as Show shows them, so the two pictures side by side show whether Show moves anything.
+     */
+    private fun maskRows(shownAll: Boolean): () -> Drawn = {
+        val c = io.silencelen.andvari.core.app.content.FakeVaultContent()
+        val vault = io.silencelen.andvari.core.app.content.FakeVaultContent.PERSONAL_VAULT_ID
+        val short = c.seedLogin(vault, "Book club", "ada", "pw-a1", "https://club.example")
+        val long = c.seedLogin(vault, "Water and power", "ada", LONG_PW, "https://water.example")
+        val card = c.seed(vault, io.silencelen.andvari.core.client.ItemDoc(type = "card", name = "Travel card", card = io.silencelen.andvari.core.client.CardData(cardholderName = "Ada Lovelace", number = "4242424242424242", expMonth = "08", expYear = "29", securityCode = "737")))
+        val rows = listOf(
+            Triple(io.silencelen.andvari.app.trust.Placeholder.ITEM_PASSWORD, io.silencelen.andvari.core.app.SecretField.PASSWORD, short),
+            Triple(io.silencelen.andvari.app.trust.Placeholder.ITEM_PASSWORD, io.silencelen.andvari.core.app.SecretField.PASSWORD, long),
+            Triple(io.silencelen.andvari.app.trust.Placeholder.ITEM_CARD_NUMBER, io.silencelen.andvari.core.app.SecretField.CARD_NUMBER, card),
+            Triple(io.silencelen.andvari.app.trust.Placeholder.ITEM_CARD_CODE, io.silencelen.andvari.core.app.SecretField.CARD_CODE, card),
+        ).map { (label, field, id) ->
+            val shown = mutableMapOf<io.silencelen.andvari.core.app.SecretField, String>()
+            if (shownAll) shown[field] = requireNotNull(c.revealSecret(id, field)) { "no value to show for $field" }
+            Triple(label, requireNotNull(c.itemDetail(id)) { "no item $id" }, field to shown)
+        }
+        Drawn(model(api(FakeScene.VAULTS)), window = {
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(16.dp)) {
+                for ((label, d, fieldShown) in rows) {
+                    io.silencelen.andvari.app.trust.SecretRow(label, fieldShown.first, c, d, fieldShown.second, 30) { _, _ -> }
+                }
+            }
+        })
+    }
 
     /** A vault view: the vault filled, then [view] opened on it. */
     private fun vaultView(view: (TrustModel) -> FirstVaultView?, more: (VaultContent) -> Unit = {}, page: SignedInPage = SignedInPage.VAULT): () -> Drawn = {
@@ -979,6 +1013,17 @@ internal object Shots {
         s(vault, "item-login-long", "A login with a long name, user name and address.", vaultView({ FirstVaultView(open = itemNamed(it, "The very long name of a login for a municipal water and electricity customer portal")) }))
         s(vault, "item-login-rtl", "A login with a right-to-left name.", vaultView({ FirstVaultView(open = itemNamed(it, "بنك القاهرة")) }))
         s(vault, "item-card", "A card opened.", vaultView({ FirstVaultView(open = itemNamed(it, "Everyday card")) }))
+        s(vault, "item-mask-short", "A login with a short password opened: the password hidden as eight dots.", vaultView({ FirstVaultView(open = itemNamed(it, "Book club")) }, { c ->
+            runBlocking { c.saveLogin(null, LoginInput("Book club", "ada", "pw-a1", listOf("https://club.example"), "", "", false), personal(c)) }
+        }))
+        s(vault, "item-mask-long", "A login with a long password opened: the same eight dots.", vaultView({ FirstVaultView(open = itemNamed(it, "Water and power")) }, { c ->
+            runBlocking { c.saveLogin(null, LoginInput("Water and power", "ada", LONG_PW, listOf("https://water.example"), "", "", false), personal(c)) }
+        }))
+        s(vault, "item-mask-card", "A card with a security code opened: the number as its last four, the code as eight dots.", vaultView({ FirstVaultView(open = itemNamed(it, "Travel card")) }, { c ->
+            runBlocking { c.saveCard(null, CardInput("Travel card", "Ada Lovelace", "4242424242424242", "08", "29", "737", "", "", false), personal(c)) }
+        }))
+        s(vault, "item-mask-rows-hidden", "The item view's rows for a short and a long password, a card number and its code, hidden.", maskRows(shownAll = false))
+        s(vault, "item-mask-rows-shown", "The same rows after Show: each value in the place its stand-in held, the buttons where they were.", maskRows(shownAll = true))
         s(vault, "item-note", "A note opened.", vaultView({ FirstVaultView(open = itemNamed(it, "Wi-Fi at home")) }))
         s(vault, "editor-new-login", "The editor for a new login.", vaultView({ FirstVaultView(editKind = "login") }))
         s(vault, "editor-edit-login", "The editor for an existing login.", vaultView({ FirstVaultView(editKind = "login", editItem = itemNamed(it, "GitHub")) }))

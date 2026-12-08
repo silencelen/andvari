@@ -443,7 +443,7 @@ internal object IphoneVaultRows {
             rows += form.many(
                 ITEMS,
                 items.map { item ->
-                    form.entry(ITEMS, item.itemId, IphoneText.Plain(item.name), IphoneText.Plain(detail(item)), !s.busy) { run ->
+                    form.entry(ITEMS, item.itemId, IphoneText.Plain(item.name), IphoneText.Plain(detail(item)), !s.busy, spoken(item)?.let { IphoneText.Plain(it) }) { run ->
                         model.trashSaidGoes()
                         run.setFlag(SEARCH_HELD, true)
                         actions.openItem(item.itemId)
@@ -1952,6 +1952,20 @@ internal object IphoneVaultRows {
     /** An entry's second line: the item's own line, then the wait for the server where it waits, then its shared vault. */
     private fun detail(item: ItemSummary): String =
         listOfNotNull(secondLine(item), if (item.pendingSync) words(IphonePlaceholder.ITEM_WAITING) else null, sharedVaultMark(item)).joinToString(PARTS)
+
+    /**
+     * What a screen reader says in place of [detail]: for a card with its last four, the same parts in the same order,
+     * with the card's own part in words (its network as [secondLine] shows it, or none known, and its last four) in place
+     * of the dots; null for every other item, which is heard as drawn.
+     */
+    private fun spoken(item: ItemSummary): String? {
+        if (item.type != "card") return null
+        val last = item.cardLastFour?.takeIf { it.isNotEmpty() } ?: return null
+        val brand = item.cardBrand
+        val card = if (brand != null) IphoneText.ph(IphonePlaceholder.ITEM_CARD_IDENTITY_SPOKEN, brand, last).shown()
+        else IphoneText.ph(IphonePlaceholder.ITEM_CARD_IDENTITY_UNKNOWN_SPOKEN, last).shown()
+        return listOfNotNull(card, if (item.pendingSync) words(IphonePlaceholder.ITEM_WAITING) else null, sharedVaultMark(item)).joinToString(PARTS)
+    }
 
     /**
      * A login's username, else its address, else its kind; a card's brand (its kind where none is known) and its last four

@@ -88,9 +88,9 @@ ReplacePasswordResult.MAY_HAVE_WORKED	The server didn't answer, so andvari can't
 ReplacePasswordResult.OPERATOR_NEEDS_COMPUTER	This is the server's admin account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone.
 AskOperatorResult.INVALID_EMAIL	That doesn't look like an email address.
 MoveResult.MOVED_NOT_VERIFIED	andvari followed the move, but can't confirm the server at the new address is genuine, so it isn't sending it anything.
-KitConfirmResult.MISMATCH	That doesn't match your kit. Check the groups and try again.
+KitConfirmResult.MISMATCH	Those groups don't match. Check them against the copy you saved, then try again.
 KitConfirmResult.REPLACED	A newer recovery kit was made on another of your devices, so the one shown here doesn't work. Make a new one here, and throw away any copy of the old one.
-KitConfirmResult.WRONG_PASSWORD	That master password isn't right. No kit was made.
+KitConfirmResult.WRONG_PASSWORD	That master password isn't right, so no kit was made. Try again.
 LinkCreateResult.NOT_ALLOWED	This link can't be made here. This server may not let members send invitations, or a vault you chose isn't yours.
 LinkCreateResult.TOO_MANY_OPEN_LINKS	You have 20 links open, the most you can have. Cancel one first.
 LinkCreateResult.TOO_MANY_CONTACTS	You're connected with 1,000 people, the most an account can have. Remove someone from People first.

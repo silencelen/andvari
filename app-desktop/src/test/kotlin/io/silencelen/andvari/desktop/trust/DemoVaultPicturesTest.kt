@@ -207,6 +207,105 @@ class DemoVaultPicturesTest {
         }
     }
 
+    /**
+     * Pictures of hidden values in an opened item, light and dark, under `mask/` beside the demo's: a login with a short
+     * password, one with a long password and a card with a security code, each hidden (`<item>-hidden-<theme>.png`) and
+     * after every Show in it was pressed (`<item>-shown-<theme>.png`), with their `.lines.tsv`, and `buttons.tsv` giving
+     * where each Copy press stood before and after Show.
+     */
+    @OptIn(InternalComposeUiApi::class)
+    @Test
+    fun hiddenValuesInAnOpenedItemBeforeAndAfterShowLightAndDark() {
+        val dir = File(outDir.parentFile, "mask")
+        val buttons = StringBuilder()
+        val long = "Demo-Water-Harbor-Lantern-Quartz-Meadow-71"
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            for ((file, item) in listOf("short" to "Book club", "long" to "Water and power", "card" to "Travel card")) {
+                val api = io.silencelen.andvari.core.app.fake.FakeScenes.desktopAt(io.silencelen.andvari.core.app.fake.FakeScene.VAULTS)
+                val c = assertNotNull(api.fakeContent)
+                val personal = FakeVaultContent.PERSONAL_VAULT_ID
+                runBlocking {
+                    c.saveLogin(null, io.silencelen.andvari.core.app.LoginInput("Book club", "jordan", "pw-a1", listOf("https://club.example"), "", "", false), personal)
+                    c.saveLogin(null, io.silencelen.andvari.core.app.LoginInput("Water and power", "jordan", long, listOf("https://water.example"), "", "", false), personal)
+                    c.saveCard(null, CardInput("Travel card", "Jordan", "4242424242424242", "08", "29", "737", "", "", false), personal)
+                    c.syncQuietly()
+                }
+                val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }).also { it.onSnapshot(api.snapshot) }
+                val owners = LinkedHashSet<SemanticsOwner>()
+                val platform = object : PlatformContext by PlatformContext.Empty {
+                    override val semanticsOwnerListener: PlatformContext.SemanticsOwnerListener = object : PlatformContext.SemanticsOwnerListener {
+                        override fun onSemanticsOwnerAppended(semanticsOwner: SemanticsOwner) {
+                            owners += semanticsOwner
+                        }
+
+                        override fun onSemanticsOwnerRemoved(semanticsOwner: SemanticsOwner) {
+                            owners -= semanticsOwner
+                        }
+
+                        override fun onSemanticsChange(semanticsOwner: SemanticsOwner) {}
+
+                        override fun onLayoutChange(semanticsOwner: SemanticsOwner, semanticsNodeId: Int) {}
+                    }
+                }
+                val scene = CanvasLayersComposeScene(
+                    Density(1f), LayoutDirection.Ltr, IntSize(WIDTH, HEIGHT), Dispatchers.Unconfined,
+                    object : ComposeSceneContext {
+                        override val platformContext: PlatformContext = platform
+                    },
+                    {},
+                )
+                scene.setContent { AndvariDesktopTheme(mode) { Surface { Column(Modifier.fillMaxSize()) { TrustApp(m, null, "log") } } } }
+                val surface = SkiaSurface.makeRasterN32Premul(WIDTH, HEIGHT)
+                var t = 0L
+                fun nodes(merged: Boolean): List<SemanticsNode> = owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = merged) }
+                fun draw(name: String): List<String> {
+                    repeat(4) {
+                        t += 50_000_000L
+                        surface.canvas.clear(0)
+                        scene.render(surface.canvas.asComposeCanvas(), t)
+                    }
+                    dir.mkdirs()
+                    File(dir, "$name.png").writeBytes(assertNotNull(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)).bytes)
+                    val lines = nodes(merged = false)
+                        .filter { it.boundsInRoot.let { b -> b.width > 0f && b.height > 0f && b.top < HEIGHT && b.bottom > 0f } }
+                        .mapNotNull { n -> textOf(n)?.let { n.boundsInRoot.top.toInt() to it } }
+                        .sortedBy { it.first }
+                    File(dir, "$name.lines.tsv").writeText(lines.joinToString("") { (top, text) -> row(top, text) })
+                    return lines.map { it.second }
+                }
+                fun pressable(words: String): List<SemanticsNode> = nodes(merged = true).filter { n ->
+                    n.config.getOrNull(SemanticsActions.OnClick) != null &&
+                        (n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }).any { it == words }
+                }
+                val copy = UiText.ph(Placeholder.ITEM_COPY).shown()
+                val reveals = listOf(Placeholder.ITEM_PASSWORD, Placeholder.ITEM_CARD_NUMBER, Placeholder.ITEM_CARD_CODE)
+                    .map { eyeButtonName(shown = false, UiText.ph(it)).shown() }
+                fun copyPlaces(): String = pressable(copy).map { it.boundsInRoot }.sortedBy { it.top }.joinToString(" ") { "${it.left.toInt()},${it.top.toInt()}" }
+                val theme = mode.storeValue
+                try {
+                    draw("list-$theme")
+                    val row = pressable(item).firstOrNull()
+                    assertNotNull(row, "the list shows $item").config[SemanticsActions.OnClick].action?.invoke()
+                    val hidden = draw("$file-hidden-$theme")
+                    assertTrue(hidden.any { it == item }, "$item is open: $hidden")
+                    val before = copyPlaces()
+                    var pressed = 0
+                    while (pressed < 4) {
+                        val show = reveals.firstNotNullOfOrNull { pressable(it).firstOrNull() } ?: break
+                        assertNotNull(show.config[SemanticsActions.OnClick].action).invoke()
+                        draw("$file-shown-$theme")
+                        pressed++
+                    }
+                    assertTrue(pressed > 0, "$item has a Show press")
+                    buttons.append("$file\t$theme\tshows pressed $pressed\tcopy before $before\tcopy after ${copyPlaces()}\n")
+                } finally {
+                    scene.close()
+                }
+            }
+        }
+        File(dir, "buttons.tsv").writeText(buttons.toString())
+    }
+
     private companion object {
         const val WIDTH = 1600
         const val HEIGHT = 1000

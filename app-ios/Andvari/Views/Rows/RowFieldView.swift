@@ -95,7 +95,7 @@ struct RowFieldView: View {
 
 /// A screen reader's label for an element, set only where there are words for it; with none, the element is read as it
 /// would be without this modifier.
-private struct SpokenLabel: ViewModifier {
+struct SpokenLabel: ViewModifier {
     let words: String?
 
     @ViewBuilder

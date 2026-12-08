@@ -446,6 +446,14 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     ITEM_CODE("one-time code", words = "One-time code"),
     ITEM_REVEAL("show", words = "Show"),
     ITEM_HIDE("hide", words = "Hide"),
+    /** A hidden value as a screen reader says it: {0} the field's own name as shown. Never its dots or a count. */
+    ITEM_HIDDEN_SPOKEN("a hidden value, read out (the field's name)", words = "{0}, hidden"),
+    /** A hidden card number as a screen reader says it: {0} its last four digits. */
+    ITEM_CARD_NUMBER_HIDDEN_SPOKEN("a hidden card number, read out (its last four)", words = "Card number ending in {0}"),
+    /** A card's identity line as a screen reader says it: {0} its network as shown, {1} its last four. Never the dots. */
+    ITEM_CARD_IDENTITY_SPOKEN("a card's identity line, read out (its network and last four)", words = "{0} ending in {1}"),
+    /** The same where the card's network is not known: {0} its last four. */
+    ITEM_CARD_IDENTITY_UNKNOWN_SPOKEN("a card's identity line, network not known, read out (its last four)", words = "Card ending in {0}"),
     ITEM_COPY("copy", words = "Copy"),
     ITEM_DELETE("delete", words = "Delete"),
     ITEM_DELETE_CONFIRM("move this item to the trash?", words = "Move this item to the trash?"),

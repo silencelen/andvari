@@ -143,6 +143,14 @@ export const LOGIN_UNNAMED = "Login";
 export const USERNAME_LABEL = "Username";
 /** Approved wording (the released extension's own words): the item's password field. */
 export const PASSWORD_LABEL = "Password";
+/** Approved wording: a hidden value as a screen reader says it; {0} the field's own name as shown. Never its dots or a count. */
+export const HIDDEN_SPOKEN = "{0}, hidden";
+/** Approved wording: a hidden card number as a screen reader says it; {0} its last four digits. */
+export const CARD_NUMBER_HIDDEN_SPOKEN = "Card number ending in {0}";
+/** Approved wording: a card's identity line as a screen reader says it; {0} its network as shown, {1} its last four. Never the dots. */
+export const CARD_IDENTITY_SPOKEN = "{0} ending in {1}";
+/** Approved wording: the same where the card's network is not known; {0} its last four. */
+export const CARD_IDENTITY_UNKNOWN_SPOKEN = "Card ending in {0}";
 /** Approved wording (the released extension's own words): the item's one-time-code field. */
 export const ONE_TIME_CODE_LABEL = "One-time code";
 /** Approved wording (the released extension's own words): the item's sites, more than one. */

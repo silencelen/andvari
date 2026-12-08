@@ -925,11 +925,25 @@ function detailField(label: string): { field: HTMLElement; value: HTMLElement; a
   return { field, value, acts };
 }
 
+/** What a hidden value shows in its place: the same eight dots whatever its length, so the mask tells nothing. */
+const HIDDEN_MASK = "••••••••";
+
+/** Draws the mask in a hidden value's place; a screen reader reads it as the field's own [label] and that it is hidden, never as dots. */
+function maskValue(value: HTMLElement, label: string): void {
+  const dots = document.createElement("span");
+  dots.setAttribute("aria-hidden", "true");
+  dots.textContent = HIDDEN_MASK;
+  const said = document.createElement("span");
+  said.className = "visually-hidden";
+  said.textContent = fillApproved(T.HIDDEN_SPOKEN, label);
+  value.replaceChildren(dots, said);
+}
+
 /** Reveal toggles the password INTO the DOM on an explicit click (cleared on Back/lock);
  *  copy keeps sending it straight to the clipboard. Same explicit-reveal path as the list. */
 async function toggleReveal(it: MatchItem, value: HTMLElement, btn: HTMLButtonElement): Promise<void> {
   if (value.dataset["shown"] === "1") {
-    value.textContent = "••••••••••";
+    maskValue(value, T.PASSWORD_LABEL);
     delete value.dataset["shown"];
     btn.textContent = T.BTN_SHOW;
     return;
@@ -940,7 +954,7 @@ async function toggleReveal(it: MatchItem, value: HTMLElement, btn: HTMLButtonEl
     showMsg("err", r?.ok ? T.NO_PASSWORD_ON_ITEM : revealErrorCopy(r?.code));
     return;
   }
-  value.textContent = r.secret.password;
+  value.replaceChildren(document.createTextNode(r.secret.password));
   value.dataset["shown"] = "1";
   btn.textContent = T.BTN_HIDE;
 }
@@ -960,8 +974,13 @@ function renderDetail(it: MatchItem): void {
   {
     const { field, value, acts } = detailField(T.PASSWORD_LABEL);
     value.classList.add("secret");
-    value.textContent = "••••••••••";
-    acts.append(actBtn(T.BTN_SHOW, T.REVEAL_PASSWORD, (btn) => void toggleReveal(it, value, btn)));
+    maskValue(value, T.PASSWORD_LABEL);
+    const toggle = actBtn(T.BTN_SHOW, T.REVEAL_PASSWORD, (btn) => void toggleReveal(it, value, btn));
+    // Both words are laid out unseen in the button, so it keeps one width whichever it says and nothing moves at Show.
+    toggle.classList.add("reveal");
+    toggle.dataset["show"] = T.BTN_SHOW;
+    toggle.dataset["hide"] = T.BTN_HIDE;
+    acts.append(toggle);
     if (copiesLongLivedSecrets()) acts.append(actBtn(T.BTN_COPY, T.COPY_PASSWORD, (btn) => void copyPassword(it, btn)));
     body.append(field);
   }
@@ -1398,6 +1417,18 @@ function renderCards(items: CardItem[]): void {
   for (const it of items) cardsList.append(cardRow(it));
 }
 
+/** A card's identity line ("Visa ••4242") as a screen reader says it: the network and last four in words, or the last
+ *  four alone where the network is not known; never the dots. Null for a line without the last four. */
+function cardSpoken(subtitle: string): string | null {
+  const at = subtitle.lastIndexOf("••");
+  const digits = at < 0 ? "" : subtitle.slice(at + 2);
+  if (digits === "") return null;
+  const network = subtitle.slice(0, at).trim();
+  return network === "" || network === T.CARD_FALLBACK_NAME
+    ? fillApproved(T.CARD_IDENTITY_UNKNOWN_SPOKEN, digits)
+    : fillApproved(T.CARD_IDENTITY_SPOKEN, network, digits);
+}
+
 /** Card row = copy-only: no click-to-fill (unlike login rows), just per-field copy buttons
  *  gated on the SW's has* flags. The subtitle is the SW's masked line ("Visa ••4242"). */
 function cardRow(it: CardItem): HTMLElement {
@@ -1418,6 +1449,15 @@ function cardRow(it: CardItem): HTMLElement {
   // A card with no number has nothing of its own to say under its name: the tile already shows the kind.
   if (it.subtitle !== T.CARD_SUBTITLE_NO_NUMBER) body.append(name, sub);
   else body.append(name);
+  // The line keeps its dots on screen; a screen reader gets the network and last four in words instead.
+  const spoken = cardSpoken(it.subtitle);
+  if (spoken !== null) {
+    sub.setAttribute("aria-hidden", "true");
+    const said = document.createElement("span");
+    said.className = "visually-hidden";
+    said.textContent = spoken;
+    body.append(said);
+  }
   // S3: show exactly where the card will go — the browser-provided origin, under the row body.
   if (cardFill.fillable && cardFill.origin) {
     // Where the card goes, and exactly which details: the provider origin of the frames where the

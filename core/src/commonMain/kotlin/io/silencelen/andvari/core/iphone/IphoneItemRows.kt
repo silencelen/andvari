@@ -170,7 +170,7 @@ internal object IphoneItemRows {
                 val lastFour = content.state.items.firstOrNull { it.itemId == itemId }?.cardLastFour?.takeIf { it.isNotEmpty() }
                 if (lastFour != null) {
                     val hiddenValue = IphoneText.Plain(CARD_MASK + lastFour)
-                    val hiddenSpoken = IphoneText.ph(IphonePlaceholder.ITEM_CARD_NUMBER_HIDDEN_SPOKEN, lastFour)
+                    val hiddenSpoken = IphoneText.ph(IphonePlaceholder.ITEM_CARD_NUMBER_HIDDEN_VALUE_SPOKEN, lastFour)
                     addSecret(CARD_NUMBER, IphonePlaceholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, true, hiddenValue, hiddenSpoken)
                 } else {
                     addSecret(CARD_NUMBER, IphonePlaceholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, true)

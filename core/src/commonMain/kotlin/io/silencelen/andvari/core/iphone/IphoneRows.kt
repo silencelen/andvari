@@ -313,7 +313,8 @@ sealed class IphoneRow(val id: String) {
  * One entry of a [IphoneRow.Many]: an [id] unique within its row, a [title], an optional second line [detail], and
  * whether it is [enabled]. Swift uses the row's id with [id] as the entry's identity and accessibility identifier, and
  * calls [IphoneTap.press] of [tap] with no texts when the entry is tapped. [row] is the id of the row it was made for:
- * drawn in a row of another id, it never acts.
+ * drawn in a row of another id, it never acts. [spoken] is what a screen reader says in place of [detail] where that
+ * line holds marks that are not words; none where it hears the second line as drawn.
  */
 class IphoneEntry internal constructor(
     val id: String,
@@ -322,6 +323,7 @@ class IphoneEntry internal constructor(
     val enabled: Boolean,
     internal val row: String,
     val tap: IphoneTap,
+    val spoken: IphoneText?,
 )
 
 /**

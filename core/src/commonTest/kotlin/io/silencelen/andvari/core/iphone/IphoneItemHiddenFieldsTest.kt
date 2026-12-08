@@ -506,7 +506,7 @@ class IphoneItemHiddenFieldsTest {
         val hidden = b.field(f, l)
         assertEquals(IphoneItemRows.MASK, hidden.value.shown())
         assertTrue(hidden.masked, "masked")
-        assertEquals(IphonePlaceholder.ITEM_HIDDEN_SPOKEN, spokenKey(hidden))
+        assertEquals(IphonePlaceholder.ITEM_HIDDEN_VALUE_SPOKEN, spokenKey(hidden))
         assertEquals("Hidden", hidden.spoken?.shown())
         b.press("$f.show.${b.login}", l).tap.press(emptyMap())
         val shown = b.field(f)
@@ -524,7 +524,7 @@ class IphoneItemHiddenFieldsTest {
         val n = b.field(IphoneItemRows.CARD_NUMBER, l)
         assertEquals("••4242", n.value.shown())
         assertTrue(n.masked, "masked")
-        assertEquals(IphonePlaceholder.ITEM_CARD_NUMBER_HIDDEN_SPOKEN, spokenKey(n))
+        assertEquals(IphonePlaceholder.ITEM_CARD_NUMBER_HIDDEN_VALUE_SPOKEN, spokenKey(n))
         assertEquals("ending in 4242", n.spoken?.shown())
         val rows = b.rows(l)
         val seen = texts(rows) + rows.filterIsInstance<IphoneRow.Field>().mapNotNull { it.spoken?.shown() }

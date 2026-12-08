@@ -354,6 +354,17 @@ internal fun rowSecondLine(item: ItemSummary): String? = when (item.type) {
     else -> null
 }
 
+/**
+ * A card row's second line as a screen reader says it: the brand and the last four in words, or the last four alone
+ * for a brand not known; never the dots. Null for any other row, which reads as drawn.
+ */
+internal fun rowSecondLineSpoken(item: ItemSummary): String? {
+    if (item.type != "card") return null
+    val last = item.cardLastFour?.takeIf { it.isNotEmpty() } ?: return null
+    return item.cardBrand?.let { UiText.ph(Placeholder.ITEM_CARD_IDENTITY_SPOKEN, it, last).shown() }
+        ?: UiText.ph(Placeholder.ITEM_CARD_IDENTITY_UNKNOWN_SPOKEN, last).shown()
+}
+
 /** The row's shared-vault mark: the shared vault's name (a placeholder where this device holds no name); none for the personal vault. */
 internal fun sharedVaultMark(item: ItemSummary): String? =
     if (!item.sharedVault) null else item.vaultName?.takeIf { it.isNotBlank() } ?: UiText.ph(Placeholder.LIST_SHARED_VAULT).shown()
@@ -373,8 +384,8 @@ internal fun ItemCard(item: ItemSummary, onClick: () -> Unit) {
                 Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 rowSecondLine(item)?.let {
                     Text(
-                        it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        it, modifier = Modifier.spokenAs(rowSecondLineSpoken(item)), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

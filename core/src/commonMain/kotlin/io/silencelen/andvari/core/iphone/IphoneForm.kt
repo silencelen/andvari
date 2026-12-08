@@ -629,7 +629,7 @@ internal class IphoneForm(
         fieldPresses(eyePress, clipPress, clipDone)
         if (shown != null) return IphoneRow.Field(id, label, shown, id + VALUE, mono, false, eyePress, clipPress, clipDone, null)
         val value = hiddenValue ?: IphoneText.Plain(IphoneItemRows.MASK)
-        val spoken = hiddenSpoken ?: IphoneSentences.placeholder(IphonePlaceholder.ITEM_HIDDEN_SPOKEN)
+        val spoken = hiddenSpoken ?: IphoneSentences.placeholder(IphonePlaceholder.ITEM_HIDDEN_VALUE_SPOKEN)
         return IphoneRow.Field(id, label, value, id + VALUE, mono, true, eyePress, clipPress, clipDone, spoken)
     }
 
@@ -702,12 +702,13 @@ internal class IphoneForm(
      * An entry of the [IphoneRow.Many] of id [row]. Its tap is told apart by [row] and [id], never by its position: it
      * acts as the entry of that id in that row of the list built at the tap, while exactly one entry of that id stands
      * enabled in that row both of the newest list read and of the list built at the tap. One run in flight for each
-     * entry of each key: a second tap before [action]'s run ended does nothing.
+     * entry of each key: a second tap before [action]'s run ended does nothing. [spoken] is what a screen reader says in
+     * place of [detail] where that line holds marks that are not words.
      */
-    fun entry(row: String, id: String, title: IphoneText, detail: IphoneText?, enabled: Boolean, action: (IphoneRun) -> Unit): IphoneEntry {
+    fun entry(row: String, id: String, title: IphoneText, detail: IphoneText?, enabled: Boolean, spoken: IphoneText? = null, action: (IphoneRun) -> Unit): IphoneEntry {
         val runId = entryRun(row, id)
         val tap = tapOf(listOf("entry", row, id), runId, emptyList(), enabled && !running(runId), { _, run -> action(run) }, null)
-        return IphoneEntry(id, title, detail, enabled, row, tap)
+        return IphoneEntry(id, title, detail, enabled, row, tap, spoken)
     }
 
     fun tickRow(id: String, label: IphoneText, enabled: Boolean): IphoneRow.Tick = IphoneRow.Tick(id, label, ticked(id), enabled, IphoneTickTap(this, key, generation, id))

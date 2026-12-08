@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.silencelen.andvari.core.app.ActionResult
@@ -859,7 +860,7 @@ private fun ItemRow(item: ItemSummary, shared: UiText?, health: ItemHealthLine?,
             Text((item.name.firstOrNull() ?: '?').uppercase(), color = MaterialTheme.colorScheme.primary, fontFamily = FontFamily.Serif, modifier = Modifier.padding(end = 12.dp))
             Column(Modifier.weight(1f)) {
                 Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                rowSecondLine(item)?.let { Say(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                rowSecondLine(item)?.let { Say(it, Modifier.spokenAs(rowSecondLineSpoken(item)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (item.type == "login") health?.let { HealthLine(it) }
             }
             if (item.pendingSync) Say(UiText.ph(Placeholder.ITEM_WAITING), Modifier.padding(end = 8.dp), MaterialTheme.typography.labelSmall)
@@ -895,7 +896,7 @@ private fun ItemDetailView(model: TrustModel, c: VaultContent, state: ContentSta
     // The kind, or a card's own summary (its brand and last four), as the current app's line under the name.
     // An item that may only be viewed says so beside it, as the current app's " · view only" (and offers no Edit, below).
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Say(d.card?.summary?.let { UiText.Plain(it) } ?: UiText.ph(kindWord(d.type)), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Say(d.card?.summary?.let { UiText.Plain(it) } ?: UiText.ph(kindWord(d.type)), Modifier.spokenAs(d.card?.summary?.let(::cardIdentitySpoken)), color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!d.editable) Say(UiText.ph(Placeholder.VIEW_ONLY), Modifier.padding(start = 8.dp))
     }
     guardedRead(vaultNamed(state, d.vaultId), null) { c.vaultName(d.vaultId) }?.let {
@@ -1015,7 +1016,7 @@ private fun ValueRow(label: UiText, value: String, mono: Boolean, copy: (() -> U
  * and Copy, which reads the value afresh and keeps nothing on screen.
  */
 @Composable
-private fun SecretRow(
+internal fun SecretRow(
     label: Placeholder,
     field: SecretField,
     c: VaultContent,
@@ -1024,10 +1025,17 @@ private fun SecretRow(
     copy: (String) -> Unit,
 ) {
     val value = shown[field]
+    val name = UiText.ph(label).shown()
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Say(UiText.ph(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(value ?: "••••••••••", Modifier.weight(1f), fontFamily = FontFamily.Monospace)
+            // Hidden, the value's place holds a stand-in that tells nothing of its length, read out as the field's name, hidden.
+            // Hidden or shown, the value takes the row's free width, so Show does not move the row.
+            if (value == null) {
+                Text(hiddenStandIn(field, d), Modifier.weight(1f).clearAndSetSemantics { contentDescription = hiddenSpoken(field, d, name) },fontFamily = FontFamily.Monospace, maxLines = 1)
+            } else {
+                Text(value, Modifier.weight(1f), fontFamily = FontFamily.Monospace)
+            }
             IconButton(onClick = guarded(onClick = {
                 if (value == null) c.revealSecret(d.itemId, field)?.let { shown[field] = it } else shown.remove(field)
             })) {
@@ -1040,6 +1048,56 @@ private fun SecretRow(
         }
     }
 }
+
+/** What a hidden value shows in its place: the same eight dots whatever its length or kind. */
+internal const val MASK = "••••••••"
+
+/**
+ * The stand-in of a hidden [field] of [d]: a card number keeps its last four as the lists show them ("••4242"), taken
+ * from the card's own line; every other value, or a card line without them, shows [MASK]. Never read from the value.
+ */
+internal fun hiddenStandIn(field: SecretField, d: ItemDetail): String =
+    if (field != SecretField.CARD_NUMBER) MASK
+    else d.card?.summary?.substringAfterLast(' ')?.takeIf { it.length > 2 && it.startsWith("••") } ?: MASK
+
+/**
+ * What a screen reader says for a hidden [field] of [d] named [name]: the name and that it is hidden, the same whatever
+ * the value's length; a card number whose last four the stand-in shows is read by those four. Never the dots.
+ */
+internal fun hiddenSpoken(field: SecretField, d: ItemDetail, name: String): String {
+    val standIn = hiddenStandIn(field, d)
+    return if (field == SecretField.CARD_NUMBER && standIn != MASK) UiText.ph(Placeholder.ITEM_CARD_NUMBER_HIDDEN_SPOKEN, standIn.removePrefix("••")).shown()
+    else UiText.ph(Placeholder.ITEM_HIDDEN_SPOKEN, name).shown()
+}
+
+/**
+ * What a screen reader says for a card's identity line as drawn ("Visa ••4242", or "••4242" without a network): the
+ * network as shown and the last four in words, or the last four alone where no network is shown; never the dots. Null
+ * for a line that holds no last four.
+ */
+internal fun cardIdentitySpoken(shown: String): String? {
+    val last = shown.substringAfterLast(' ')
+    if (last.length <= 2 || !last.startsWith("••")) return null
+    val digits = last.removePrefix("••")
+    val network = shown.substringBeforeLast(' ', "").trim()
+    return if (network.isEmpty()) UiText.ph(Placeholder.ITEM_CARD_IDENTITY_UNKNOWN_SPOKEN, digits).shown()
+    else UiText.ph(Placeholder.ITEM_CARD_IDENTITY_SPOKEN, network, digits).shown()
+}
+
+/**
+ * A card row's second line as a screen reader says it: the brand and the last four in words, or the last four alone
+ * for a brand not known; never the dots. Null for any other row, which reads as drawn.
+ */
+internal fun rowSecondLineSpoken(item: ItemSummary): String? {
+    if (item.type != "card") return null
+    val last = item.cardLastFour?.let { CardDisplay.maskedLast4(it).removePrefix("••") }?.takeIf { it.isNotEmpty() } ?: return null
+    return item.cardBrand?.let { UiText.ph(Placeholder.ITEM_CARD_IDENTITY_SPOKEN, it, last).shown() }
+        ?: UiText.ph(Placeholder.ITEM_CARD_IDENTITY_UNKNOWN_SPOKEN, last).shown()
+}
+
+/** Reads a line as [spoken] where it has a reading of its own (a card's identity in words); otherwise as drawn. */
+internal fun Modifier.spokenAs(spoken: String?): Modifier =
+    if (spoken == null) this else clearAndSetSemantics { contentDescription = spoken }
 
 @Composable
 internal fun OneTimeCodeRow(c: VaultContent, itemId: String, copy: (String) -> Unit) {

@@ -606,7 +606,12 @@ private fun HistoryView(model: TrustModel, c: VaultContent, state: ContentState,
           Column(Modifier.weight(1f)) {
             Text(v.name, style = MaterialTheme.typography.bodyMedium)
             v.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (v.hasPassword) Text(shown[v.rev] ?: MASK,style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+            if (v.hasPassword) {
+                Text(
+                    shown[v.rev] ?: MASK, Modifier.hiddenName(shown[v.rev] == null, UiText.ph(Placeholder.ITEM_PASSWORD).shown()),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                )
+            }
             ButtonRow {
                 if (v.hasPassword) {
                     if (shown[v.rev] == null) {
@@ -996,9 +1001,11 @@ private fun ItemDetailView(model: TrustModel, c: VaultContent, state: ContentSta
         Text(" " + UiText.ph(Placeholder.ITEM_BACK).shown())
     }
     Text(d.name, style = MaterialTheme.typography.headlineMedium)
+    val kindParts = listOfNotNull(kindWords(d.type).shown(), d.card?.summary, c.vaultName(d.vaultId)) +
+        listOfNotNull(UiText.ph(Placeholder.ITEM_VIEW_ONLY).shown().takeIf { !d.editable })
     Text(
-        (listOfNotNull(kindWords(d.type).shown(), d.card?.summary, c.vaultName(d.vaultId)) +
-            listOfNotNull(UiText.ph(Placeholder.ITEM_VIEW_ONLY).shown().takeIf { !d.editable })).joinToString(" · "),
+        kindParts.joinToString(" · "),
+        modifier = Modifier.spokenAs(kindLineSpoken(kindParts, d.card?.summary)),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     // The current app's per-item health line, under the kind line of a login with a password.
@@ -1297,7 +1304,7 @@ private fun DeleteItem(c: VaultContent, d: ItemDetail, onGone: () -> Unit) {
 }
 
 @Composable
-private fun SecretRow(
+internal fun SecretRow(
     label: Placeholder,
     field: SecretField,
     c: VaultContent,
@@ -1308,13 +1315,19 @@ private fun SecretRow(
 ) {
     // The current app's SecretCopyRow: the label above, the value masked, the eye to show or hide it, Copy beside.
     val value = shown[field]
+    val name = UiText.ph(label).shown()
     var copied by remember { mutableStateOf(false) }
     Column(Modifier.padding(vertical = 6.dp)) {
         Say(UiText.ph(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The mask stays on one line: at the largest font it broke into a second line of one dot.
+            // Hidden, the value's place holds a stand-in that tells nothing of its length, read out as the field's name, hidden.
+            // Hidden or shown, the value takes the row's free width, so Show does not move the row.
             if (value == null) {
-                Text(MASK, Modifier.weight(1f), fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Clip)
+                Text(
+                    hiddenStandIn(field, d), Modifier.weight(1f).clearAndSetSemantics { contentDescription = hiddenSpoken(field, d, name) },
+                    fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Clip,
+                )
             } else {
                 Text(value, Modifier.weight(1f), fontFamily = FontFamily.Monospace)
             }
@@ -1333,8 +1346,54 @@ private fun SecretRow(
     }
 }
 
-/** What a hidden value shows in its place. */
-internal const val MASK = "••••••••••"
+/** What a hidden value shows in its place: the same eight dots whatever its length or kind. */
+internal const val MASK = "••••••••"
+
+/**
+ * The stand-in of a hidden [field] of [d]: a card number keeps its last four as the lists show them ("••4242"), taken
+ * from the card's own line; every other value, or a card line without them, shows [MASK]. Never read from the value.
+ */
+internal fun hiddenStandIn(field: SecretField, d: ItemDetail): String =
+    if (field != SecretField.CARD_NUMBER) MASK
+    else d.card?.summary?.substringAfterLast(' ')?.takeIf { it.length > 2 && it.startsWith("••") } ?: MASK
+
+/**
+ * What a screen reader says for a hidden [field] of [d] named [name]: the name and that it is hidden, the same whatever
+ * the value's length; a card number whose last four the stand-in shows is read by those four. Never the dots.
+ */
+internal fun hiddenSpoken(field: SecretField, d: ItemDetail, name: String): String {
+    val standIn = hiddenStandIn(field, d)
+    return if (field == SecretField.CARD_NUMBER && standIn != MASK) UiText.ph(Placeholder.ITEM_CARD_NUMBER_HIDDEN_SPOKEN, standIn.removePrefix("••")).shown()
+    else UiText.ph(Placeholder.ITEM_HIDDEN_SPOKEN, name).shown()
+}
+
+/**
+ * What a screen reader says for a card's identity line as drawn ("Visa ••4242", or "••4242" without a network): the
+ * network as shown and the last four in words, or the last four alone where no network is shown; never the dots. Null
+ * for a line that holds no last four.
+ */
+internal fun cardIdentitySpoken(shown: String): String? {
+    val last = shown.substringAfterLast(' ')
+    if (last.length <= 2 || !last.startsWith("••")) return null
+    val digits = last.removePrefix("••")
+    val network = shown.substringBeforeLast(' ', "").trim()
+    return if (network.isEmpty()) UiText.ph(Placeholder.ITEM_CARD_IDENTITY_UNKNOWN_SPOKEN, digits).shown()
+    else UiText.ph(Placeholder.ITEM_CARD_IDENTITY_SPOKEN, network, digits).shown()
+}
+
+/** An item's kind line as a screen reader says it: its [parts] as drawn, a card's [summary] in words; null without one. */
+internal fun kindLineSpoken(parts: List<String>, summary: String?): String? {
+    val said = summary?.let(::cardIdentitySpoken) ?: return null
+    return parts.joinToString(" · ") { if (it == summary) said else it }
+}
+
+/** Reads a line as [spoken] where it has a reading of its own (a card's identity in words); otherwise as drawn. */
+internal fun Modifier.spokenAs(spoken: String?): Modifier =
+    if (spoken == null) this else clearAndSetSemantics { contentDescription = spoken }
+
+/** A hidden value's stand-in is read out as the field's [name] and that it is hidden, never as its dots; a shown value reads as itself. */
+internal fun Modifier.hiddenName(hidden: Boolean, name: String): Modifier =
+    if (hidden) clearAndSetSemantics { contentDescription = UiText.ph(Placeholder.ITEM_HIDDEN_SPOKEN, name).shown() } else this
 
 /** A one-time code as the current app shows it: in groups of three, large, and copied with a tap on the code itself. */
 internal fun groupedCode(code: String): String = code.chunked(3).joinToString(" ")

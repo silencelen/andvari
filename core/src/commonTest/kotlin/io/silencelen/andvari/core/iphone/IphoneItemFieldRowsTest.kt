@@ -383,7 +383,7 @@ class IphoneItemFieldRowsTest {
             val n = fieldOf(rows, "vault.item.cardNumber.value")
             assertEquals(IphoneItemRows.MASK, n.value.shown(), "given ${given?.let { "'$it'" }}")
             assertTrue(n.masked, "masked")
-            assertEquals(IphonePlaceholder.ITEM_HIDDEN_SPOKEN, ph(assertNotNull(n.spoken, "spoken")))
+            assertEquals(IphonePlaceholder.ITEM_HIDDEN_VALUE_SPOKEN, ph(assertNotNull(n.spoken, "spoken")))
             assertEquals("Hidden", n.spoken?.shown())
             crashes.none()
         }
@@ -399,7 +399,7 @@ class IphoneItemFieldRowsTest {
         fun hiddenAsEveryOther(f: IphoneRow.Field, what: String) {
             assertEquals(IphoneItemRows.MASK, f.value.shown(), what)
             assertTrue(f.masked, "$what: masked")
-            assertEquals(IphonePlaceholder.ITEM_HIDDEN_SPOKEN, ph(assertNotNull(f.spoken, "$what: spoken")))
+            assertEquals(IphonePlaceholder.ITEM_HIDDEN_VALUE_SPOKEN, ph(assertNotNull(f.spoken, "$what: spoken")))
             assertEquals("Hidden", f.spoken?.shown(), what)
         }
         // A hidden field of a page's own, made by the form with a label of its own.
