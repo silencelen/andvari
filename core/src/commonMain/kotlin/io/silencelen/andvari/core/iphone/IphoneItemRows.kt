@@ -106,8 +106,11 @@ internal object IphoneItemRows {
     private const val YES = ".yes."
     private const val KEEP = ".keep."
 
-    /** What a hidden secret shows in its place, as Android's page shows it. */
-    const val MASK = "••••••••••"
+    /** What a hidden secret shows in its place: eight bullets, whatever the secret's kind or length. */
+    const val MASK = "••••••••"
+
+    /** What stands before a hidden card number's last four digits in its place: two bullets. */
+    private const val CARD_MASK = "••"
 
     /** What a value's row adds to its label's id. */
     private const val VALUE = ".value"
@@ -146,8 +149,8 @@ internal object IphoneItemRows {
         rows += IphoneRow.Line(KIND, IphoneText.Plain(kindLine(content, d)), IphoneLineLook.QUIET)
         if (d.type == "login") rows += healthRows(content, d.itemId)
         // Each field is one field row; a hidden one stands only while the page is the model's.
-        fun addSecret(id: String, label: IphonePlaceholder, f: SecretField, mono: Boolean) {
-            if (page != null) rows += secretRows(form, page, id, label, f, mono, busy, actions)
+        fun addSecret(id: String, label: IphonePlaceholder, f: SecretField, mono: Boolean, hiddenValue: IphoneText? = null, hiddenSpoken: IphoneText? = null) {
+            if (page != null) rows += secretRows(form, page, id, label, f, mono, busy, actions, hiddenValue, hiddenSpoken)
         }
         // A plain field's copy press reads from the content at the tap: it names only the item's id, never a value the
         // list was built with. A field without [read] has no copy press.
@@ -161,7 +164,18 @@ internal object IphoneItemRows {
         d.uris.forEachIndexed { i, uri -> addField("$ADDRESS.$i", IphonePlaceholder.ITEM_ADDRESS, uri, true) }
         d.card?.let { card ->
             card.cardholder?.let { addField(CARDHOLDER, IphonePlaceholder.ITEM_CARDHOLDER, it, false) { c -> c.itemDetail(itemId)?.card?.cardholder } }
-            if (card.hasNumber) addSecret(CARD_NUMBER, IphonePlaceholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, true)
+            if (card.hasNumber) {
+                // While hidden: two bullets and the last four the list's summary of the item gives, never read from the
+                // number itself; where the summary gives none, the mask as for every other secret.
+                val lastFour = content.state.items.firstOrNull { it.itemId == itemId }?.cardLastFour?.takeIf { it.isNotEmpty() }
+                if (lastFour != null) {
+                    val hiddenValue = IphoneText.Plain(CARD_MASK + lastFour)
+                    val hiddenSpoken = IphoneText.ph(IphonePlaceholder.ITEM_CARD_NUMBER_HIDDEN_SPOKEN, lastFour)
+                    addSecret(CARD_NUMBER, IphonePlaceholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, true, hiddenValue, hiddenSpoken)
+                } else {
+                    addSecret(CARD_NUMBER, IphonePlaceholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, true)
+                }
+            }
             // The expiry as the content reads it, with its expired mark after it; else as the detail gives it. Its copy is
             // the short form, offered only where the content gives one.
             val expiry = content.cardExpiry(d.itemId)
@@ -497,7 +511,8 @@ internal object IphoneItemRows {
      * shows or hides it ([IphoneActions.showSecret], [IphoneActions.hideSecret]); and its copy press, read from the engine
      * at the tap while [page]'s item is still on show ([IphoneTrustModel.secretToCopy]), for the model's time
      * ([IphoneTrustModel.clipboardClearMs]), with the line of a copy made after the row. The presses carry the item's id,
-     * so a press kept from one item's page is never offered on another's.
+     * so a press kept from one item's page is never offered on another's. [hiddenValue] and [hiddenSpoken], where given,
+     * stand in place of the mask and of its spoken word while the field is hidden ([IphoneForm.secretField]).
      */
     private fun secretRows(
         form: IphoneForm,
@@ -508,6 +523,8 @@ internal object IphoneItemRows {
         mono: Boolean,
         busy: Boolean,
         actions: IphoneActions,
+        hiddenValue: IphoneText? = null,
+        hiddenSpoken: IphoneText? = null,
     ): List<IphoneRow> {
         val itemId = page.itemId
         val opening = page.opening
@@ -526,7 +543,7 @@ internal object IphoneItemRows {
             }
         }
         val (clip, said) = fieldCopy(form, page, mark, busy) { owner.secretToCopy(itemId, opening, f, mark) }
-        val field = form.secretField(id, IphoneSentences.placeholder(label), value?.let { IphoneText.Plain(it) }, mono, eye, clip, page.copied == mark)
+        val field = form.secretField(id, IphoneSentences.placeholder(label), value?.let { IphoneText.Plain(it) }, mono, eye, clip, page.copied == mark, hiddenValue, hiddenSpoken)
         return listOfNotNull(field, said)
     }
 

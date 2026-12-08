@@ -76,7 +76,10 @@ test("a login's current one-time code is shown to the popup only, and the popup'
   });
   try {
     await p.settle(150);
-    const chip = find(p.byId("all-list"), (e) => e.className === "totp-chip");
+    // The popup draws its list only after the worker has answered, which can take longer than that on a busy machine:
+    // look again until the row is drawn, for at most 10 s.
+    let chip = find(p.byId("all-list"), (e) => e.className === "totp-chip");
+    for (const end = Date.now() + 10_000; !chip && Date.now() < end; chip = find(p.byId("all-list"), (e) => e.className === "totp-chip")) await p.settle(10);
     assert.ok(chip, "the login's row carries the code's button");
     const codeEl = find(chip, (e) => e.className === "code");
     assert.ok(codeEl);

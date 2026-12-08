@@ -537,6 +537,22 @@ class AppSnapshot internal constructor(
      * states. Additive.
      */
     val policyWipeOwed: Boolean = false,
+    /**
+     * [AppPhase.UNLOCKED] only: the ask before a secret is shown, copied or (on the phones) filled, while it is on show
+     * ([AskAgainApi]). Null when none is, and in every other phase. Not wired in the engine yet. Additive.
+     */
+    val ask: AskState? = null,
+    /**
+     * The Settings switch "ask again before showing or copying" ([AskAgainApi.setAskAgain]). On by default; a missing
+     * or unreadable setting reads as on. Kept on this device only and never synced. Additive.
+     */
+    val askAgainOn: Boolean = true,
+    /**
+     * [AppPhase.LOCKED]: why the vault of the account on the lock screen was locked by the ask ([AskNotice]), until
+     * that account's next master-password unlock. Another account's lock screen never shows it. Null otherwise.
+     * Additive.
+     */
+    val askNotice: AskNotice? = null,
 ) {
     /** The notice for [containedFaults]. */
     val containedFaultLine: CopyKey get() = CopyKey.CONTAINED_FAULT

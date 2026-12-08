@@ -75,6 +75,8 @@ internal fun LockScreen(model: TrustModel, s: AppSnapshot, locked: LockedScreen)
         // Under a server policy that forbids keeping data here, this phone keeps no key that opens the account: every
         // unlock asks the server, and the shared code's line says so while it holds.
         lockKeysAtServerLine(locked)?.let { Say(it) }
+        // The ask before a secret locked the vault after its fifth wrong answer: why, until the next full unlock.
+        askNoticeLine(s.askNotice)?.let { Say(it) }
         // A password change this phone's copy could not follow: the previous password opens the copy here.
         if (locked.previousPasswordOpensCopy) Say(UiText.ph(Placeholder.LOCK_PREVIOUS_PASSWORD_OPENS), color = MaterialTheme.colorScheme.error)
         // A deletion whose outcome is still unknown: never "deleted", and never a sign-out that reads as one.

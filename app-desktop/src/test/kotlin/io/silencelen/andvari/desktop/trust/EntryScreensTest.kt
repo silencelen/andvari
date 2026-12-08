@@ -69,11 +69,15 @@ class EntryScreensTest {
         assertEquals(CopyKey.FIRST_CREATE_ACCOUNT_LINE.english, choices[1].line?.shown())
         val first = body(entrySource, "FirstRunScreen")
         assertTrue(first.contains("EqualChoice(choice.label") && first.contains("CopyKey.FIRST_SIGN_IN"))
-        // The one exception: a kit's idle warning line takes the focus where the window has it, so that a screen reader
-        // reads it (the toolkit announces no line that appears). Nowhere else, and never a control.
+        // Two exceptions: a kit's idle warning line takes the focus where the window has it, so that a screen reader
+        // reads it (the toolkit announces no line that appears); and the ask's dialog, opened by the person's own
+        // press, starts in its one password field. Nowhere else.
         val warningLine = File(dir + "TrustUi.kt").readText().substringAfter("internal fun KitIdleWarningLine(").substringBefore("\n}\n")
         assertTrue(warningLine.contains("requester.requestFocus()"))
-        val all = File(dir).listFiles()!!.joinToString("\n") { it.readText() }.replace(warningLine, "")
+        val askDialog = File(dir + "AskAgainScreens.kt").readText().substringAfter("internal fun AskPasswordDialog(").substringBefore("\n}\n")
+        assertEquals(1, Regex("requestFocus").findAll(askDialog).count(), "the ask's dialog focuses one thing")
+        assertTrue(askDialog.contains("Box(Modifier.focusRequester(field)) { SecretField("), "its password field")
+        val all = File(dir).listFiles()!!.joinToString("\n") { it.readText() }.replace(warningLine, "").replace(askDialog, "")
             .lines().filterNot { it.startsWith("import ") }.joinToString("\n")
         assertFalse(all.contains("FocusRequester") || all.contains("requestFocus"), "nothing is focused by itself")
     }

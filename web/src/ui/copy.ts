@@ -2024,6 +2024,31 @@ export const PASSKEY_STAYS_COPY =
  */
 export const MERGE_PASSKEYS_DIFFER = "These logins have different passkeys, so they can't be merged without losing one. Keep both, or mark them as not duplicates.";
 
+/** Approved wording: the ask before a secret is shown: its title. */
+export const ASK_TITLE_SHOW = "Confirm it's you to show this";
+/** Approved wording: the ask before a secret is copied: its title. */
+export const ASK_TITLE_COPY = "Confirm it's you to copy this";
+/** Approved wording: the ask before the setting is turned off: its title (no line under it). */
+export const ASK_TITLE_SETTING_OFF = "Confirm it's you to turn this off";
+/** Approved wording: the ask before showing or copying: the quiet line under the title. */
+export const ASK_LINE = "You won't be asked again for 30 seconds.";
+/** Approved wording: the ask: the master password field's label. */
+export const ASK_PASSWORD_FIELD = "Master password";
+/** Approved wording: the ask: the press that checks the password. */
+export const ASK_CONFIRM = "Confirm";
+/** Approved wording: the ask: the press that turns it away. */
+export const ASK_CANCEL = "Cancel";
+/** Approved wording: the ask: a wrong master password. */
+export const ASK_WRONG_PASSWORD = "That master password isn't right. Try again.";
+/** Approved wording: the ask: the wait after wrong answers, {0} the seconds left. */
+export const ASK_WAIT = "Too many wrong tries. Try again in {0} seconds.";
+/** Approved wording: the ask: the wait, at one second. */
+export const ASK_WAIT_ONE = "Too many wrong tries. Try again in 1 second.";
+/** Approved wording: Settings: the switch row of the ask. */
+export const ASK_SETTING_ROW = "Ask before showing or copying";
+/** Approved wording: Settings: the explanation under the switch row of the ask. */
+export const ASK_SETTING_LINE_PASSWORD = "andvari asks for your master password before it shows or copies a password or other secret. After you enter it, it won't ask again for 30 seconds.";
+
 /** The line for a sign-in whose answer this browser refused ([reason]), by whether the end of the session it was given was confirmed. */
 export function signInAnswerRefusedText(reason: "cost" | "other_kdf", ended: boolean): string {
   if (reason === "cost") return ended ? SIGN_IN_ANSWER_COST_ENDED : SIGN_IN_ANSWER_COST_NOT_ENDED;

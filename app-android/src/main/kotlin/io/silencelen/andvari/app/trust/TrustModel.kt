@@ -1176,6 +1176,51 @@ class TrustModel(
         contained { followMembersWarning() }
         checkAutofillOwner(s)
         contained { tryPendingLink(s) }
+        // An ask that is gone takes its wrong-password line with it; the next ask starts without one.
+        if (s.ask == null) askTriesAtAnswer = null
+    }
+
+    // ---- the ask before a secret is shown or copied ----
+
+    /** The ask's calls where the app interface has them; null where it does not, and then nothing of the ask is drawn. */
+    val askAgain: io.silencelen.andvari.core.app.AskAgainApi? get() = api as? io.silencelen.andvari.core.app.AskAgainApi
+
+    /** The count of wrong answers the ask on show had when the last answer was given to it; null before any answer. */
+    private var askTriesAtAnswer: Int? = null
+
+    /**
+     * The master password typed into the ask, handed on as characters and wiped here after the answer, so no text of it
+     * stays in this model. An ask by fingerprint or face is answered by the master password here: the phone's own key
+     * for that answer is not built yet.
+     */
+    fun answerAsk(typed: CharArray) {
+        try {
+            val gate = askAgain ?: return
+            val ask = api.snapshot.ask as? io.silencelen.andvari.core.app.AskState.Asking ?: return
+            askTriesAtAnswer = ask.wrongTries
+            if (ask.method == io.silencelen.andvari.core.app.AskMethod.BIOMETRIC) gate.useMasterPasswordForAsk()
+            gate.answerAskWithPassword(typed)
+        } finally {
+            typed.fill(Char(0))
+        }
+    }
+
+    /** Cancel on the ask: it goes, nothing is opened, and nothing is said. */
+    fun cancelAsk() {
+        askTriesAtAnswer = null
+        askAgain?.cancelAsk()
+    }
+
+    /** The Settings switch: turning it off is asked first by the shared code; turning it on takes effect at once. */
+    fun setAskAgain(on: Boolean) {
+        askAgain?.setAskAgain(on)
+    }
+
+    /** Whether the ask on show in [s] follows a wrong answer to it: its wrong-password line stands then. */
+    fun askWrongShown(s: AppSnapshot): Boolean {
+        val ask = s.ask as? io.silencelen.andvari.core.app.AskState.Asking ?: return false
+        val at = askTriesAtAnswer ?: return false
+        return ask.wrongTries > at
     }
 
     private var linkRunning = false

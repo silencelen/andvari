@@ -983,12 +983,110 @@ function noItemWire(): ItemWire {
   return { sync: refuse, pushMutations: refuse, itemVersions: refuse, deletedItems: refuse, restoreItem: refuse, purgeItem: refuse, uploadAttachment: refuse, downloadAttachment: refuse };
 }
 
+/** What an ask before a secret is for: showing it or copying it (the web vault asks before nothing else). */
+export type SecretUse = "show" | "copy";
+
+/** The secret fields of an item that are opened only through the ask (as the shared code's own list). */
+export type SecretField = "password" | "notes" | "totp" | "cardNumber" | "cardCode";
+
+/**
+ * The ask on show before a secret is shown or copied, or before the setting is turned off ("setting-off", with
+ * `itemId` null), or null when none is. `wrongTries` counts the wrong master-password answers of this account in this
+ * browser; `waitUntil`, when set, is when the next answer may be given (unix milliseconds), and the screen takes no
+ * answer before it. It is for showing only: the gate enforces the wait on a monotonic clock (performance.now).
+ */
+export type AskState = { use: SecretUse | "setting-off"; itemId: string | null; wrongTries: number; waitUntil: number | null } | null;
+
+/** How an answer to the ask came out. */
+export type AskAnswer = "ok" | "wrong" | "wait";
+
+/** The lock screen's notice after five wrong answers to the ask (words: the approved lock line). */
+export type AskNotice = "ask-locked-after-wrong-answers";
+
+/**
+ * The ask before showing or copying, as the screens draw and answer it. A yes opens a grace of 30 seconds for this tab
+ * only, counted from the yes and kept in memory, so another tab asks again. The setting is kept in this browser only
+ * and never synced; turning it off is asked first. The lock after five wrong answers locks every open tab of the
+ * account in this browser, and its notice belongs to that account only.
+ */
+export interface AskGate {
+  /** The ask on show; null when none is. */
+  readonly ask: AskState;
+  /**
+   * The lock screen's notice while locked: "ask-locked-after-wrong-answers" after the fifth wrong answer, until a correct
+   * master-password unlock; null otherwise. The web has no quick unlock (spec 01 §8.3), so its unlock is always the
+   * master password and needs no "password only" state.
+   */
+  readonly notice: AskNotice | null;
+  /** Calls `listener` after every change of ask, notice or askAgainOn, wherever it came from; returns the unsubscribe. */
+  subscribe(listener: () => void): () => void;
+  /** The setting "ask again before showing or copying": on unless turned off here. */
+  readonly askAgainOn: boolean;
+  /**
+   * The one road by which a screen gets the value of `field` of the item `itemId` for `use`. Inside the grace (or with
+   * the setting off) it resolves at once with the value; otherwise the ask goes on show and it resolves after the yes.
+   * It resolves null after a cancel, a lock (the lock after five wrong answers included), when a later request takes
+   * its place, and when the item or the field is gone.
+   */
+  requestSecret(itemId: string, field: SecretField, use: SecretUse): Promise<string | null>;
+  /** The answer with the master password, checked in this browser; the typed password is dropped after the check. */
+  answerAsk(password: string): Promise<AskAnswer>;
+  /** The person turned the ask away: it goes and the waiting action is dropped, with no line shown. */
+  cancelAsk(): void;
+  /**
+   * Turning the setting off asks first; turning it on is at once and ends the grace. A show or copy that waits on its
+   * ask keeps it; only a waiting ask to turn the setting off goes.
+   */
+  setAskAgain(on: boolean): Promise<void>;
+}
+
+/** The store's ask gate until it is wired: no ask is ever on show and nothing opens. */
+export class AskGateStub implements AskGate {
+  /** Not wired yet: nothing puts an ask here. */
+  ask: AskState = null;
+  /** Not wired yet: it reads on and nothing reads it. */
+  askAgainOn = true;
+  /** Not wired yet: nothing locks for wrong answers, so there is never a notice. */
+  readonly notice: AskNotice | null = null;
+
+  /** Not wired yet: nothing changes, so the listener is never called. */
+  subscribe(_listener: () => void): () => void {
+    return () => {};
+  }
+
+  /** Not wired yet: hands nothing over (null); reveal and copy keep their own way until the gate is wired. */
+  requestSecret(_itemId: string, _field: SecretField, _use: SecretUse): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+
+  /** Not wired yet: with no ask on show there is nothing to answer, so every answer is "wrong" and nothing opens. */
+  answerAsk(_password: string): Promise<AskAnswer> {
+    return Promise.resolve("wrong");
+  }
+
+  /** Not wired yet: drops the ask, which nothing sets today. */
+  cancelAsk(): void {
+    this.ask = null;
+  }
+
+  /** Not wired yet: changes nothing. */
+  setAskAgain(_on: boolean): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 /**
  * Client sync store: pulls deltas since a cursor, decrypts, materializes conflict
  * copies (spec 03 §5 — the CLIENT does this, the server can't re-encrypt), and pushes
  * mutations with stable mutationIds. Web MVP keeps decrypted items in memory only.
  */
 export class VaultStore {
+  /**
+   * The ask before showing or copying a secret, kept as an object of its own beside the store's functions. Not wired
+   * yet: it asks nothing, hands nothing over, and reveal and copy work as before.
+   */
+  readonly askGate: AskGate = new AskGateStub();
+
   /** Server rejects a push batch larger than this (Service.push → batch_too_large). */
   private static readonly SERVER_BATCH_MAX = 200;
   private cursor = 0;

@@ -49,6 +49,8 @@ function textsOf(rel: string): Array<{ line: number; text: string }> {
 }
 
 describe("the web vault says your vault, not the hoard", () => {
+  // The walk parses every app module: about 2 s alone, up to about 9 s beside the whole suite, so its own budget is
+  // well above that rather than the 5 s default.
   it("no text of the app's modules says hoard", () => {
     const mods = modules();
     expect(mods).toContain("ui/Vault.tsx");
@@ -57,7 +59,7 @@ describe("the web vault says your vault, not the hoard", () => {
       for (const t of textsOf(rel)) if (OLD_WORD.test(withoutBrandLine(t.text))) found.push(`${rel}:${t.line} ${t.text.trim()}`);
     }
     expect(found).toEqual([]);
-  });
+  }, 60_000);
 
   it("the page the browser loads first says hoard nowhere but the brand line", () => {
     const found: string[] = [];

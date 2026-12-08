@@ -1,8 +1,9 @@
 import XCTest
 
 /// Pictures of the new engine's screens drawn over the made-up demo vault, for the app's product page. Each test starts
-/// a new process of a Debug build with the new screens' argument and one of the two demo arguments, in English, and
-/// takes its pictures through `step`. No server is used: nothing is signed in to, and no address or password is typed.
+/// a new process of a Debug build with the new screens' argument and one of the demo arguments, in English, and takes
+/// its pictures through `step`. No server is used: nothing is signed in to and no address is typed; the one password
+/// typed is the made-up engine's own, on the recovery kit's page, where the made-up kit asks for it.
 ///
 /// The first check of every launch is hostile to its own setup: it proves the made-up vault is on show before any
 /// picture is taken. A build that links the release framework hands out no demo and starts as it always does, so these
@@ -42,6 +43,30 @@ final class DemoPicturesTests: UITestCase {
     /// A member's Remove press on the members page, followed by the model's number of the member; once pressed, its
     /// question stands under the same id, with its yes and its cancel at that id and ".yes" or ".cancel".
     private static let memberRemovePrefix = "vault.sharing.members.remove."
+    /// The launch argument of a Debug build that draws over a recovery kit just made in Settings, signed in, its page on
+    /// show over the open vault.
+    private static let demoKitArgument = "-AndvariDemoKitInSettings"
+    /// The made-up engine's made-up entry word: the one master password of every account its scenes make, the kit's
+    /// included. Test data of the made-up engine; it opens nothing real.
+    private static let sceneEntryWord = "correct horse battery staple"
+    /// The parts of the kit's page over the open vault: its title (the reveal's and the check's); the press on from the
+    /// kit to its check; the check's fields, one per group to type, each this prefix and its place from 0; the check's
+    /// confirm press; its line of wrong tries; after three wrong entries, the line that no kit was made, the field of
+    /// the master password and its press; above a new kit, its notice.
+    private static let kitTitleId = "vault.kit.title"
+    private static let kitSavedNextId = "vault.kit.savedNext"
+    private static let kitGroupFieldPrefix = "vault.kit.group"
+    private static let kitConfirmId = "vault.kit.confirm"
+    private static let kitTriesId = "vault.kit.tries"
+    private static let kitNotMadeId = "vault.kit.notMade"
+    private static let kitRetryFieldId = "vault.kit.password"
+    private static let kitRetryId = "vault.kit.retry"
+    private static let kitVoidId = "vault.kit.void"
+    /// Made-up groups typed into the kit's check, one per field. Each holds a 0 or a 1, which no group the made-up
+    /// engine makes holds, so no typing of them is right by accident; the kit's own groups are never read off the page.
+    private static let kitWrongGroups = ["0000", "1111", "0101"]
+    /// The press that shows a card's hidden number, followed by the item's id: it stands while the number is hidden.
+    private static let cardNumberShowPrefix = "vault.item.cardNumber.show."
 
     /// A new process of the app, on the new screens, over the demo that [demoArgument] names, in English, with the
     /// arguments [extra] after the others.
@@ -303,6 +328,61 @@ final class DemoPicturesTests: UITestCase {
         step(opened ? "13-account-deletion-empty" : "13-account-deletion-empty-not-there") {}
     }
 
+    /// The page of a recovery kit just made in Settings, over the open vault, as the made-up scene starts it.
+    func test14_KitShown() {
+        guard launchOverKit(for: "14-kit-shown") else { return }
+        step("14-kit-shown") {}
+    }
+
+    /// The kit's check, reached by the press on from the kit, before anything is typed.
+    func test15_KitCheckEmpty() {
+        let picture = "15-kit-check-empty"
+        guard walkKit(wrong: 0, for: picture) else { return }
+        step(picture) {
+            _ = reachNewRow(element(Self.kitTitleId))
+        }
+    }
+
+    /// The kit's check after one wrong entry of made-up groups, with its line of wrong tries.
+    func test16_KitCheckOneWrongEntry() {
+        pictureKitCheckAfterOneWrongEntry(adding: [], as: "16-kit-check-one-wrong")
+    }
+
+    /// The kit's page after three wrong entries of made-up groups: no kit was made, and the master password is asked for.
+    func test17_KitThreeWrongEntries() {
+        let picture = "17-kit-three-wrong"
+        guard walkKit(wrong: 3, for: picture) else { return }
+        step(picture) {
+            _ = reachNewRow(element(Self.kitNotMadeId))
+        }
+    }
+
+    /// The new kit made with the made-up entry word after three wrong entries, with its notice above it.
+    func test18_NewKitAfterThreeWrongEntries() {
+        pictureNewKitAfterThreeWrongEntries(adding: [], as: "18-kit-new-after-three-wrong")
+    }
+
+    /// The page of the demo's card as it opens, its number hidden. The number is never shown.
+    func test19_CardPage() {
+        pictureDemoCardPage(adding: [], as: "19-everyday-visa-card")
+    }
+
+    /// The kit's check after one wrong entry, as the sixteenth picture shows it, at the largest text size.
+    func test20_KitCheckOneWrongEntryLargestText() {
+        pictureKitCheckAfterOneWrongEntry(adding: Self.largestTextArguments, as: "20-kit-check-one-wrong-largest-text")
+    }
+
+    /// The new kit after three wrong entries, as the eighteenth picture shows it, at the largest text size.
+    func test21_NewKitAfterThreeWrongEntriesLargestText() {
+        pictureNewKitAfterThreeWrongEntries(adding: Self.largestTextArguments, as: "21-kit-new-after-three-wrong-largest-text")
+    }
+
+    /// The page of the demo's card, as the nineteenth picture shows it, at the largest text size. The number is never
+    /// shown.
+    func test22_CardPageLargestText() {
+        pictureDemoCardPage(adding: Self.largestTextArguments, as: "22-everyday-visa-card-largest-text")
+    }
+
     /// Over the demo vault with the arguments [extra] added: the members page of the shared vault, as the fifth picture
     /// opens it, then its first Remove press pressed and the question that stands in its place, pictured as [picture];
     /// then the question's cancel. Where the press or the question does not come, the picture is taken of what stands
@@ -341,6 +421,134 @@ final class DemoPicturesTests: UITestCase {
         pressNew(cancel, "Cancel of the question before a member's removal")
         if !waitUntil(30, { !yes.exists }) {
             dumpTree(app, as: "demo-member-removal-question-stays")
+        }
+    }
+
+    /// A new process over the made-up kit just made in Settings, with the arguments [extra] added, and the proof that its
+    /// page is on show over the open vault: the reveal's press on to the check stands, so the kit is drawn. False, with
+    /// the test failed in a message that names [picture], where the page does not come.
+    private func launchOverKit(adding extra: [String] = [], for picture: String) -> Bool {
+        launchDemo(Self.demoKitArgument, adding: extra)
+        let next = element(Self.kitSavedNextId)
+        if !waitUntil(60, { next.exists }) {
+            dumpTree(app, as: "demo-no-kit")
+            XCTFail("\(picture): the made-up kit is not on show: no press on to its check came within 60 s of a launch with \(Self.demoKitArgument), so this build does not draw over the made-up kit (only a Debug build that links the debug framework does); on show: \(newScreenOnShow())")
+            return false
+        }
+        return true
+    }
+
+    /// Over the made-up kit with the arguments [extra] added: its check reached by the press on from the kit, then
+    /// [wrong] wrong entries made there, each in an activity of its own; nothing is pictured. False, with the test failed
+    /// in a message that names [picture], where a page does not come.
+    private func walkKit(adding extra: [String] = [], wrong: Int, for picture: String) -> Bool {
+        guard launchOverKit(adding: extra, for: picture) else { return false }
+        var reached = false
+        XCTContext.runActivity(named: picture + "-on-to-check") { _ in
+            pressNew(element(Self.kitSavedNextId), "\(picture): the kit's press on to its check")
+            let first = element(Self.kitGroupFieldPrefix + "0")
+            let confirm = element(Self.kitConfirmId)
+            reached = waitUntil(30, { first.exists && confirm.exists })
+            if !reached {
+                dumpTree(app, as: "demo-no-kit-check")
+                XCTFail("\(picture): the kit's check did not come within 30 s of its press on from the kit (no first field and no confirm press); on show: \(newScreenOnShow())")
+            }
+        }
+        var made = 0
+        while reached && made < wrong {
+            made += 1
+            let number = made
+            XCTContext.runActivity(named: picture + "-wrong-entry-\(number)") { _ in
+                reached = enterWrongKitGroups(number, for: picture)
+            }
+        }
+        return reached
+    }
+
+    /// On the kit's check: the made-up wrong groups typed, one per field, and the confirm pressed once, as wrong entry
+    /// [number] of three. After the first and the second the line of wrong tries stands with words other than before;
+    /// after the third the line that no kit was made and the field of the master password stand. False, with the test
+    /// failed in a message that names [picture], where that does not come.
+    private func enterWrongKitGroups(_ number: Int, for picture: String) -> Bool {
+        for (i, group) in Self.kitWrongGroups.enumerated() {
+            let field = element(Self.kitGroupFieldPrefix + String(i))
+            if !waitUntil(20, { field.exists }) {
+                dumpTree(app, as: "demo-no-kit-field")
+                XCTFail("\(picture): field \(i + 1) of the kit's check did not stand within 20 s at wrong entry \(number); on show: \(newScreenOnShow())")
+                return false
+            }
+            reachNewRow(field)
+            clearField(field)
+            enter(group, into: field, what: "\(picture): field \(i + 1) of the kit's check")
+        }
+        let tries = element(Self.kitTriesId)
+        let before: String? = tries.exists ? tries.label : nil
+        pressNew(element(Self.kitConfirmId), "\(picture): the confirm press of the kit's check")
+        let notMade = element(Self.kitNotMadeId)
+        let retryField = element(Self.kitRetryFieldId)
+        let answered = number < 3
+            ? waitUntil(30, { tries.exists && tries.label != before })
+            : waitUntil(30, { notMade.exists && retryField.exists })
+        if !answered {
+            dumpTree(app, as: "demo-kit-wrong-entry-\(number)-no-answer")
+            let wanted = number < 3 ? "its line of wrong tries did not change" : "no line that no kit was made and no field of the master password came"
+            XCTFail("\(picture): at wrong entry \(number) of the kit's check, \(wanted) within 30 s of its confirm press; on show: \(newScreenOnShow())")
+            return false
+        }
+        return true
+    }
+
+    /// Over the made-up kit with the arguments [extra] added: the check reached and one wrong entry made, then the
+    /// page with its line of wrong tries pictured as [picture].
+    private func pictureKitCheckAfterOneWrongEntry(adding extra: [String], as picture: String) {
+        guard walkKit(adding: extra, wrong: 1, for: picture) else { return }
+        step(picture) {
+            _ = reachNewRow(element(Self.kitTriesId))
+        }
+    }
+
+    /// Over the made-up kit with the arguments [extra] added: three wrong entries made on the check, then the made-up
+    /// entry word typed into the field of the master password and its press pressed, and the new kit's page with its
+    /// notice above it pictured as [picture].
+    private func pictureNewKitAfterThreeWrongEntries(adding extra: [String], as picture: String) {
+        guard walkKit(adding: extra, wrong: 3, for: picture) else { return }
+        step(picture) {
+            let field = element(Self.kitRetryFieldId)
+            reachNewRow(field)
+            enter(Self.sceneEntryWord, into: field, what: "\(picture): the field of the master password on the kit's page")
+            pressNew(element(Self.kitRetryId), "\(picture): the press that makes the kit again")
+            let notice = element(Self.kitVoidId)
+            let next = element(Self.kitSavedNextId)
+            if !waitUntil(30, { notice.exists && next.exists }) {
+                dumpTree(app, as: "demo-no-new-kit")
+                XCTFail("\(picture): no new kit with its notice came within 30 s of the press that makes the kit again; on show: \(newScreenOnShow())")
+                return
+            }
+            reachNewRow(notice)
+        }
+    }
+
+    /// Over the demo vault with the arguments [extra] added: the demo's card opened from the vault list as
+    /// `openNewEntry(named:)` opens an item (the list searched for its name, its entry pressed, the item's page waited
+    /// for), and the page pictured as [picture] as it opens, its number hidden: the press that shows the number stands.
+    /// `openNewEntry(named:)` itself is not used: it reads the item's id off the press of a password, which a card's page
+    /// does not draw. The number is never shown.
+    private func pictureDemoCardPage(adding extra: [String], as picture: String) {
+        guard launchOverDemoVault(adding: extra) else { return }
+        step(picture) {
+            if !newVaultListShows(Self.demoCard, listed: true) {
+                XCTFail("\(picture): the vault list, searched for the demo's card, did not list it within 30 s; on show: \(newScreenOnShow())")
+                return
+            }
+            let entry = newVaultEntry(named: Self.demoCard)
+            _ = reachNewEntry(entry)
+            pressNew(entry, "\(picture): the vault list's entry of the demo's card")
+            expectNewScreen(.itemPage, timeout: 30)
+            let show = newElement(beginningWith: Self.cardNumberShowPrefix)
+            if !waitUntil(30, { show.exists }) {
+                dumpTree(app, as: "demo-no-hidden-card-number")
+                XCTFail("\(picture): the card's page drew no hidden number with its press to show it within 30 s of its opening; on show: \(newScreenOnShow())")
+            }
         }
     }
 }

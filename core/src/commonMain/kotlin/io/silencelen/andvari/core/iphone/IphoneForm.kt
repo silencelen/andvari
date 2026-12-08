@@ -605,13 +605,15 @@ internal class IphoneForm(
         clipDone: Boolean = false,
     ): IphoneRow.Field {
         fieldPresses(null, clipPress, clipDone)
-        return IphoneRow.Field(id, label, value, id + VALUE, mono, false, null, clipPress, clipDone)
+        return IphoneRow.Field(id, label, value, id + VALUE, mono, false, null, clipPress, clipDone, null)
     }
 
     /**
-     * A field whose value may be hidden: [shown] null draws the mask and nothing else as its value, and the row is
-     * masked; a text draws that text, and the row is not masked. [eyePress] shows or hides it and must give no clip; the
-     * rest is as [field].
+     * A field whose value may be hidden: [shown] null draws [hiddenValue] (the mask where none is given) and nothing else
+     * as its value, the row is masked, and a screen reader says [hiddenSpoken] (the sentence for a hidden value where none
+     * is given) in place of it ([IphoneRow.Field.spoken]); a text draws that text, the row is not masked, a screen reader
+     * reads the text itself, and [hiddenValue] and [hiddenSpoken] change nothing. [eyePress] shows or hides it and must
+     * give no clip; the rest is as [field].
      */
     fun secretField(
         id: String,
@@ -621,10 +623,14 @@ internal class IphoneForm(
         eyePress: IphoneRow.Press,
         clipPress: IphoneRow.Press? = null,
         clipDone: Boolean = false,
+        hiddenValue: IphoneText? = null,
+        hiddenSpoken: IphoneText? = null,
     ): IphoneRow.Field {
         fieldPresses(eyePress, clipPress, clipDone)
-        val value = shown ?: IphoneText.Plain(IphoneItemRows.MASK)
-        return IphoneRow.Field(id, label, value, id + VALUE, mono, shown == null, eyePress, clipPress, clipDone)
+        if (shown != null) return IphoneRow.Field(id, label, shown, id + VALUE, mono, false, eyePress, clipPress, clipDone, null)
+        val value = hiddenValue ?: IphoneText.Plain(IphoneItemRows.MASK)
+        val spoken = hiddenSpoken ?: IphoneSentences.placeholder(IphonePlaceholder.ITEM_HIDDEN_SPOKEN)
+        return IphoneRow.Field(id, label, value, id + VALUE, mono, true, eyePress, clipPress, clipDone, spoken)
     }
 
     /** The presses a field may hold: an eye that gives no clip, a clip press that gives one, done only with one. */

@@ -83,6 +83,8 @@ internal fun LockScreen(model: TrustModel, s: AppSnapshot, locked: LockedScreen)
         // Under a server policy that keeps the account's keys at the server, every unlock asks it (none while it cannot be
         // reached, and nothing is removed then): the shared code's line, as handed.
         locked.keysAtServerLine?.let { Say(it) }
+        // The ask before a secret locked the vault after its fifth wrong answer: why, until the next full unlock.
+        askNoticeLine(s.askNotice)?.let { Say(it) }
         // The server ended this session (design §4.4): the password still opens the copy here, read-only, except under a
         // policy that keeps the keys at the server, where nothing opens until the person signs in again; the shared code's
         // line for that end says so ([serverEndText]).

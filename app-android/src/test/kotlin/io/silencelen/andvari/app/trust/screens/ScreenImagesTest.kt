@@ -1216,6 +1216,36 @@ internal object Shots {
         val settings = "8 Settings"
         fun se(scene: FakeScene, caption: String) = s(settings, scene.name.lowercase().replace('_', '-'), caption, at(scene, SignedInPage.SETTINGS))
         s(settings, "settings", "Settings: the account, quick unlock, two-step, devices, recovery, password, autofill, deletion.", at(FakeScene.VAULTS, SignedInPage.SETTINGS))
+        // The ask before a secret is shown or copied: the dialog from the fake's ask, the Settings row on and off, and
+        // the lock screen after the fifth wrong answer. The wait is drawn from a hand-made state: the fake never sets one.
+        val sec = io.silencelen.andvari.core.app.SecretUse.SHOW
+        s(settings, "ask-again-show", "The ask before a secret is shown: title, the line under it, the master password field, Cancel and Confirm.", at(FakeScene.VAULTS) { api, _ -> api.useSecret("item-1", sec) {} })
+        s(settings, "ask-again-copy", "The ask before a secret is copied.", at(FakeScene.VAULTS) { api, _ -> api.useSecret("item-1", io.silencelen.andvari.core.app.SecretUse.CLIPBOARD_COPY) {} })
+        s(settings, "ask-again-setting-off", "The ask before the setting goes off (drawn with no title: none has approved words yet).", at(FakeScene.VAULTS) { _, m -> m.setAskAgain(false) })
+        s(settings, "ask-again-wrong", "The ask after a wrong master password: the line in red under the field.", at(FakeScene.VAULTS) { api, m ->
+            api.useSecret("item-1", sec) {}
+            m.answerAsk("pw-bad".toCharArray())
+        })
+        s(settings, "ask-again-wait", "The ask during a wait after wrong answers: the wait's line in place of the wrong line, Confirm held.", {
+            val m = model(api(FakeScene.VAULTS))
+            Drawn(m, over = { io.silencelen.andvari.app.trust.AskPasswordDialog(sec, true, System.currentTimeMillis() + 12_000L, onCancel = {}) {} })
+        })
+        s(settings, "ask-again-setting-row-on", "Settings: the ask's switch row, on, with its explanation.", {
+            val api = api(FakeScene.VAULTS)
+            val m = model(api)
+            Drawn(m, window = { androidx.compose.foundation.layout.Column { io.silencelen.andvari.app.trust.AskAgainSetting(m, api.snapshot) } })
+        })
+        s(settings, "ask-again-setting-row-off", "Settings: the ask's switch row, off (after the ask's yes).", {
+            val api = api(FakeScene.VAULTS)
+            val m = model(api)
+            m.setAskAgain(false)
+            m.answerAsk(FakeScenes.PASSWORD.toCharArray())
+            Drawn(m, window = { androidx.compose.foundation.layout.Column { io.silencelen.andvari.app.trust.AskAgainSetting(m, api.snapshot) } })
+        })
+        s(settings, "ask-again-locked-notice", "The lock screen after the fifth wrong answer to the ask: the notice line.", at(FakeScene.VAULTS) { api, m ->
+            api.useSecret("item-1", sec) {}
+            repeat(5) { m.answerAsk("pw-bad".toCharArray()) }
+        })
         s(settings, "settings-passkeys", "Settings with the build's passkey switch on (drawn so; builds have it off), Android 14 and later: the passkeys card after the autofill card, its line and the press that opens Android's setting.", {
             at(FakeScene.VAULTS, SignedInPage.SETTINGS)().copy(passkeySwitchOn = true)
         })

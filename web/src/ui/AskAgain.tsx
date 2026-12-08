@@ -1,0 +1,275 @@
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useReducer, useRef, useState } from "react";
+import { type AskGate, AskGateStub, type AskState, type SecretField, type SecretUse, type VaultStore } from "../vault/store";
+import {
+  ASK_CANCEL,
+  ASK_CONFIRM,
+  ASK_LINE,
+  ASK_PASSWORD_FIELD,
+  ASK_SETTING_LINE_PASSWORD,
+  ASK_SETTING_ROW,
+  ASK_TITLE_COPY,
+  ASK_TITLE_SETTING_OFF,
+  ASK_TITLE_SHOW,
+  ASK_WAIT,
+  ASK_WAIT_ONE,
+  ASK_WRONG_PASSWORD,
+  fill,
+} from "./copy";
+
+/**
+ * The ask before a secret is shown or copied, as the web vault draws it: a dialog over the page that takes the master
+ * password, and the switch in Settings. The screens only draw the gate's ask and pass the answer on; the gate decides.
+ * A store whose gate is the unwired stub (or that has none) counts as having no gate, and then nothing here is drawn
+ * and show and copy work as they always have.
+ */
+
+/** The store's gate when one is wired; null for the unwired stub or a store without one. */
+export function liveAskGate(store: Pick<VaultStore, "askGate"> | null | undefined): AskGate | null {
+  const gate = (store as { askGate?: AskGate } | null | undefined)?.askGate;
+  return gate === undefined || gate instanceof AskGateStub ? null : gate;
+}
+
+/** The dialog's title for what the ask is for. */
+export function askTitle(use: NonNullable<AskState>["use"]): string {
+  return use === "show" ? ASK_TITLE_SHOW : use === "copy" ? ASK_TITLE_COPY : ASK_TITLE_SETTING_OFF;
+}
+
+/** The whole seconds left of a wait ending at [until] (unix milliseconds), at [now]. */
+export function askWaitSeconds(until: number, now: number): number {
+  return Math.max(0, Math.ceil((until - now) / 1000));
+}
+
+/** The wait's line for [seconds] left. */
+export function askWaitLine(seconds: number): string {
+  return seconds === 1 ? ASK_WAIT_ONE : fill(ASK_WAIT, String(seconds));
+}
+
+export type AskHost = {
+  /** The wired gate, or null. */
+  gate: AskGate | null;
+  /** The value of [field] of [itemId] for [use], through the gate; null when there is no gate or no yes. */
+  request(itemId: string, field: SecretField, use: SecretUse): Promise<string | null>;
+  /** The setting: on at once, off through the ask. */
+  setOn(on: boolean): Promise<void>;
+  /** The dialog, while the gate has an ask on show. */
+  dialog: ReactNode;
+};
+
+/** One request a host made: a fresh object per request, so it is equal only to itself. */
+type Started = { use: NonNullable<AskState>["use"]; itemId: string | null };
+
+/** The latest request started on each gate, by any host. The gate shows one ask at a time: the latest request's. */
+const latest = new WeakMap<AskGate, Started>();
+
+/**
+ * A screen's hold on the gate: its calls redraw the screen around them, and the dialog is drawn while an ask this host
+ * started is on show. The gate gives an ask no id of its own, so the host keeps the request it is still waiting on and
+ * draws the gate's ask only while that very request is the gate's latest one and the ask is for its use and item; an
+ * ask another screen started, for the same item or not, is not drawn here. When the screen goes away, its ask is
+ * cancelled only while it is still the gate's latest, and a yes that still arrives afterwards hands nothing over.
+ */
+export function useAskHost(gate: AskGate | null): AskHost {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const mine = useRef<Started | null>(null);
+  const live = useRef(true);
+  const isMine = (a: AskState): a is NonNullable<AskState> => {
+    const m = mine.current;
+    return a !== null && m !== null && gate !== null && latest.get(gate) === m && a.use === m.use && a.itemId === m.itemId;
+  };
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      if (gate && isMine(gate.ask)) gate.cancelAsk();
+      mine.current = null;
+    };
+  }, [gate]);
+  const around = async <T,>(started: Started, call: () => Promise<T>, gone: T): Promise<T> => {
+    mine.current = started;
+    if (gate) latest.set(gate, started);
+    try {
+      const p = call();
+      redraw();
+      const v = await p;
+      return live.current ? v : gone;
+    } finally {
+      if (mine.current === started) mine.current = null;
+      if (live.current) redraw();
+    }
+  };
+  const ask = gate?.ask ?? null;
+  return {
+    gate,
+    request: (itemId, field, use) => (gate ? around({ use, itemId }, () => gate.requestSecret(itemId, field, use), null) : Promise.resolve(null)),
+    setOn: (on) => (gate ? around({ use: "setting-off", itemId: null }, () => gate.setAskAgain(on), undefined) : Promise.resolve()),
+    dialog: gate && isMine(ask) ? <AskDialog key={`${ask.use}:${ask.itemId ?? ""}`} gate={gate} ask={ask} onAnswered={redraw} /> : null,
+  };
+}
+
+/** The dialog for one ask. The typed password lives only in the field until Confirm, and is emptied when it is handed over. */
+function AskDialog({ gate, ask, onAnswered }: { gate: AskGate; ask: NonNullable<AskState>; onAnswered: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [wrong, setWrong] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [heard, setHeard] = useState("");
+  const panel = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+  const lineId = useId();
+  const fieldId = useId();
+  const errId = useId();
+
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    field.current?.focus();
+    return () => {
+      before?.focus?.();
+    };
+  }, []);
+
+  const until = ask.waitUntil;
+  const waiting = until !== null && now < until;
+  useEffect(() => {
+    if (!waiting) return;
+    const tick = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(tick);
+  }, [waiting]);
+
+  const waitLine = waiting ? askWaitLine(askWaitSeconds(until!, now)) : "";
+  const line = waitLine || (wrong ? ASK_WRONG_PASSWORD : "");
+
+  const cancel = () => {
+    setTyped("");
+    gate.cancelAsk();
+    onAnswered();
+  };
+
+  const confirm = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (typed === "" || busy || waiting) return;
+    const given = typed;
+    setTyped("");
+    setBusy(true);
+    let answer: Awaited<ReturnType<AskGate["answerAsk"]>> | null;
+    try {
+      answer = await gate.answerAsk(given);
+    } catch {
+      // The check itself failed: the dialog stays as it was, with no line, and the person may try again.
+      answer = null;
+    } finally {
+      setBusy(false);
+    }
+    const at = Date.now();
+    setNow(at);
+    const left = gate.ask?.waitUntil ?? null;
+    if (answer === "wrong") {
+      setWrong(true);
+      setHeard(left !== null && at < left ? askWaitLine(askWaitSeconds(left, at)) : ASK_WRONG_PASSWORD);
+    } else if (answer === "wait") {
+      setHeard(left !== null && at < left ? askWaitLine(askWaitSeconds(left, at)) : "");
+    }
+    onAnswered();
+    field.current?.focus();
+  };
+
+  const onKey = (e: Pick<KeyboardEvent<HTMLDivElement>, "key" | "shiftKey" | "preventDefault">) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      cancel();
+      return;
+    }
+    if (e.key !== "Tab" || !panel.current) return;
+    const stops = [...panel.current.querySelectorAll<HTMLElement>("input, button")].filter((el) => !(el as HTMLButtonElement).disabled);
+    if (stops.length === 0) return;
+    const first = stops[0]!;
+    const last = stops[stops.length - 1]!;
+    const at = document.activeElement;
+    const inside = at !== null && panel.current.contains(at);
+    if (e.shiftKey && (at === first || !inside)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (at === last || !inside)) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+  // A key pressed while the focus is outside the panel (after a click on the backdrop) is held by the dialog too.
+  const keys = useRef(onKey);
+  keys.current = onKey;
+  useEffect(() => {
+    const outside = (e: globalThis.KeyboardEvent) => {
+      if (panel.current?.contains(e.target as Node)) return;
+      if (e.key === "Escape" || e.key === "Tab") keys.current(e);
+    };
+    document.addEventListener("keydown", outside);
+    return () => document.removeEventListener("keydown", outside);
+  }, []);
+
+  const settingOff = ask.use === "setting-off";
+  return (
+    <div className="ask-backdrop">
+      <div ref={panel} className="ask-panel" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={settingOff ? undefined : lineId} onKeyDown={onKey}>
+        <h2 id={titleId}>{askTitle(ask.use)}</h2>
+        {!settingOff && <p id={lineId} className="ask-line">{ASK_LINE}</p>}
+        <form onSubmit={(e) => void confirm(e)}>
+          <label htmlFor={fieldId}>{ASK_PASSWORD_FIELD}</label>
+          <div className="secret-row">
+            <input
+              ref={field}
+              id={fieldId}
+              aria-label={ASK_PASSWORD_FIELD}
+              className="mono"
+              type={visible ? "text" : "password"}
+              autoComplete="current-password"
+              value={typed}
+              disabled={busy}
+              aria-invalid={line !== "" ? true : undefined}
+              aria-describedby={line !== "" ? errId : undefined}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+            <button type="button" className="ghost" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible((v) => !v)}>
+              {visible ? "Hide" : "Show"}
+            </button>
+          </div>
+          {line !== "" && (
+            <p id={errId} className="ask-err">
+              {line}
+            </p>
+          )}
+          <div className="visually-hidden" aria-live="assertive">
+            {heard}
+          </div>
+          <div className="ask-actions">
+            <button type="button" className="ghost" onClick={cancel}>
+              {ASK_CANCEL}
+            </button>
+            <button type="submit" className="primary" disabled={typed === "" || busy || waiting}>
+              {ASK_CONFIRM}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/** The switch in Settings: on by default; turning it off goes through the ask. Drawn only where a gate is wired. */
+export function AskAgainSetting({ store }: { store: Pick<VaultStore, "askGate"> }) {
+  const host = useAskHost(liveAskGate(store));
+  const lineId = useId();
+  if (!host.gate) return null;
+  return (
+    <div className="sheet">
+      <label className="check ask-setting">
+        <input type="checkbox" role="switch" checked={host.gate.askAgainOn} aria-describedby={lineId} onChange={(e) => void host.setOn(e.target.checked)} />
+        <span>{ASK_SETTING_ROW}</span>
+      </label>
+      <p id={lineId} className="muted">
+        {ASK_SETTING_LINE_PASSWORD}
+      </p>
+      {host.dialog}
+    </div>
+  );
+}

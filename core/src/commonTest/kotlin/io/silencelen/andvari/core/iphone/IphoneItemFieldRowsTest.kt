@@ -18,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The field among the walked [rows] whose value carries [valueId]: exactly one. */
@@ -335,6 +336,100 @@ class IphoneItemFieldRowsTest {
         assertEquals("f4-held-7", shown.value.shown())
         assertFalse(shown.masked)
         assertEquals("$root.hide.$item", shown.eyePress?.id)
+        crashes.none()
+    }
+
+    /** The fake, its content's list giving every card [lastFour] in place of the last four worked out from its number. */
+    private class LastFour(val fake: FakeAppApi, val lastFour: String?) : AppApi by fake {
+        private var handed: Content? = null
+
+        inner class Content(val inner: VaultContent) : VaultContent by inner {
+            override val state: ContentState
+                get() = inner.state.let { s ->
+                    ContentState(
+                        revision = s.revision, items = s.items.map { if (it.type == "card") it.copy(cardLastFour = lastFour) else it },
+                        query = s.query, vaults = s.vaults, vaultNotices = s.vaultNotices, sync = s.sync, queued = s.queued,
+                        serverStopped = s.serverStopped, syncing = s.syncing, busy = s.busy,
+                        error = s.error, notice = s.notice, trash = s.trash, history = s.history, attachmentDraft = s.attachmentDraft,
+                        upload = s.upload, held = s.held, copying = s.copying, csvImport = s.csvImport, exporting = s.exporting,
+                        health = s.health, pendingSaves = s.pendingSaves, appliedSaves = s.appliedSaves, deletedVaults = s.deletedVaults,
+                        space = s.space, storage = s.storage, noticeKind = s.noticeKind, lockCut = s.lockCut, noticeToken = s.noticeToken,
+                        removingLine = s.removingLine,
+                    )
+                }
+        }
+
+        override val content: VaultContent?
+            get() {
+                val c = fake.content ?: return null
+                val h = handed
+                return if (h != null && h.inner === c) h else Content(c).also { handed = it }
+            }
+    }
+
+    /** Attack: a card whose list gives no last four shows a part of its number in their place, or is spoken as dots. */
+    @Test
+    fun aCardWhoseSummaryGivesNoLastFourIsHiddenAsEveryOtherSecret() {
+        for (given in listOf<String?>(null, "")) {
+            val crashes = Crashes()
+            val api = LastFour(fake(FakeScene.VAULTS), given)
+            val m = model(api, crashes, HandClock(1_000L).read)
+            val screens = IphoneScreens(m, crashes.scope, {})
+            m.onSnapshot(api.snapshot)
+            val item = assertNotNull(api.fake.fakeContent, "the bed: the vault is open").seed(FakeVaultContent.PERSONAL_VAULT_ID, card())
+            m.onSnapshot(api.snapshot)
+            screens.actions.openItem(item)
+            val rows = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }
+            val n = fieldOf(rows, "vault.item.cardNumber.value")
+            assertEquals(IphoneItemRows.MASK, n.value.shown(), "given ${given?.let { "'$it'" }}")
+            assertTrue(n.masked, "masked")
+            assertEquals(IphonePlaceholder.ITEM_HIDDEN_SPOKEN, ph(assertNotNull(n.spoken, "spoken")))
+            assertEquals("Hidden", n.spoken?.shown())
+            crashes.none()
+        }
+    }
+
+    /**
+     * Attack: a hidden field other than the password and the card's number (a field of a page's own, the card's code, the
+     * notes, an earlier version's password) is spoken as dots or shows another mask, or a field never hidden is given a
+     * spoken value.
+     */
+    @Test
+    fun everyOtherHiddenFieldShowsTheMaskAndIsSpokenAsHiddenAndAPlainFieldHasNoSpokenValue() {
+        fun hiddenAsEveryOther(f: IphoneRow.Field, what: String) {
+            assertEquals(IphoneItemRows.MASK, f.value.shown(), what)
+            assertTrue(f.masked, "$what: masked")
+            assertEquals(IphonePlaceholder.ITEM_HIDDEN_SPOKEN, ph(assertNotNull(f.spoken, "$what: spoken")))
+            assertEquals("Hidden", f.spoken?.shown(), what)
+        }
+        // A hidden field of a page's own, made by the form with a label of its own.
+        val r = RowsBed()
+        val eye = r.form.press("own.eye", IphoneText.Plain("eye"), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run -> run.done() }
+        hiddenAsEveryOther(r.form.secretField("own", IphoneText.Plain("PIN"), null, false, eye), "a field of its own")
+        // The card's code and its notes, on the card's page; a field never hidden has no spoken value.
+        val b = Bed()
+        b.open(b.seed(card()))
+        hiddenAsEveryOther(b.field("vault.item.cardCode"), "the code")
+        hiddenAsEveryOther(b.field("vault.item.notes"), "the notes")
+        for (plain in listOf("vault.item.cardholder", "vault.item.expiry")) {
+            assertNull(b.field(plain).spoken, plain)
+            assertFalse(b.field(plain).masked, plain)
+        }
+        // An earlier version's password, while hidden.
+        val crashes = Crashes()
+        val api = Versions(fake(FakeScene.VAULTS))
+        val m = model(api, crashes, HandClock(1_000L).read)
+        val screens = IphoneScreens(m, crashes.scope, {})
+        m.onSnapshot(api.snapshot)
+        val item = assertNotNull(api.fake.fakeContent, "the bed: the vault is open").seedLogin(FakeVaultContent.PERSONAL_VAULT_ID, "Bank", "f4-user", HELD, "https://f4.example")
+        m.onSnapshot(api.snapshot)
+        screens.actions.openItem(item)
+        api.onOpen = listOf(ItemVersionView(rev = 7, archivedAtMs = 1_700_000_000_000L, name = "Bank v7", detail = null, hasPassword = true))
+        fun rows(): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }
+        assertIs<IphoneRow.Press>(rows().single { it.id == "vault.item.history.open.$item" }).tap.press(emptyMap())
+        hiddenAsEveryOther(fieldOf(rows(), "vault.item.history.7.password.value"), "an earlier version's password")
+        r.crashes.none()
+        b.crashes.none()
         crashes.none()
     }
 }

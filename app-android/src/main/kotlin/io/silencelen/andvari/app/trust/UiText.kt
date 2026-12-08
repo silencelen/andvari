@@ -945,4 +945,18 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     PASSKEYS_OPEN("open the passkey setting", words = "Use andvari for passkeys"),
     PASSKEYS_NO_SETTING("the passkey setting did not open", words = "Couldn't open the setting. Open Android's settings and choose andvari for passkeys."),
     PASSKEYS_BELOW_14("passkeys on Android 10 to 13", words = "Passkeys you saved on other devices show on their logins here, and you can remove them. To sign in with a passkey from andvari, this phone needs Android 14 or later."),
+
+    // ---- the ask before a secret is shown or copied, and its setting ----
+    ASK_TITLE_SHOW("ask again: title, show", words = "Confirm it's you to show this"),
+    ASK_TITLE_COPY("ask again: title, copy", words = "Confirm it's you to copy this"),
+    ASK_TITLE_SETTING_OFF("ask again: title, turning the setting off", words = "Confirm it's you to turn this off"),
+    ASK_LINE("ask again: line under the title", words = "You won't be asked again for 30 seconds."),
+    ASK_PASSWORD_FIELD("ask again: password field label", words = "Master password"),
+    ASK_CONFIRM("ask again: the password dialog's yes", words = "Confirm"),
+    ASK_WRONG_ANSWER("ask again: wrong password", words = "That master password isn't right. Try again."),
+    ASK_WAIT("ask again: the wait after wrong answers", words = "Too many wrong tries. Try again in {0} seconds."),
+    ASK_WAIT_ONE("ask again: the wait, one second", words = "Too many wrong tries. Try again in 1 second."),
+    ASK_SETTING_ROW("ask again: Settings row", words = "Ask before showing or copying"),
+    ASK_SETTING_LINE_MASTER("ask again: Settings explanation, password apps", words = "andvari asks for your master password before it shows or copies a password or other secret. After you enter it, it won't ask again for 30 seconds."),
+    ASK_LOCKED_WRONG("ask again: the vault locked after 5 wrong master passwords", words = "andvari locked because the master password was wrong 5 times. Unlock with your master password to carry on."),
 }

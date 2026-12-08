@@ -115,6 +115,8 @@ fun TrustApp(model: TrustModel) {
                         CompositionLocalProvider(LocalRestoredStop provides restoredStopHolds(it)) { AccountShell(model, s, it) }
                         // The question for the name a link carries, over whichever screen asked for a link (§6.7).
                         LinkNameDialog(model, s)
+                        // The ask before a secret is shown or copied, over whatever page asked; a lock takes it away.
+                        AskAgainDialog(model, s)
                         // The quick unlock question, once, after the vault's first opening here, over nothing else.
                         QuickUnlockOfferInFront(model, s, otherInFront = model.updateNoticeOn(s))
                     }

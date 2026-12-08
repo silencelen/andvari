@@ -52,6 +52,8 @@ import java.util.Date
 internal fun SettingsSections(model: TrustModel, s: AppSnapshot, account: AccountSnapshot) {
     // One card per section, as the current app's Settings; storage and screen capture draw their own (or nothing).
     SectionCard { TwoStepSection(model, s, account.twoStep) }
+    // The ask before a secret is shown or copied: only where the app interface carries it.
+    if (askAgainRowShown(model)) SectionCard { AskAgainSetting(model, s) }
     SectionCard { DevicesSection(model, s, account) }
     SectionCard { RecoverySection(model, s, account) }
     SectionCard { ChangePasswordSection(model, s, account) }

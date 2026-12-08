@@ -619,7 +619,8 @@ describe("the unlock card of a stopped copy, after a reload", () => {
     expect(live.some((t) => t.startsWith(RESTORED_KEEP_SAVES) && t.includes(SIGN_OUT_QUESTION))).toBe(true);
     expect(forgot()).toBe(0);
     await click(buttonsNamed(card.page, SIGN_OUT_ARMED_LABEL)[0]!);
-    expect(forgot()).toBe(1);
+    // The sign-out is handed over once the click's read of the copy has answered, which may outlast the click's settle.
+    await vi.waitFor(() => expect(forgot()).toBe(1), { timeout: 10_000, interval: 10 });
     expect(server.traffic).toEqual([]);
   }, 120_000);
 

@@ -85,7 +85,11 @@ fun TrustApp(model: TrustModel?, cryptoUnavailable: String?, diagnosticLogPath: 
                     }
                     AppPhase.ENTRY -> s.entry?.let { EntryScreens(model, s, it) }
                     AppPhase.LOCKED -> s.locked?.let { LockScreen(model, s, it) }
-                    AppPhase.UNLOCKED -> s.account?.let { AccountShell(model, s, it) }
+                    AppPhase.UNLOCKED -> s.account?.let {
+                        AccountShell(model, s, it)
+                        // The ask before a secret is shown or copied, over whatever page asked; a lock takes it away.
+                        AskAgainDialog(model, s)
+                    }
                 }
             }
         }

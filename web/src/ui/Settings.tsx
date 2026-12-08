@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { AskAgainSetting } from "./AskAgain";
 import { ApiClient, ApiError } from "../api/client";
 import { KdfPolicyError } from "../crypto/keys";
 import type { TotpSetupResponse, TotpStatus } from "../api/types";
@@ -112,6 +113,7 @@ export function Settings({ client, account, store, policy, onPasswordChanged, on
         {settings && <RotateKitCard settings={settings} />}
         {settings && !restoredCopy && store.sharedLogs() !== null && <RecoveryPostureCard settings={settings} shared={store.sharedLogs()!} />}
       </fieldset>
+      <AskAgainSetting store={store} />
       <AppearanceCard />
       {!restoredCopy && (
         <div className="sheet">

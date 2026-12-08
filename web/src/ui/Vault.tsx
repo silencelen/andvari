@@ -30,6 +30,8 @@ import {
 import { ImportError, MAX_BYTES, type ImportFormat, type ImportPlan, type ImportReport, type Parsed, type ParsedRow, parseCsvImport, planImport, rowOrdinalsByLine } from "../import/csv";
 import { scheduleClipboardClear, writeClipboard } from "./clipboard";
 import { useCopy } from "./usecopy";
+import type { SecretField } from "../vault/store";
+import { liveAskGate, useAskHost } from "./AskAgain";
 import { copyRemovalText, saveErrorText } from "./saveerror";
 import { UsageTracker, type UsageWire } from "../vault/usage";
 import type { SettingsSession } from "../vault/settingsflow";
@@ -998,6 +1000,8 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
           <>
           {moveWaitingLine(current.vaultId)}
           <Detail
+            // Keyed by the item: another item gets a Detail of its own, so an ask the old item started ends with it.
+            key={current.itemId}
             item={current}
             client={client}
             store={store}
@@ -1679,6 +1683,22 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
   // §2.3 clamp (B1-1): a server-declared clipboard window is honored only inside [1, 300 s].
   const clearSecs = clampClipboardClearSeconds(policy?.clipboardClearSeconds ?? 30);
   const { flash, copyErr, wipeStuck, copy } = useCopy(clearSecs);
+  // The ask before showing or copying: where a gate is wired, a secret is opened only through it; with none, as before.
+  const asking = useAskHost(liveAskGate(store));
+  const opener = (field: SecretField, shown: (v: string) => string = (v) => v) =>
+    asking.gate ? () => asking.request(item.itemId, field, "show").then((v) => (v === null ? null : shown(v))) : undefined;
+  const copySecret = (label: string, field: SecretField, value: string, used = false) => {
+    if (!asking.gate) {
+      if (used) onUsed();
+      copy(label, value);
+      return;
+    }
+    void asking.request(item.itemId, field, "copy").then((v) => {
+      if (v === null) return;
+      if (used) onUsed();
+      copy(label, v);
+    });
+  };
   const [deleting, setDeleting] = useState(false);
   const [delBusy, setDelBusy] = useState(false);
   const [delErr, setDelErr] = useState("");
@@ -1718,6 +1738,7 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
           already-populated (silent), so announce it off this persistent region, named by
           which field was copied ("password copied", "code copied", …). */}
       <Announcer text={wipeStuck ? CLIPBOARD_NOT_CLEARED : copyErr ? CLIPBOARD_FAILED : flash ? `${flash} copied` : ""} />
+      {asking.dialog}
       <BackLink label="Back to vault" onClick={onBack} />
       {/* ux-error--2: the visible half of the copy-failure surface — same canon sentence the
           extension popup shows on its toClipboard catch. */}
@@ -1750,8 +1771,8 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
             <div className="field">
               <label>Password {copyPill("password")}</label>
               <div className="secret-row">
-                <PasswordField label="Password" value={doc.login.password} />
-                <button className="ghost" onClick={() => { onUsed(); copy("password", doc.login!.password!); }}>Copy</button>
+                <PasswordField label="Password" value={doc.login.password} open={opener("password")} />
+                <button className="ghost" onClick={() => copySecret("password", "password", doc.login!.password!, true)}>Copy</button>
               </div>
             </div>
           )}
@@ -1802,8 +1823,8 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
               <label>Card number {copyPill("card number")}</label>
               {/* Reveal shows the grouped form; Copy hands checkout forms the bare digits. */}
               <div className="secret-row">
-                <PasswordField label="Card number" value={groupNumber(doc.card.number)} masked={maskedLast4(doc.card.number)} />
-                <button className="ghost" onClick={() => copy("card number", doc.card!.number!)}>Copy</button>
+                <PasswordField label="Card number" value={groupNumber(doc.card.number)} masked={maskedLast4(doc.card.number)} open={opener("cardNumber", groupNumber)} />
+                <button className="ghost" onClick={() => copySecret("card number", "cardNumber", doc.card!.number!)}>Copy</button>
               </div>
             </div>
           )}
@@ -1825,8 +1846,8 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
             <div className="field">
               <label>Security code {copyPill("security code")}</label>
               <div className="secret-row">
-                <PasswordField label="Security code" value={doc.card.securityCode} />
-                <button className="ghost" onClick={() => copy("security code", doc.card!.securityCode!)}>Copy</button>
+                <PasswordField label="Security code" value={doc.card.securityCode} open={opener("cardCode")} />
+                <button className="ghost" onClick={() => copySecret("security code", "cardCode", doc.card!.securityCode!)}>Copy</button>
               </div>
             </div>
           )}
@@ -2275,10 +2296,21 @@ function AttachmentList({ item, store }: { item: VaultItem; store: VaultStore })
 
 /** [masked], when given, is what the hidden field shows in place of a run of dots (a card's last four behind the list's
  *  mask), so a long value never draws more dots than its field holds. */
-function PasswordField({ value, label, masked }: { value: string; label: string; masked?: string }) {
+function PasswordField({ value, label, masked, open }: { value: string; label: string; masked?: string; open?: () => Promise<string | null> }) {
   const shownNow = useStillShown();
   const [show, setShow] = useState(false);
+  // With the ask wired, the value comes only from [open] (the gate) and only after a yes; hidden, the field holds none.
+  const [opened, setOpened] = useState<string | null>(null);
   if (!shownNow) return null;
+  if (open !== undefined) {
+    const on = opened !== null;
+    return (
+      <>
+        <input readOnly aria-label={label} className="mono" type={on || masked !== undefined ? "text" : "password"} value={on ? opened : (masked ?? "•".repeat(value.length))} />
+        <button className="ghost" onClick={() => (on ? setOpened(null) : void open().then((v) => { if (v !== null) setOpened(v); }))}>{on ? "Hide" : "Show"}</button>
+      </>
+    );
+  }
   return (
     <>
       <input readOnly aria-label={label} className="mono" type={show || masked !== undefined ? "text" : "password"} value={show || masked === undefined ? value : masked} />

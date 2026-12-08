@@ -16,9 +16,11 @@ enum NewEngineSwitch {
 
 /// Whether a Debug build draws the new engine's screens over a made-up app interface in place of the real one, for the
 /// app's pictures: started with `-AndvariDemoVault`, over the demo vault, signed in and open; started with
-/// `-AndvariDemoFirstRun`, over the made-up first run, signed out. Started with `-AndvariDemoQuickQuestion` beside
-/// `-AndvariDemoVault`, the demo vault is built with quick unlock off and the quick-unlock question asked in front of its
-/// list, as after the vault's first opening on a phone; without `-AndvariDemoVault` that argument does nothing. Where
+/// `-AndvariDemoFirstRun`, over the made-up first run, signed out; started with `-AndvariDemoKitInSettings`, over a
+/// recovery kit just made in Settings, signed in, its page on show over the open vault. Started with
+/// `-AndvariDemoQuickQuestion` beside `-AndvariDemoVault`, the demo vault is built with quick unlock off and the
+/// quick-unlock question asked in front of its list, as after the vault's first opening on a phone; without
+/// `-AndvariDemoVault` that argument does nothing. Where
 /// the bridge hands out no interface (the release framework, which every build that leaves the project links), nothing
 /// changes and the app starts as it always does.
 /// The choice is made once, before the screen model is built, and holds for the whole process. A Release build compiles
@@ -26,13 +28,14 @@ enum NewEngineSwitch {
 enum DemoSwitch {
     static let vaultArgument = "-AndvariDemoVault"
     static let firstRunArgument = "-AndvariDemoFirstRun"
+    static let kitInSettingsArgument = "-AndvariDemoKitInSettings"
     static let quickQuestionArgument = "-AndvariDemoQuickQuestion"
 
-    /// Whether the launch asks for either demo: the root then leaves out its Debug marks (the engine's phase and the
+    /// Whether the launch asks for any of the demos: the root then leaves out its Debug marks (the engine's phase and the
     /// control that opens the gallery of rows), so the app's pictures show only what a Release build shows.
     static var isOn: Bool {
         let arguments = ProcessInfo.processInfo.arguments
-        return arguments.contains(vaultArgument) || arguments.contains(firstRunArgument)
+        return arguments.contains(vaultArgument) || arguments.contains(firstRunArgument) || arguments.contains(kitInSettingsArgument)
     }
 
     /// Tell the shared code to build the screen model over the interface the launch asks for, where the bridge hands one.
@@ -41,6 +44,10 @@ enum DemoSwitch {
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains(firstRunArgument) {
             if let app = AndvariBridge.shared.fakeApp(scene: FakeScene.firstRun) {
+                _ = IphoneApp.shared.drawOver(app: app)
+            }
+        } else if arguments.contains(kitInSettingsArgument) {
+            if let app = AndvariBridge.shared.fakeApp(scene: FakeScene.kitInSettings) {
                 _ = IphoneApp.shared.drawOver(app: app)
             }
         } else if arguments.contains(vaultArgument) {

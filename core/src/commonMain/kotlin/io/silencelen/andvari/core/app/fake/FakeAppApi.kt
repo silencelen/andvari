@@ -135,7 +135,7 @@ open class FakeAppApi(
     val platform: AppPlatform,
     private val stores: PreCutoverStores?,
     private val contentCrypto: io.silencelen.andvari.core.crypto.CryptoProvider? = null,
-) : AppApi, io.silencelen.andvari.core.app.UnlockForFilling {
+) : AppApi, io.silencelen.andvari.core.app.UnlockForFilling, io.silencelen.andvari.core.app.AskAgainApi {
     constructor() : this(AppPlatform.IOS, null)
 
     /** The stores the first-launch wipe asked to delete, in order, over every start and retry (§12.4). Empty when this install had run it before. */
@@ -339,6 +339,56 @@ open class FakeAppApi(
     /** As the engine's: the line after a sign-in, until dismissed or a lock. */
     internal var signInNotice: io.silencelen.andvari.core.app.CopyLine? = null
 
+    // ---- asking again before a secret is shown, copied or filled ----
+
+    private val askGate = FakeAskGate(this)
+
+    /**
+     * Whether a fill is asked too: on the phones (Android, iPhone) by default, never on the others. A screen test of
+     * another surface may set it.
+     */
+    var askCountsFill: Boolean
+        get() = askGate.countsFill
+        set(value) {
+            askGate.countsFill = value
+        }
+
+    /**
+     * Whether a biometric answer to the ask must have the form of a signature (an ECDSA P-256 signature in DER over the
+     * challenge, as the engine will verify): on by default, so only an answer shaped as such a signature is a yes.
+     */
+    var askSignatureForm: Boolean
+        get() = askGate.signatureForm
+        set(value) {
+            askGate.signatureForm = value
+        }
+
+    /**
+     * The fake's stand-in for the engine's one opening point: [use] of the secret of [itemId] runs [action] at once
+     * while the grace is open, the setting is off, or the use is a fill this surface does not ask; otherwise it puts the
+     * ask on show and runs [action] only after a yes. A lock, a sign-out or a cancel drops it for good. Open vault only.
+     */
+    fun useSecret(itemId: String?, use: io.silencelen.andvari.core.app.SecretUse, action: () -> Unit) = askGate.use(itemId, use, action)
+
+    override fun requestSecret(
+        itemId: String,
+        field: io.silencelen.andvari.core.app.SecretField,
+        use: io.silencelen.andvari.core.app.SecretUse,
+        onResult: (String?) -> Unit,
+    ) = askGate.request(itemId, use, { content?.revealSecret(itemId, field) }, onResult)
+
+    override fun answerAskWithPassword(password: CharArray) = askGate.answerWithPassword(password)
+
+    override fun askChallenge(): io.silencelen.andvari.core.app.AskChallenge? = askGate.freshChallenge()
+
+    override fun answerAskWithBiometric(result: io.silencelen.andvari.core.app.BiometricAnswer) = askGate.answerWithBiometric(result)
+
+    override fun useMasterPasswordForAsk() = askGate.passwordInstead()
+
+    override fun cancelAsk() = askGate.cancel()
+
+    override fun setAskAgain(on: Boolean) = askGate.setOn(on)
+
     override fun dismissSignInNotice() {
         if (signInNotice == null) return
         signInNotice = null
@@ -493,6 +543,8 @@ open class FakeAppApi(
         failOpeningAtUnlock()
         // The master password was typed: the 30-day clock of quick unlock starts again, and the put-off offer counts it.
         script.passwordDue = false
+        // A correct full unlock sets the count of wrong answers to an ask back to 0.
+        askGate.fullUnlock(account.userId)
         if (!script.quickUnlock) {
             val d = QuickUnlockRules.reofferDecision(quickOffer)
             quickOffer = QuickUnlockRules.ReofferInputs(quickOffer.dismissed && !d.reoffer, d.unlocks, d.reoffers, quickOffer.endedInFront)
@@ -552,7 +604,7 @@ open class FakeAppApi(
         val (server, account) = storedSession ?: return QuickUnlockResult.STALE
         // As the password unlock: a damaged record, or none, blocks it, and before any prompt.
         if (blockOn(server).let { it == FakeCard.DAMAGED || it == FakeCard.MOVING } || !pinnedOrBlocked(server.origin)) return QuickUnlockResult.SERVER_BLOCKED
-        if (!quickUsable(server, account)) return QuickUnlockResult.USE_PASSWORD
+        if (!quickUsable(server, account) || askGate.masterPasswordOnly(account.userId)) return QuickUnlockResult.USE_PASSWORD
         when {
             script.biometricsChanged -> {
                 script.biometricsChanged = false
@@ -911,6 +963,7 @@ open class FakeAppApi(
         usedSlots.clear()
         if (phase == AppPhase.ENTRY) entryPart.refresh()
         val shown = if (phase == AppPhase.ENTRY) entryScreen else null
+        askGate.tidy()
         val s = AppSnapshot(
             phase = phase,
             entry = shown,
@@ -938,10 +991,15 @@ open class FakeAppApi(
             // As the engine: owed for the kept account's own copy only, from the policy's record until the copy is gone. A
             // copy stopped at a jump does not read its server's rules, so nothing becomes owed over it.
             policyWipeOwed = policyWipeOwedFor != null && policyWipeOwedFor == (session?.account ?: storedSession?.second)?.userId,
+            ask = askGate.state(),
+            askAgainOn = askGate.on,
+            askNotice = if (phase == AppPhase.LOCKED) askGate.noticeFor((session?.account ?: storedSession?.second)?.userId) else null,
         )
         kept.keys.retainAll { it in usedSlots }
         flow.value = s
         for (l in listeners.toList()) l(s)
+        // A request the ask no longer waits on hears so now that the new state is out.
+        askGate.settle()
         afterPublish?.invoke()
     }
 
@@ -1449,7 +1507,7 @@ open class FakeAppApi(
     private fun lockedScreen(): LockedScreen? {
         val (server, account) = storedSession ?: return null
         val l = if (blockOn(server) == FakeCard.DAMAGED) keep("label:${server.origin}", "damaged") { InstanceLabel("", server.origin, server.kind, selfNamed = true) } else label(server)
-        val quick = quickUsable(server, account) && !signedOutByServer
+        val quick = quickUsable(server, account) && !signedOutByServer && !askGate.masterPasswordOnly(account.userId)
         val byServer = signedOutByServer
         val previous = previousPasswordHere != null
         val unknown = script.deletionOutcomeUnknown

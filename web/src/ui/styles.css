@@ -520,6 +520,25 @@ label.prompt { font-size: 13px; color: var(--ink-dim); }
 /* ---- detail / editor ---- */
 .sheet { background: var(--bg-raised); border: 1px solid var(--edge); border-radius: 14px; padding: 24px; margin-top: 20px; }
 .sheet h2 { font-family: var(--serif); font-weight: 600; margin: 0 0 4px; font-size: 22px; }
+/* The ask before a secret is shown or copied: a centred panel over the dimmed page, 400 wide at most, 16 from each edge at phone width. */
+.ask-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.55); }
+.ask-panel { width: 100%; max-width: 400px; background: var(--bg-raised); border: 1px solid var(--edge); border-radius: var(--radius); box-shadow: var(--shadow); padding: 24px; text-align: start; }
+.ask-panel h2 { font-family: var(--serif); font-weight: 600; margin: 0; font-size: 22px; }
+.ask-panel .ask-line { color: var(--ink-dim); margin: 4px 0 16px; }
+.ask-panel .ask-err { color: var(--danger); margin: 8px 0 0; }
+.ask-panel input[aria-invalid="true"] { border-color: var(--danger); }
+/* With no line under the title (the turn-off ask), the field's label still stands 16 under it. */
+.ask-panel h2 + form { margin-top: 16px; }
+/* Cancel then Confirm in one row at the dialog's end, each at its own width. A narrow form stacks them below,
+   both full width with Confirm on top; words wider still wrap the row the same way round. */
+.ask-panel form { container-type: inline-size; }
+.ask-panel .ask-actions { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 20px; }
+.ask-panel .ask-actions > button { width: auto; flex: 0 1 auto; min-height: 44px; }
+.ask-panel .ask-actions > button.primary { padding: 10px 20px; }
+@container (max-width: 15em) {
+  .ask-panel .ask-actions { flex-direction: column-reverse; align-items: stretch; }
+  .ask-panel .ask-actions > button { width: 100%; white-space: normal; text-wrap: balance; }
+}
 
 /* Devices card: browser-extension install buttons (Chrome Web Store / signed .xpi).
    Anchor twins of button.ghost — element-qualified button styles can't reach an <a>. */

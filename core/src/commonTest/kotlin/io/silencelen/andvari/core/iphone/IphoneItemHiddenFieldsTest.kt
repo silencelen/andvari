@@ -277,13 +277,15 @@ class IphoneItemHiddenFieldsTest {
         assertEquals(words(IphonePlaceholder.ITEM_CARD_NUMBER), b.field(IphoneItemRows.CARD_NUMBER, l).label.shown())
         assertEquals(words(IphonePlaceholder.ITEM_CARD_CODE), b.field(IphoneItemRows.CARD_CODE, l).label.shown())
         assertEquals(words(IphonePlaceholder.ITEM_NOTES), b.field(IphoneItemRows.NOTES, l).label.shown())
-        for (f in listOf(IphoneItemRows.CARD_NUMBER, IphoneItemRows.CARD_CODE, IphoneItemRows.NOTES)) {
+        // A hidden card number shows two bullets and the last four its summary gives; every other secret the mask.
+        assertEquals("••4242", b.value("${IphoneItemRows.CARD_NUMBER}.value", l))
+        for (f in listOf(IphoneItemRows.CARD_CODE, IphoneItemRows.NOTES)) {
             assertEquals(IphoneItemRows.MASK, b.value("$f.value", l), f)
         }
         b.press("${IphoneItemRows.CARD_CODE}.show.${b.card}", l).tap.press(emptyMap())
         val shown = b.screens.rows
         assertEquals(b.cvc, b.value("${IphoneItemRows.CARD_CODE}.value", shown))
-        assertEquals(IphoneItemRows.MASK, b.value("${IphoneItemRows.CARD_NUMBER}.value", shown), "the other secrets stay hidden")
+        assertEquals("••4242", b.value("${IphoneItemRows.CARD_NUMBER}.value", shown), "the other secrets stay hidden")
         assertEquals(IphoneItemRows.MASK, b.value("${IphoneItemRows.NOTES}.value", shown))
         assertEquals(1, b.api.reveals)
         b.crashes.none()
@@ -482,6 +484,99 @@ class IphoneItemHiddenFieldsTest {
         assertEquals(listOf(b.num, b.cvc, b.cardBody), listOf(IphoneItemRows.CARD_NUMBER, IphoneItemRows.CARD_CODE, IphoneItemRows.NOTES).map { b.value("$it.value", l) })
         assertTrue(b.all.none { l.screenKey.contains(it) }, "no shown text in the key")
         assertEquals(b.ids(l).toSet().size, b.ids(l).size, "no id twice")
+        b.crashes.none()
+    }
+
+    /** The sentence a field's [IphoneRow.Field.spoken] gives, by its key; null where it has none. */
+    private fun spokenKey(f: IphoneRow.Field): IphonePlaceholder? = f.spoken?.let { assertIs<IphoneText.Ph>(it).placeholder }
+
+    /** Attack: the mask is longer or shorter than eight, or holds a character that is not a bullet. */
+    @Test
+    fun theMaskIsExactlyEightBullets() {
+        assertEquals(8, IphoneItemRows.MASK.length)
+        assertTrue(IphoneItemRows.MASK.all { it == '•' }, "every character a bullet")
+    }
+
+    /** Attack: a hidden password is spoken as its dots, or a shown one is still spoken as hidden. */
+    @Test
+    fun aHiddenPasswordShowsTheMaskAndIsSpokenAsHidden() {
+        val b = Bed()
+        val f = IphoneItemRows.PASSWORD_ROW
+        val l = b.open(b.login)
+        val hidden = b.field(f, l)
+        assertEquals(IphoneItemRows.MASK, hidden.value.shown())
+        assertTrue(hidden.masked, "masked")
+        assertEquals(IphonePlaceholder.ITEM_HIDDEN_SPOKEN, spokenKey(hidden))
+        assertEquals("Hidden", hidden.spoken?.shown())
+        b.press("$f.show.${b.login}", l).tap.press(emptyMap())
+        val shown = b.field(f)
+        assertNull(shown.spoken, "a shown value is read as it stands")
+        assertEquals(b.word, shown.value.shown())
+        assertFalse(shown.masked)
+        b.crashes.none()
+    }
+
+    /** Attack: a hidden card number shows more than its last four, is spoken as dots, or was read to find them. */
+    @Test
+    fun aHiddenCardNumberShowsTwoBulletsAndItsLastFour() {
+        val b = Bed()
+        val l = b.open(b.card)
+        val n = b.field(IphoneItemRows.CARD_NUMBER, l)
+        assertEquals("••4242", n.value.shown())
+        assertTrue(n.masked, "masked")
+        assertEquals(IphonePlaceholder.ITEM_CARD_NUMBER_HIDDEN_SPOKEN, spokenKey(n))
+        assertEquals("ending in 4242", n.spoken?.shown())
+        val rows = b.rows(l)
+        val seen = texts(rows) + rows.filterIsInstance<IphoneRow.Field>().mapNotNull { it.spoken?.shown() }
+        // No run of five digits of the number (so no digit beside the last four), and no run of four before them.
+        for (i in 0..b.num.length - 5) {
+            val run = b.num.substring(i, i + 5)
+            assertTrue(seen.none { it.contains(run) }, "no text holds $run")
+        }
+        val before = b.num.dropLast(4)
+        for (i in 0..before.length - 4) {
+            val run = before.substring(i, i + 4)
+            assertTrue(seen.none { it.contains(run) }, "no text holds $run")
+        }
+        assertEquals(0, b.api.reveals, "the last four came without a read of the number")
+        b.crashes.none()
+    }
+
+    /** Attack: the hidden form follows the number's length, or a short or long number shows more than its last four. */
+    @Test
+    fun aShortAndALongCardNumberBothShowTwoBulletsAndTheirLastFour() {
+        val b = Bed()
+        for (number in listOf("4222222222225", "6011000990139424123")) {
+            val id = b.fake().seed(FakeVaultContent.PERSONAL_VAULT_ID, ItemDoc(type = "card", name = "L${number.length}", card = CardData("R K", number, "07", "2031", null, null, "K9")))
+            b.seen()
+            val l = b.open(id)
+            val n = b.field(IphoneItemRows.CARD_NUMBER, l)
+            val last = number.takeLast(4)
+            assertEquals("••$last", n.value.shown(), "${number.length} digits")
+            assertTrue(n.masked, "${number.length} digits: masked")
+            assertEquals("ending in $last", n.spoken?.shown(), "${number.length} digits")
+            assertIs<IphoneRow.Back>(b.row(IphoneItemRows.BACK, l)).tap.press(emptyMap())
+        }
+        assertEquals(0, b.api.reveals, "nothing read")
+        b.crashes.none()
+    }
+
+    /** Attack: a shown card number keeps a hidden word, or hiding it again loses the two-bullet form. */
+    @Test
+    fun aShownCardNumberIsReadAsItStandsAndHidingItGivesTheTwoBulletFormAgain() {
+        val b = Bed()
+        val f = IphoneItemRows.CARD_NUMBER
+        val l = b.open(b.card)
+        b.press("$f.show.${b.card}", l).tap.press(emptyMap())
+        val shown = b.field(f)
+        assertEquals(b.num, shown.value.shown())
+        assertFalse(shown.masked)
+        assertNull(shown.spoken, "a shown number is read as it stands")
+        b.press("$f.hide.${b.card}").tap.press(emptyMap())
+        val again = b.field(f)
+        assertEquals("••4242", again.value.shown())
+        assertTrue(again.masked, "masked again")
+        assertEquals("ending in 4242", again.spoken?.shown())
         b.crashes.none()
     }
 }

@@ -257,9 +257,11 @@ sealed class IphoneRow(val id: String) {
     /**
      * One field of a page as one row: Swift draws [label] over [value] (in a fixed-width face where [mono]) and, at the
      * right, up to two small presses. [eyePress] is drawn as an eye while [masked] and as a struck eye when not; [clipPress]
-     * as a copy symbol, and as a check while [clipDone]. Where [masked], [value] is the mask and the row holds no other
-     * text of the field. [valueId] is the value's own accessibility identifier. The two presses are ordinary [Press] rows
-     * held by this row, offered and pressed as any press is, as the presses inside a [Notice] are.
+     * as a copy symbol, and as a check while [clipDone]. Where [masked], [value] is what stands in place of the hidden
+     * value (the mask, or for a card's number two bullets and its last four digits) and the row holds no other text of the
+     * field. [valueId] is the value's own accessibility identifier. [spoken] is what a screen reader says as the row's
+     * value in place of [value]; null where it reads [value] itself. The two presses are ordinary [Press] rows held by this
+     * row, offered and pressed as any press is, as the presses inside a [Notice] are.
      */
     class Field internal constructor(
         id: String,
@@ -271,6 +273,7 @@ sealed class IphoneRow(val id: String) {
         val eyePress: Press?,
         val clipPress: Press?,
         val clipDone: Boolean,
+        val spoken: IphoneText?,
     ) : IphoneRow(id)
 
     /** A control that opens the camera in place to read a QR code; a code that was read goes to [read]. */

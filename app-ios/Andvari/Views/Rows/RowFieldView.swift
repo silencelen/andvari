@@ -10,8 +10,9 @@ extension RowLook {
 }
 
 /// One field as a row of its section: the label in small dim words over the value, which wraps over as many lines as it
-/// needs and is never cut. A shown value that the row marks fixed-width is drawn in the fixed-width face; a hidden one
-/// shows its dots in the plain face. At the right stand the row's own presses, each where the row has one: the eye,
+/// needs and is never cut. A value that the row marks fixed-width is drawn in the fixed-width face, and while it is
+/// hidden its dots stand in that same face. While a value is hidden, a screen reader hears the row's spoken word in its
+/// place, never the dots. At the right stand the row's own presses, each where the row has one: the eye,
 /// which shows or hides the value, then the copy, which turns to a check while the value is on the clipboard. Each is a
 /// symbol with a tap area of at least 44 points square, heard as the press's own words, and drawn at half strength
 /// while it may not be pressed. The presses sit at the top of the row: level with a one-line field's words, beside the
@@ -33,6 +34,7 @@ struct RowFieldView: View {
                     .accessibilityIdentifier(RowNames.id(row))
                 RowWords(text: row.value, font: valueFont, color: Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
+                    .modifier(SpokenLabel(words: row.spoken.map { RowNames.words($0) }))
                     .accessibilityIdentifier(row.valueId)
             }
             .multilineTextAlignment(.leading)
@@ -57,9 +59,10 @@ struct RowFieldView: View {
         }
     }
 
-    /// The value's face: fixed-width where the row asks it and the value is shown; the dots of a hidden value are plain.
+    /// The value's face: fixed-width where the row asks it, hidden or shown; the dots of a hidden value stand in the
+    /// face of the value.
     private var valueFont: Font {
-        row.mono && !row.masked ? .body.monospaced() : .body
+        row.mono ? .body.monospaced() : .body
     }
 
     /// One of the row's presses as a symbol in a 32-point frame inside a tap area of at least 44 points square, with a
@@ -87,5 +90,20 @@ struct RowFieldView: View {
         .disabled(!can)
         .accessibilityLabel(RowNames.words(press.label))
         .accessibilityIdentifier(RowNames.id(press))
+    }
+}
+
+/// A screen reader's label for an element, set only where there are words for it; with none, the element is read as it
+/// would be without this modifier.
+private struct SpokenLabel: ViewModifier {
+    let words: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let words {
+            content.accessibilityLabel(words)
+        } else {
+            content
+        }
     }
 }
