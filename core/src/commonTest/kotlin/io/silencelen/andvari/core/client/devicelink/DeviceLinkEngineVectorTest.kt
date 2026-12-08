@@ -12,6 +12,8 @@ import io.silencelen.andvari.core.client.pin.GateEntry
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.KeyPairBytes
 import io.silencelen.andvari.core.crypto.createCryptoProvider
+import io.silencelen.andvari.core.crypto.withId01
+import io.silencelen.andvari.core.trust.DeviceLink
 import io.silencelen.andvari.core.model.wire.DeviceLinkClaim
 import io.silencelen.andvari.core.model.wire.DeviceLinkPollResponse
 import io.silencelen.andvari.core.model.wire.DeviceLinkView
@@ -184,9 +186,16 @@ class DeviceLinkEngineVectorTest {
     @Test fun newDevice_outerRowsBeforeAnyPasswordPrompt() = runBlocking<Unit> {
         val rows = v.rows("outer")
         assertTrue(rows.size >= 26)
+        val keys = DeviceLink.deriveKeys(crypto, secret)
         for (r in rows) {
+            // The rows' `outer` blobs are bare seals, written before the algorithm id (spec 01 §6.7), and approveMac covers
+            // the sealed bytes as they are sent. Each row is served with 0x01 in front of its seal; a row whose MAC is the
+            // genuine one over its bare bytes gets the genuine MAC over those bytes, a row whose MAC is wrong keeps it.
+            val bare = r.b64("outerB64")
+            val today = withId01(bare)
+            val mac = if (r.s("approveMac") == DeviceLink.approveMac(crypto, keys, bare)) DeviceLink.approveMac(crypto, keys, today) else r.s("approveMac")
             val (n, server, claimed) = newDevice(r.s("pinnedOrigin"))
-            server.polls += DeviceLinkPollResponse("approved", Bytes.toB64(nonceE), r.s("outerB64"), r.s("approveMac"))
+            server.polls += DeviceLinkPollResponse("approved", Bytes.toB64(nonceE), Bytes.toB64(today), mac)
             val step = n.advance(claimed)
             val verdict = when (step) {
                 is NewStep.Stopped -> step.reason.code
@@ -197,5 +206,17 @@ class DeviceLinkEngineVectorTest {
             if (step is NewStep.PasswordNeeded) assertEquals(r.o("expect").o("outer").s("email"), step.email, r.s("name"))
             assertTrue(WireRoute.PRELOGIN !in server.calls && WireRoute.DEVICE_LINK_PICKUP !in server.calls, "${r.s("name")}: nothing derived from a password was sent")
         }
+    }
+
+    @Test fun newDevice_theValidRowsBareOuterStopsAsAFormThatNeedsANewerAndvari() = runBlocking<Unit> {
+        val valid = v.rows("outer").first { it.s("name") == "valid" }
+        val bare = valid.b64("outerB64")
+        val (n, server, claimed) = newDevice(valid.s("pinnedOrigin"))
+        server.polls += DeviceLinkPollResponse("approved", Bytes.toB64(nonceE), valid.s("outerB64"), valid.s("approveMac"))
+        val step = assertIs<NewStep.Stopped>(n.advance(claimed))
+        // A bare seal that happens to start with 0x01 is read as that id; the rest of it is no seal, so it does not open.
+        val want = if ((bare[0].toInt() and 0xff) == 0x01) DeviceLinkStop.OUTER_UNOPENABLE else DeviceLinkStop.NEEDS_NEWER_ANDVARI
+        assertEquals(want, step.reason)
+        assertTrue(WireRoute.PRELOGIN !in server.calls && WireRoute.DEVICE_LINK_PICKUP !in server.calls, "nothing derived from a password was sent")
     }
 }

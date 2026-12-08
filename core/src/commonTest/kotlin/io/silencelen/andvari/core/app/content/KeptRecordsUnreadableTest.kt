@@ -15,6 +15,7 @@ import io.silencelen.andvari.core.client.items.VaultAccess
 import io.silencelen.andvari.core.client.items.VaultStanding
 import io.silencelen.andvari.core.client.onboard.OpenedAccount
 import io.silencelen.andvari.core.crypto.Bytes
+import io.silencelen.andvari.core.crypto.Hkdf
 import io.silencelen.andvari.core.crypto.KdfParams
 import io.silencelen.andvari.core.model.wire.MutationOp
 import io.silencelen.andvari.core.trust.GenesisFields
@@ -24,6 +25,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -156,6 +158,37 @@ class KeptRecordsUnreadableTest {
         assertEquals(ContentCopy.KEPT_SAVE_DONE, b.state.notice)
         val item = b.state.items.single()
         assertEquals("page one", b.readAttachment(item.itemId, r.server.attachments.keys.single()).bytes!!.decodeToString())
+    }
+
+    /**
+     * A kept save with files in the form an earlier build wrote: a bare `crypto_box_seal` behind the MAC of the
+     * purpose's own key. The purpose's HKDF info names that form, so the unlock reads the record and finishes the save;
+     * it is never taken for another account's record and removed.
+     */
+    @Test
+    fun aKeptSaveWithFilesWrittenAsABareSeal_survivesTheUnlockAndIsFinished() = runBlocking<Unit> {
+        val r = ItemRig()
+        val s = Stores()
+        val a = content(r, s, restarted = false)
+        a.openAttachmentDraft(null)
+        assertEquals(ActionResult.Ok, a.addAttachment("scan.pdf", "page one".encodeToByteArray()))
+        r.server.offline = true
+        a.saveLogin(null, login("Passport"), null)
+        val plain = assertNotNull(unlock(r).openLocalRecord(r.crypto, LocalRecords.KEPT_SAVES,assertNotNull(s.keptSaves.bytes)))
+        a.close()
+        // The record as the earlier build wrote it: the seal with no algorithm id in front.
+        val identity = r.crypto.boxKeypairFromSeed(ByteArray(32) { 4 })
+        val key = Hkdf.sha256(r.crypto, ByteArray(32) { 1 }, ByteArray(0), "andvari local record v1|kept-saves".encodeToByteArray(), 32)
+        val bare = r.crypto.sealTo(identity.publicKey, plain)
+        assertTrue(s.keptSaves.write(r.crypto.hmacSha256(key, bare) + bare))
+        r.server.offline = false
+
+        val b = content(r, s, restarted = true)
+        assertEquals(ActionResult.Ok, b.syncQuietly())
+        assertEquals(ContentCopy.KEPT_SAVE_DONE, b.state.notice)
+        val item = b.state.items.single()
+        assertEquals("page one", b.readAttachment(item.itemId, r.server.attachments.keys.single()).bytes!!.decodeToString())
+        assertNull(s.keptSaves.bytes, "finished, and only then let go")
     }
 
     @Test

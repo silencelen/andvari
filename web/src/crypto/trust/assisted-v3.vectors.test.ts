@@ -3,7 +3,9 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { concat, fromB64, fromUtf8, toB64, toHexLower, utf8 } from "../bytes";
 import { EscrowOpenError, fingerprint, openEscrow, sealUvkV3 } from "../escrow";
-import { boxKeypairFromSeed, sealOpen, signKeypairFromSeed } from "../provider";
+import { boxKeypairFromSeed, signKeypairFromSeed } from "../provider";
+import { Sealed } from "../sealed";
+import { bareVerdict, withId01 } from "../sealforms.testkit";
 import { buildSignedStatement, signedMessage } from "../signedstatement";
 import { initSodium, sodium } from "../sodium";
 import { encodeStatement } from "./codec";
@@ -92,8 +94,10 @@ beforeAll(async () => {
       expect(sealed.length).toBe(row.expect.sealedBytes);
       // What the seal sites call: the same frame inside a randomised seal.
       const live = await sealUvkV3({ recoveryPub, verifiedRecoveryFp: fp, userId: row.input.userId as string, emailNorm: norm!, identityPub: identity.publicKey, signer, uvk: fromB64(row.input.uvkB64 as string), issuedAt: row.input.issuedAt as number });
-      if (toB64(recoveryPub) === toB64(sheet.publicKey)) expect(toB64(sealOpen(sheet.publicKey, sheet.privateKey, live)), row.name).toBe(row.expect.frameB64);
-      expect(live.length).toBe(row.expect.sealedBytes);
+      // A copy written today names its algorithm in its first byte (spec 01 §6.7): the pinned size is the bare seal's, one less.
+      if (toB64(recoveryPub) === toB64(sheet.publicKey)) expect(toB64(Sealed.open(sheet.publicKey, sheet.privateKey, live)), row.name).toBe(row.expect.frameB64);
+      expect(live[0], row.name).toBe(Sealed.X25519_SEALED_BOX);
+      expect(live.length).toBe((row.expect.sealedBytes as number) + 1);
     });
   });
 
@@ -116,14 +120,17 @@ beforeAll(async () => {
     type OpenRow = { name: string; input: Record<string, unknown>; expectOpener?: Record<string, unknown> };
     const mine = (j.open as OpenRow[]).filter((r) => r.expectOpener !== undefined);
     const theTools = (j.open as OpenRow[]).filter((r) => r.expectOpener === undefined);
-    await gradeEveryAsync("escrow-v3 open (opener)", mine, async (row) => {
+    // The rows' copies are bare seals, written before the algorithm id (spec 01 §6.7): each is graded with 0x01 in front,
+    // the form a copy has today. `bare` hands the opener the row's bytes as they are.
+    const openRow = async (row: OpenRow, bare: boolean): Promise<Record<string, unknown>> => {
       const input = row.input;
       const file = input.identityFile === null || input.identityFile === undefined ? null : j.identityFiles[input.identityFile as string];
+      const rowBytes = fromB64(input.sealedB64 as string);
       let got: Record<string, unknown>;
       try {
         const o = await openEscrow({
           recoveryKeypair: sheet,
-          sealed: fromB64(input.sealedB64 as string),
+          sealed: bare ? rowBytes : withId01(rowBytes),
           expectedUserId: input.user as string,
           // The opener's null anchor IS unanchored mode; an anchor not given without --no-identity-anchor is an empty anchor
           // "as given" (the oracle: "takes the anchor as given (32..64 lowercase hex, else bad_anchor)").
@@ -136,7 +143,16 @@ beforeAll(async () => {
         if (!(e instanceof EscrowOpenError)) throw e;
         got = { verdict: e.verdict };
       }
-      expect(got, row.name).toEqual(row.expectOpener);
+      return got;
+    };
+    await gradeEveryAsync("escrow-v3 open (opener)", mine, async (row) => {
+      expect(await openRow(row, false), row.name).toEqual(row.expectOpener);
+    });
+    // The rows that open pass every check before the seal, so the seal's first byte is what decides them as bare bytes.
+    const opening = mine.filter((r) => r.expectOpener!.verdict === "ok");
+    expect(opening.length).toBeGreaterThan(0);
+    await gradeEveryAsync("escrow-v3 open (opener, bare bytes)", opening, async (row) => {
+      expect((await openRow(row, true)).verdict, row.name).toBe(bareVerdict(fromB64(row.input.sealedB64 as string)));
     });
     nameForeign("recovery-cli (the tool's whole check, no expectOpener)", "escrow-v3 open", theTools.map((r) => ({ name: r.name, expect: (r as unknown as { expect: unknown }).expect })));
   });
@@ -244,7 +260,9 @@ beforeAll(async () => {
       expect(fromUtf8(escrowFrame.subarray(101))).toBe(row.expect.escrowStatementUtf8);
       expect(toHexLower(escrowFrame)).toBe(row.expect.escrowFrameHex);
       const sealedCopy = await sealUvkV3({ recoveryPub: recovery.publicKey, verifiedRecoveryFp: fp, userId: i.userId as string, emailNorm: i.address as string, identityPub: identity.publicKey, signer, uvk, issuedAt: i.issuedAt as number });
-      expect(sealedCopy.length).toBe(row.expect.escrowSealedBytes);
+      // The example's size is the bare seal's; a copy written today has the one-byte algorithm id in front (spec 01 §6.7).
+      expect(sealedCopy.length).toBe((row.expect.escrowSealedBytes as number) + 1);
+      expect(toHexLower(Sealed.open(recovery.publicKey, recovery.privateKey, sealedCopy))).toBe(row.expect.escrowFrameHex);
       const commit = hexBytes(i.commitHex as string);
       const statement = encodeStatement(
         "assisted-recovery",

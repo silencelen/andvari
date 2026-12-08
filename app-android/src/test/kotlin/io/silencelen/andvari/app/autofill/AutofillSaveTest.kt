@@ -44,7 +44,8 @@ class AutofillSaveTest {
 
     private fun queue(published: Boolean = true): AndroidSaveQueue = AndroidSaveQueue(File(base, "save-queue")).also { q ->
         if (published) {
-            val pub = """{"v":1,"origin":"https://vault.example.com","userId":"u-1","identityPub":"${Bytes.toB64(keys.publicKey)}"}"""
+            // The publication in the queue's current form, `v` 2.
+            val pub = """{"v":2,"origin":"https://vault.example.com","userId":"u-1","identityPub":"${Bytes.toB64(keys.publicKey)}"}"""
             q.publish(pub.encodeToByteArray())
         }
     }

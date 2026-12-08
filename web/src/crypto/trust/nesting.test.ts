@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { concat, utf8 } from "../bytes";
 import { openCanary, openEscrow, UNANCHORED_ACK } from "../escrow";
-import { boxKeypairFromSeed, sealTo } from "../provider";
+import { boxKeypairFromSeed } from "../provider";
+import { Sealed } from "../sealed";
 import { parseStatement as parseSpec01Statement, SignedStatementError } from "../signedstatement";
 import { CryptoError, initSodium } from "../sodium";
 import { verdictOf } from "./checked";
@@ -130,15 +131,16 @@ describe("nesting never reaches a JSON parser", () => {
   it("the v1 payload readers answer deep nesting with a refusal, never a RangeError", async () => {
     const keys = boxKeypairFromSeed(new Uint8Array(32).fill(0x21));
     const deepTexts = ["[".repeat(1_000_000), "[".repeat(200_000) + "]".repeat(200_000), '{"a":'.repeat(200_000) + "1" + "}".repeat(200_000)];
+    // Sealed in today's form (algorithm id 0x01 first, spec 01 §6.7), so each text reaches the payload reader.
     for (const text of deepTexts) {
-      const sealed = sealTo(keys.publicKey, utf8(text));
+      const sealed = Sealed.seal(keys.publicKey, utf8(text));
       await expect(openCanary(keys, sealed), text.slice(0, 12)).rejects.toThrow(CryptoError);
     }
     // The v1 escrow payload starts with `{`; anything else is refused by its first byte.
     const identityCheck = { encryptedIdentitySeedB64: "AAAA", identityPubB64: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" };
     for (const text of ['{"a":'.repeat(200_000), '{"v":1,"x":' + "[".repeat(200_000) + "]".repeat(200_000) + "}"]) {
       const opened = openEscrow({
-        recoveryKeypair: keys, sealed: sealTo(keys.publicKey, utf8(text)), expectedUserId: VAULT, expectedIdentityFpPrefix: null,
+        recoveryKeypair: keys, sealed: Sealed.seal(keys.publicKey, utf8(text)), expectedUserId: VAULT, expectedIdentityFpPrefix: null,
         identityCheck, unanchoredAcknowledgment: UNANCHORED_ACK,
       });
       await expect(opened, text.slice(0, 12)).rejects.toMatchObject({ name: "EscrowOpenError", verdict: "v1_malformed" });

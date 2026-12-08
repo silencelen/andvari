@@ -9,6 +9,9 @@ enum class GrantVerdict(val code: String, val anomaly: Boolean) {
     /** Step 12: every check passed; the key is adopted. */
     ADOPT("adopt", false),
 
+    /** Step 1: the sealed blob's first byte names no algorithm this build opens, or it has none ([Sealed]): a newer andvari's form. */
+    NEEDS_NEWER_ANDVARI("needs_newer_andvari", false),
+
     /** Step 1: the seal does not open under our identity key (ignore the field, log). */
     UNOPENABLE("unopenable", false),
 
@@ -92,7 +95,7 @@ object SignedGrant {
     /** Seal a signed frame to the member's PINNED identity key. */
     fun seal(crypto: CryptoProvider, pinnedMemberIdentityPub: ByteArray, frame: ByteArray): ByteArray {
         if (pinnedMemberIdentityPub.size != 32) throw CryptoException("member identity key must be 32 bytes")
-        return crypto.sealTo(pinnedMemberIdentityPub, frame)
+        return Sealed.seal(crypto, pinnedMemberIdentityPub, frame)
     }
 
     /**
@@ -120,8 +123,9 @@ object SignedGrant {
         pinFor: (String) -> GrantPin?,
         heldVk: ByteArray?,
     ): GrantOutcome {
+        if (!Sealed.isKnown(sealed)) return GrantOutcome.Refused(GrantVerdict.NEEDS_NEWER_ANDVARI)
         val frame = try {
-            crypto.sealOpen(myIdentityPub, myIdentityPriv, sealed)
+            Sealed.open(crypto, myIdentityPub, myIdentityPriv, sealed)
         } catch (e: Exception) {
             return GrantOutcome.Refused(GrantVerdict.UNOPENABLE)
         }

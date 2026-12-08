@@ -29,6 +29,7 @@ import io.silencelen.andvari.core.client.session.SessionPersistence
 import io.silencelen.andvari.core.client.session.StoredSession
 import io.silencelen.andvari.core.crypto.Escrow
 import io.silencelen.andvari.core.crypto.Bytes
+import io.silencelen.andvari.core.crypto.Hkdf
 import io.silencelen.andvari.core.crypto.KdfParams
 import io.silencelen.andvari.core.crypto.MemberRecovery
 import io.silencelen.andvari.core.crypto.createCryptoProvider
@@ -1927,6 +1928,41 @@ open class SessionControllerTest {
         assertEquals(AttachmentCopy.KEPT_SAVE_DONE, controller.state.notice)
         assertTrue(pendingFiles.ids().isEmpty())
         assertContentEquals(plain, controller.readAttachment(bank.single().itemId, fileId).bytes)
+    }
+
+    /**
+     * The same save kept in the form an earlier build wrote: a bare `crypto_box_seal` behind the MAC of the purpose's
+     * own key, which that purpose's HKDF info names. The unlock reads it and finishes it; it is never counted as
+     * something an earlier version kept and removed.
+     */
+    @Test
+    fun aSaveWithFilesKeptAsABareSealIsFinishedAfterTheNextUnlock() = test {
+        unlockedWithAPersonalVault()
+        val files = fileServer()
+        controller.openAttachmentDraft(null)
+        assertEquals(ActionResult.Ok, controller.addAttachment("scan.pdf", ByteArray(5_000) { 3 }))
+        val fileId = assertNotNull(controller.state.attachmentDraft).added.single().id
+        files.gate = CompletableDeferred()
+        files.started = CompletableDeferred()
+        kotlinx.coroutines.coroutineScope {
+            val save = async { controller.saveLogin(null, LoginInput("Bank", "me", "pw", listOf("https://bank.example"), "", "", false)) }
+            withTimeout(10_000) { assertNotNull(files.started).await() }
+            controller.lock()
+            assertNotNull(files.gate).complete(Unit)
+            assertEquals(ActionResult.NotDone(null), save.await())
+        }
+        files.gate = null
+        val account = enrolled.account
+        val kept = assertNotNull(account.openLocalRecord(PendingSaves.RECORD, assertNotNull(pendingLog.bytes)))
+        // The record as the earlier build wrote it: the seal with no algorithm id in front.
+        val key = Hkdf.sha256(crypto, account.uvkCopyForPlatformWrap(), ByteArray(0), "andvari local record v1|kept-saves".encodeToByteArray(), 32)
+        val bare = crypto.sealTo(account.identityPub, kept)
+        assertTrue(pendingLog.write(crypto.hmacSha256(key, bare) + bare))
+        assertEquals(ActionResult.Ok, controller.unlock(PASSWORD))
+        settle { pendingLog.bytes == null && controller.state.upload == null }
+        val bank = controller.state.items.single { it.name == "Bank" }
+        assertEquals(listOf(fileId), controller.itemDetail(bank.itemId)?.attachments?.map { it.id }, "finished, with its file, under its id")
+        assertEquals(AttachmentCopy.KEPT_SAVE_DONE, controller.state.notice)
     }
 
     @Test

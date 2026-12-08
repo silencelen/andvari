@@ -45,6 +45,13 @@ class AssistV3VectorTest {
     private val req = v.o("requestKey")
     private val files = v.o("identityFiles")
 
+    /**
+     * The rows' copies are bare seals, written before the algorithm id (spec 01 §6.7). A copy in canonical base64url is
+     * graded with 0x01 in front, the form a copy has today; any other text is the command line's to refuse, as it is.
+     */
+    private fun today(copyB64: String): String =
+        Bytes.fromB64Canonical(copyB64)?.takeIf { it.isNotEmpty() }?.let { Bytes.toB64(byteArrayOf(0x01) + it) } ?: copyB64
+
     private fun check(name: String): IdentityCheck = files.o(name).let { IdentityCheck(it.s("encryptedIdentitySeedB64"), it.s("identityPubB64")) }
 
     /** The command line `assist` is given: the row's arguments, absent ones left out. */
@@ -86,13 +93,13 @@ class AssistV3VectorTest {
         val i = row.o("input")
         if (i.s("mode") == "verify") {
             val f = i.sOrNull("identityFile")?.let { files.o(it) }
-            val r = EscrowVerify.verify(crypto, seed, listOf(EscrowDumpRow(i.s("user"), i.s("sealedB64"), i.sOrNull("dumpFingerprint"), null, f?.s("encryptedIdentitySeedB64"), f?.s("identityPubB64")))).single()
+            val r = EscrowVerify.verify(crypto, seed, listOf(EscrowDumpRow(i.s("user"), today(i.s("sealedB64")), i.sOrNull("dumpFingerprint"), null, f?.s("encryptedIdentitySeedB64"), f?.s("identityPubB64")))).single()
             val verdict = if (r.pass) "ok" else Regex("^refused: ([a-z_]+)").find(r.detail)?.groupValues?.get(1) ?: "unnamed: ${r.detail}"
             return JsonObject(mapOf("verdict" to JsonPrimitive(verdict)))
         }
         val a = requestArgs() + mapOf("user" to i.sOrNull("user"), "identityFp" to i.sOrNull("identityFp"), "identityFile" to i.sOrNull("identityFile"), "email" to i.sOrNull("email"))
         val user = i.sOrNull("user") ?: ""
-        return run(a, i.flag("noIdentityAnchor"), i.sOrNull("unanchoredAck"), "RECOVER ${user.take(8)}", i.s("sealedB64")) { _, o ->
+        return run(a, i.flag("noIdentityAnchor"), i.sOrNull("unanchoredAck"), "RECOVER ${user.take(8)}", today(i.s("sealedB64"))) { _, o ->
             val out = JsonObject(mapOf(
                 "verdict" to JsonPrimitive("ok"), "userId" to JsonPrimitive(o.userId), "email" to JsonPrimitive(o.email), "emailB64" to JsonPrimitive(Bytes.toB64(o.email!!.encodeToByteArray())),
                 "uvkB64" to JsonPrimitive(Bytes.toB64(o.uvk)), "identityKeyB64" to JsonPrimitive(Bytes.toB64(o.identityKey)), "anchored" to JsonPrimitive(o.anchored),
@@ -110,7 +117,7 @@ class AssistV3VectorTest {
         row.sOrNull("identityFileB64")?.let { return Bytes.fromB64(it) }
         val f = files[path]?.jsonObject ?: throw java.io.FileNotFoundException(path)
         return JsonObject(mapOf(
-            "userId" to JsonPrimitive(f.s("userId")), "sealed" to JsonPrimitive(row.s("sealedB64")),
+            "userId" to JsonPrimitive(f.s("userId")), "sealed" to JsonPrimitive(today(row.s("sealedB64"))),
             "encryptedIdentitySeed" to JsonPrimitive(f.s("encryptedIdentitySeedB64")), "identityPub" to JsonPrimitive(f.s("identityPubB64")),
         )).toString().encodeToByteArray()
     }
@@ -120,7 +127,8 @@ class AssistV3VectorTest {
         val args = row.o("args")
         val a = args.mapValues { (_, e) -> e.takeIf { it !is JsonNull }?.jsonPrimitive?.content }
         val noAnchor = args.flag("noIdentityAnchor")
-        val extra = row["extraArgs"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
+        // A copy given on the command line is the row's copy: it too is given with 0x01 in front ([today]).
+        val extra = row["extraArgs"]?.jsonArray?.map { it.jsonPrimitive.content }?.map { if (it == row.sOrNull("sealedB64")) today(it) else it } ?: emptyList()
         val typed = row.o("typed")
         val lines = ArrayDeque(listOfNotNull(if (noAnchor) typed.sOrNull("unanchoredAck") ?: "" else null, typed.sOrNull("confirmation") ?: ""))
         val out = StringBuilder()

@@ -1,5 +1,6 @@
 import { fromB64 } from "./bytes";
-import { boxKeypairFromSeed, type KeyPairBytes, sealOpen } from "./provider";
+import { boxKeypairFromSeed, type KeyPairBytes } from "./provider";
+import { Sealed } from "./sealed";
 import { parseFrame, parseStatement } from "./signedstatement";
 
 /**
@@ -7,7 +8,8 @@ import { parseFrame, parseStatement } from "./signedstatement";
  * The signature is not checked here; the escrow opener's own tests do that.
  */
 export function copyOf(sealedB64: string, recovery: KeyPairBytes): { v: number; email: string | null } {
-  const frame = sealOpen(recovery.publicKey, recovery.privateKey, fromB64(sealedB64));
+  // A copy names its algorithm in its first byte (spec 01 §6.7): only id 0x01 opens.
+  const frame = Sealed.open(recovery.publicKey, recovery.privateKey, fromB64(sealedB64));
   const f = parseFrame(frame);
   const st = parseStatement(f.purposeCode, f.statement) as unknown as { email: string | null };
   const text = new TextDecoder().decode(f.statement);

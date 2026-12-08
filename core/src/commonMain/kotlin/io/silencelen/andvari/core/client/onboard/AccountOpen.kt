@@ -85,7 +85,7 @@ class OpenedAccount internal constructor(
 
     /**
      * Seal [plain] for this app's own storage on this device, for [purpose] (the list of automatic saves, kept moves,
-     * kept saves with files, attachment drafts). A sealed box to [identityPub] with, in front of it, an HMAC-SHA-256
+     * kept saves with files, the attachment key of a restore that is under way). A sealed box to [identityPub] with, in front of it, an HMAC-SHA-256
      * over the box under a key only this account holds: HKDF-SHA-256 from its UVK, info `andvari local record v1|<purpose>`
      * (domain-separated per purpose). Every co-member has the public key, so the sealed box alone could be forged by
      * anyone who wrote into the container; the MAC is what makes it this account's own. Byte for byte the old

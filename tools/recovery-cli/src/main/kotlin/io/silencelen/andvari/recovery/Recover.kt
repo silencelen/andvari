@@ -175,7 +175,7 @@ internal object RecoverCommand {
         EscrowVerdict.UNOPENABLE -> "not sealed to this household recovery key"
         EscrowVerdict.UNKNOWN_FORMAT -> UNKNOWN_FORMAT_SENTENCE
         EscrowVerdict.BAD_FRAME, EscrowVerdict.NON_CANONICAL, EscrowVerdict.BAD_STATEMENT,
-        EscrowVerdict.V1_MALFORMED, EscrowVerdict.V1_SELF_CHECK_FAILED,
+        EscrowVerdict.V1_MALFORMED, EscrowVerdict.V1_SELF_CHECK_FAILED, EscrowVerdict.NEEDS_NEWER_ANDVARI,
         -> "malformed backstop key (${v.code})"
         EscrowVerdict.USER_MISMATCH -> "this backstop key belongs to another account, not ${opts.userId}: the server substituted it"
         EscrowVerdict.RECOVERY_FP_MISMATCH -> "sealed for a different recovery key"

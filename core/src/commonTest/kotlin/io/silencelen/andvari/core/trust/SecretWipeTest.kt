@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.Envelope
 import io.silencelen.andvari.core.crypto.Hkdf
 import io.silencelen.andvari.core.crypto.IdentityCheck
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -154,8 +155,9 @@ class SecretWipeTest {
         opened.wipe()
         assertTrue(isZero(opened.vk))
 
+        // Each sealed in the form a grant has: its algorithm id, then the seal (spec 01 §6.7).
         val refusals = listOf(
-            VaultGrantVerdict.NON_CANONICAL to crypto.sealTo(bob.box.publicKey, SignedFrame.MAGIC + byteArrayOf(0x01) + ByteArray(96) + "{}".encodeToByteArray()),
+            VaultGrantVerdict.NON_CANONICAL to Sealed.seal(crypto, bob.box.publicKey, SignedFrame.MAGIC + byteArrayOf(0x01) + ByteArray(96) + "{}".encodeToByteArray()),
             VaultGrantVerdict.VAULT_MISMATCH to sealedGrant(vaultId = Ids.OTHER_VAULT),
             VaultGrantVerdict.NO_ADD_ENTRY to sealedGrant(id = Ids.id16(2)),
             VaultGrantVerdict.NOT_AUTHORIZED to sealedGrant(signer = bob),

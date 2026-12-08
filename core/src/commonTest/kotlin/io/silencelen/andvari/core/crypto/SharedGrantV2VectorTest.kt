@@ -53,19 +53,30 @@ class SharedGrantV2VectorTest {
             val pins = c.getValue("pins").jsonObject.mapValues { Bytes.fromB64(it.value.jsonPrimitive.content) }
             val current = c.getValue("pinsCurrent").jsonPrimitive.boolean
             val held = c["heldVkB64"].takeIf { it != null && it != JsonNull }?.let { Bytes.fromB64(it.jsonPrimitive.content) }
-            val outcome = SignedGrant.open(
+            fun openAs(sealed: ByteArray) = SignedGrant.open(
                 crypto,
                 myUserId = member.s("userId"),
                 myIdentityPub = me.publicKey,
                 myIdentityPriv = me.privateKey,
                 rowVaultId = c.s("rowVaultId"),
-                sealed = c.b("sealedB64"),
+                sealed = sealed,
                 pinFor = { uid -> pins[uid]?.let { GrantPin(it, current) } },
                 heldVk = held,
             )
+            // The rows' blobs are bare seals, written before the algorithm id (spec 01 §6.7): each row is graded on its
+            // seal with 0x01 in front, the form a grant has today.
+            val outcome = openAs(withId01(c.b("sealedB64")))
             val expect = c.getValue("expect").jsonObject
             val verdict = expect.s("verdict")
             assertEquals(verdict, outcome.verdict.code, "$name: ${c.s("why")}")
+            // The bare bytes themselves are a form that needs a newer andvari; one that happens to start with 0x01 is
+            // read as that id, and the rest of it is no seal.
+            val bareFirst = Sealed.algorithmOf(c.b("sealedB64"))
+            assertEquals(
+                if (bareFirst == Sealed.X25519_SEALED_BOX) "unopenable" else "needs_newer_andvari",
+                openAs(c.b("sealedB64")).verdict.code,
+                "$name, its bare bytes",
+            )
             assertEquals(verdict in anomalies, outcome.verdict.anomaly, "$name anomaly flag")
             when (verdict) {
                 "adopt" -> {

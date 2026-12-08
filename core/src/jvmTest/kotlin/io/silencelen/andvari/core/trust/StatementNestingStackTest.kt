@@ -7,6 +7,7 @@ import io.silencelen.andvari.core.crypto.Escrow
 import io.silencelen.andvari.core.crypto.EscrowOpenException
 import io.silencelen.andvari.core.crypto.EscrowVerdict
 import io.silencelen.andvari.core.crypto.IdentityCheck
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.SharedGrant
 import io.silencelen.andvari.core.crypto.SignedStatement
 import io.silencelen.andvari.core.crypto.SignedStatementException
@@ -103,8 +104,8 @@ class StatementNestingStackTest {
 
     @Test
     fun theVerifiersThatOpenASealOrAnEnvelopeFirst_answerNonCanonical() {
-        // A grant: anyone who knows the member's public key can seal one.
-        val grant = crypto.sealTo(bob.box.publicKey, frameOf(TrustPurpose.VAULT_GRANT, brackets))
+        // A grant: anyone who knows the member's public key can seal one, in the form a grant has (spec 01 §6.7).
+        val grant = Sealed.seal(crypto, bob.box.publicKey, frameOf(TrustPurpose.VAULT_GRANT, brackets))
         assertEquals(
             VaultGrantVerdict.NON_CANONICAL,
             onSmallStack { VaultGrant.open(crypto, Ids.BOB, bob.box.publicKey, bob.box.privateKey, Ids.VAULT, grant, null).verdictOrNull() },
@@ -146,7 +147,8 @@ class StatementNestingStackTest {
         // The offline recovery tool opens whatever was sealed to the recovery key, and anyone can seal to a public key.
         val recovery = crypto.boxKeypairFromSeed(ByteArray(32) { 0x55 })
         val frame = SignedStatement.MAGIC + byteArrayOf(0x02) + ByteArray(32) + ByteArray(64) + brackets
-        val sealed = crypto.sealTo(recovery.publicKey, frame)
+        // In the form a copy has: its algorithm id, then the seal (spec 01 §6.7).
+        val sealed = Sealed.seal(crypto, recovery.publicKey, frame)
         val identity = IdentityCheck("AAAA", Bytes.toB64(alice.box.publicKey))
         val refusal = onSmallStack {
             runCatching { Escrow.open(crypto, recovery, sealed, Ids.ALICE, null, identity, Escrow.UNANCHORED_ACK) }.exceptionOrNull()
@@ -191,7 +193,8 @@ class StatementNestingStackTest {
         for (deep in listOf(deepArrays, deepObjects, deepMember)) {
             val v1 = onSmallStack { runCatching { Escrow.parseV1(crypto, deep) }.exceptionOrNull() }
             assertEquals(EscrowVerdict.V1_MALFORMED, (v1 as? EscrowOpenException)?.verdict)
-            val sealedGrant = crypto.sealTo(bob.box.publicKey, deep)
+            // Sealed with its algorithm id (spec 01 §6.7), so the depth of its content is what is read.
+            val sealedGrant = Sealed.seal(crypto, bob.box.publicKey, deep)
             val shared = onSmallStack { runCatching { SharedGrant.open(crypto, bob.box.publicKey, bob.box.privateKey, Ids.VAULT, sealedGrant) }.exceptionOrNull() }
             assertTrue(shared is Exception, "a refusal, not an Error: $shared")
         }

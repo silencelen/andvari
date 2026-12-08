@@ -122,7 +122,8 @@ class KeyPrecedenceVectorTest {
                         crypto, crypto.signKeypairFromSeed(signerSeed),
                         Statement.VaultGrant(from, member.userId, Bytes.fromB64(member.reg.identityPub), vaultId, crypto.randomBytes(16), 1_791_590_400_000, key(sg["vk"].str()!!)),
                     )
-                    Bytes.toB64(crypto.sealTo(Bytes.fromB64(member.reg.identityPub), frame))
+                    // Sealed as a grant is written: its algorithm id, then the seal (spec 01 §6.7).
+                    Bytes.toB64(SignedGrant.seal(crypto, Bytes.fromB64(member.reg.identityPub), frame))
                 }
                 val grant = WireGrant(vaultId, member.userId, row["role"].str()!!, wrapped, 3L + i, sealed, signed)
                 runCatching { device.addGrant(grant) }

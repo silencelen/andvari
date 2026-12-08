@@ -40,7 +40,8 @@ data class WaitingPasskey(
  * a vault. Its bounds are its own: [MAX_ENTRY_BYTES] an entry and [MAX_ENTRIES] waiting for one account.
  */
 object PasskeyQueue {
-    const val VERSION = 1
+    /** The form of an entry's outside and of its seal: 2 is a bare `crypto_box_seal` to the published key. */
+    const val VERSION = 2
     const val MAGIC = "andvari-waiting-passkey-v1"
 
     /** How many passkeys one account (an id at a server) may have waiting: another account's never count. */

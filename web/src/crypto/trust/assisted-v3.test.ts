@@ -6,7 +6,8 @@ import { adIdkey } from "../ad";
 import { fromUtf8, toB64, toHexLower, utf8 } from "../bytes";
 import { seal as envelopeSeal } from "../envelope";
 import { EscrowOpenError, fingerprint, openEscrow, sealUvkV2, sealUvkV3, UNANCHORED_ACK } from "../escrow";
-import { boxKeypairFromSeed, sealOpen, sealTo, signKeypairFromSeed } from "../provider";
+import { boxKeypairFromSeed, sealTo, signKeypairFromSeed } from "../provider";
+import { Sealed } from "../sealed";
 import { buildSignedStatement, parseFrame as parseStatementFrame, parseStatement as parseEscrowStatement, SignedStatementError } from "../signedstatement";
 import { initSodium } from "../sodium";
 import { encodeStatement, parseStatement as parseTrustStatement } from "./codec";
@@ -71,7 +72,7 @@ describe("assisted recovery, version 3: the Kotlin implementation's worked examp
     expect(toB64(REQUEST_ID_BYTES)).toBe("RERERERERERERERERERERA");
   });
 
-  it("the recovery copy: statement (329 bytes), frame (430) and sealed copy (478), and the browser's seal opens to that frame", async () => {
+  it("the recovery copy: statement (329 bytes), frame (430) and sealed copy (479 with its algorithm id), and the browser's seal opens to that frame", async () => {
     const k = keys();
     const st = { purpose: "escrow-uvk" as const, userId: USER_ID, identityKey: k.identity.publicKey, recoveryFp: await fingerprint(k.recovery.publicKey), issuedAt: ISSUED_AT, key: UVK, email: EMAIL };
     const frame = buildSignedStatement(k.signer, st);
@@ -85,8 +86,10 @@ describe("assisted recovery, version 3: the Kotlin implementation's worked examp
 
     // sealUvkV3 (what every seal site calls) seals exactly that frame.
     const sealed = await sealUvkV3({ recoveryPub: k.recovery.publicKey, verifiedRecoveryFp: st.recoveryFp, userId: USER_ID, emailNorm: EMAIL, identityPub: k.identity.publicKey, signer: k.signer, uvk: UVK, issuedAt: ISSUED_AT });
-    expect(sealed.length).toBe(478);
-    expect(hex(sealOpen(k.recovery.publicKey, k.recovery.privateKey, sealed))).toBe(hex(frame));
+    // 478 is the bare seal's size; a copy written today has its algorithm id in front (spec 01 §6.7).
+    expect(sealed.length).toBe(479);
+    expect(sealed[0]).toBe(0x01);
+    expect(hex(Sealed.open(k.recovery.publicKey, k.recovery.privateKey, sealed))).toBe(hex(frame));
   });
 
   it("the answer: statement (399 = 376 + 23), frame (500), sealed (548 = 525 + 23), commit hash and the token's head", () => {

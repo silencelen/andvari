@@ -31,11 +31,12 @@ class CaughtLoginsByAgeOnPhoneTest {
 
     /** The phone's queue in a folder of its own, with the key of account `u-1` here published. */
     private fun queue(dir: File): AndroidSaveQueue = AndroidSaveQueue(dir).also { q ->
-        q.publish("""{"v":1,"origin":"$here","userId":"u-1","identityPub":"${Bytes.toB64(keys.publicKey)}"}""".encodeToByteArray())
+        q.publish("""{"v":2,"origin":"$here","userId":"u-1","identityPub":"${Bytes.toB64(keys.publicKey)}"}""".encodeToByteArray())
     }
 
+    /** An entry written raw in the queue's current form, `v` 2 (the publication above is of that form too). */
     private fun entry(userId: String, at: Long?, sealed: String = "AAAA"): ByteArray =
-        (if (at == null) """{"v":1,"origin":"$here","userId":"$userId","sealed":"$sealed"}""" else """{"v":1,"origin":"$here","userId":"$userId","sealed":"$sealed","caughtAtMs":$at}""").encodeToByteArray()
+        (if (at == null) """{"v":2,"origin":"$here","userId":"$userId","sealed":"$sealed"}""" else """{"v":2,"origin":"$here","userId":"$userId","sealed":"$sealed","caughtAtMs":$at}""").encodeToByteArray()
 
     private fun creds(n: Int) = SavedCredentials(username = "me@example.com", password = "pw-$n", webDomain = null, appPackage = "com.example.app$n")
 

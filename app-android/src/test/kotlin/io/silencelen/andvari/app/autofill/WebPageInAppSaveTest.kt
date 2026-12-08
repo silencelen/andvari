@@ -31,7 +31,8 @@ class WebPageInAppSaveTest {
     }
 
     private fun queue(): AndroidSaveQueue = AndroidSaveQueue(File(base, "save-queue")).also { q ->
-        q.publish("""{"v":1,"origin":"https://vault.example.com","userId":"u-1","identityPub":"${Bytes.toB64(keys.publicKey)}"}""".encodeToByteArray())
+        // The publication in the queue's current form, `v` 2.
+        q.publish("""{"v":2,"origin":"https://vault.example.com","userId":"u-1","identityPub":"${Bytes.toB64(keys.publicKey)}"}""".encodeToByteArray())
     }
 
     /** What the extractor gives for the in-app browser's page: the page's domain on the fields, HTML fields. */

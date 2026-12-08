@@ -14,7 +14,12 @@ import { canonicalizeServerUrl } from "./serverurl.ts";
  * appsave.test.ts pins the bounds. LEAF module: no chrome import.
  */
 
-export const SAVE_QUEUE_VERSION = 1;
+/**
+ * The form of an entry's outside and of the key the app publishes: 2, the core's `SaveQueue.VERSION` since sealed blobs
+ * name their algorithm (spec 01 §6.7). The seal inside an entry stays a bare `crypto_box_seal`: the `v` names it. A key
+ * of another `v` is not used (`unavailable`), so nothing is sealed in a form the app does not read.
+ */
+export const SAVE_QUEUE_VERSION = 2;
 export const SAVE_MAGIC = "andvari-queued-save-v1";
 export const MAX_ENTRY_BYTES = 8 * 1024;
 export const MAX_FIELD_CHARS = 1024;

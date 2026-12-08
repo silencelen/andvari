@@ -18,6 +18,8 @@ import {
   secretstreamDecrypt,
   secretstreamEncrypt,
 } from "./provider";
+import { SealedAlgorithmUnknownError } from "./sealed";
+import { withId01 } from "./sealforms.testkit";
 import { initSodium } from "./sodium";
 import { base32Decode, normalizeTotp, parseOtpauthUri, totpCode, type TotpAlgorithm } from "./totp";
 
@@ -127,7 +129,10 @@ describe("seal.json", () => {
 
     expect(CANARY_USER_ID).toBe(v.canary.expectedUserId);
     expect(escrowKeyB64(toB64(CANARY_KEY))).toBe(v.canary.expectedKeyB64);
-    await openCanary(kp, fromB64(v.canary.sealedB64)); // throws unless it is exactly the fixed canary
+    // seal.json's blobs are bare seals, written before the algorithm id (spec 01 §6.7): the opener takes them with 0x01
+    // in front and refuses the bare bytes as a form that needs a newer andvari.
+    await openCanary(kp, withId01(fromB64(v.canary.sealedB64))); // throws unless it is exactly the fixed canary
+    await expect(openCanary(kp, fromB64(v.canary.sealedB64))).rejects.toThrow(SealedAlgorithmUnknownError);
 
     const wrong = boxKeypairFromSeed(fromB64(v.rejectWrongKey.wrongSeedB64));
     expect(() => sealOpen(wrong.publicKey, wrong.privateKey, fromB64(v.rejectWrongKey.sealedB64))).toThrow();

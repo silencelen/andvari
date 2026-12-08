@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { fromB64, fromB64Bytes, toB64, toB64Bytes, utf8 } from "../bytes";
 import { hkdfSha256 } from "../hkdf";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../provider";
+import { withId01 } from "../sealforms.testkit";
 import { initSodium } from "../sodium";
 import { encodeStatement, parseFrame, parseStatement, secretOf } from "./codec";
 import { signFrame, wipeFrameParts } from "./frame";
@@ -134,7 +135,8 @@ describe("what an opener leaves behind", () => {
       const box = boxKeypairFromSeed(fromB64(account.seedB64));
       const state = replayLog(grants.vaultId, grants.logs[c.log].frames.map(fromB64), null, NONE_HELD).state;
       seen.opened.length = 0;
-      const result = await openVaultGrant({ userId: account.userId, identityPub: box.publicKey, identityPriv: box.privateKey }, c.rowVaultId, fromB64(c.sealedB64), state);
+      // The rows' blobs are bare seals, written before the algorithm id (spec 01 §6.7): each is opened with 0x01 in front.
+      const result = await openVaultGrant({ userId: account.userId, identityPub: box.publicKey, identityPriv: box.privateKey }, c.rowVaultId, withId01(fromB64(c.sealedB64)), state);
       expect(result.ok ? "ok" : result.verdict, c.name).toBe(c.expect.verdict);
       expect(seen.opened.length, c.name).toBe(1);
       expect(isZero(seen.opened[0]!), `${c.name}: the opened frame`).toBe(true);

@@ -3,7 +3,9 @@ package io.silencelen.andvari.core.trust
 import io.silencelen.andvari.core.crypto.Ad
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.Hkdf
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.createCryptoProvider
+import io.silencelen.andvari.core.crypto.withId01
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlin.test.Test
@@ -222,7 +224,23 @@ class DeviceLinkVectorTest {
                 r, "outer", setOf("why", "name", "outerB64", "approveMac", "pinnedOrigin", "plaintextUtf8"),
                 if (expected == "ok") setOf("verdict", "outer") else verdictOnly,
             )
-            val result = DeviceLink.openOuter(crypto, keys, nPub, nSec, r.b64("outerB64"), r.s("approveMac"), r.s("pinnedOrigin"))
+            // The rows' `outer` blobs are bare seals, written before the algorithm id (spec 01 §6.7), and approveMac covers
+            // the sealed bytes as they are sent. Each row is graded on its seal with 0x01 in front; a row whose MAC is the
+            // genuine one over its bare bytes gets the genuine MAC over those bytes, a row whose MAC is wrong keeps it.
+            val bare = r.b64("outerB64")
+            val genuineMac = r.s("approveMac") == DeviceLink.approveMac(crypto, keys, bare)
+            val today = withId01(bare)
+            val result = DeviceLink.openOuter(
+                crypto, keys, nPub, nSec, today, if (genuineMac) DeviceLink.approveMac(crypto, keys, today) else r.s("approveMac"), r.s("pinnedOrigin"),
+            )
+            // As they are, the bare bytes under their genuine MAC are a form that needs a newer andvari; one that happens to
+            // start with 0x01 is read as that id, and the rest of it is no seal.
+            if (genuineMac) {
+                val asIs = assertIs<Checked.Refused<DeviceLinkVerdict>>(
+                    DeviceLink.openOuter(crypto, keys, nPub, nSec, bare, r.s("approveMac"), r.s("pinnedOrigin")), name,
+                ).verdict.code
+                assertEquals(if (Sealed.algorithmOf(bare) == Sealed.X25519_SEALED_BOX) "outer_unopenable" else "needs_newer_andvari", asIs, "$name, its bare bytes")
+            }
             when (result) {
                 is Checked.Refused -> if (result.verdict.code != expected) differ += "$name: expected $expected, was ${result.verdict.code}"
                 is Checked.Ok -> {

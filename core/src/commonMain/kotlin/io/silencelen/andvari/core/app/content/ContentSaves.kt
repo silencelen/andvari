@@ -338,6 +338,8 @@ internal class ContentSaves(
         val seals = HashSet<String>()
         val here = OriginCanon.canonicalOrigin(origin)
         for ((id, bytes) in entries) {
+            // An entry of another form waits, sealed, for an andvari that reads it: neither removed nor counted here.
+            if (QueueEntries.otherForm(bytes)) continue
             // An entry filed for another account (another id, or this id at another server) is that account's: it waits,
             // sealed, for its next sign-in, neither removed nor counted here.
             val outside = QueueEntries.decode(bytes)

@@ -170,6 +170,14 @@ else
   echo "    SKIPPED: rsvg-convert, convert or Python's Pillow library is not installed (apt install librsvg2-bin imagemagick python3-pil)" >&2
 fi
 
+echo "==> Open-source notices match what the apps ship"
+# assets/notices/NOTICES.txt is made by scripts/gen-notices.py from the dependencies Gradle resolves
+# offline for the Android release build, the desktop app and the iPhone framework, and from the
+# web's and the extension's package locks. `--check` makes it again and compares byte for byte, so a
+# dependency added without new notices, or a hand edit of the file, fails here.
+(cd "$REPO_DIR" && python3 -I scripts/ci/gen-notices.test.py)
+(cd "$REPO_DIR" && python3 -I scripts/gen-notices.py --check --gradle "flock $LOCK ./gradlew")
+
 echo "==> Native-crypto coordinates come from the version catalog, never a literal"
 # One adapter file in :core compiles against BOTH lazysodium artifacts (JVM + Android), so the two
 # have to move together — and they were pinned as bare string literals beside a libs.versions.toml

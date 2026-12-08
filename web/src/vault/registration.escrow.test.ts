@@ -47,8 +47,10 @@ describe("buildRegistration and the operator-recovery choice", () => {
       const reg = await buildRegistration({ ...base(), email: typed, operatorEscrow: { recoveryPub: kp.publicKey, fp } });
       const r = reg.request.recovery as { posture: "operator"; escrow: { sealed: string } };
       expect(copyOf(r.escrow.sealed, kp)).toEqual({ v: 3, email: named });
-      // The copy's size with a 13-digit issuedAt: 455 + E bytes, E the characters of the address's base64url (478 for E = 23).
-      expect(fromB64(r.escrow.sealed).length).toBe(455 + toB64(new TextEncoder().encode(named)).length);
+      // The copy's size with a 13-digit issuedAt: 456 + E bytes (its algorithm id, spec 01 §6.7, included), E the
+      // characters of the address's base64url (479 for E = 23). The server refuses every other size.
+      expect(fromB64(r.escrow.sealed).length).toBe(456 + toB64(new TextEncoder().encode(named)).length);
+      expect(fromB64(r.escrow.sealed)[0]).toBe(0x01);
     }
   }, 120_000);
 

@@ -1,6 +1,7 @@
 import { toB64 } from "../bytes";
 import { requireKey } from "../keyfloor";
-import { type KeyPairBytes, sealOpen, sealTo } from "../provider";
+import { type KeyPairBytes } from "../provider";
+import { Sealed } from "../sealed";
 import { CryptoError } from "../sodium";
 import { type Checked, ok, refused } from "./checked";
 import { encodeStatement, parseFrame, type ParsedFrame, secretOf } from "./codec";
@@ -30,6 +31,8 @@ export interface GrantFields {
 
 /** §3.5's ten checks, in order. `unknown_format` is step 2 under §2.4's frame order (another magic). */
 export type VaultGrantVerdict =
+  /** The sealed blob's first byte names no algorithm this build opens, or it has none (spec 01 §6.7): a newer andvari's form. */
+  | "needs_newer_andvari"
   | "unopenable"
   | FrameVerdict
   | "misaddressed"
@@ -73,16 +76,18 @@ export function signVaultGrant(signer: KeyPairBytes, grant: GrantFields): Uint8A
   }
 }
 
-/** `crypto_box_seal` of a signed grant frame to the member's identity key, the `memberKey` of its `add` entry. */
+/** `0x01 ‖ crypto_box_seal` of a signed grant frame to the member's identity key, the `memberKey` of its `add` entry ({@link Sealed}). */
 export function sealVaultGrant(memberKey: Uint8Array, frame: Uint8Array): Uint8Array {
   if (memberKey.length !== 32) throw new CryptoError("vault grant: member key must be 32 bytes");
-  return sealTo(memberKey, frame);
+  return Sealed.seal(memberKey, frame);
 }
 
 /**
  * The recipient's checks, in §3.5's order; the first failure is the verdict.
  *
- * 1. The seal opens with this account's identity key pair (`unopenable`).
+ * 1. The first byte is an algorithm id this client opens, 0x01 (`needs_newer_andvari` for any other id, for an empty
+ *    blob and for a seal written without the id, spec 01 §6.7); then the seal opens with this account's identity key
+ *    pair (`unopenable`).
  * 2. A frame of purpose 0x01 (`bad_frame`; `unknown_format` for another magic).
  * 3. Strict parse (`non_canonical`, `bad_statement`).
  * 4. `to` is this account and `toKey` its SEED-DERIVED key (`misaddressed`).
@@ -109,9 +114,11 @@ export async function openVaultGrant(
 ): Promise<Checked<OpenedGrant, VaultGrantVerdict>> {
   // Spec 01 rule 4: a wiped identity key opens nothing, and is a lock (KeysGoneError), never an unopenable grant.
   requireKey(me.identityPriv);
+  // The algorithm id first: another id, or none, is never opened another way.
+  if (!Sealed.isKnown(sealed)) return refused("needs_newer_andvari");
   let frame: Uint8Array;
   try {
-    frame = sealOpen(me.identityPub, me.identityPriv, sealed);
+    frame = Sealed.open(me.identityPub, me.identityPriv, sealed);
   } catch {
     return refused("unopenable");
   }

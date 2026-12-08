@@ -117,11 +117,14 @@ class CaughtLoginsFiledAgainTest {
         queue.map[id] = QueueEntries.encode(QueueEntry(origin = OriginCanon.canonicalOrigin(origin), userId = userId, sealed = "AAAA", caughtAtMs = at))
     }
 
-    /** Entry [id]'s outside written raw with [lit] as the JSON literal of its time (no key at all when null). */
+    /**
+     * Entry [id]'s outside written raw with [lit] as the JSON literal of its time (no key at all when null). Raw
+     * outsides here are of the queue's current form, `v` 2; an entry of another `v` is kept unread, never removed.
+     */
     private fun rawTime(id: String, lit: String?) {
         val e = assertNotNull(QueueEntries.decode(assertNotNull(queue.map[id])))
         val t = if (lit == null) "" else ""","caughtAtMs":$lit"""
-        queue.map[id] = """{"v":1,"origin":"${e.origin}","userId":"${e.userId}","sealed":"${e.sealed}"$t}""".encodeToByteArray()
+        queue.map[id] = """{"v":2,"origin":"${e.origin}","userId":"${e.userId}","sealed":"${e.sealed}"$t}""".encodeToByteArray()
     }
 
     private fun of(origin: String, userId: String): List<QueueEntry> =
@@ -135,7 +138,8 @@ class CaughtLoginsFiledAgainTest {
         return c
     }
 
-    private val legacy get() = """{"v":1,"origin":"$a","userId":"$otherUser","sealed":"AAAA"}""".encodeToByteArray()
+    /** An entry of the current form written before entries had a time. */
+    private val legacy get() = """{"v":2,"origin":"$a","userId":"$otherUser","sealed":"AAAA"}""".encodeToByteArray()
 
     // --- Filed again: copies cannot grow ---
 
@@ -395,7 +399,7 @@ class CaughtLoginsFiledAgainTest {
     @Test
     fun anEntryWithoutATimeNearTheByteBoundStaysAsItIs() = bounded {
         val (r, account) = rig()
-        val head = """{"v":1,"origin":"$a","userId":"$otherUser","sealed":""""
+        val head = """{"v":2,"origin":"$a","userId":"$otherUser","sealed":""""
         val k = SaveQueue.MAX_ENTRY_BYTES - 5 - head.length - 2
         val raw = (head + "A".repeat(k) + "\"}").encodeToByteArray()
         assertEquals(SaveQueue.MAX_ENTRY_BYTES - 5, raw.size)
@@ -411,10 +415,30 @@ class CaughtLoginsFiledAgainTest {
     }
 
     @Test
+    fun anOwnEntryOfAnotherFormIsKeptUnreadAtEveryRead() = bounded {
+        val (r, account) = rig()
+        val here = OriginCanon.canonicalOrigin(a)
+        val older = """{"v":1,"origin":"$here","userId":"${r.userId}","sealed":"AAAA"}""".encodeToByteArray()
+        val newer = """{"v":3,"origin":"$here","userId":"${r.userId}","sealed":"AAAA"}""".encodeToByteArray()
+        queue.map["older"] = older
+        queue.map["newer"] = newer
+        val n = r.now
+        val seen = ArrayList<String>()
+        for (d in listOf(0L, 31L, 365L)) {
+            r.now = n + d * day
+            val c = read(r, account, a)
+            seen += "${queue.map["older"]?.contentEquals(older) == true}/${queue.map["newer"]?.contentEquals(newer) == true}/${queue.map.size}/${hosts(c)}"
+        }
+        assertEquals(listOf("true/true/2/[]", "true/true/2/[]", "true/true/2/[]"), seen, "kept byte for byte, never offered, at 0, 31 and 365 days")
+    }
+
+    @Test
     fun theLimitAndDamagedOutsides() = bounded {
         val (r, account) = rig()
-        repeat(100) { queue.map["bad-$it"] = (if (it % 2 == 0) "garbage" else """{"v":1,"origin":"$a","sealed":"AAAA"}""").encodeToByteArray() }
-        repeat(20) { queue.map["v2-$it"] = """{"v":2,"origin":"${OriginCanon.canonicalOrigin(a)}","userId":"${r.userId}","sealed":"AAAA"}""".encodeToByteArray() }
+        // Damaged outsides: no JSON, the current form `v` 2 naming no account, and a `v` that is no whole number (an
+        // entry whose `v` is another whole number is another form's, kept unread: see the case above).
+        repeat(100) { queue.map["bad-$it"] = (if (it % 2 == 0) "garbage" else """{"v":2,"origin":"$a","sealed":"AAAA"}""").encodeToByteArray() }
+        repeat(20) { queue.map["v2-$it"] = """{"v":2.5,"origin":"${OriginCanon.canonicalOrigin(a)}","userId":"${r.userId}","sealed":"AAAA"}""".encodeToByteArray() }
         repeat(SaveQueue.MAX_ENTRIES) { foreign("other-$it", a, otherUser, r.now) }
         repeat(SaveQueue.MAX_ENTRIES) { foreign("elsewhere-$it", b, r.userId, r.now) }
         publishAt(r, a)

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import nacl from "tweetnacl";
-import { buildQueuedSave, MAX_ENTRY_BYTES, MAX_FIELD_CHARS, MAX_SITE_CHARS, parseSaveKeyReply, queueSaveToApp, SAVE_MAGIC, savesThroughApp, sealTo } from "./appsave.ts";
+import { buildQueuedSave, MAX_ENTRY_BYTES, MAX_FIELD_CHARS, MAX_SITE_CHARS, parseSaveKeyReply, queueSaveToApp, SAVE_MAGIC, SAVE_QUEUE_VERSION, savesThroughApp, sealTo } from "./appsave.ts";
 import { blake2b } from "@noble/hashes/blake2.js";
 import { fromB64, toB64 } from "./crypto.ts";
 
@@ -21,7 +21,7 @@ function sealOpen(recipientPub: Uint8Array, recipientPriv: Uint8Array, sealed: U
 const PW = "s3cret-password-of-the-shop-login";
 const account = nacl.box.keyPair();
 const key = { origin: "https://home.example", userId: "u1", identityPub: account.publicKey };
-const keyText = JSON.stringify({ v: 1, origin: key.origin, userId: key.userId, identityPub: toB64(account.publicKey) });
+const keyText = JSON.stringify({ v: 2, origin: key.origin, userId: key.userId, identityPub: toB64(account.publicKey) });
 
 test("a sealed box opens with the account's key and nobody else's", () => {
   const sealed = sealTo(account.publicKey, new TextEncoder().encode("hello"));
@@ -36,7 +36,7 @@ test("a queue entry holds no plaintext, names its account outside and inside, an
   const entry = buildQueuedSave(key, "https://shop.example/login", "me", PW, 1234)!;
   for (const secret of [PW, "shop.example", '"me"']) assert.ok(!entry.includes(secret), secret);
   const outer = JSON.parse(entry) as { v: number; origin: string; userId: string; sealed: string };
-  assert.deepEqual({ v: outer.v, origin: outer.origin, userId: outer.userId }, { v: 1, origin: key.origin, userId: "u1" });
+  assert.deepEqual({ v: outer.v, origin: outer.origin, userId: outer.userId }, { v: 2, origin: key.origin, userId: "u1" });
   const inside = JSON.parse(new TextDecoder().decode(sealOpen(account.publicKey, account.secretKey, fromB64(outer.sealed))));
   assert.deepEqual(inside, { magic: SAVE_MAGIC, origin: key.origin, userId: "u1", site: "https://shop.example/login", username: "me", password: PW, capturedAtMs: 1234, source: "safari" });
 });
@@ -57,6 +57,16 @@ test("the bounds are the core's: no password, an over-long field or an over-long
   assert.match(core, new RegExp(`const val MAGIC = "${SAVE_MAGIC}"`));
 });
 
+test("the queue's form is the core's: the extension writes and asks for the same v as the app reads", () => {
+  const core = readFileSync(new URL("../../core/src/commonMain/kotlin/io/silencelen/andvari/core/app/SaveQueue.kt", import.meta.url), "utf8");
+  const m = /const val VERSION = (\d+)\b/.exec(core);
+  assert.ok(m, "core names its queue version");
+  assert.equal(SAVE_QUEUE_VERSION, Number(m[1]));
+  assert.equal(SAVE_QUEUE_VERSION, 2);
+  const outer = JSON.parse(buildQueuedSave(key, "https://shop.example/login", "me", PW, 1)!) as { v: unknown };
+  assert.equal(outer.v, SAVE_QUEUE_VERSION);
+});
+
 test("the app's key reply: a key, none, or nothing usable", () => {
   const got = parseSaveKeyReply({ ok: true, type: "saveKey", key: keyText });
   assert.ok(typeof got === "object" && got.userId === "u1" && got.identityPub.length === 32);
@@ -67,9 +77,12 @@ test("the app's key reply: a key, none, or nothing usable", () => {
     { ok: true, type: "appServer", key: keyText },
     { ok: true, type: "saveKey" },
     { ok: true, type: "saveKey", key: "not json" },
-    { ok: true, type: "saveKey", key: JSON.stringify({ v: 2, origin: key.origin, userId: "u1", identityPub: toB64(account.publicKey) }) },
-    { ok: true, type: "saveKey", key: JSON.stringify({ v: 1, origin: "https://home.example/path", userId: "u1", identityPub: toB64(account.publicKey) }) },
-    { ok: true, type: "saveKey", key: JSON.stringify({ v: 1, origin: key.origin, userId: "u1", identityPub: toB64(new Uint8Array(31)) }) },
+    // A key of another form: the earlier one (1), a later one (3), and a v that is not a whole number.
+    { ok: true, type: "saveKey", key: JSON.stringify({ v: 1, origin: key.origin, userId: "u1", identityPub: toB64(account.publicKey) }) },
+    { ok: true, type: "saveKey", key: JSON.stringify({ v: 3, origin: key.origin, userId: "u1", identityPub: toB64(account.publicKey) }) },
+    { ok: true, type: "saveKey", key: JSON.stringify({ v: "2", origin: key.origin, userId: "u1", identityPub: toB64(account.publicKey) }) },
+    { ok: true, type: "saveKey", key: JSON.stringify({ v: 2, origin: "https://home.example/path", userId: "u1", identityPub: toB64(account.publicKey) }) },
+    { ok: true, type: "saveKey", key: JSON.stringify({ v: 2, origin: key.origin, userId: "u1", identityPub: toB64(new Uint8Array(31)) }) },
   ]) {
     assert.equal(parseSaveKeyReply(bad), "unavailable", JSON.stringify(bad));
   }

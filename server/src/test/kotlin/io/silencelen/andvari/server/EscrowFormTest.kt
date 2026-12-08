@@ -21,9 +21,9 @@ import kotlin.test.assertTrue
 
 /**
  * Only the version-3 form of recovery copy is stored (spec 04 §3, "every seal is version 3"). The server cannot open a
- * copy, but a version-3 copy has one size for each address ([EscrowCopy.sealedBytes], `455 + E`), so every route that
- * stores one refuses any other size with `400 escrow_wrong_form`: registration, `PUT /account/recovery` and
- * `PUT /escrow/self`. No client can store the old form (444 bytes at every address) and nobody can replace a new copy
+ * copy, but a version-3 copy has one size for each address ([EscrowCopy.sealedBytes], `456 + E` with the algorithm id
+ * of spec 01 §6.7), so every route that stores one refuses any other size with `400 escrow_wrong_form`: registration,
+ * `PUT /account/recovery` and `PUT /escrow/self`. No client can store the old form (445 bytes at every address) and nobody can replace a new copy
  * by an old one. A copy an earlier development build stored in the old form is left as it is at start.
  *
  * Every route is driven at the shortest address the server accepts (`a@b.c`, 5 octets) and the longest (254 octets),
@@ -74,11 +74,11 @@ class EscrowFormTest {
             assertEquals(address, Grammar.emailNorm(address), "the server takes $address as it is")
             val me = Me(address)
             assertEquals(EscrowCopy.sealedBytes(address), size(v3(me)), "$octets octets")
-            assertEquals(444, size(v2(me)), "the old form has no address")
-            assertNotEquals(444, EscrowCopy.sealedBytes(address))
+            assertEquals(445, size(v2(me)), "the old form has no address")
+            assertNotEquals(445, EscrowCopy.sealedBytes(address))
         }
-        assertEquals(462, EscrowCopy.sealedBytes(shortest))
-        assertEquals(794, EscrowCopy.sealedBytes(longest))
+        assertEquals(463, EscrowCopy.sealedBytes(shortest))
+        assertEquals(795, EscrowCopy.sealedBytes(longest))
         assertEquals(longest, Grammar.emailNorm(longest))
     }
 
@@ -97,7 +97,9 @@ class EscrowFormTest {
             val expect = row.jsonObject["expect"] as JsonObject
             val emailNorm = expect["emailNorm"]!!.jsonPrimitive.content
             val sealed = expect["sealedBytes"]!!.jsonPrimitive.int
-            assertEquals(sealed, EscrowCopy.sealedBytes(emailNorm), emailNorm)
+            // The rows hold the bare seal of the form before the algorithm id (spec 01 §6.7), which readers now
+            // refuse; a stored copy is that seal with its one-byte id in front.
+            assertEquals(sealed + 1, EscrowCopy.sealedBytes(emailNorm), emailNorm)
             assertEquals(sealed, Bytes.fromB64(expect["sealedB64"]!!.jsonPrimitive.content).size, emailNorm)
             octetsSeen += expect["emailOctets"]!!.jsonPrimitive.int
         }
@@ -240,7 +242,8 @@ class EscrowFormTest {
             val s = TestKit.services(TestKit.config(dir = dir, recoveryKey = key))
             application { andvariModule(s) }
             assertEquals(old to fp, storedCopy(s, userId))
-            assertEquals(444, Bytes.fromB64(old).size)
+            // The version-2 copy as a client writes it today: the algorithm id (spec 01 §6.7), then its 444-byte seal.
+            assertEquals(445, Bytes.fromB64(old).size)
             assertEquals("operator", s.db.read { it.queryOne("SELECT recovery FROM users WHERE userId=?", userId) { r -> r.getString(1) } })
             // The operator's download serves it unchanged (the offline tool then says the truth about it).
             val r = client.call(HttpMethod.Post, "/api/v1/admin/accounts/$userId/escrow", """{"currentAuthKey":"${op!!.authKey}"}""", op!!.token)

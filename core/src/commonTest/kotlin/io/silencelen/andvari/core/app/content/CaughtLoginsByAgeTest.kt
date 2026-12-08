@@ -144,7 +144,8 @@ class CaughtLoginsByAgeTest {
         val id = caught(r, b, "https://shop.test/login", "ana")
         val sealed = assertNotNull(QueueEntries.decode(assertNotNull(queue.map[id]))).sealed
         val origin = OriginCanon.canonicalOrigin(b)
-        queue.map[id] = """{"v":1,"origin":"$origin","userId":"${r.userId}","sealed":"$sealed"}""".encodeToByteArray()
+        // Written raw in the queue's current form, `v` 2, without a time.
+        queue.map[id] = """{"v":2,"origin":"$origin","userId":"${r.userId}","sealed":"$sealed"}""".encodeToByteArray()
 
         val first = t0 + 20 * day
         r.now = first
@@ -283,8 +284,9 @@ class CaughtLoginsByAgeTest {
     fun theDropByAccountFindsTheEntriesFiledAgain_andAMoveKeepsTheTime() {
         val (r, account) = rig()
         val t0 = r.now
-        queue.map["other"] = """{"v":1,"origin":"$a","userId":"$otherUser","sealed":"AAAA"}""".encodeToByteArray()
-        queue.map["elsewhere"] = """{"v":1,"origin":"$b","userId":"${r.userId}","sealed":"AAAA"}""".encodeToByteArray()
+        // Written raw in the queue's current form, `v` 2, without a time.
+        queue.map["other"] = """{"v":2,"origin":"$a","userId":"$otherUser","sealed":"AAAA"}""".encodeToByteArray()
+        queue.map["elsewhere"] = """{"v":2,"origin":"$b","userId":"${r.userId}","sealed":"AAAA"}""".encodeToByteArray()
         read(r, account, a)
         assertEquals(t0, of(a, otherUser).single().caughtAtMs)
         assertEquals(t0, of(b, r.userId).single().caughtAtMs)
@@ -308,11 +310,12 @@ class CaughtLoginsByAgeTest {
     fun aDamagedOutside_namesNoAccountOrATimeThatIsNoNumber() {
         val (r, account) = rig()
         val t0 = r.now
-        queue.map["nobody"] = """{"v":1,"origin":"$a","sealed":"AAAA","caughtAtMs":$t0}""".encodeToByteArray()
-        queue.map["soon"] = """{"v":1,"origin":"$a","userId":"$otherUser","sealed":"AAAA","caughtAtMs":"soon"}""".encodeToByteArray()
+        // Damaged outsides of the queue's current form, `v` 2.
+        queue.map["nobody"] = """{"v":2,"origin":"$a","sealed":"AAAA","caughtAtMs":$t0}""".encodeToByteArray()
+        queue.map["soon"] = """{"v":2,"origin":"$a","userId":"$otherUser","sealed":"AAAA","caughtAtMs":"soon"}""".encodeToByteArray()
         val own = caught(r, a, "https://shop.test/login", "ana")
         val ownSealed = assertNotNull(QueueEntries.decode(assertNotNull(queue.map[own]))).sealed
-        queue.map[own] = """{"v":1,"origin":"$a","userId":"${r.userId}","sealed":"$ownSealed","caughtAtMs":{"x":1}}""".encodeToByteArray()
+        queue.map[own] = """{"v":2,"origin":"$a","userId":"${r.userId}","sealed":"$ownSealed","caughtAtMs":{"x":1}}""".encodeToByteArray()
 
         val c = read(r, account, a)
         assertFalse("nobody" in queue.map, "an entry that names no account is removed")
@@ -334,7 +337,8 @@ class CaughtLoginsByAgeTest {
     @Test
     fun anEntryFiledAgainKeepsItsSealByteForByte() {
         val (r, _) = rig()
-        val raw = """{"v":1,"origin":"$b","userId":"$otherUser","sealed":"c2VhbGVkLWJ5dGVz"}""".encodeToByteArray()
+        // Written raw in the queue's current form, `v` 2, without a time.
+        val raw = """{"v":2,"origin":"$b","userId":"$otherUser","sealed":"c2VhbGVkLWJ5dGVz"}""".encodeToByteArray()
         queue.map["old"] = raw
         SaveQueue.ageOthers(queue, r.crypto, queue.entries(), a, r.userId, r.now)
         val again = queue.map.values.single()

@@ -2,6 +2,7 @@ package io.silencelen.andvari.core.trust
 
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.createCryptoProvider
+import io.silencelen.andvari.core.crypto.withId01
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -67,8 +68,12 @@ class VaultGrantTest {
 
         // 1. The seal does not open: sealed to someone else, or not a sealed box at all.
         assertEquals(VaultGrantVerdict.UNOPENABLE, verdict(sealedFor(carol, good), state))
-        assertEquals(VaultGrantVerdict.UNOPENABLE, verdict(ByteArray(10), state))
-        assertEquals(VaultGrantVerdict.UNOPENABLE, verdict(ByteArray(200), state))
+        // Bytes that are no seal, under the known algorithm id 0x01 (spec 01 §6.7): the id passes, the seal does not open.
+        assertEquals(VaultGrantVerdict.UNOPENABLE, verdict(withId01(ByteArray(10)), state))
+        assertEquals(VaultGrantVerdict.UNOPENABLE, verdict(withId01(ByteArray(200)), state))
+        // The same bytes without the id start with 0x00, an id this build does not open.
+        assertEquals(VaultGrantVerdict.NEEDS_NEWER_ANDVARI, verdict(ByteArray(10), state))
+        assertEquals(VaultGrantVerdict.NEEDS_NEWER_ANDVARI, verdict(ByteArray(200), state))
 
         // 2. Not a frame of purpose 0x01.
         assertEquals(VaultGrantVerdict.BAD_FRAME, verdict(sealedFor(bob, log.frames[0]), state), "a vault-log frame")

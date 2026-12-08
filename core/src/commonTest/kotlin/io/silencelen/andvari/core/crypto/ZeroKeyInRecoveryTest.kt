@@ -53,7 +53,8 @@ class ZeroKeyInRecoveryTest {
                 crypto, crypto.signKeypairFromSeed(idSeed),
                 Statement.EscrowUvk(userId, identityPub, orgFp, 1_791_590_400_000L, ByteArray(32), if (v3) email else null),
             )
-            val sealed = crypto.sealTo(org.publicKey, frame)
+            // In the form a copy is written in: its algorithm id, then the seal (spec 01 §6.7).
+            val sealed = Sealed.seal(crypto, org.publicKey, frame)
             floorSilent {
                 assertEquals(EscrowVerdict.IDENTITY_CHECK_FAILED, assertFailsWith<EscrowOpenException> { Escrow.open(crypto, org, sealed, userId, null, check, Escrow.UNANCHORED_ACK) }.verdict)
                 assertEquals(EscrowVerdict.IDENTITY_CHECK_FAILED, assertFailsWith<EscrowOpenException> { Escrow.openForFleet(crypto, org, sealed, userId, check) }.verdict)

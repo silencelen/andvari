@@ -1,0 +1,209 @@
+package io.silencelen.andvari.core.trust
+
+import io.silencelen.andvari.core.app.PasskeyQueue
+import io.silencelen.andvari.core.app.SaveQueue
+import io.silencelen.andvari.core.app.content.QueueEntries
+import io.silencelen.andvari.core.crypto.Ad
+import io.silencelen.andvari.core.crypto.Bytes
+import io.silencelen.andvari.core.crypto.Envelope
+import io.silencelen.andvari.core.crypto.Escrow
+import io.silencelen.andvari.core.crypto.EscrowOpenException
+import io.silencelen.andvari.core.crypto.GrantOutcome
+import io.silencelen.andvari.core.crypto.IdentityCheck
+import io.silencelen.andvari.core.crypto.SealedAlgorithmUnknownException
+import io.silencelen.andvari.core.crypto.SharedGrant
+import io.silencelen.andvari.core.crypto.SignedGrant
+import io.silencelen.andvari.core.crypto.createCryptoProvider
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Every blob the shared code seals to a public key starts with a one-byte algorithm id (spec 01 §6.7): 0x01 is
+ * `crypto_box_seal`. A reader refuses any other id, an empty blob and a bare seal written without the byte with the
+ * named `needs_newer_andvari` state, and never opens them another way. The device queues name their form by `v`,
+ * which is 2.
+ */
+class SealedAlgorithmTest {
+    private val crypto = createCryptoProvider()
+    private val alice = Party(crypto, Ids.ALICE, 1)
+    private val bob = Party(crypto, Ids.BOB, 2)
+    private val needsNewer = "needs_newer_andvari"
+
+    /** What a seal of [plainSize] bytes is with its id: the id, then `crypto_box_seal`'s 48 bytes and the plaintext. */
+    private fun prefixedSize(plainSize: Int) = 1 + 48 + plainSize
+
+    /** A bare `crypto_box_seal` whose first byte is not 0x01, so no reader could take it for an id it knows. */
+    private fun bare(pub: ByteArray, plain: ByteArray): ByteArray {
+        repeat(64) {
+            val b = crypto.sealTo(pub, plain)
+            if (b[0].toInt() != 0x01) return b
+        }
+        error("every one of 64 bare seals started with 0x01")
+    }
+
+    /** [good] with its first byte replaced by [id]: the same seal under another algorithm's name. */
+    private fun renamed(good: ByteArray, id: Int): ByteArray = good.copyOf().also { it[0] = id.toByte() }
+
+    private val unknownIds = listOf(0x00, 0x02, 0x03, 0x7f, 0x80, 0xff)
+
+    // ---- grants (purpose 0x01 frames sealed to the member) ----
+
+    private fun grantWorld(): Pair<LogBuilder, ByteArray> {
+        val log = LogBuilder(crypto).also {
+            it.genesis(alice)
+            it.add(alice, bob, Ids.id16(1))
+        }
+        val frame = VaultGrant.sign(crypto, alice.sign, GrantFields(Ids.ALICE, Ids.BOB, bob.key, Ids.VAULT, Ids.id16(1), Ids.T0 + 5, log.vk))
+        return log to frame
+    }
+
+    private fun openGrant(sealed: ByteArray, log: LogBuilder) =
+        VaultGrant.open(crypto, bob.userId, bob.box.publicKey, bob.box.privateKey, Ids.VAULT, sealed, log.state)
+
+    @Test
+    fun aGrantIsWrittenWithId01AndOpens() {
+        val (log, frame) = grantWorld()
+        val sealed = VaultGrant.seal(crypto, bob.box.publicKey, frame)
+        assertEquals(0x01, sealed[0].toInt())
+        assertEquals(prefixedSize(frame.size), sealed.size)
+        val opened = assertIs<Checked.Ok<OpenedGrant>>(openGrant(sealed, log)).value
+        assertContentEquals(log.vk, opened.vk)
+        opened.wipe()
+    }
+
+    @Test
+    fun aGrantUnderAnUnknownIdOrWithoutTheByteNeedsANewerAndvari() {
+        val (log, frame) = grantWorld()
+        val good = VaultGrant.seal(crypto, bob.box.publicKey, frame)
+        for (id in unknownIds) {
+            assertEquals(needsNewer, assertIs<Checked.Refused<VaultGrantVerdict>>(openGrant(renamed(good, id), log)).verdict.code, "id $id")
+        }
+        assertEquals(needsNewer, assertIs<Checked.Refused<VaultGrantVerdict>>(openGrant(ByteArray(0), log)).verdict.code, "empty")
+        assertEquals(needsNewer, assertIs<Checked.Refused<VaultGrantVerdict>>(openGrant(bare(bob.box.publicKey, frame), log)).verdict.code, "bare")
+        // A known id whose seal does not open is still unopenable: the id is read first, the seal second.
+        val toCarol = VaultGrant.seal(crypto, Party(crypto, Ids.CAROL, 3).box.publicKey, frame)
+        assertEquals("unopenable", assertIs<Checked.Refused<VaultGrantVerdict>>(openGrant(toCarol, log)).verdict.code)
+    }
+
+    // ---- the account's own grant forms, sealed by the add-member path of the session controller ----
+
+    @Test
+    fun theSignedGrantFormIsWrittenWithId01AndRefusesOthers() {
+        val (_, frame) = grantWorld()
+        val sealed = SignedGrant.seal(crypto, bob.box.publicKey, frame)
+        assertEquals(0x01, sealed[0].toInt())
+        assertEquals(prefixedSize(frame.size), sealed.size)
+        fun outcomeOf(blob: ByteArray) =
+            SignedGrant.open(crypto, bob.userId, bob.box.publicKey, bob.box.privateKey, Ids.VAULT, blob, { null }, null)
+        fun verdictOf(blob: ByteArray) = assertIs<GrantOutcome.Refused>(outcomeOf(blob)).verdict.code
+        for (id in unknownIds) assertEquals(needsNewer, verdictOf(renamed(sealed, id)), "id $id")
+        assertEquals(needsNewer, verdictOf(bare(bob.box.publicKey, frame)), "bare")
+        // With id 0x01 the seal opens and the frame is read: from a sender this account has not pinned, it is a pending
+        // invitation, never the id's or the seal's refusal.
+        assertEquals(Ids.ALICE, assertIs<GrantOutcome.Pending>(outcomeOf(sealed)).from)
+    }
+
+    @Test
+    fun theSharedGrantFormIsWrittenWithId01AndRefusesOthers() {
+        val vk = ByteArray(32) { (it + 1).toByte() }
+        val sealed = SharedGrant.seal(crypto, bob.box.publicKey, Ids.VAULT, vk)
+        assertEquals(0x01, sealed[0].toInt())
+        assertEquals(prefixedSize(SharedGrant.canonicalPayload(Ids.VAULT, vk).size), sealed.size)
+        assertContentEquals(vk, SharedGrant.open(crypto, bob.box.publicKey, bob.box.privateKey, Ids.VAULT, sealed))
+        for (id in unknownIds) {
+            val e = assertFailsWith<SealedAlgorithmUnknownException> { SharedGrant.open(crypto, bob.box.publicKey, bob.box.privateKey, Ids.VAULT, renamed(sealed, id)) }
+            assertEquals(id, e.algorithm)
+        }
+        assertFailsWith<SealedAlgorithmUnknownException> {
+            SharedGrant.open(crypto, bob.box.publicKey, bob.box.privateKey, Ids.VAULT, bare(bob.box.publicKey, SharedGrant.canonicalPayload(Ids.VAULT, vk)))
+        }
+    }
+
+    // ---- escrow (the recovery copy sealed to the instance recovery key) ----
+
+    private val org = crypto.boxKeypairFromSeed(ByteArray(32) { 0x31 })
+    private val orgFp = Escrow.fingerprint(crypto, org.publicKey)
+    private val userId = "11111111-1111-4111-8111-111111111111"
+    private val email = "ann@family.example"
+    private val idSeed = ByteArray(32) { 0x41 }
+    private val identityPub = crypto.boxKeypairFromSeed(idSeed).publicKey
+    private val uvk = ByteArray(32) { 0x51 }
+    private val check = IdentityCheck(Envelope.sealB64(crypto, uvk, idSeed, Ad.idkey(userId)), Bytes.toB64(identityPub))
+
+    private fun escrowV3(): ByteArray =
+        Escrow.sealUvkV3(crypto, org.publicKey, orgFp, userId, email, identityPub, crypto.signKeypairFromSeed(idSeed), uvk, 1_791_590_400_000L)
+
+    private fun escrowVerdict(blob: ByteArray): String = assertFailsWith<EscrowOpenException> {
+        Escrow.openForAssist(crypto, org, blob, userId, email, null, check, Escrow.UNANCHORED_ACK)
+    }.verdict.code
+
+    @Test
+    fun anEscrowCopyIsWrittenWithId01AndOpens() {
+        val sealed = escrowV3()
+        assertEquals(0x01, sealed[0].toInt())
+        val opened = Escrow.openForAssist(crypto, org, sealed, userId, email, null, check, Escrow.UNANCHORED_ACK)
+        assertEquals(email, opened.email)
+        opened.wipe()
+        assertEquals(0x01, Escrow.sealCanary(crypto, org.publicKey)[0].toInt())
+        assertEquals(0x01, Escrow.sealUvkV1(crypto, org.publicKey, userId, uvk)[0].toInt())
+        Escrow.openCanary(crypto, org, Escrow.sealCanary(crypto, org.publicKey))
+    }
+
+    @Test
+    fun anEscrowCopyUnderAnUnknownIdOrWithoutTheByteNeedsANewerAndvari() {
+        val sealed = escrowV3()
+        for (id in unknownIds) assertEquals(needsNewer, escrowVerdict(renamed(sealed, id)), "id $id")
+        assertEquals(needsNewer, escrowVerdict(ByteArray(0)), "empty")
+        assertEquals(needsNewer, escrowVerdict(bare(org.publicKey, "{}".encodeToByteArray())), "bare")
+        assertEquals(needsNewer, assertFailsWith<EscrowOpenException> { Escrow.open(crypto, org, renamed(sealed, 0x02), userId, null, check, Escrow.UNANCHORED_ACK) }.verdict.code)
+        assertFailsWith<SealedAlgorithmUnknownException> { Escrow.openCanary(crypto, org, renamed(Escrow.sealCanary(crypto, org.publicKey), 0x02)) }
+    }
+
+    // ---- the device link's outer (sealed to the new device's one-time key) ----
+
+    private val origin = "https://vault.example.org"
+    private val keys = DeviceLink.deriveKeys(crypto, ByteArray(32) { (0x21 + it).toByte() })
+    private val device = crypto.boxKeypairFromSeed(ByteArray(32) { (0x61 + it).toByte() })
+
+    private fun openOuter(blob: ByteArray) =
+        DeviceLink.openOuter(crypto, keys, device.publicKey, device.privateKey, blob, DeviceLink.approveMac(crypto, keys, blob), origin)
+
+    @Test
+    fun theDeviceLinkOuterIsWrittenWithId01AndRefusesOthers() {
+        val outer = DeviceLinkOuter(origin, Ids.ALICE, "alice@example.com")
+        val sealed = DeviceLink.sealOuter(crypto, device.publicKey, outer)
+        assertEquals(0x01, sealed[0].toInt())
+        assertEquals("alice@example.com", assertIs<Checked.Ok<DeviceLinkOuter>>(openOuter(sealed)).value.email)
+        for (id in unknownIds) {
+            assertEquals(needsNewer, assertIs<Checked.Refused<DeviceLinkVerdict>>(openOuter(renamed(sealed, id))).verdict.code, "id $id")
+        }
+        val plain = """{"v":2,"origin":"$origin","userId":"${Ids.ALICE}","email":"alice@example.com"}""".encodeToByteArray()
+        assertEquals(needsNewer, assertIs<Checked.Refused<DeviceLinkVerdict>>(openOuter(bare(device.publicKey, plain))).verdict.code, "bare")
+    }
+
+    // ---- the device queues: their outside names the form, `v` 2 ----
+
+    @Test
+    fun theQueuesAreVersion2AndAVersion1EntryIsNotRead() {
+        assertEquals(2, SaveQueue.VERSION)
+        assertEquals(2, PasskeyQueue.VERSION)
+        fun entry(v: Int) = """{"v":$v,"origin":"$origin","userId":"${Ids.ALICE}","sealed":"AAAA"}""".encodeToByteArray()
+        assertNotNull(QueueEntries.decode(entry(2)))
+        assertNull(QueueEntries.decode(entry(1)))
+        assertNull(QueueEntries.decode(entry(3)))
+        assertNull(PasskeyQueue.outside(entry(1)))
+        assertNotNull(PasskeyQueue.outside(entry(2)))
+        // An entry of another form is told apart, so a reader keeps it rather than removing it as unreadable.
+        assertEquals(true, QueueEntries.otherForm(entry(1)))
+        assertEquals(true, QueueEntries.otherForm(entry(3)))
+        assertEquals(false, QueueEntries.otherForm(entry(2)))
+        assertEquals(false, QueueEntries.otherForm("not json".encodeToByteArray()))
+        assertEquals(false, QueueEntries.otherForm("""{"v":"1"}""".encodeToByteArray()))
+    }
+}

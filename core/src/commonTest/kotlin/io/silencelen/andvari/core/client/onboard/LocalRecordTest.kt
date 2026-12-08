@@ -8,6 +8,7 @@ import io.silencelen.andvari.core.trust.GenesisFields
 import io.silencelen.andvari.core.trust.VerifiedGenesis
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -39,6 +40,21 @@ class LocalRecordTest {
         assertNull(me.openLocalRecord(crypto, "moves", record.copyOfRange(0, OpenedAccount.LOCAL_RECORD_MAC_BYTES)), "no seal")
         val tampered = record.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
         assertNull(me.openLocalRecord(crypto, "moves", tampered), "a changed seal")
+    }
+
+    @Test
+    fun theSealInARecordIsBareAndOneWithAnAlgorithmIdInFrontIsNotOpened() {
+        val me = account()
+        val record = me.sealLocalRecord(crypto, "moves", plain)
+        val mac = OpenedAccount.LOCAL_RECORD_MAC_BYTES
+        // The purpose's HKDF info names a record's form, so its seal carries no algorithm id (spec 01 §6.7, not covered).
+        assertEquals(mac + 48 + plain.size, record.size)
+        val key = Hkdf.sha256(crypto, ByteArray(32) { 1 }, ByteArray(0), "andvari local record v1|moves".encodeToByteArray(), 32)
+        // The same seal behind an id, with a MAC that holds for it: genuine, but not the form this info names.
+        for (id in listOf(0x01, 0x02)) {
+            val sealed = byteArrayOf(id.toByte()) + record.copyOfRange(mac, record.size)
+            assertNull(me.openLocalRecord(crypto, "moves", crypto.hmacSha256(key, sealed) + sealed), "id $id")
+        }
     }
 
     @Test

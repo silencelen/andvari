@@ -17,6 +17,7 @@ import io.silencelen.andvari.core.crypto.Escrow
 import io.silencelen.andvari.core.crypto.KdfParams
 import io.silencelen.andvari.core.crypto.LifecycleProof
 import io.silencelen.andvari.core.crypto.Keys
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.SharedGrant
 import io.silencelen.andvari.core.crypto.GrantOutcome
 import io.silencelen.andvari.core.crypto.GrantPin
@@ -265,7 +266,8 @@ class SignedGrantEngineTest {
             crypto, mallorySign,
             Statement.VaultGrant(w.owner.userId, w.member.userId, Bytes.fromB64(w.member.reg.identityPub), w.vaultId, crypto.randomBytes(16), 1_791_590_400_000, serverVk),
         )
-        val sealed = Bytes.toB64(crypto.sealTo(Bytes.fromB64(w.member.reg.identityPub), forged))
+        // Sealed in the form a grant is written in: its algorithm id, then the seal (spec 01 §6.7).
+        val sealed = Bytes.toB64(Sealed.seal(crypto, Bytes.fromB64(w.member.reg.identityPub), forged))
         val v1Forged = Bytes.toB64(SharedGrant.seal(crypto, Bytes.fromB64(w.member.reg.identityPub), w.vaultId, serverVk))
         server.feed = feed(w, 9, memberRow(w, 9, v1Forged, sealed))
         engine.sync()
@@ -986,7 +988,8 @@ class SignedGrantEngineTest {
     @Test
     fun aGarbageSignedGrantBesideAV1SealIsAnAnomalyNotAReviewCard() = runBlocking<Unit> {
         val w = world()
-        val garbage = Bytes.toB64(crypto.sealTo(Bytes.fromB64(w.member.reg.identityPub), "not a frame".encodeToByteArray()))
+        // Garbage inside a seal of the known algorithm id (spec 01 §6.7): the seal opens, its content is no frame.
+        val garbage = Bytes.toB64(Sealed.seal(crypto, Bytes.fromB64(w.member.reg.identityPub), "not a frame".encodeToByteArray()))
         val server = FakeServer(feed(w, 9, memberRow(w, 9, v1Seal(w), garbage)))
         val device = unlock(w.member)
         val engine = SyncEngine(api(server), device, InMemoryVaultCache())
@@ -1030,7 +1033,8 @@ class SignedGrantEngineTest {
             crypto, sign,
             Statement.VaultGrant(signer.userId, w.member.userId, Bytes.fromB64(w.member.reg.identityPub), w.vaultId, crypto.randomBytes(16), 1_791_590_400_000, vk),
         )
-        return Bytes.toB64(crypto.sealTo(Bytes.fromB64(w.member.reg.identityPub), frame))
+        // Sealed in the form a grant is written in: its algorithm id, then the seal (spec 01 §6.7).
+        return Bytes.toB64(Sealed.seal(crypto, Bytes.fromB64(w.member.reg.identityPub), frame))
     }
 
     // ---- §1.5: owner side ----

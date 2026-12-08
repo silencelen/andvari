@@ -1127,7 +1127,8 @@ posture (spec 04 §2).
     or for the operator account itself → `400 operator_recovery_unavailable`;
   - `operator` with a missing or malformed escrow, or a `fingerprint` other than the newest card's
     `recoveryFp` → `400 bad_escrow`;
-  - `operator` with an escrow whose `sealed` does not decode to exactly `455 + E` bytes, `E` the
+  - `operator` with an escrow whose `sealed` does not decode to exactly `456 + E` bytes (its algorithm
+    id, spec 01 §6.7, included), `E` the
     length of the unpadded base64url of the account's `emailNorm` (the one size of a version-3 copy,
     spec 04 §3) → `400 escrow_wrong_form`;
   
@@ -3771,7 +3772,9 @@ on the new device". **The digits must be typed into E**, and are compared as tex
 
 - `POST /device-links/{linkId}/approve { outer, inner, approveMac }` → `ok`. E's session, after Face ID,
   fingerprint or the master password on E. The state must be `revealed` (`409 link_state`).
-  - `outer = crypto_box_seal(nPub, {"v":2,"origin":…,"userId":…,"email":…})`, a `sealed` ≤ 1,400
+  - `outer = 0x01 ‖ crypto_box_seal(nPub, {"v":2,"origin":…,"userId":…,"email":…})` (the algorithm id
+    first, spec 01 §6.7: N refuses any other id, and a seal without one, as `needs_newer_andvari`
+    before it opens anything), a `sealed` ≤ 1,400
     characters: just enough for N to sign in (`origin` the instance's origin, `email` the `emailNorm`).
     N decodes it **strictly** — exactly these keys, `v` the number 2, `origin` in the `origin` grammar,
     `userId` a `uuid`, `email` an `emailNorm` — because it gates the password prompt. The plaintext is

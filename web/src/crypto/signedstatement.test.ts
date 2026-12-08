@@ -18,7 +18,7 @@ import {
   type EscrowStatementVerifier,
 } from "./signedstatement";
 import { fingerprint as orgFingerprint } from "./escrow";
-import { sealOpen } from "./provider";
+import { Sealed } from "./sealed";
 import { CryptoError, initSodium } from "./sodium";
 
 /**
@@ -221,7 +221,8 @@ describe("Account — joint signing key (owner decision: joint key)", () => {
     const orgFp = await orgFingerprint(org.publicKey);
     const c = await Account.enroll({ inviteToken: "inv", email: "c@x.com", displayName: "c", password: PASSWORD, kdfParams: KDF, recoveryPublicKey: org.publicKey, recoveryFingerprint: orgFp });
     expect(ed25519PkToCurve25519(c.account.signPub)).toEqual(c.account.identityPub);
-    const frame = sealOpen(org.publicKey, org.privateKey, fromB64(c.request.escrow!.sealed));
+    // The copy names its algorithm in its first byte (spec 01 §6.7): only id 0x01 opens.
+    const frame = Sealed.open(org.publicKey, org.privateKey, fromB64(c.request.escrow!.sealed));
     const verified = verifyEscrowStatement(frame, c.request.userId, c.account.identityPub, orgFp);
     expect(verified.signerPub).toEqual(c.account.signPub);
     expect(verdictOf(() => verifyEscrowStatement(frame, c.request.userId, b.account.identityPub, orgFp))).toBe("signer_not_pinned_key");

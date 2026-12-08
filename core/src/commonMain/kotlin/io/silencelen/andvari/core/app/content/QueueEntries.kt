@@ -52,6 +52,19 @@ internal object QueueEntries {
         }.getOrNull()?.takeIf { it.v == SaveQueue.VERSION }
     }
 
+    /**
+     * True when [bytes] is an object whose `v` is a whole number other than [SaveQueue.VERSION]: an entry of another
+     * form (an older writer's, or a newer andvari's). A reader neither opens nor removes it; it waits, sealed, for an
+     * andvari that reads its form.
+     */
+    fun otherForm(bytes: ByteArray): Boolean {
+        if (bytes.size > SaveQueue.MAX_ENTRY_BYTES) return false
+        val v = runCatching {
+            (json.parseToJsonElement(bytes.decodeToString()).jsonObject["v"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+        }.getOrNull() ?: return false
+        return v != SaveQueue.VERSION.toLong()
+    }
+
     fun encode(entry: QueueEntry): ByteArray = json.encodeToString(QueueEntry.serializer(), entry).encodeToByteArray()
 
     /** How the queue's entries went across a move. */

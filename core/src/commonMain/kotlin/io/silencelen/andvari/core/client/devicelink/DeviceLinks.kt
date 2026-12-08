@@ -83,6 +83,8 @@ enum class DeviceLinkStop(val code: String) {
 
     // ---- N before any password prompt (the shared verifiers'), in §2.4's order: BAD_MAC above FIRST (the approveMac over the raw
     // sealed bytes, before anything is opened or parsed), then these three ----
+    /** `outer` names an algorithm this build does not open, or none: a newer andvari's form. */
+    NEEDS_NEWER_ANDVARI("needs_newer_andvari"),
     OUTER_UNOPENABLE("outer_unopenable"),
     BAD_OUTER("bad_outer"),
     ORIGIN_MISMATCH("origin_mismatch"),

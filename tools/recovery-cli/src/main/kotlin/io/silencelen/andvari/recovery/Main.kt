@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.Escrow
 import io.silencelen.andvari.core.crypto.EscrowVerdict
 import io.silencelen.andvari.core.crypto.Fingerprint
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.trust.RecoveryRotation
 import java.time.LocalDate
@@ -486,9 +487,12 @@ internal fun runAssist(
         var outgoing: OutgoingKey? = null
         if (history != null && history.outgoing.isNotEmpty()) {
             val sealedBytes = Bytes.fromB64Canonical(sealedB64) ?: throw RecoverRefused("REFUSED (bad_copy): ${RecoverCommand.BAD_COPY_SENTENCE}")
-            if (opensWith(crypto, keys, sealedBytes)) {
+            // A copy sealed with an algorithm this tool does not open (spec 01 §6.7) asks for no sheet: the opener below
+            // refuses it as needs_newer_andvari.
+            val known = Sealed.isKnown(sealedBytes)
+            if (known && opensWith(crypto, keys, sealedBytes)) {
                 io.err("This copy opens with the CURRENT sheet: the account sealed it after the change. The outgoing sheet is not needed.$note")
-            } else {
+            } else if (known) {
                 for (k in history.outgoing) {
                     io.err("This copy does not open with ${if (outgoing == null) "the CURRENT sheet" else "the OUTGOING sheet ${KeyHistory.short(outgoing.fp)}"}: it was sealed before ${KeyHistory.date(k.since)}.$note")
                     val text = io.readSecret("Paste the recovery seed from the OUTGOING sheet (${KeyHistory.short(k.fp)}, outgoing since ${KeyHistory.date(k.since)})$note (base64url): ")
@@ -567,10 +571,13 @@ internal fun readSeed(text: String): ByteArray? = Bytes.fromB64Exact(text.trim {
 internal fun readSeedFile(text: String): ByteArray? =
     readSeed(if (text.endsWith("\r\n")) text.dropLast(2) else text.removeSuffix("\n"))
 
-/** Whether [sealed] opens with [keys]; what it opens to is wiped at once, unread (the opener reads it, in its order). */
+/**
+ * Whether [sealed] (its algorithm id, then the seal: spec 01 §6.7) opens with [keys]; what it opens to is wiped at once,
+ * unread (the opener reads it, in its order).
+ */
 private fun opensWith(crypto: io.silencelen.andvari.core.crypto.CryptoProvider, keys: io.silencelen.andvari.core.crypto.KeyPairBytes, sealed: ByteArray): Boolean =
     try {
-        crypto.sealOpen(keys.publicKey, keys.privateKey, sealed).fill(0)
+        Sealed.open(crypto, keys.publicKey, keys.privateKey, sealed).fill(0)
         true
     } catch (e: io.silencelen.andvari.core.crypto.CryptoException) {
         false

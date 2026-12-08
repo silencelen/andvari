@@ -140,8 +140,9 @@ class CanonAndLengthGuardsTest {
         }
         assertEquals(EscrowVerdict.V1_MALFORMED, e.verdict)
         assertTrue(e.message!!.contains("not 32 bytes"), "expected a length refusal, got: ${e.message}")
-        // A well-formed blob still parses — the guard adds a rule, it doesn't change the format.
+        // A well-formed blob still parses — the guard adds a rule, it doesn't change the format. The copy names its
+        // algorithm in its first byte (spec 01 §6.7), so it is opened through Sealed.
         val good = Escrow.sealUvkV1(crypto, recovery.publicKey, userId, crypto.randomBytes(32))
-        assertEquals(Escrow.KEY_TYPE_UVK, Escrow.parseV1(crypto, crypto.sealOpen(recovery.publicKey, recovery.privateKey, good)).keyType)
+        assertEquals(Escrow.KEY_TYPE_UVK, Escrow.parseV1(crypto, Sealed.open(crypto, recovery.publicKey, recovery.privateKey, good)).keyType)
     }
 }

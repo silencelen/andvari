@@ -142,7 +142,10 @@ class VectorsTest {
         val canary = v.getValue("canary").jsonObject
         assertEquals(Escrow.CANARY_USER_ID, canary.s("expectedUserId"))
         assertContentEquals(Escrow.CANARY_KEY, canary.b("expectedKeyB64"))
-        Escrow.openCanary(crypto, kp, canary.b("sealedB64")) // throws unless it is exactly the fixed canary
+        // seal.json's blobs are bare seals, written before the algorithm id: the opener takes them with 0x01 in front
+        // and refuses the bare bytes as a form that needs a newer andvari.
+        Escrow.openCanary(crypto, kp, withId01(canary.b("sealedB64"))) // throws unless it is exactly the fixed canary
+        assertFailsWith<SealedAlgorithmUnknownException> { Escrow.openCanary(crypto, kp, canary.b("sealedB64")) }
 
         val reject = v.getValue("rejectWrongKey").jsonObject
         val wrong = crypto.boxKeypairFromSeed(reject.b("wrongSeedB64"))
@@ -160,19 +163,22 @@ class VectorsTest {
         val vaultId = v.s("vaultId")
         // Canonical payload bytes must match the reference byte-for-byte.
         assertContentEquals(v.s("payloadUtf8").encodeToByteArray(), SharedGrant.canonicalPayload(vaultId, v.b("vkB64")))
-        // Open pins the VK.
-        assertContentEquals(v.b("vkB64"), SharedGrant.open(crypto, kp.publicKey, kp.privateKey, vaultId, v.b("sealedB64")))
+        // Open pins the VK. sharedgrant.json's blobs are bare seals, written before the algorithm id: they are opened
+        // with 0x01 in front, and the bare bytes are refused as a form that needs a newer andvari.
+        assertContentEquals(v.b("vkB64"), SharedGrant.open(crypto, kp.publicKey, kp.privateKey, vaultId, withId01(v.b("sealedB64"))))
+        assertFailsWith<SealedAlgorithmUnknownException> { SharedGrant.open(crypto, kp.publicKey, kp.privateKey, vaultId, v.b("sealedB64")) }
         // A seal whose payload names a different vaultId must be rejected under the real vaultId.
         val reject = v.getValue("rejectVaultMismatch").jsonObject
-        assertFailsWith<CryptoException> {
-            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, reject.s("expectedVaultId"), reject.b("sealedB64"))
+        val em = assertFailsWith<CryptoException> {
+            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, reject.s("expectedVaultId"), withId01(reject.b("sealedB64")))
         }
+        assertTrue(em !is SealedAlgorithmUnknownException, em.message)
         // A seal whose payload carries a non-32-byte "vk" under the RIGHT vaultId must be refused
         // (H93 — the guard all three twins now share; the extension had shipped without it).
         val shortVk = v.getValue("rejectVkLength").jsonObject
         assertNotEquals(32, shortVk.i("vkLen"))
         val e = assertFailsWith<CryptoException> {
-            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, shortVk.s("expectedVaultId"), shortVk.b("sealedB64"))
+            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, shortVk.s("expectedVaultId"), withId01(shortVk.b("sealedB64")))
         }
         assertTrue(e.message!!.contains("32 bytes"), e.message)
         // R48: the third recipient check — a payload whose `v` is not 1 is refused on the version
@@ -180,7 +186,7 @@ class VectorsTest {
         val badVersion = v.getValue("rejectVersion").jsonObject
         assertNotEquals(1, badVersion.i("v"))
         val ev = assertFailsWith<CryptoException> {
-            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, badVersion.s("expectedVaultId"), badVersion.b("sealedB64"))
+            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, badVersion.s("expectedVaultId"), withId01(badVersion.b("sealedB64")))
         }
         assertTrue(ev.message!!.contains("version"), ev.message)
         // Round-trip this impl's own (nondeterministic) seal.

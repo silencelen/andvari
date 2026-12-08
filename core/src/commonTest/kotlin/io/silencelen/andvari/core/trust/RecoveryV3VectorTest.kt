@@ -3,6 +3,7 @@ package io.silencelen.andvari.core.trust
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.Escrow
 import io.silencelen.andvari.core.crypto.IdentityCheck
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.SignedStatement
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.readVector
@@ -101,8 +102,9 @@ class RecoveryV3VectorTest {
         assertEquals(e.s("rPubB64"), Bytes.toB64(request.publicKey))
         val sealed = Escrow.sealUvkV3(crypto, recovery.publicKey, e.s("recoveryFp"), i.s("userId"), i.s("address"), crypto.boxKeypairFromSeed(idSeed).publicKey,
             crypto.signKeypairFromSeed(idSeed), uvk, i.s("issuedAt").toLong())
-        assertEquals(e.s("escrowFrameHex"), Bytes.toHexLower(crypto.sealOpen(recovery.publicKey, recovery.privateKey, sealed)))
-        assertEquals(e.s("escrowSealedBytes").toInt(), sealed.size)
+        // The copy names its algorithm in its first byte (spec 01 §6.7); the example's size is the bare seal's, one less.
+        assertEquals(e.s("escrowFrameHex"), Bytes.toHexLower(Sealed.open(crypto, recovery.publicKey, recovery.privateKey, sealed)))
+        assertEquals(e.s("escrowSealedBytes").toInt() + 1, sealed.size)
         val frame = AssistedRecovery.sign(crypto, crypto.signKeypairFromSeed(recSeed), AssistedRecoveryFields(i.s("instanceId"), i.s("userId"), i.s("requestId"),
             Bytes.toB64(request.publicKey), uvk, i.s("issuedAt").toLong(), email = i.s("address"), commit = Bytes.fromHexLower(i.s("commitHex"))!!))
         assertEquals(e.s("answerFrameHex"), Bytes.toHexLower(frame))

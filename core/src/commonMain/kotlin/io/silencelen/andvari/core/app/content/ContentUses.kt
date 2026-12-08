@@ -38,6 +38,8 @@ internal class ContentUses(private val queue: SaveQueueStore, private val record
         var taken = 0
         for ((id, bytes) in entries) {
             if (taken >= UseQueue.MAX_ENTRIES) break
+            // An entry of another form waits, sealed, for an andvari that reads it: neither removed nor counted here.
+            if (QueueEntries.otherForm(bytes)) continue
             val outside = if (bytes.size > UseQueue.MAX_ENTRY_BYTES) null else QueueEntries.decode(bytes)
             // Another account's entry (another id, or this id at another server) waits for it, sealed.
             if (outside != null && (outside.userId != records.userId || outside.origin != here)) continue

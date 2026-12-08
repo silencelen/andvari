@@ -4,9 +4,10 @@ import type { DeletedItem, DeletedItemsResponse, ItemDoc, ItemRestoreResponse, I
 import { adVaultMeta } from "../crypto/ad";
 import { concat, toB64, utf8 } from "../crypto/bytes";
 import { seal } from "../crypto/envelope";
+import { Sealed } from "../crypto/sealed";
 import { fingerprint } from "../crypto/escrow";
 import type { KdfParams } from "../crypto/keys";
-import { boxKeypairFromSeed, randomBytes, sealTo } from "../crypto/provider";
+import { boxKeypairFromSeed, randomBytes } from "../crypto/provider";
 import { initSodium } from "../crypto/sodium";
 import { type BackupPayload, buildBackup, openBackup } from "../export/export";
 import { Account } from "./account";
@@ -1154,7 +1155,7 @@ describe("VaultStore shared keys come from the log alone (design §3.6, §15)", 
     const member = await enroll("member@example.com");
     const { request, vaultId } = vaultMadeBy(owner, "Family");
     // A grant frame sealed to this account (the old code opened such a row for its key).
-    const signedGrant = toB64(sealTo(member.identityPub, randomBytes(96)));
+    const signedGrant = toB64(Sealed.seal(member.identityPub, randomBytes(96)));
     const grant: WireGrant = { vaultId, userId: member.userId, role: "writer", wrappedVk: "", rev: 3, signedGrant };
     const api = new FakeApi();
     const store = new VaultStore(api.asClient(), member, undefined, undefined, api.asWire()); // no log layer attached

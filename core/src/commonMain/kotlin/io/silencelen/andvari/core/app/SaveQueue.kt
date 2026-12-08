@@ -149,7 +149,8 @@ enum class SaveNotQueued {
  * can write to the App Group can queue an entry, so an entry is a proposal, never a write.
  */
 object SaveQueue {
-    const val VERSION = 1
+    /** The form of an entry's outside and of its seal: 2 is a bare `crypto_box_seal` to the published key. */
+    const val VERSION = 2
     const val MAGIC = "andvari-queued-save-v1"
     /** How many entries one account (an id at a server) may have waiting: another account's entries never count. */
     const val MAX_ENTRIES = 50

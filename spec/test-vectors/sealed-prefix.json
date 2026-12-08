@@ -1,0 +1,17 @@
+{
+    "about": "spec 01 §6.7: a blob sealed to a public key is `id ‖ seal`. Id 0x01 is crypto_box_seal; every other id, an empty blob and a bare seal without the id are `needs_newer_andvari`, checked before any key is used. The recipient key pair is seal.json's; `bareSealB64` is seal.json's open[0].sealedB64, which readers now refuse.",
+    "recipientPubB64": "yTbaxHYCIrhdBRcIyqfS0R-zQrm-2FWT8WjsYSRDi0M",
+    "recipientPrivB64": "57x35aaUkVgeqETQnGQBMIf_HqfPClOMGmiTaRjXNHc",
+    "plaintextB64": "aGVsbG8gc2VhbGVkIGJveA",
+    "bareSealB64": "SN2Jp4Aa_bKAX6gPr3Ren9fRpBkjtMqQ6JNUFAVxsjBAAa5frTzaRZNhAAuj39FjQU4IueKfCBHALENdUUbo_w",
+    "open": [
+        { "name": "id 0x01 opens", "sealedB64": "AUjdiaeAGv2ygF-oD690Xp_X0aQZI7TKkOiTVBQFcbIwQAGuX6082kWTYQALo9_RY0FOCLninwgRwCxDXVFG6P8", "expect": { "ok": true, "algorithm": 1 } },
+        { "name": "id 0x00", "sealedB64": "AEjdiaeAGv2ygF-oD690Xp_X0aQZI7TKkOiTVBQFcbIwQAGuX6082kWTYQALo9_RY0FOCLninwgRwCxDXVFG6P8", "expect": { "ok": false, "verdict": "needs_newer_andvari", "algorithm": 0 } },
+        { "name": "id 0x02, reserved for a hybrid seal", "sealedB64": "AkjdiaeAGv2ygF-oD690Xp_X0aQZI7TKkOiTVBQFcbIwQAGuX6082kWTYQALo9_RY0FOCLninwgRwCxDXVFG6P8", "expect": { "ok": false, "verdict": "needs_newer_andvari", "algorithm": 2 } },
+        { "name": "id 0x03", "sealedB64": "A0jdiaeAGv2ygF-oD690Xp_X0aQZI7TKkOiTVBQFcbIwQAGuX6082kWTYQALo9_RY0FOCLninwgRwCxDXVFG6P8", "expect": { "ok": false, "verdict": "needs_newer_andvari", "algorithm": 3 } },
+        { "name": "id 0x80", "sealedB64": "gEjdiaeAGv2ygF-oD690Xp_X0aQZI7TKkOiTVBQFcbIwQAGuX6082kWTYQALo9_RY0FOCLninwgRwCxDXVFG6P8", "expect": { "ok": false, "verdict": "needs_newer_andvari", "algorithm": 128 } },
+        { "name": "id 0xff", "sealedB64": "_0jdiaeAGv2ygF-oD690Xp_X0aQZI7TKkOiTVBQFcbIwQAGuX6082kWTYQALo9_RY0FOCLninwgRwCxDXVFG6P8", "expect": { "ok": false, "verdict": "needs_newer_andvari", "algorithm": 255 } },
+        { "name": "a bare seal without the id: its first byte 0x48 is not an id, and it is never opened as a bare seal", "sealedB64": "SN2Jp4Aa_bKAX6gPr3Ren9fRpBkjtMqQ6JNUFAVxsjBAAa5frTzaRZNhAAuj39FjQU4IueKfCBHALENdUUbo_w", "expect": { "ok": false, "verdict": "needs_newer_andvari", "algorithm": 72 } },
+        { "name": "empty", "sealedB64": "", "expect": { "ok": false, "verdict": "needs_newer_andvari", "algorithm": null } }
+    ]
+}

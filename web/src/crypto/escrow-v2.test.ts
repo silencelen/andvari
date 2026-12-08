@@ -4,6 +4,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { fromB64 } from "./bytes";
 import { EscrowOpenError, fingerprint, openEscrow, sealUvkV2, UNANCHORED_ACK } from "./escrow";
 import { boxKeypairFromSeed, sealOpen, signKeypairFromSeed } from "./provider";
+import { Sealed } from "./sealed";
+import { bareVerdict, withId01 } from "./sealforms.testkit";
 import { CryptoError, initSodium } from "./sodium";
 
 /**
@@ -30,10 +32,12 @@ describe("escrow-v2.json", () => {
     await initSodium();
   });
   const org = () => boxKeypairFromSeed(fromB64(v.org.seedB64));
-  const open = (c: Row) =>
+  // The rows' blobs are bare seals, written before the algorithm id (spec 01 §6.7): each row is graded on its seal
+  // with 0x01 in front, the form a copy has today. `bare` hands the reader the row's bytes as they are.
+  const open = (c: Row, bare = false) =>
     openEscrow({
       recoveryKeypair: org(),
-      sealed: fromB64(c.sealedB64),
+      sealed: bare ? fromB64(c.sealedB64) : withId01(fromB64(c.sealedB64)),
       expectedUserId: c.expectedUserId,
       expectedIdentityFpPrefix: c.expectedIdentityFpPrefix,
       identityCheck: c.identityCheck,
@@ -53,8 +57,10 @@ describe("escrow-v2.json", () => {
       recoveryPub: org().publicKey, verifiedRecoveryFp: v.org.fingerprint, userId: v.member.userId,
       identityPub: fromB64(v.member.identityPubB64), signer: signKeypairFromSeed(seed), uvk: fromB64(v.member.uvkB64), issuedAt: Number(v.v2.issuedAt),
     });
-    expect(sealed.length).toBe(v.v2.sealedLength);
-    expect(sealOpen(org().publicKey, org().privateKey, sealed)).toEqual(fromB64(v.v2.frameB64));
+    // The pinned length is the bare seal's; a copy written today has the one-byte algorithm id in front.
+    expect(sealed.length).toBe(v.v2.sealedLength + 1);
+    expect(sealed[0]).toBe(Sealed.X25519_SEALED_BOX);
+    expect(Sealed.open(org().publicKey, org().privateKey, sealed)).toEqual(fromB64(v.v2.frameB64));
     expect(sealOpen(org().publicKey, org().privateKey, fromB64(v.v2.sealedB64))).toEqual(fromB64(v.v2.frameB64));
   });
 
@@ -91,6 +97,43 @@ describe("escrow-v2.json", () => {
         expect(got.uvk, c.name).toEqual(fromB64(c.expect!.uvkB64));
         expect(got.identityKey, c.name).toEqual(fromB64(c.expect!.identityKeyB64));
         expect(got.anchored, c.name).toBe(c.expect!.anchored);
+      }
+    }
+  });
+
+  it("open: every row that opens is, as its bare bytes, a form that needs a newer andvari", async () => {
+    // The rows that open pass every check before the seal, so the seal's first byte is what decides them here.
+    const opening = (v.open as Row[]).filter((r) => !r.verdict);
+    expect(opening.length).toBeGreaterThan(0);
+    for (const c of opening) {
+      let verdict: string | null = null;
+      try {
+        await open(c, true);
+      } catch (e) {
+        if (!(e instanceof EscrowOpenError)) throw e;
+        verdict = e.verdict;
+      }
+      expect(verdict, c.name).toBe(bareVerdict(fromB64(c.sealedB64)));
+    }
+  });
+
+  it("open: an empty copy and every id but 0x01 need a newer andvari, before any key is used", async () => {
+    const ok = (v.open as Row[]).find((r) => !r.verdict)!;
+    const seal = fromB64(ok.sealedB64);
+    for (const id of [0x00, 0x02, 0x03, 0x80, 0xff, -1]) {
+      const blob = id < 0 ? new Uint8Array(0) : Uint8Array.of(id, ...seal);
+      for (const keys of [org(), boxKeypairFromSeed(new Uint8Array(32).fill(9))]) {
+        let verdict: string | null = null;
+        try {
+          await openEscrow({
+            recoveryKeypair: keys, sealed: blob, expectedUserId: ok.expectedUserId, expectedIdentityFpPrefix: ok.expectedIdentityFpPrefix,
+            identityCheck: ok.identityCheck, unanchoredAcknowledgment: ok.unanchoredAck ?? null,
+          });
+        } catch (e) {
+          if (!(e instanceof EscrowOpenError)) throw e;
+          verdict = e.verdict;
+        }
+        expect(verdict, `id ${id}`).toBe("needs_newer_andvari");
       }
     }
   });

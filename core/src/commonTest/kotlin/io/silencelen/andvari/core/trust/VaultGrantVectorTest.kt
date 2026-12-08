@@ -1,7 +1,9 @@
 package io.silencelen.andvari.core.trust
 
 import io.silencelen.andvari.core.crypto.Bytes
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.createCryptoProvider
+import io.silencelen.andvari.core.crypto.withId01
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
@@ -76,7 +78,18 @@ class VaultGrantVectorTest {
                 assertEquals(expected, logVerdict.code, "$name: ${c.s("why")}")
                 return@gradeEvery
             }
-            val result = VaultGrant.open(crypto, me.s("userId"), box.publicKey, box.privateKey, c.s("rowVaultId"), c.b64("sealedB64"), replay.state)
+            // The rows' blobs are bare seals, written before the algorithm id (spec 01 §6.7): each row is graded on its
+            // seal with 0x01 in front, the form a grant has today.
+            fun openAs(sealed: ByteArray) = VaultGrant.open(crypto, me.s("userId"), box.publicKey, box.privateKey, c.s("rowVaultId"), sealed, replay.state)
+            val result = openAs(withId01(c.b64("sealedB64")))
+            // The bare bytes themselves are a form that needs a newer andvari; one that happens to start with 0x01 is
+            // read as that id, and the rest of it is no seal.
+            val bareFirst = Sealed.algorithmOf(c.b64("sealedB64"))
+            assertEquals(
+                if (bareFirst == Sealed.X25519_SEALED_BOX) "unopenable" else "needs_newer_andvari",
+                assertIs<Checked.Refused<VaultGrantVerdict>>(openAs(c.b64("sealedB64")), name).verdict.code,
+                "$name, its bare bytes",
+            )
             if (expected == "ok") {
                 val opened = assertIs<Checked.Ok<OpenedGrant>>(result, "$name: ${c.s("why")}").value
                 assertEquals(expect.s("vkB64"), Bytes.toB64(opened.vk), name)

@@ -67,7 +67,9 @@ class EscrowV3VectorTest {
     private fun tool(row: JsonObject): JsonObject? {
         val i = row.getValue("input").jsonObject
         // The shared check is handed bytes: a copy that is not canonical base64url is the command line's to refuse.
-        val sealed = Bytes.fromB64Canonical(i.s("sealedB64"))?.takeIf { it.isNotEmpty() } ?: return null
+        // The rows' copies are bare seals, written before the algorithm id (spec 01 §6.7): each is graded with 0x01 in
+        // front, the form a copy has today.
+        val sealed = Bytes.fromB64Canonical(i.s("sealedB64"))?.takeIf { it.isNotEmpty() }?.let { withId01(it) } ?: return null
         if (i.sOrNull("dumpFingerprint") != null) return null
         val user = i.sOrNull("user") ?: return null
         val check = identityCheck(i.sOrNull("identityFile"))
@@ -80,12 +82,14 @@ class EscrowV3VectorTest {
         return describe({ Escrow.openForAssist(crypto, org, sealed, user, email, if (noAnchor) null else fp, check, i.sOrNull("unanchoredAck")) }, opener = false)
     }
 
-    private fun opener(row: JsonObject): JsonObject? {
+    /** The shared opener's answer to [row], its copy given 0x01 in front as in [tool]; [bare] hands it the row's bytes as they are. */
+    private fun opener(row: JsonObject, bare: Boolean = false): JsonObject? {
         val i = row.getValue("input").jsonObject
         val noAnchor = i["noIdentityAnchor"]?.jsonPrimitive?.booleanOrNull == true
         if (!noAnchor && i.sOrNull("identityFp") == null) return null
+        val sealed = i.b("sealedB64").let { if (bare) it else withId01(it) }
         return describe({
-            Escrow.open(crypto, org, i.b("sealedB64"), i.s("user"), if (noAnchor) null else i.sOrNull("identityFp"), identityCheck(i.sOrNull("identityFile")), i.sOrNull("unanchoredAck"))
+            Escrow.open(crypto, org, sealed, i.s("user"), if (noAnchor) null else i.sOrNull("identityFp"), identityCheck(i.sOrNull("identityFile")), i.sOrNull("unanchoredAck"))
         }, opener = true)
     }
 
@@ -116,8 +120,9 @@ class EscrowV3VectorTest {
                 crypto, i.b("recoveryPubB64"), sheet.s("recoveryFp"), i.s("userId"), e.s("emailNorm"), crypto.boxKeypairFromSeed(seed).publicKey,
                 crypto.signKeypairFromSeed(seed), i.b("uvkB64"), i.s("issuedAt").toLong(),
             )
-            assertEquals(e.s("sealedBytes").toInt(), sealed.size, row.s("name"))
-            assertContentEquals(e.b("frameB64"), crypto.sealOpen(org.publicKey, org.privateKey, sealed), row.s("name"))
+            // The pinned size is the bare seal's; a copy written today has the one-byte algorithm id in front.
+            assertEquals(e.s("sealedBytes").toInt() + 1, sealed.size, row.s("name"))
+            assertContentEquals(e.b("frameB64"), Sealed.open(crypto, org.publicKey, org.privateKey, sealed), row.s("name"))
             assertContentEquals(e.b("frameB64"), crypto.sealOpen(org.publicKey, org.privateKey, e.b("sealedB64")), row.s("name") + " (the oracle's seal)")
             val frame = e.b("frameB64")
             assertEquals(e.s("statementUtf8"), frame.copyOfRange(SignedStatement.STATEMENT_OFFSET, frame.size).decodeToString(), row.s("name"))
@@ -147,6 +152,20 @@ class EscrowV3VectorTest {
         val d = differences("expectOpener")
         assertTrue(d.isEmpty(), d.joinToString("\n"))
         assertTrue(rows.count { it["expectOpener"] != null } > 60)
+    }
+
+    @Test
+    fun open_everyRowThatOpensIsAFormThatNeedsANewerAndvariAsItsBareBytes() {
+        // The rows that open pass every check before the seal, so the seal's first byte is what decides them here.
+        val opening = rows.filter { it["expectOpener"]?.jsonObject?.get("verdict")?.jsonPrimitive?.content == "ok" }
+        assertTrue(opening.isNotEmpty())
+        for (row in opening) {
+            val name = row.s("name")
+            val got = opener(row, bare = true)!!.getValue("verdict").jsonPrimitive.content
+            // A bare seal that happens to start with 0x01 is read as that id; the rest of it is no seal, so it does not open.
+            val first = Sealed.algorithmOf(row.getValue("input").jsonObject.b("sealedB64"))
+            assertEquals(if (first == Sealed.X25519_SEALED_BOX) "unopenable" else "needs_newer_andvari", got, name)
+        }
     }
 
     @Test

@@ -34,7 +34,7 @@ object SharedGrant {
     }
 
     fun seal(crypto: CryptoProvider, memberIdentityPub: ByteArray, vaultId: String, vk: ByteArray): ByteArray =
-        crypto.sealTo(memberIdentityPub, canonicalPayload(vaultId, vk))
+        Sealed.seal(crypto, memberIdentityPub, canonicalPayload(vaultId, vk))
 
     /**
      * Open a sealed grant and return the 32-byte VK. The recipient MUST bind the sealed
@@ -53,7 +53,7 @@ object SharedGrant {
         sealed: ByteArray,
     ): ByteArray {
         val payload = json.decodeFromString<SharedGrantPayload>(
-            crypto.sealOpen(memberIdentityPub, memberIdentityPriv, sealed).decodeToString(),
+            Sealed.open(crypto, memberIdentityPub, memberIdentityPriv, sealed).decodeToString(),
         )
         if (payload.v != 1) throw CryptoException("unsupported shared-grant payload version ${payload.v}")
         if (payload.vaultId != expectedVaultId) throw CryptoException("shared grant vaultId mismatch")

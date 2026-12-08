@@ -30,10 +30,15 @@ class EscrowV2VectorTest {
     private val org get() = crypto.boxKeypairFromSeed(v.getValue("org").jsonObject.b("seedB64"))
     private val member get() = v.getValue("member").jsonObject
 
-    private fun open(c: JsonObject): EscrowOpened {
+    /**
+     * The rows' blobs are bare seals, written before the algorithm id (spec 01 §6.7): each row is graded on its seal
+     * with 0x01 in front, the form a copy has today. [bare] hands the reader the row's bytes as they are.
+     */
+    private fun open(c: JsonObject, bare: Boolean = false): EscrowOpened {
         val ic = c["identityCheck"]?.takeIf { it !is JsonNull }?.jsonObject
+        val blob = c.b("sealedB64").let { if (bare) it else withId01(it) }
         return Escrow.open(
-            crypto, org, c.b("sealedB64"), c.s("expectedUserId"), c.sOrNull("expectedIdentityFpPrefix"),
+            crypto, org, blob, c.s("expectedUserId"), c.sOrNull("expectedIdentityFpPrefix"),
             ic?.let { IdentityCheck(it.s("encryptedIdentitySeedB64"), it.s("identityPubB64")) },
             c.sOrNull("unanchoredAck"),
         )
@@ -58,8 +63,9 @@ class EscrowV2VectorTest {
             member.b("identityPubB64"), crypto.signKeypairFromSeed(seed), member.b("uvkB64"), v2.s("issuedAt").toLong(),
         )
         // The seal is randomised (fresh ephemeral key) but its plaintext is the deterministic frame.
-        assertEquals(v2.getValue("sealedLength").jsonPrimitive.content.toInt(), sealed.size, "v2 sealed length")
-        assertContentEquals(v2.b("frameB64"), crypto.sealOpen(org.publicKey, org.privateKey, sealed), "frame bytes")
+        // The pinned length is the bare seal's; a copy written today has the one-byte algorithm id in front.
+        assertEquals(v2.getValue("sealedLength").jsonPrimitive.content.toInt() + 1, sealed.size, "v2 sealed length")
+        assertContentEquals(v2.b("frameB64"), Sealed.open(crypto, org.publicKey, org.privateKey, sealed), "frame bytes")
         assertContentEquals(v2.b("frameB64"), crypto.sealOpen(org.publicKey, org.privateKey, v2.b("sealedB64")), "oracle blob")
         val frame = v2.b("frameB64")
         assertContentEquals(v2.s("statementUtf8").encodeToByteArray(), frame.copyOfRange(SignedStatement.STATEMENT_OFFSET, frame.size))
@@ -107,6 +113,20 @@ class EscrowV2VectorTest {
                 assertContentEquals(want.b("identityKeyB64"), got.identityKey, name)
                 assertEquals(want.getValue("anchored").jsonPrimitive.boolean, got.anchored, name)
             }
+        }
+    }
+
+    @Test
+    fun open_everyRowThatOpensIsAFormThatNeedsANewerAndvariAsItsBareBytes() {
+        // The rows that open pass every check before the seal, so the seal's first byte is what decides them here.
+        val opening = v.getValue("open").jsonArray.map { it.jsonObject }.filter { !it.containsKey("verdict") }
+        assertTrue(opening.isNotEmpty())
+        for (c in opening) {
+            val name = c.s("name")
+            val e = assertFailsWith<EscrowOpenException>(name) { open(c, bare = true) }
+            // A bare seal that happens to start with 0x01 is read as that id; the rest of it is no seal, so it does not open.
+            val want = if (Sealed.algorithmOf(c.b("sealedB64")) == Sealed.X25519_SEALED_BOX) "unopenable" else "needs_newer_andvari"
+            assertEquals(want, e.verdict.code, name)
         }
     }
 

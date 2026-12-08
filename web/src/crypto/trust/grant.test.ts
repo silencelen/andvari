@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { fromB64, toB64 } from "../bytes";
 import { boxKeypairFromSeed } from "../provider";
+import { bareVerdict, withId01 } from "../sealforms.testkit";
 import { initSodium } from "../sodium";
 import { openVaultGrant, sealVaultGrant, signVaultGrant } from "./grant";
 import { latestAddOf, NONE_HELD, replayLog } from "./vaultlog";
@@ -57,7 +58,12 @@ describe("next/sharedgrant-v2.json", () => {
         expect(replay!.verdict, `${c.name}: ${c.why}`).toBe(expected);
         return;
       }
-      const result = await openVaultGrant(me, c.rowVaultId, fromB64(c.sealedB64), replay!.state);
+      // The rows' blobs are bare seals, written before the algorithm id (spec 01 §6.7): each row is graded on its seal
+      // with 0x01 in front, the form a grant has today. The bare bytes themselves are a form that needs a newer andvari.
+      const bare = fromB64(c.sealedB64);
+      const asBare = await openVaultGrant(me, c.rowVaultId, bare, replay!.state);
+      expect(asBare.ok ? "ok" : asBare.verdict, `${c.name}, its bare bytes`).toBe(bareVerdict(bare));
+      const result = await openVaultGrant(me, c.rowVaultId, withId01(bare), replay!.state);
       expect(result.ok ? "ok" : result.verdict, `${c.name}: ${c.why}`).toBe(expected);
       if (result.ok) {
         expect(toB64(result.value.vk), c.name).toBe(c.expect.vkB64);
@@ -83,8 +89,15 @@ describe("next/sharedgrant-v2.json", () => {
     const box = boxKeypairFromSeed(fromB64(bob.seedB64));
     const me = { userId: bob.userId as string, identityPub: box.publicKey, identityPriv: box.privateKey };
     const sealed = sealVaultGrant(box.publicKey, frame);
+    expect(sealed[0]).toBe(0x01);
+    expect(sealed.length).toBe(1 + 48 + frame.length);
     const opened = await openVaultGrant(me, v.vaultId, sealed, state);
     expect(opened.ok && toB64(opened.value.vk)).toBe(v.vkB64);
+    // Any other id in front of the same seal, none at all, or the seal without its id: a newer andvari's form.
+    for (const blob of [Uint8Array.of(0x00, ...sealed.subarray(1)), Uint8Array.of(0x02, ...sealed.subarray(1)), Uint8Array.of(0xff, ...sealed.subarray(1)), new Uint8Array(0), sealed.subarray(1)]) {
+      const r = await openVaultGrant(me, v.vaultId, blob, state);
+      expect(r.ok ? "ok" : r.verdict, `first byte ${blob[0]}`).toBe(bareVerdict(blob));
+    }
     const noLog = await openVaultGrant(me, v.vaultId, sealed, null);
     expect(noLog.ok ? "ok" : noLog.verdict).toBe("no_add_entry");
     expect(() => signVaultGrant(signKeypairFromSeed(fromB64(alice.seedB64)), {

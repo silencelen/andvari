@@ -1,7 +1,7 @@
 package io.silencelen.andvari.core.crypto
 
 /** Raised whenever a primitive fails — bad MAC, malformed input, unavailable backend. */
-class CryptoException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class CryptoException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
  * The platform's native libsodium binding could not be LOADED at all (audit H15/H89): the

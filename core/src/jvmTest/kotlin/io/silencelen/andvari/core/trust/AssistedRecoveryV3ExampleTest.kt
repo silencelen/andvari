@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.crypto.Envelope
 import io.silencelen.andvari.core.crypto.Escrow
 import io.silencelen.andvari.core.crypto.EscrowFormat
 import io.silencelen.andvari.core.crypto.IdentityCheck
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.SignedStatement
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import kotlin.test.Test
@@ -34,7 +35,8 @@ class AssistedRecoveryV3ExampleTest {
         val recoveryFp = Escrow.fingerprint(crypto, recovery.publicKey)
 
         val escrowSealed = Escrow.sealUvkV3(crypto, recovery.publicKey, recoveryFp, userId, email, identity.publicKey, signer, uvk, issuedAt)
-        val escrowFrame = crypto.sealOpen(recovery.publicKey, recovery.privateKey, escrowSealed)
+        // The copy names its algorithm in its first byte (spec 01 §6.7), so it is opened through Sealed.
+        val escrowFrame = Sealed.open(crypto, recovery.publicKey, recovery.privateKey, escrowSealed)
         val escrowStatement = escrowFrame.copyOfRange(SignedStatement.STATEMENT_OFFSET, escrowFrame.size).decodeToString()
         assertEquals(
             """{"v":3,"purpose":"escrow-uvk","userId":"$userId","email":"YWxpY2VAZXhhbXBsZS5vcmc","identityKey":"${Bytes.toB64(identity.publicKey)}","recoveryFp":"$recoveryFp","issuedAt":$issuedAt,"key":"${Bytes.toB64(uvk)}"}""",

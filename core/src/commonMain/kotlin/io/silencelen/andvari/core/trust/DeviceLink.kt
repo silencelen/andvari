@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.Envelope
 import io.silencelen.andvari.core.crypto.Hkdf
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.X25519
 
 /** A parsed `/d` link (design 2026-11-15 §8.1): the instance [origin] and the 32-byte secret `s`. It expires after 5 minutes. */
@@ -191,6 +192,9 @@ enum class DeviceLinkVerdict(val code: String) {
     /** E, step 4: the revealed `nonceN` is not a `b64_32` or does not open `commitN`. Cancels the link. */
     BAD_REVEAL("bad_reveal"),
 
+    /** N, step 7: `outer`'s first byte names no algorithm this build opens, or it has none (spec 01 §6.7): a newer andvari's form. */
+    NEEDS_NEWER_ANDVARI("needs_newer_andvari"),
+
     /** N, step 7: `outer` does not open with the new device's key pair. */
     OUTER_UNOPENABLE("outer_unopenable"),
 
@@ -344,14 +348,14 @@ object DeviceLink {
         mac(crypto, keys, "andvari/v2|device-link|approve|${keys.linkId}|" + Bytes.toHexLower(crypto.sha256(sealedOuter)))
 
     /**
-     * E: `outer = crypto_box_seal(nPub, {"v":2,"origin":…,"userId":…,"email":…})` (§8.2 step 6). Refuses
+     * E: `outer = 0x01 ‖ crypto_box_seal(nPub, {"v":2,"origin":…,"userId":…,"email":…})` (§8.2 step 6, [Sealed]). Refuses
      * (`IllegalArgumentException`) values outside their types, and an [nPub] that is not 32 bytes or is
      * a low-order point; the `nPub` of a [VerifiedClaim] is neither.
      */
     fun sealOuter(crypto: CryptoProvider, nPub: ByteArray, outer: DeviceLinkOuter): ByteArray {
         require(nPub.size == 32) { "nPub must be 32 bytes" }
         require(X25519.isUsablePublicKey(nPub)) { "nPub is a low-order point: nothing can be sealed to it" }
-        return crypto.sealTo(nPub, encodeOuter(outer))
+        return Sealed.seal(crypto, nPub, encodeOuter(outer))
     }
 
     /** `outer`'s JSON, in the design's key order. Refuses values outside their types. */
@@ -400,8 +404,9 @@ object DeviceLink {
     ): Checked<DeviceLinkOuter, DeviceLinkVerdict> {
         require(nPub.size == 32 && nSec.size == 32) { "the new device's key pair must be 32 bytes each" }
         if (!macIs(approveMac, approveMacBytes(crypto, keys, sealedOuter))) return refuse(DeviceLinkVerdict.BAD_MAC)
+        if (!Sealed.isKnown(sealedOuter)) return refuse(DeviceLinkVerdict.NEEDS_NEWER_ANDVARI)
         val plain = try {
-            crypto.sealOpen(nPub, nSec, sealedOuter)
+            Sealed.open(crypto, nPub, nSec, sealedOuter)
         } catch (e: CryptoException) {
             return refuse(DeviceLinkVerdict.OUTER_UNOPENABLE)
         }

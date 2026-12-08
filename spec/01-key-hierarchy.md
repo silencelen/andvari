@@ -707,11 +707,13 @@ rotation exists, P6).
 An owner shares a vault's key with a new member by signing an `add` entry in the vault's log (spec 02
 §10.1) and a `vault-grant` statement with `from` = the owner, `to` = the member, `toKey` = the
 member's key as the `add` names it (`memberKey`), `vaultId`, `grantId` equal to the `add`'s,
-`issuedAt` and `vk`; it seals the frame with `crypto_box_seal` to `memberKey`. The server delivers it
-on the member's grant row as `signedGrant` (spec 03 §4). The recipient runs these checks in order; the
-first failure is the verdict:
+`issuedAt` and `vk`; it seals the frame to `memberKey` as `0x01 ‖ crypto_box_seal` (§6.7). The server
+delivers it on the member's grant row as `signedGrant` (spec 03 §4). The recipient runs these checks in
+order; the first failure is the verdict:
 
-1. The seal opens with its identity keypair (`unopenable`).
+1. The first byte is an algorithm id this client opens, 0x01 (`needs_newer_andvari` for any other id,
+   for an empty blob, and for a seal written without the id: §6.7); then the seal opens with its
+   identity keypair (`unopenable`).
 2. The frame checks of §5.1, for purpose 0x01: `unknown_format` for another magic (a bare JSON grant
    included), `bad_frame` for a plaintext that is too short or a frame of another purpose.
 3. Strict parse (`non_canonical`, `bad_statement`; `from != to` is a template rule).
@@ -801,6 +803,35 @@ snapshot, which never holds a vault that is not accepted, is frozen or failed.
 - **Writes under a vault key.** No item is ever sealed under a key that failed §6.2, or under the key
   of a vault that is frozen, failed or not yet accepted (spec 02 §10.4); copying items **out** of such
   a vault stays allowed. Item provenance and the item home are spec 02 §7.2.
+
+### 6.7 Sealed blobs name their algorithm
+
+Every blob sealed to a public key is `id ‖ seal`, with a one-byte algorithm id in front:
+
+| id | seal |
+|---|---|
+| `0x01` | `crypto_box_seal` (X25519, XSalsa20-Poly1305): the only id written and opened today |
+| `0x02` | reserved for a hybrid post-quantum seal (X-Wing); not written or opened today |
+| any other | unassigned |
+
+This covers grants (§6.3 and the account's older grant forms), the recovery copy (spec 04 §3) and the
+device link's `outer` (spec 03 §16). A reader reads the id first, before any key is used, and opens
+only an id it knows. Any other id, an empty blob, and a seal written without the id are refused with
+the named state **`needs_newer_andvari`**: the data is a form a newer andvari wrote, never `unopenable`
+and never a crash. Such a blob is never retried under another id and never opened as a bare seal; a
+reader does not guess whether a blob has an id. A client keeps such data as it found it (it does not
+purge or rewrite it). Data written before the id existed is refused the same way: there is no
+fallback for it.
+
+Not covered, because each already names its form: the assisted-recovery answer (its token version
+`andvari-answer:3:` names the seal inside, spec 04 §7), the device queues (their outside `v`, 2 since
+the id was added: an entry of another `v` is kept, sealed, neither opened nor removed), the records a
+client seals for its own storage on a device (kept moves, kept saves with files, the list of automatic
+saves, the attachment key of a restore that is under way: a bare `crypto_box_seal` behind an HMAC-SHA-256 whose key comes from the UVK
+by HKDF with info `andvari local record v1|<purpose>`; that info names the form, so a later form gets
+its own info and so its own MAC key, and the two are told apart without guessing), and the
+symmetric envelopes, which carry their own version and algorithm bytes (spec 02 §2). Attachments are
+symmetric secretstream data and seal nothing to a public key. Vectors: `sealed-prefix.json`.
 
 ## 7. Password change and KDF upgrade
 

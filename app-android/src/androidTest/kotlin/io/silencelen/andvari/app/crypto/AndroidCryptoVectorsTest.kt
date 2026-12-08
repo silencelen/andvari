@@ -9,6 +9,8 @@ import io.silencelen.andvari.core.crypto.Escrow
 import io.silencelen.andvari.core.crypto.Hkdf
 import io.silencelen.andvari.core.crypto.KdfParams
 import io.silencelen.andvari.core.crypto.Keys
+import io.silencelen.andvari.core.crypto.Sealed
+import io.silencelen.andvari.core.crypto.SealedAlgorithmUnknownException
 import io.silencelen.andvari.core.crypto.SharedGrant
 import io.silencelen.andvari.core.crypto.UsageKey
 import io.silencelen.andvari.core.crypto.createCryptoProvider
@@ -173,22 +175,27 @@ class AndroidCryptoVectorsTest {
 
         val vaultId = v.s("vaultId")
         assertContentEquals(v.s("payloadUtf8").encodeToByteArray(), SharedGrant.canonicalPayload(vaultId, v.b("vkB64")))
-        assertContentEquals(v.b("vkB64"), SharedGrant.open(crypto, kp.publicKey, kp.privateKey, vaultId, v.b("sealedB64")))
+        // The file's blobs are bare seals, written before the algorithm id (spec 01 §6.7): each is opened with the id 0x01
+        // in front, the form a grant has today, and the bare bytes are refused as a form that needs a newer andvari.
+        fun today(bare: ByteArray): ByteArray = byteArrayOf(Sealed.X25519_SEALED_BOX.toByte()) + bare
+        assertContentEquals(v.b("vkB64"), SharedGrant.open(crypto, kp.publicKey, kp.privateKey, vaultId, today(v.b("sealedB64"))))
+        assertFailsWith<SealedAlgorithmUnknownException> { SharedGrant.open(crypto, kp.publicKey, kp.privateKey, vaultId, v.b("sealedB64")) }
 
         val reject = v.getJSONObject("rejectVaultMismatch")
-        assertFailsWith<CryptoException> {
-            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, reject.s("expectedVaultId"), reject.b("sealedB64"))
+        val em = assertFailsWith<CryptoException> {
+            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, reject.s("expectedVaultId"), today(reject.b("sealedB64")))
         }
+        assertTrue(em !is SealedAlgorithmUnknownException, em.message)
         val shortVk = v.getJSONObject("rejectVkLength")
         assertNotEquals(32, shortVk.getInt("vkLen"))
         val e = assertFailsWith<CryptoException> {
-            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, shortVk.s("expectedVaultId"), shortVk.b("sealedB64"))
+            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, shortVk.s("expectedVaultId"), today(shortVk.b("sealedB64")))
         }
         assertTrue(e.message!!.contains("32 bytes"), e.message)
         val badVersion = v.getJSONObject("rejectVersion")
         assertNotEquals(1, badVersion.getInt("v"))
         val ev = assertFailsWith<CryptoException> {
-            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, badVersion.s("expectedVaultId"), badVersion.b("sealedB64"))
+            SharedGrant.open(crypto, kp.publicKey, kp.privateKey, badVersion.s("expectedVaultId"), today(badVersion.b("sealedB64")))
         }
         assertTrue(ev.message!!.contains("version"), ev.message)
         // …and this device's OWN (nondeterministic) seal round-trips through the same open.

@@ -3,6 +3,7 @@ package io.silencelen.andvari.core.trust
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.KeyPairBytes
+import io.silencelen.andvari.core.crypto.Sealed
 
 /**
  * A vault grant statement (purpose 0x01; template unchanged from spec 01 §6):
@@ -35,6 +36,9 @@ class GrantFields(
  * is the design's name for the check that failed.
  */
 enum class VaultGrantVerdict(val code: String) {
+    /** 1. The sealed blob's first byte names no algorithm this build opens, or it has none (spec 01 §6.7): a newer andvari's form. */
+    NEEDS_NEWER_ANDVARI("needs_newer_andvari"),
+
     /** 1. The seal does not open under this account's identity key. */
     UNOPENABLE("unopenable"),
 
@@ -130,10 +134,10 @@ object VaultGrant {
         }
     }
 
-    /** `crypto_box_seal` of a signed grant [frame] to the member's identity key [memberKey] (32 bytes), the `memberKey` of its `add` entry. */
+    /** `0x01 ‖ crypto_box_seal` of a signed grant [frame] to the member's identity key [memberKey] (32 bytes), the `memberKey` of its `add` entry ([Sealed]). */
     fun seal(crypto: CryptoProvider, memberKey: ByteArray, frame: ByteArray): ByteArray {
         require(memberKey.size == 32) { "member key must be 32 bytes" }
-        return crypto.sealTo(memberKey, frame)
+        return Sealed.seal(crypto, memberKey, frame)
     }
 
     /**
@@ -174,8 +178,10 @@ object VaultGrant {
     ): Checked<OpenedGrant, VaultGrantVerdict> {
         // 1. The seal. A wiped identity key opens nothing and is a lock, never an unopenable grant.
         io.silencelen.andvari.core.crypto.KeyFloor.requireKey(myIdentityPriv)
+        // The algorithm id first: another id, or none, is never opened another way.
+        if (!Sealed.isKnown(sealed)) return refuse(VaultGrantVerdict.NEEDS_NEWER_ANDVARI)
         val frame = try {
-            crypto.sealOpen(myIdentityPub, myIdentityPriv, sealed)
+            Sealed.open(crypto, myIdentityPub, myIdentityPriv, sealed)
         } catch (e: Exception) {
             return refuse(VaultGrantVerdict.UNOPENABLE)
         }

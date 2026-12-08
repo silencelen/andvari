@@ -4,7 +4,8 @@ import { requireJsonSafe } from "./canonicaljson";
 import { openKey } from "./envelope";
 import { matchesShort } from "./fingerprint";
 import { requireKey } from "./keyfloor";
-import { boxKeypairFromSeed, ed25519PkToCurve25519, type KeyPairBytes, sealOpen, sealTo, sha256 } from "./provider";
+import { boxKeypairFromSeed, ed25519PkToCurve25519, type KeyPairBytes, sha256 } from "./provider";
+import { Sealed } from "./sealed";
 import { buildSignedStatement, claimEscrowVerifier, type EscrowUvkStatement, formatOf, SignedStatementError } from "./signedstatement";
 
 // The anchored escrow verifier is module-private to signedstatement.ts; this escrow open path claims it
@@ -52,7 +53,7 @@ export async function canonicalPayload(userId: string, keyType: string, keyBytes
 export async function sealUvkV1(recoveryPub: Uint8Array, userId: string, uvk: Uint8Array): Promise<Uint8Array> {
   // Spec 01 rule 4: no wiped key is wrapped (KeysGoneError).
   requireKey(uvk);
-  return sealTo(recoveryPub, await canonicalPayload(userId, KEY_TYPE_UVK, uvk));
+  return Sealed.seal(recoveryPub, await canonicalPayload(userId, KEY_TYPE_UVK, uvk));
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -135,7 +136,7 @@ async function sealEscrow(
   const st: EscrowUvkStatement = { purpose: "escrow-uvk", userId, identityKey: identityPub, recoveryFp: verifiedRecoveryFp, issuedAt, key: uvk, email };
   const frame = buildSignedStatement(signer, st);
   try {
-    return sealTo(recoveryPub, frame);
+    return Sealed.seal(recoveryPub, frame);
   } finally {
     frame.fill(0);
   }
@@ -150,6 +151,8 @@ export type EscrowVerdict =
   | "unanchored_not_acknowledged"
   | "identity_check_required"
   | "identity_fp_mismatch"
+  /** The copy's first byte names no algorithm this build opens, or it has none (spec 01 §6.7): a newer andvari's form. */
+  | "needs_newer_andvari"
   | "unopenable"
   | "unknown_format"
   | "bad_frame"
@@ -231,9 +234,11 @@ export async function openEscrow(params: {
     refuse("identity_fp_mismatch", "identity does not match the fingerprint you were given");
   }
 
+  // The seal: its algorithm id first; another id, or none, is never opened another way.
+  if (!Sealed.isKnown(sealed)) refuse("needs_newer_andvari", "sealed with an algorithm this andvari does not open");
   let plaintext: Uint8Array;
   try {
-    plaintext = sealOpen(recoveryKeypair.publicKey, recoveryKeypair.privateKey, sealed);
+    plaintext = Sealed.open(recoveryKeypair.publicKey, recoveryKeypair.privateKey, sealed);
   } catch {
     return refuse("unopenable", "not sealed to this recovery key");
   }
@@ -314,7 +319,7 @@ async function parseV1(plaintext: Uint8Array): Promise<EscrowPayload> {
 
 /** Open the fixed canary blob (spec 04 §4): a canary belongs to no member, so it has its own opener. */
 export async function openCanary(recoveryKeypair: KeyPairBytes, sealed: Uint8Array): Promise<void> {
-  const raw = fromUtf8(sealOpen(recoveryKeypair.publicKey, recoveryKeypair.privateKey, sealed));
+  const raw = fromUtf8(Sealed.open(recoveryKeypair.publicKey, recoveryKeypair.privateKey, sealed));
   let payload: EscrowPayload;
   try {
     payload = JSON.parse(raw) as EscrowPayload;

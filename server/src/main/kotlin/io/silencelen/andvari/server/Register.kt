@@ -24,9 +24,9 @@ object Caps {
     const val META_BLOB = 4096
     const val AUTH_KEY = 256
     const val LINK_ENVELOPE = 2732
-    /** A sealed 0x02 escrow: `crypto_box_seal` (48 bytes) of one frame (103..1125 bytes). */
-    const val ESCROW_SEALED_MIN_BYTES = 48 + 103
-    const val ESCROW_SEALED_MAX_BYTES = 48 + 1125
+    /** A sealed escrow frame (frame purpose 0x02): the algorithm id 0x01 (1 byte), then `crypto_box_seal` (48 bytes) of one frame (103..1125 bytes). */
+    const val ESCROW_SEALED_MIN_BYTES = 1 + 48 + 103
+    const val ESCROW_SEALED_MAX_BYTES = 1 + 48 + 1125
 }
 
 /** The member-recovery block (spec 03 §12): present and well-formed, or `400 recovery_required`. */
@@ -60,16 +60,16 @@ object EscrowCopy {
     const val WRONG_FORM = "escrow_wrong_form"
 
     /**
-     * The bytes of a sealed version-3 copy besides the address: the seal 48, the frame's header 101 (magic 4,
-     * purpose 1, signer 32, signature 64) and the statement's 306 (its keys and fixed values with a 13-digit
-     * `issuedAt`, and `,"email":""` around the address).
+     * The bytes of a sealed version-3 copy besides the address: the algorithm id 1 (spec 01 §6.7), the seal 48, the
+     * frame's header 101 (magic 4, purpose 1, signer 32, signature 64) and the statement's 306 (its keys and fixed
+     * values with a 13-digit `issuedAt`, and `,"email":""` around the address).
      */
-    const val SEALED_BYTES_WITHOUT_ADDRESS = 455
+    const val SEALED_BYTES_WITHOUT_ADDRESS = 456
 
     /**
-     * The one size of a sealed version-3 copy for an account whose `emailNorm` is [emailNorm]: `455 + E`, with `E`
-     * the length of the unpadded base64url of its octets (`ceil(4n / 3)`): 462 bytes at the shortest address
-     * (5 octets), 478 for a 17-octet one, 794 at the longest (254 octets).
+     * The one size of a sealed version-3 copy for an account whose `emailNorm` is [emailNorm]: `456 + E`, with `E`
+     * the length of the unpadded base64url of its octets (`ceil(4n / 3)`): 463 bytes at the shortest address
+     * (5 octets), 479 for a 17-octet one, 795 at the longest (254 octets).
      */
     fun sealedBytes(emailNorm: String): Int {
         val n = emailNorm.encodeToByteArray().size

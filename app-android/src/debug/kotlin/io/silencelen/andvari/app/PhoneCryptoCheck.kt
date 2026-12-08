@@ -25,6 +25,7 @@ import io.silencelen.andvari.core.crypto.Escrow
 import io.silencelen.andvari.core.crypto.Hkdf
 import io.silencelen.andvari.core.crypto.KdfParams
 import io.silencelen.andvari.core.crypto.Keys
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.SharedGrant
 import io.silencelen.andvari.core.crypto.UsageKey
 import io.silencelen.andvari.core.crypto.createCryptoProvider
@@ -146,6 +147,9 @@ internal object PhoneCryptoCheck {
             refuses { crypto.sealOpen(wrong.publicKey, wrong.privateKey, r.b("sealedB64")) }
         }
         val grant = load("sharedgrant.json")
+        // sharedgrant.json's blobs are bare seals, written before the algorithm id (spec 01 §6.7): each is read with the
+        // id 0x01 in front, the form a grant has today.
+        fun today(bare: ByteArray): ByteArray = byteArrayOf(Sealed.X25519_SEALED_BOX.toByte()) + bare
         out += Row("shared grant open") {
             val kp = crypto.boxKeypairFromSeed(grant.b("memberSeedB64"))
             val vaultId = grant.s("vaultId")
@@ -153,13 +157,13 @@ internal object PhoneCryptoCheck {
                 grant.s("fingerprint") == SharedGrant.fingerprint(crypto, kp.publicKey) &&
                 grant.s("shortFingerprint") == SharedGrant.shortFingerprint(crypto, kp.publicKey) &&
                 grant.s("payloadUtf8").encodeToByteArray().contentEquals(SharedGrant.canonicalPayload(vaultId, grant.b("vkB64"))) &&
-                grant.b("vkB64").contentEquals(SharedGrant.open(crypto, kp.publicKey, kp.privateKey, vaultId, grant.b("sealedB64")))
+                grant.b("vkB64").contentEquals(SharedGrant.open(crypto, kp.publicKey, kp.privateKey, vaultId, today(grant.b("sealedB64"))))
         }
         for (k in listOf("rejectVaultMismatch", "rejectVkLength", "rejectVersion")) {
             out += Row("shared grant refuse ${k.removePrefix("reject")}") {
                 val kp = crypto.boxKeypairFromSeed(grant.b("memberSeedB64"))
                 val r = grant.obj(k)
-                refuses { SharedGrant.open(crypto, kp.publicKey, kp.privateKey, r.s("expectedVaultId"), r.b("sealedB64")) }
+                refuses { SharedGrant.open(crypto, kp.publicKey, kp.privateKey, r.s("expectedVaultId"), today(r.b("sealedB64"))) }
             }
         }
         out += Row("shared grant own seal") {

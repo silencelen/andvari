@@ -31,6 +31,9 @@ enum class EscrowVerdict(val code: String) {
     UNANCHORED_NOT_ACKNOWLEDGED("unanchored_not_acknowledged"),
     IDENTITY_CHECK_REQUIRED("identity_check_required"),
     IDENTITY_FP_MISMATCH("identity_fp_mismatch"),
+
+    /** The copy's first byte names no algorithm this build opens, or it has none ([Sealed]): a newer andvari's form. */
+    NEEDS_NEWER_ANDVARI("needs_newer_andvari"),
     UNOPENABLE("unopenable"),
     UNKNOWN_FORMAT("unknown_format"),
     BAD_FRAME("bad_frame"),
@@ -171,11 +174,11 @@ object Escrow {
     fun sealUvkV1(crypto: CryptoProvider, recoveryPub: ByteArray, userId: String, uvk: ByteArray): ByteArray {
         // No wiped key is wrapped: KeysGoneException.
         KeyFloor.requireKey(uvk)
-        return crypto.sealTo(recoveryPub, canonicalPayload(userId, KEY_TYPE_UVK, uvk, crypto))
+        return Sealed.seal(crypto, recoveryPub, canonicalPayload(userId, KEY_TYPE_UVK, uvk, crypto))
     }
 
     fun sealCanary(crypto: CryptoProvider, recoveryPub: ByteArray): ByteArray =
-        crypto.sealTo(recoveryPub, canonicalPayload(CANARY_USER_ID, KEY_TYPE_CANARY, CANARY_KEY, crypto))
+        Sealed.seal(crypto, recoveryPub, canonicalPayload(CANARY_USER_ID, KEY_TYPE_CANARY, CANARY_KEY, crypto))
 
     /**
      * Escrow v2 seal (security review 2026-10, root cause A §2.1; spec 04 §3): an `escrow-uvk`
@@ -261,7 +264,7 @@ object Escrow {
         if (!Bytes.ctEquals(mapped, identityPub)) throw CryptoException("escrow signer does not map to the identity key it would name")
         val frame = SignedStatement.build(crypto, signer, Statement.EscrowUvk(userId, identityPub, verifiedRecoveryFp, issuedAt, uvk, emailNorm))
         return try {
-            crypto.sealTo(recoveryPub, frame)
+            Sealed.seal(crypto, recoveryPub, frame)
         } finally {
             frame.fill(0) // the frame carries the UVK in base64; the sealed box is all that leaves
         }
@@ -388,9 +391,10 @@ object Escrow {
             checks += EscrowCheck.UNANCHORED_ACKNOWLEDGED
         }
 
-        // 2. seal
+        // 2. seal: its algorithm id first; another id, or none, is never opened another way.
+        if (!Sealed.isKnown(sealed)) refuse(EscrowVerdict.NEEDS_NEWER_ANDVARI, "sealed with an algorithm this andvari does not open")
         val plaintext = try {
-            crypto.sealOpen(recoveryKeypair.publicKey, recoveryKeypair.privateKey, sealed)
+            Sealed.open(crypto, recoveryKeypair.publicKey, recoveryKeypair.privateKey, sealed)
         } catch (e: CryptoException) {
             refuse(EscrowVerdict.UNOPENABLE, "not sealed to this recovery key")
         }
@@ -472,7 +476,7 @@ object Escrow {
      * member and yields no key anyone uses, so it has its own opener; [open] refuses a canary.
      */
     fun openCanary(crypto: CryptoProvider, recoveryKeypair: KeyPairBytes, sealed: ByteArray) {
-        val plaintext = crypto.sealOpen(recoveryKeypair.publicKey, recoveryKeypair.privateKey, sealed)
+        val plaintext = Sealed.open(crypto, recoveryKeypair.publicKey, recoveryKeypair.privateKey, sealed)
         val payload = try {
             json.decodeFromString<EscrowPayload>(plaintext.decodeToString())
         } catch (e: Exception) {

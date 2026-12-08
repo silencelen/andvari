@@ -133,7 +133,8 @@ already have made."
 
 ## 3. Escrow blob
 
-`sealed = crypto_box_seal(recoveryPub, SignedStatement)` — the spec 01 §5.1 frame with purpose code
+`sealed = 0x01 ‖ crypto_box_seal(recoveryPub, SignedStatement)` (the algorithm id first, spec 01
+§6.7; the canary and the older copy forms carry it too) — the spec 01 §5.1 frame with purpose code
 `0x02` (`escrow-uvk`), signed with the account's joint Ed25519 key (spec 01 §5). **A recovery copy
 says whose it is** (rule of 2026-11-16): its statement, version 3, carries the account's
 address, inside what the account's own key signs:
@@ -343,7 +344,9 @@ or an out-of-memory error: the limits come before the reading, and anything else
    check is unanchored and what that means. **Unanchored**, "the anchored identity key"
    in steps 5 and 6 is the identity file's own `identityPub`: steps 5 and 6 still bind the copy to the
    file, and nothing binds the file to the person, which is the stated residual below;
-3. `crypto_box_seal_open` (`unopenable`);
+3. the algorithm id: the first byte is 0x01 (`needs_newer_andvari` for any other id, an empty copy,
+   or a copy sealed without the id, spec 01 §6.7; never opened another way), then
+   `crypto_box_seal_open` of the rest (`unopenable`);
 4. format: the opened plaintext must start with the four bytes `avs\x02`, or it is `unknown_format`;
    a plaintext shorter than four bytes is `unknown_format` too, decided here before spec 01 §5.1's
    frame rules (whose `bad_frame` for a frame under four bytes applies where no owning section checks

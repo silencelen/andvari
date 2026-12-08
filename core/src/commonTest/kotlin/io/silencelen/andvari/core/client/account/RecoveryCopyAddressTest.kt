@@ -26,6 +26,7 @@ import io.silencelen.andvari.core.crypto.EscrowOpenException
 import io.silencelen.andvari.core.crypto.EscrowVerdict
 import io.silencelen.andvari.core.crypto.IdentityCheck
 import io.silencelen.andvari.core.crypto.KeysGoneException
+import io.silencelen.andvari.core.crypto.Sealed
 import io.silencelen.andvari.core.crypto.SignedStatement
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.model.wire.AccountRecoveryPut
@@ -159,14 +160,15 @@ class RecoveryCopyAddressTest {
         val check = IdentityCheck(Envelope.sealB64(crypto, uvk, seed, Ad.idkey(userId)), Bytes.toB64(identity.publicKey))
         val anchor = Escrow.fingerprint(crypto, identity.publicKey)
         val sealed = Escrow.sealUvkV3(crypto, orgA.publicKey, fpA, userId, "alice@example.com", identity.publicKey, signer, uvk, 1_791_590_400_000L)
-        val frame = crypto.sealOpen(orgA.publicKey, orgA.privateKey, sealed)
+        // The copy names its algorithm in its first byte (spec 01 §6.7): it is opened, and forged below, in that form.
+        val frame = Sealed.open(crypto, orgA.publicKey, orgA.privateKey, sealed)
         val statement = frame.copyOfRange(SignedStatement.STATEMENT_OFFSET, frame.size).decodeToString()
         assertTrue(statement.startsWith("""{"v":3,"purpose":"escrow-uvk","userId":"$userId","email":"${Bytes.toB64("alice@example.com".encodeToByteArray())}","identityKey":"""), statement)
         assertContentEquals(uvk, Escrow.open(crypto, orgA, sealed, userId, anchor, check).uvk, "the round trip")
 
         // The same copy with another address written into the signed statement: the signature no longer holds.
         val swapped = statement.replace(Bytes.toB64("alice@example.com".encodeToByteArray()), Bytes.toB64("bob@example.org".encodeToByteArray()))
-        val forged = crypto.sealTo(orgA.publicKey, frame.copyOfRange(0, SignedStatement.STATEMENT_OFFSET) + swapped.encodeToByteArray())
+        val forged = Sealed.seal(crypto, orgA.publicKey, frame.copyOfRange(0, SignedStatement.STATEMENT_OFFSET) + swapped.encodeToByteArray())
         assertEquals(EscrowVerdict.BAD_SIGNATURE, assertFailsWith<EscrowOpenException> { Escrow.open(crypto, orgA, forged, userId, anchor, check) }.verdict)
         assertEquals(EscrowVerdict.BAD_SIGNATURE, assertFailsWith<EscrowOpenException> {
             Escrow.openForAssist(crypto, orgA, forged, userId, "bob@example.org", anchor, check)

@@ -76,7 +76,9 @@ describe.skipIf(skip !== null)("journey 7: a browser-made account is helped by t
     const idFile = join(work, "escrow.json");
     const dl = await peer.cmd<{ sealedB64: string }>(`escrow ${userId} ${idFile}`);
     expect(copyOf(dl.sealedB64, recovery)).toEqual({ v: 3, email: EMAIL });
-    expect(fromB64(dl.sealedB64).length).toBe(455 + toB64(new TextEncoder().encode(EMAIL)).length);
+    // The copy names its algorithm in its first byte (0x01) and is one byte longer for it.
+    expect(fromB64(dl.sealedB64)[0]).toBe(0x01);
+    expect(fromB64(dl.sealedB64).length).toBe(456 + toB64(new TextEncoder().encode(EMAIL)).length);
 
     const instanceId = signed.pin.instanceId;
     const assist = (typed: string) =>
