@@ -151,11 +151,18 @@ internal fun InstanceName(label: InstanceLabel, style: TextStyle = MaterialTheme
 internal fun saidAsTrouble(result: io.silencelen.andvari.core.app.IntentResult?): Boolean =
     result != io.silencelen.andvari.core.app.VaultActionResult.ACCEPT_WAITS
 
+/**
+ * Whether [SaidHere] draws [said]. Groups that did not match at the kit's check are not: the check draws that line
+ * itself, with its tries line above Confirm ([kitWrongEntryLine]), and the password step after the third wrong entry
+ * draws none.
+ */
+internal fun drawnBySaidHere(said: TrustModel.Said): Boolean = said.result !== io.silencelen.andvari.core.app.KitConfirmResult.MISMATCH
+
 /** What the last intent answered on this screen, in place (polite live region). */
 @Composable
 internal fun SaidHere(model: TrustModel, s: AppSnapshot) {
     // An answer a section shows in place ([SaidIn]) is not repeated here.
-    val said = model.saidOn(s)?.takeIf { it.section == null }
+    val said = model.saidOn(s)?.takeIf { it.section == null }?.takeIf { drawnBySaidHere(it) }
     if (said != null) {
         Say(
             said.text,

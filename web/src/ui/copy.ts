@@ -440,6 +440,8 @@ export const KIT_SHOWN_AGAIN = "Those groups didn't match three times, so andvar
 export const KIT_CHECK_RESUMED = "Finish checking your new recovery kit.";
 /** Above the password form after three wrong entries at a check brought back after an unlock (no password is kept). */
 export const KIT_THREE_WRONG_ENTER_PASSWORD = "Those groups didn't match three times. Enter your master password to make a new kit: it replaces the one you just saw.";
+/** Beside the tries line on the kit's check after groups that did not match. */
+export const KIT_WRONG_ENTRY = "Those groups don't match. Check them against the copy you saved, then try again.";
 /** Beside the spinner while a new kit is made after three wrong entries. */
 export const KIT_MAKING_NEW = "Making your new kit…";
 /** Before the reason when the new kit after three wrong entries could not be made (a retry is offered). */
@@ -1198,7 +1200,9 @@ export const KIT_ROTATE_TITLE = "Recovery kit";
 /** What rotating does. */
 export const KIT_ROTATE_BODY = "Lost your kit, or think someone saw it? Make a new one. Your current kit stops working as soon as you do.";
 /** Approved wording: the master password typed to make a new kit is wrong (nothing was rotated). */
-export const KIT_ROTATE_WRONG_PASSWORD = "That master password isn't right. Nothing was changed.";
+export const KIT_ROTATE_WRONG_PASSWORD = "That master password isn't right, so no kit was made. Try again.";
+/** On the new kit's password step after three wrong entries at a check: the master password was not right. */
+export const KIT_NEW_WRONG_PASSWORD = "That master password isn't right, so no kit was made. Try again.";
 /** Approved wording: the session ended before the new kit was made (nothing was rotated). */
 export const KIT_ROTATE_SESSION_ENDED = "You were signed out before the new kit was made. Sign in again, then make a new kit. Your current kit still works.";
 /** Approved wording: the rotation's outcome is not known (no answer, or a 5xx). */

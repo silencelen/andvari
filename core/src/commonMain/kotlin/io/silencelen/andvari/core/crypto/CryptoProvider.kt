@@ -125,6 +125,13 @@ interface CryptoProvider {
      * the signature check that follows it is ([SignedStatement.verify] does both, in order).
      */
     fun ed25519PkToCurve25519(ed25519PublicKey: ByteArray): ByteArray
+
+    /**
+     * This platform's ML-KEM-768 engine (FIPS 203). Never called directly: [MlKem768] is the one way in, and it makes
+     * every FIPS 203 input check before the engine is reached. A platform without an engine throws
+     * [CryptoException] here, so no key of the account can be made or used on it.
+     */
+    fun mlKem768(): MlKemEngine = throw CryptoException("ML-KEM-768 is not available on this platform")
 }
 
 /** Platform factory; each target wires its libsodium binding here. */

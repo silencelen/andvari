@@ -19,6 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
@@ -100,7 +103,11 @@ internal fun kitVoidIsNotice(kit: KitScreen): Boolean = kit.earlierKitVoidLine =
  */
 @Composable
 internal fun KitNotice(text: UiText) {
-    androidx.compose.material3.Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+    // The hairline border keeps the panel apart from the page in the dark theme, where the raised surface is close to it.
+    androidx.compose.material3.Surface(
+        Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Say(text, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurface)
     }
     Gap(16)
@@ -192,6 +199,9 @@ private fun KitNotMade(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     // A screen that asks for an existing account's master password names the account and the instance (§4.4).
     Say(UiText.Plain(fillCopy(CopyKey.MASTER_PASSWORD_FOR, kit.email, kit.instance.name, kit.instance.origin)), style = MaterialTheme.typography.titleSmall)
     SecretField(UiText.ph(Placeholder.PASSWORD_FIELD), password, onEnter = { submit() }) { password = it }
+    // A wrong master password: a red line under the field, with no panel and nothing to close (other failures keep the panel).
+    model.said.collectAsState().value
+    kitWrongPasswordLine(model.saidOn(s), kit)?.let { Say(it, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error) }
     Main(UiText.ph(Placeholder.KIT_RETRY), enabled = password.isNotEmpty() && !s.busy, busy = s.busy) { submit() }
 }
 
@@ -244,6 +254,10 @@ private fun KitConfirm(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     WindowHead(kitCheckTitle(kit))
     kitCheckUnderTitle(kit)?.let { Say(it) }
     if (kit.failedTries > 0) Quiet(UiText.ph(Placeholder.KIT_FAILED_TRIES, kit.failedTries.toString()))
+    // Groups that did not match: a red line under the tries line and above the fields, with no panel and nothing to
+    // close, marked as an assertive live region as the error panel was.
+    model.said.collectAsState().value
+    kitWrongEntryLine(model.saidOn(s), kit)?.let { Say(it, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, color = MaterialTheme.colorScheme.error) }
     val ready = typed.value.all { it.isNotBlank() } && !s.busy
     val submit = { if (ready) typed.value.let { groups -> model.run({ this.kit.confirmKit(kit, groups) }) } }
     kit.groupsToType.forEachIndexed { i, n ->
@@ -255,6 +269,21 @@ private fun KitConfirm(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     // No way back to the kit from here: the groups are read from the copy the person saved outside the app.
     Main(UiText.ph(Placeholder.KIT_CONFIRM), enabled = ready, busy = s.busy) { submit() }
 }
+
+/**
+ * The line the kit's check draws under its tries line, above its fields, after groups that did not match: the answer's
+ * own line while the check stands with tries used; null on every other step (the password step after the third wrong
+ * entry draws none).
+ */
+internal fun kitWrongEntryLine(said: TrustModel.Said?, kit: KitScreen): UiText? =
+    said?.takeIf { it.result === io.silencelen.andvari.core.app.KitConfirmResult.MISMATCH && kit.step == KitStep.CONFIRM && kit.failedTries > 0 }?.text
+
+/**
+ * The line the new kit's password step draws under its field after a wrong master password: the answer's own line on
+ * that step; null on every other step and for every other answer.
+ */
+internal fun kitWrongPasswordLine(said: TrustModel.Said?, kit: KitScreen): UiText? =
+    said?.takeIf { it.result === io.silencelen.andvari.core.app.KitConfirmResult.WRONG_PASSWORD && kit.step == KitStep.NOT_MADE }?.text
 
 /**
  * A QR code (§0.3: the full string, byte mode, error correction M), as large as the column allows: one pixel per

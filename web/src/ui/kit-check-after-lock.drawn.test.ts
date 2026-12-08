@@ -15,8 +15,10 @@ import {
   KIT_MAKING_NEW,
   KIT_NEW_NOT_MADE,
   KIT_NEW_VOIDS_OLD,
+  KIT_NEW_WRONG_PASSWORD,
   KIT_REPLACED,
   KIT_ROTATE_BODY,
+  KIT_ROTATE_WRONG_PASSWORD,
   KIT_SHOWN_AGAIN,
   KIT_THREE_WRONG_ENTER_PASSWORD,
 } from "./copy";
@@ -34,10 +36,16 @@ const made: FreshKit[] = [];
 let rotateWait: Promise<void> | null = null;
 let rotateFails = false;
 let noMakingTime = false;
+// How many of the next makes the server refuses: the master password was not right.
+let wrongPasswordNext = 0;
 vi.mock("../vault/settingsflow", async (orig) => ({
   ...(await orig<typeof import("../vault/settingsflow")>()),
   rotateKitFor: async () => {
     if (rotateWait !== null) await rotateWait;
+    if (wrongPasswordNext > 0) {
+      wrongPasswordNext--;
+      return { kind: "wrong_password" };
+    }
     if (rotateFails) throw new Error("not made");
     if (noMakingTime) {
       noMakingTime = false;
@@ -370,6 +378,84 @@ describe("a Settings-made kit's check across a lock", () => {
     } finally {
       await b.unmount();
     }
+  });
+
+  it("drawn: the password step after three wrong entries says why as a note, and a wrong master password there says the new kit's line", async () => {
+    const a = await draw(createElement(RotateKitCard, { settings: sessionFor("u24") }));
+    await makeKit(a.page);
+    await click(buttonNamed(a.page, "I've saved it"));
+    await settle(6);
+    await a.unmount();
+    await settle(3);
+    await untilHeld();
+    const b = await draw(createElement(RotateKitCard, { settings: sessionFor("u24") }));
+    try {
+      await settle(6);
+      await untilOpened(b.page);
+      for (let n = 0; n < 3; n++) {
+        for (const input of [...b.page.querySelectorAll("input")]) await type(input as HTMLInputElement, "zzzz");
+        await click(buttonNamed(b.page, "Confirm"));
+        await settle(3);
+      }
+      await settle(6);
+      const form = b.page.querySelector("form");
+      expect(form?.querySelector(".msg.note")?.textContent).toBe(KIT_THREE_WRONG_ENTER_PASSWORD);
+      expect(form?.querySelector(".msg.info")).toBeNull();
+      const before = made.length;
+      wrongPasswordNext = 1;
+      await type(form!.querySelector('input[type="password"]') as HTMLInputElement, "pw-b2");
+      await click(buttonNamed(b.page, "Make a new recovery kit"));
+      await settle(6);
+      expect(made.length).toBe(before);
+      const after = b.page.querySelector("form");
+      expect(after?.querySelector(".msg.err")?.textContent).toBe(KIT_NEW_WRONG_PASSWORD);
+      expect(after?.querySelector(".msg.note")?.textContent).toBe(KIT_THREE_WRONG_ENTER_PASSWORD);
+    } finally {
+      wrongPasswordNext = 0;
+      await b.unmount();
+    }
+  });
+
+  it("drawn: a wrong master password on the plain Settings form says no kit was made", async () => {
+    const a = await draw(createElement(RotateKitCard, { settings: sessionFor("u25") }));
+    try {
+      const before = made.length;
+      wrongPasswordNext = 1;
+      await type(a.page.querySelector('input[type="password"]') as HTMLInputElement, "pw-c3");
+      await click(buttonNamed(a.page, "Make a new recovery kit"));
+      await settle(6);
+      expect(made.length).toBe(before);
+      expect(KIT_ROTATE_WRONG_PASSWORD).toBe("That master password isn't right, so no kit was made. Try again.");
+      expect(a.page.querySelector("form .msg.err")?.textContent).toBe(KIT_ROTATE_WRONG_PASSWORD);
+      expect(a.page.textContent).toContain(KIT_ROTATE_BODY);
+    } finally {
+      wrongPasswordNext = 0;
+      await a.unmount();
+    }
+  });
+
+  it("drawn: a kit that arrives after the card has left the page is wiped as it arrives", async () => {
+    let release = () => {};
+    rotateWait = new Promise<void>((r) => {
+      release = r;
+    });
+    const before = made.length;
+    const a = await draw(createElement(RotateKitCard, { settings: sessionFor("u26") }));
+    try {
+      await type(a.page.querySelector('input[type="password"]') as HTMLInputElement, "pw-d4");
+      await click(buttonNamed(a.page, "Make a new recovery kit"));
+      await settle(2);
+      expect(made.length).toBe(before);
+    } finally {
+      await a.unmount();
+      rotateWait = null;
+      release();
+    }
+    await settle(6);
+    expect(made.length).toBe(before + 1);
+    const late = made[before]!;
+    expect(late.secret.length).toBe(32);
+    expect(late.secret.every((b) => b === 0)).toBe(true);
   });
 
   it("drawn: while the held check is opened after an unlock, a visible line beside the spinner says so, in a status region", async () => {

@@ -8,6 +8,9 @@ atomicfu = "0.33.0"
 lazysodium-java = "5.1.4"
 lazysodium-android = "5.2.0"
 jna = "5.14.0"
+# ML-KEM-768 on the JVM and Android, core only. The jar's SHA-256 is pinned in gradle/bcprov-pin.gradle.kts:
+# a version change here is a change there too.
+bouncycastle = "1.87"
 ktor = "3.0.3"
 sqlite-jdbc = "3.53.2.1"
 logback = "1.6.1"
@@ -45,6 +48,7 @@ kotlinx-atomicfu = { group = "org.jetbrains.kotlinx", name = "atomicfu", version
 lazysodium-java = { group = "com.goterl", name = "lazysodium-java", version.ref = "lazysodium-java" }
 lazysodium-android = { group = "com.goterl", name = "lazysodium-android", version.ref = "lazysodium-android" }
 jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
+bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 kotlin-test = { group = "org.jetbrains.kotlin", name = "kotlin-test", version.ref = "kotlin" }
 ktor-server-core = { group = "io.ktor", name = "ktor-server-core", version.ref = "ktor" }
 ktor-server-netty = { group = "io.ktor", name = "ktor-server-netty", version.ref = "ktor" }

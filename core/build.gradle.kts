@@ -53,6 +53,8 @@ kotlin {
             dependencies {
                 implementation(libs.lazysodium.java)
                 implementation(libs.jna)
+                // ML-KEM-768 (the jar is pinned by its SHA-256: gradle/bcprov-pin.gradle.kts).
+                implementation(libs.bcprov)
                 api(libs.ktor.client.java)
                 // Durable client cache (spec 02 §8) — same driver the server proves.
                 implementation(libs.sqlite.jdbc)
@@ -88,6 +90,8 @@ kotlin {
                     exclude(group = "androidx.core")
                 }
                 implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+                // ML-KEM-768, the same artifact as the JVM's (pinned by its SHA-256: gradle/bcprov-pin.gradle.kts).
+                implementation(libs.bcprov)
                 api(libs.ktor.client.okhttp)
             }
         }

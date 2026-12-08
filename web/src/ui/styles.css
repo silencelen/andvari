@@ -379,6 +379,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.6; cursor: not-a
    themes; the extension twin is popup.css's identical block. */
 .msg.err { background: color-mix(in oklab, var(--danger) 12%, transparent); color: var(--danger); border: 1px solid color-mix(in oklab, var(--danger) 30%, transparent); }
 .msg.info { background: color-mix(in oklab, var(--gold) 10%, transparent); color: var(--gold-bright); border: 1px solid color-mix(in oklab, var(--gold) 25%, transparent); }
+/* Information to read first, with nothing to act on: plain ink on the raised surface, the ordinary hairline. */
+.msg.note { background: var(--bg-raised); color: var(--ink); border: 1px solid var(--edge); }
 
 /* The 2026-11-16 walk (part five): a prompt above the vault list ("Keep that?", the unsigned-change warning) ran from
    edge to edge while the list below sat in its column, and on a phone its three buttons shared one row, so "Not now"

@@ -220,4 +220,7 @@ internal class LazySodiumCryptoProvider(private val ls: LazySodium) : CryptoProv
         }
         return out
     }
+
+    /** Bouncy Castle's ML-KEM-768, the same on the JVM and Android; [MlKem768] checks every input first. */
+    override fun mlKem768(): MlKemEngine = BouncyCastleMlKem
 }

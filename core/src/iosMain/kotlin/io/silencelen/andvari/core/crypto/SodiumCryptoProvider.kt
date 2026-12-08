@@ -33,6 +33,11 @@ internal class SodiumCryptoProvider : CryptoProvider {
         val TAG_MESSAGE = crypto_secretstream_xchacha20poly1305_tag_message()
         val TAG_FINAL = crypto_secretstream_xchacha20poly1305_tag_final()
         val PWHASH_SALT = crypto_pwhash_saltbytes().toInt()
+        val KEM_PUB = crypto_kem_mlkem768_publickeybytes().toInt()
+        val KEM_SEC = crypto_kem_mlkem768_secretkeybytes().toInt()
+        val KEM_CT = crypto_kem_mlkem768_ciphertextbytes().toInt()
+        val KEM_SS = crypto_kem_mlkem768_sharedsecretbytes().toInt()
+        val KEM_SEED = crypto_kem_mlkem768_seedbytes().toInt()
     }
 
     /** A valid pointer for every array: `addressOf(0)` throws on an empty one, and a zero-length input is legal. */
@@ -244,4 +249,52 @@ internal class SodiumCryptoProvider : CryptoProvider {
         if (rc != 0) throw CryptoException("ed25519 public key has no curve25519 image (invalid or small-order point)")
         return out
     }
+
+    // The ML-KEM-768 engine over libsodium: keys only from the 64-byte seed, encapsulation with a given 32-byte
+    // message, decapsulation with implicit rejection. The C functions read and write fixed sizes, so every size is
+    // checked here before any array reaches the native call.
+    private val mlKemEngine: MlKemEngine = object : MlKemEngine {
+        override fun keypairFromSeed(seed: ByteArray): KeyPairBytes {
+            if (seed.size != KEM_SEED) throw CryptoException("ML-KEM-768 seed must be $KEM_SEED bytes")
+            val pk = ByteArray(KEM_PUB)
+            val sk = ByteArray(KEM_SEC)
+            val rc = pk.u { p -> sk.u { s -> seed.u { d -> crypto_kem_mlkem768_seed_keypair(p, s, d) } } }
+            if (rc != 0) {
+                sk.fill(0)
+                throw CryptoException("crypto_kem_mlkem768_seed_keypair failed")
+            }
+            return KeyPairBytes(pk, sk)
+        }
+
+        override fun encaps(ek: ByteArray, m: ByteArray): KemEncapsulation {
+            if (ek.size != KEM_PUB) throw CryptoException("ML-KEM-768 encapsulation key must be $KEM_PUB bytes")
+            if (m.size != MlKem768.MESSAGE_BYTES) {
+                throw CryptoException("ML-KEM-768 message must be ${MlKem768.MESSAGE_BYTES} bytes")
+            }
+            val ct = ByteArray(KEM_CT)
+            val ss = ByteArray(KEM_SS)
+            val rc = ct.u { c ->
+                ss.u { s -> ek.u { p -> m.u { r -> crypto_kem_mlkem768_enc_deterministic(c, s, p, r) } } }
+            }
+            if (rc != 0) {
+                ss.fill(0)
+                throw CryptoException("crypto_kem_mlkem768_enc_deterministic failed")
+            }
+            return KemEncapsulation(ct, ss)
+        }
+
+        override fun decaps(dk: ByteArray, ct: ByteArray): ByteArray {
+            if (dk.size != KEM_SEC) throw CryptoException("ML-KEM-768 decapsulation key must be $KEM_SEC bytes")
+            if (ct.size != KEM_CT) throw CryptoException("ML-KEM-768 ciphertext must be $KEM_CT bytes")
+            val ss = ByteArray(KEM_SS)
+            val rc = ss.u { s -> ct.u { c -> dk.u { k -> crypto_kem_mlkem768_dec(s, c, k) } } }
+            if (rc != 0) {
+                ss.fill(0)
+                throw CryptoException("crypto_kem_mlkem768_dec failed")
+            }
+            return ss
+        }
+    }
+
+    override fun mlKem768(): MlKemEngine = mlKemEngine
 }

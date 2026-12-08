@@ -139,7 +139,11 @@ internal fun kitVoidIsNotice(kit: KitScreen): Boolean = kit.earlierKitVoidLine =
  */
 @Composable
 internal fun KitNotice(text: UiText) {
-    androidx.compose.material3.Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+    // The hairline border keeps the panel apart from the page in the dark theme, where the raised surface is close to it.
+    androidx.compose.material3.Surface(
+        Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Say(text, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurface)
     }
     Gap(16)
@@ -264,6 +268,10 @@ private fun KitConfirm(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     kitCheckTitle(kit)?.let { Title(it) }
     kitCheckUnderTitle(kit)?.let { Say(it) }
     if (kit.failedTries > 0) Quiet(UiText.ph(Placeholder.KIT_FAILED_TRIES, kit.failedTries.toString()))
+    // Groups that did not match: the answer's line with the tries line, above the fields and Confirm, not under them.
+    // A polite live region: a screen reader says it when it comes.
+    model.said.collectAsState().value
+    kitWrongEntryLine(model.saidOn(s), kit)?.let { Say(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
     // No way back to the kit from here: the groups are read from the copy the person saved outside the app.
     // What is typed back cannot be copied out: no Copy and no Cut, from the text menu or from a keyboard.
     NoCopyOut {
@@ -281,6 +289,13 @@ private fun KitConfirm(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
         model.run({ this.kit.confirmKit(kit, groups) })
     }
 }
+
+/**
+ * The line the kit's check draws with its tries line after groups that did not match: the answer's own line while the
+ * check stands with tries used; null on every other step (the password step after the third wrong entry draws none).
+ */
+internal fun kitWrongEntryLine(said: TrustModel.Said?, kit: KitScreen): UiText? =
+    said?.takeIf { it.result === io.silencelen.andvari.core.app.KitConfirmResult.MISMATCH && kit.step == KitStep.CONFIRM && kit.failedTries > 0 }?.text
 
 /**
  * Fields whose text must not leave the app: their text menu offers no Copy and no Cut ([PasteOnlyToolbar]), and the

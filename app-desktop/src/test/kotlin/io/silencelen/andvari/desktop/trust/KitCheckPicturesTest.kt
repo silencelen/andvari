@@ -61,7 +61,8 @@ import kotlin.test.assertTrue
  * Every test run draws them under `app-desktop/build/desktop-screens/kit/`, named `<scene>-<theme>.png`, each with
  * `<name>.lines.tsv` beside it listing every line of text in the picture (its top, then its text):
  * - the first kit's reveal, its check, the check after one wrong entry, the step that asks for the master password
- *   after the third wrong entry, the new kit's reveal with its notice above it, and that new kit's check;
+ *   after the third wrong entry, the same step after a wrong master password, the new kit's reveal with its notice
+ *   above it, and that new kit's check;
  * - a kit made in Settings (the vault open): its reveal, its check, and the same check back after a lock and an unlock
  *   with one wrong entry counted before the lock.
  */
@@ -191,8 +192,8 @@ class KitCheckPicturesTest {
     }
 
     /**
-     * The first kit: its reveal, its check, the check after one wrong entry, the master password asked after the third,
-     * the new kit's reveal with its notice above the kit, and the new kit's check, where the notice is gone.
+     * The first kit: its reveal, its check, the check after one wrong entry, the master password asked after the third
+     * (and again after a wrong one), the new kit's reveal with its notice above the kit, and the new kit's check, where the notice is gone.
      */
     @Test
     fun theFirstKitThroughThreeWrongEntriesToTheNewKitLightAndDark() {
@@ -205,14 +206,32 @@ class KitCheckPicturesTest {
             wrong(1)
             assertEquals(1, kit().failedTries)
             val tries = UiText.ph(Placeholder.KIT_FAILED_TRIES, "1").shown()
-            assertTrue(draw("2-kit-check-one-wrong").any { it == tries }, "the tries line after one wrong entry")
+            val wrongLine = UiText.ph(Placeholder.KIT_WRONG_ENTRY).shown()
+            val generic = UiText.ph(Placeholder.REFUSAL).shown()
+            val oneWrong = draw("2-kit-check-one-wrong")
+            assertTrue(oneWrong.any { it == tries }, "the tries line after one wrong entry")
+            assertTrue(oneWrong.any { it == wrongLine }, "the wrong entry's own line after one wrong entry")
+            assertTrue(oneWrong.none { it == generic }, "no generic failure line after one wrong entry")
+            val firstField = UiText.ph(Placeholder.KIT_GROUP_FIELD, kit().groupsToType.first().toString()).shown()
+            val fieldAt = oneWrong.indexOfFirst { it.startsWith(firstField) }
+            assertTrue(oneWrong.indexOf(tries) < oneWrong.indexOf(wrongLine) && oneWrong.indexOf(wrongLine) < fieldAt, "the line under the tries line, above the fields: $oneWrong")
             wrong(2)
             wrong(3)
             val void = kit()
             assertEquals(KitStep.NOT_MADE, void.step)
             assertTrue(void.checkFailed)
-            draw("5-kit-three-wrong-password")
-            assertEquals(KitConfirmResult.DONE, m.done { kit.retryKit(void, strong) })
+            assertTrue(draw("5-kit-three-wrong-password").none { it == wrongLine || it == generic }, "no wrong entry line and no failure line on the password step")
+            // A wrong master password on that step: its own line, and still no kit.
+            assertEquals(KitConfirmResult.WRONG_PASSWORD, m.done { kit.retryKit(void, "pw-no") })
+            m.onSnapshot(api.snapshot)
+            assertEquals(KitStep.NOT_MADE, kit().step)
+            val wrongPw = UiText.ph(Placeholder.KIT_NEW_WRONG_PASSWORD).shown()
+            val newWrongPw = draw("5-kit-new-wrong-password")
+            assertTrue(newWrongPw.any { it == wrongPw }, "the wrong master password's line on the password step")
+            assertTrue(newWrongPw.none { it == UiText.ph(Placeholder.DISMISS).shown() }, "a line, with no panel to close: $newWrongPw")
+            val pwField = newWrongPw.indexOfFirst { it.startsWith(UiText.ph(Placeholder.PASSWORD_FIELD).shown()) }
+            assertTrue(pwField in 0 until newWrongPw.indexOf(wrongPw), "the line under the field: $newWrongPw")
+            assertEquals(KitConfirmResult.DONE, m.done { kit.retryKit(kit(), strong) })
             m.onSnapshot(api.snapshot)
             val next = kit()
             assertEquals(KitStep.REVEAL, next.step)

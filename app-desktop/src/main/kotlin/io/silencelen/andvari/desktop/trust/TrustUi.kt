@@ -349,7 +349,16 @@ internal fun saidAsTrouble(result: io.silencelen.andvari.core.app.IntentResult?)
  * account stands on the screen, since the offer's own lines say the refusal ([EarlierAccountOffer]).
  */
 internal fun saidDrawn(model: TrustModel, s: AppSnapshot): TrustModel.Said? =
-    model.saidOn(s)?.takeUnless { s.earlierAccount != null && (it.text as? UiText.Ph)?.placeholder == Placeholder.REFUSAL }
+    model.saidOn(s)?.takeUnless { s.earlierAccount != null && (it.text as? UiText.Ph)?.placeholder == Placeholder.REFUSAL }?.takeIf { drawnBySaidHere(it) }
+
+/**
+ * Whether [SaidHere] draws [said]. Groups that did not match at the kit's check are not: the check draws that line
+ * itself, above its fields ([kitWrongEntryLine]), and the password step after the third wrong entry draws none. A wrong
+ * master password on the new kit's password step is not either: that step draws it under its field ([kitWrongPasswordLine]).
+ */
+internal fun drawnBySaidHere(said: TrustModel.Said): Boolean =
+    said.result !== io.silencelen.andvari.core.app.KitConfirmResult.MISMATCH &&
+        said.result !== io.silencelen.andvari.core.app.KitConfirmResult.WRONG_PASSWORD
 
 /**
  * The current desktop app's error bar: a card in the error container with the sentence and "dismiss" in its own tone

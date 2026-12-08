@@ -19,6 +19,8 @@ import {
   KIT_MAKING_NEW,
   KIT_NEW_NOT_MADE,
   KIT_NEW_VOIDS_OLD,
+  KIT_NEW_WRONG_PASSWORD,
+  KIT_ROTATE_WRONG_PASSWORD,
   KIT_RECOVERY_STORED_KIT_GONE,
   KIT_RECOVERY_UNKNOWN_KIT_GONE,
   KIT_REPLACED,
@@ -33,6 +35,7 @@ import {
   KIT_THREE_WRONG_SIGNUP_UNKNOWN,
   KIT_TITLE,
   KIT_TYPE_GROUPS,
+  KIT_WRONG_ENTRY,
   SIGNUP_STORED_KIT_GONE,
   SIGNUP_UNKNOWN_KIT_GONE,
 } from "./copy";
@@ -134,7 +137,7 @@ export function KitCard({
         {warning}
         {checkLine && <p>{checkLine}</p>}
         <p>{fill(KIT_TYPE_GROUPS, ...choice.map(String))}</p>
-        {tries > 0 && <Msg kind="err">{`${KIT_MAX_TRIES - tries} ${KIT_MAX_TRIES - tries === 1 ? "try" : "tries"} left.`}</Msg>}
+        {tries > 0 && <Msg kind="err">{`${KIT_WRONG_ENTRY} ${KIT_MAX_TRIES - tries} ${KIT_MAX_TRIES - tries === 1 ? "try" : "tries"} left.`}</Msg>}
         {choice.map((g, i) => (
           <Field key={g} label={`Group ${g}`}>
             <input
@@ -155,7 +158,7 @@ export function KitCard({
     <div className="kit">
       {warning}
       <Announcer text={notice} />
-      {notice && <Msg kind="info">{notice}</Msg>}
+      {notice && <Msg kind="note">{notice}</Msg>}
       {/* The kit document is meant to be printed: `.print-keep` keeps it (and its QR) visible on paper. */}
       <section className="kit-document print-keep" aria-label={KIT_TITLE}>
         <h2>{KIT_TITLE}</h2>
@@ -403,14 +406,17 @@ export function RotateKitCard({ settings }: { settings: SettingsSession }) {
   kitRef.current = kit;
   // Every kit made on this card, the ones its gate made in place of a given-up kit included.
   const madeKits = useRef<FreshKit[]>([]);
+  // Set once the card has left the page: a kit made after that is wiped as soon as it arrives.
+  const unmounted = useRef(false);
   // Leaving the page with a kit (a lock, another view) wipes its bytes; a held one stays sealed.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
       kitRef.current?.secret.fill(0);
       for (const k of madeKits.current) k.secret.fill(0);
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     if (!resuming || holder === null) return;
     let live = true;
@@ -437,6 +443,7 @@ export function RotateKitCard({ settings }: { settings: SettingsSession }) {
     const r = await rotateKitFor(settings, password);
     if (r.kind === "done") {
       madeKits.current.push(r.value);
+      if (unmounted.current) r.value.secret.fill(0);
       madeAt.current.set(r.value, Date.now());
       return r.value;
     }
@@ -450,7 +457,9 @@ export function RotateKitCard({ settings }: { settings: SettingsSession }) {
     try {
       setKit(await rotate());
     } catch (x) {
-      setErr(x instanceof KitRotateRefused ? x.message : kitRotateText({ kind: "unknown", error: x }));
+      // On the new kit's password step after three wrong entries, a wrong master password has that step's own line.
+      const said = x instanceof KitRotateRefused ? x.message : kitRotateText({ kind: "unknown", error: x });
+      setErr(afterTries && kit === null && said === KIT_ROTATE_WRONG_PASSWORD ? KIT_NEW_WRONG_PASSWORD : said);
       setPassword("");
     } finally {
       setBusy(false);
@@ -518,7 +527,7 @@ export function RotateKitCard({ settings }: { settings: SettingsSession }) {
         />
       ) : (
         <form onSubmit={start}>
-          {missed ? <Msg kind="info">{KIT_THREE_WRONG_ENTER_PASSWORD}</Msg> : <p className="muted" style={{ marginTop: 0 }}>{KIT_ROTATE_BODY}</p>}
+          {missed ? <Msg kind="note">{KIT_THREE_WRONG_ENTER_PASSWORD}</Msg> : <p className="muted" style={{ marginTop: 0 }}>{KIT_ROTATE_BODY}</p>}
           <p className="muted">{KIT_NEW_VOIDS_OLD}</p>
           {err && <Msg kind="err">{err}</Msg>}
           <Field label="Master password">

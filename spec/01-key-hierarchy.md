@@ -994,8 +994,10 @@ specification and is graded by its own vectors (spec/test-vectors README, "Hybri
 request code, the device-link MAC), and a key that does not, or a missing key, stops the seal as a
 security fault; there is no fall-back to X25519 alone, which would hand the choice of form to whoever
 supplies the key. `ek` is checked (exactly 1,184 bytes and the FIPS 203 §7.2 modulus check: every
-12-bit coefficient below 3,329) when it is pinned and again before every encapsulation; where a
-library does not check, the shared code does, so that every engine refuses the same keys.
+12-bit coefficient below 3,329) when it is pinned and again before every encapsulation. The shared
+code makes every FIPS 203 input check itself (every length, this modulus check, and the `dk` hash
+check of §7.3) before every engine, whatever the library checks, with one refusal for all of them,
+so that every engine refuses the same inputs.
 
 **Seal** (`purpose` one of the ASCII strings in the table below):
 

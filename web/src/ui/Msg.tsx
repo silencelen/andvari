@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
  * silent false-green. Async info surfaces (copy flash, the 426 banner, lock / enrolled
  * notices) drive a persistent <Announcer> instead — see below.
  */
-export function Msg({ kind, children }: { kind: "err" | "info"; children: ReactNode }) {
+export function Msg({ kind, children }: { kind: "err" | "info" | "note"; children: ReactNode }) {
   return (
     <div className={`msg ${kind}`} role={kind === "err" ? "alert" : undefined}>
       {children}

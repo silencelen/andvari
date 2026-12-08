@@ -91,6 +91,10 @@ sealed class UiText {
             if (result === io.silencelen.andvari.core.app.MoveResult.MOVED_NOT_VERIFIED) return ph(Placeholder.MOVE_NOT_VERIFIED)
             // A move whose data has still not reached its new address: its own line, never "result without wording".
             if (result === io.silencelen.andvari.core.app.MoveResult.NOT_FINISHED) return ph(Placeholder.MOVE_NOT_FINISHED_AGAIN)
+            // Groups that did not match at the kit's check: nothing failed, and the check stays with its tries.
+            if (result === io.silencelen.andvari.core.app.KitConfirmResult.MISMATCH) return ph(Placeholder.KIT_WRONG_ENTRY)
+            // The new kit's password step: the master password was not right, so no kit was made.
+            if (result === io.silencelen.andvari.core.app.KitConfirmResult.WRONG_PASSWORD) return ph(Placeholder.KIT_NEW_WRONG_PASSWORD)
             val name = (result as? Enum<*>)?.let { result.javaClass.simpleName + "." + it.name } ?: result.toString()
             return when (result.trouble) {
                 // Refused as one of too many requests, and the shared code hands no sentence: a line of the desktop's own
@@ -242,6 +246,8 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     KIT_GROUP_FIELD("group", words = "Group {0}"),
     KIT_CONFIRM("confirm", words = "Confirm"),
     KIT_FAILED_TRIES("wrong tries", words = "Tries used: {0} of 3"),
+    KIT_WRONG_ENTRY("the groups typed at the kit's check did not match: check them against the saved copy and type again", words = "Those groups don't match. Check them against the copy you saved, then try again."),
+    KIT_NEW_WRONG_PASSWORD("the master password on the new kit's password step was not right: no kit was made", words = "That master password isn't right, so no kit was made. Try again."),
 
     // ---- lock, account, wall ----
     UNLOCK_BUTTON("unlock", words = "Unlock"),
