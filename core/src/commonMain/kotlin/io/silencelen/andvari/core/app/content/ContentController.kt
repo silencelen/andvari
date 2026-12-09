@@ -39,6 +39,7 @@ import io.silencelen.andvari.core.app.VaultNoticeView
 import io.silencelen.andvari.core.client.CalendarDay
 import io.silencelen.andvari.core.client.CardData
 import io.silencelen.andvari.core.client.CardDisplay
+import io.silencelen.andvari.core.client.ItemClosed
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.LoginData
 import io.silencelen.andvari.core.client.PasskeyRecord
@@ -174,7 +175,10 @@ internal class ContentController(
      */
     private fun passkeyHeld(waiting: PasskeyRecord): ContentPasskeys.Held {
         val personal = source.vaults().firstOrNull { it.type == "personal" }?.vaultId ?: return ContentPasskeys.Held.NO
-        val holders = source.items().filter { it.vaultId == personal && samePasskey(shownPasskey(it.doc), waiting) }
+        // The keys are compared whole: each login with the same credential id is opened for the comparison, and one that
+        // does not open holds nothing (its closed form keeps no key).
+        val holders = source.items().filter { it.vaultId == personal && shownPasskey(it.doc)?.credentialId == waiting.credentialId }
+            .filter { shown -> samePasskey(source.open(shown.itemId)?.takeIf { it.vaultId == personal }?.doc?.let { shownPasskey(it) }, waiting) }
         if (holders.isEmpty()) return ContentPasskeys.Held.NO
         val waiting = source.pendingSyncItemIds()
         return if (holders.any { it.itemId !in waiting }) ContentPasskeys.Held.TAKEN else ContentPasskeys.Held.WAITING
@@ -285,6 +289,22 @@ internal class ContentController(
     /** Vault health, its screen and the session's breach verdicts. */
     private val healthPart = ContentHealth(source, crypto, host, { roleForWrite(it) }, { id, doc -> healthSave(id, doc) }, { id -> healthRemove(id) })
 
+    /** Whether the key of health's keyed hashes of passwords is held ([ContentHealth.hashKeyHeld]). */
+    internal val healthKeyHeld: Boolean get() = healthPart.hashKeyHeld
+
+    /** The notes word index of this unlock: search finds whole words of a note through it ([ContentNoteWords]). */
+    private val noteWords = ContentNoteWords(source, crypto) { host.noteWordKey() }
+
+    /** Whether the key of the notes word index is held. */
+    internal val noteWordsHeld: Boolean get() = noteWords.keyHeld
+
+    /** The keyed marks the notes word index holds, item by item. */
+    internal val heldNoteMarks: List<Set<String>> get() = noteWords.heldMarks
+
+    /** Every document the open history and the open trash hold between two uses. */
+    internal val heldHistoryAndTrashDocs: List<ItemDoc>
+        get() = historyRead?.second.orEmpty().map { it.doc } + trashRead?.values.orEmpty().mapNotNull { it.doc }
+
     private val flow = MutableStateFlow(build())
     private val listeners = LinkedHashMap<Int, (ContentState) -> Unit>()
     private var nextListener = 0
@@ -331,6 +351,7 @@ internal class ContentController(
         keptFileSentAt.clear()
         ports.close()
         healthPart.close()
+        noteWords.close()
     }
 
     /**
@@ -369,9 +390,13 @@ internal class ContentController(
         // vault up in this map, so a list of thousands costs no more reads than a list of one.
         val held = source.vaults()
         val byVault = held.associateBy { it.vaultId }
+        val all = source.items()
+        // The notes word index is made at the unlock and kept up with each change; a search reads notes only through it.
+        noteWords.refresh(all)
+        val inNotes = if (q.isEmpty()) emptySet() else noteWords.hits(q)
         return ContentState(
             revision = ++revision,
-            items = source.items().filter { matches(it, q) }.map { summaryOf(it, it.itemId in pending, byVault[it.vaultId], stopped) },
+            items = all.filter { matches(it, q) || it.itemId in inNotes }.map { summaryOf(it, it.itemId in pending, byVault[it.vaultId], stopped) },
             query = query,
             vaults = held.map { contentVault(it, stopped) },
             vaultNotices = source.notices().map { n -> ContentCopy.notice(n).let { (text, warning) -> VaultNoticeView(n.id, text, warning) } },
@@ -612,9 +637,12 @@ internal class ContentController(
         publish()
     }
 
-    /** An item of the live view, or of a vault in the holding area that can still be read (read-only there). */
-    private fun findItem(itemId: String): VaultItem? = source.item(itemId)
-        ?: source.heldVaults().asSequence().filter { it.readable }.flatMap { source.heldItems(it.vaultId).asSequence() }.firstOrNull { it.itemId == itemId }
+    /**
+     * One item whole, opened for this use, of the live view or of a vault in the holding area that can still be read
+     * (read-only there): the working set and the held copies keep it closed ([io.silencelen.andvari.core.client.ItemClosed]).
+     */
+    private fun findItem(itemId: String): VaultItem? = source.open(itemId)
+        ?: source.heldVaults().asSequence().filter { it.readable }.firstNotNullOfOrNull { source.openHeldItem(it.vaultId, itemId) }
 
     private fun doc(itemId: String): ItemDoc? = if (closed) null else findItem(itemId)?.doc
 
@@ -722,7 +750,7 @@ internal class ContentController(
         if (input.name.isBlank()) return@action ActionResult.Failed(ContentCopy.NAME_REQUIRED)
         val totp = if (input.totp.isBlank()) "" else Totp.normalize(input.totp)
         if (totp.isNotEmpty() && runCatching { Totp.parseUri(totp) }.isFailure) return@action ActionResult.Failed(ContentCopy.TOTP_INVALID)
-        val existing = itemId?.let { source.item(it) ?: return@action ActionResult.Failed(goneLine(it)) }
+        val existing = itemId?.let { source.open(it) ?: return@action ActionResult.Failed(goneLine(it)) }
         // A copy of the existing document, never a rebuild: favorites, the password history, the passkey record (spec 08),
         // attachments and fields this client does not know survive the edit (spec 02 §3).
         val base = existing?.doc ?: ItemDoc(type = "login", name = "")
@@ -746,7 +774,7 @@ internal class ContentController(
         val month = combined?.expMonth ?: CardNormalize.padMonth(input.expMonth)
         val year = combined?.expYear ?: CardNormalize.yearTo4(input.expYear)
         if ((input.expMonth.isNotBlank() && month == null) || (input.expYear.isNotBlank() && year == null)) return@action ActionResult.Failed(ContentCopy.CARD_EXPIRY_INVALID)
-        val existing = itemId?.let { source.item(it) ?: return@action ActionResult.Failed(goneLine(it)) }
+        val existing = itemId?.let { source.open(it) ?: return@action ActionResult.Failed(goneLine(it)) }
         if (existing != null && existing.doc.type != "card") return@action ActionResult.Failed(ContentCopy.ITEM_GONE)
         // No card number is longer than 19 digits (ISO/IEC 7812). A number already stored is kept as it is.
         val digits = CardNormalize.digitsOnly(input.number)
@@ -780,7 +808,7 @@ internal class ContentController(
 
     override suspend fun saveNote(itemId: String?, input: NoteInput, vaultId: String?): ActionResult = closedSave(input.name, itemId) ?: action {
         if (input.name.isBlank()) return@action ActionResult.Failed(ContentCopy.NOTE_NAME_REQUIRED)
-        val existing = itemId?.let { source.item(it) ?: return@action ActionResult.Failed(goneLine(it)) }
+        val existing = itemId?.let { source.open(it) ?: return@action ActionResult.Failed(goneLine(it)) }
         if (existing != null && existing.doc.type != "note") return@action ActionResult.Failed(ContentCopy.ITEM_GONE)
         val base = existing?.doc ?: ItemDoc(type = "note", name = "")
         write(itemId, existing, base.copy(name = input.name.trim(), notes = input.text.ifBlank { null }, favorite = input.favorite), vaultId)
@@ -1174,7 +1202,7 @@ internal class ContentController(
             }
         }
         if (landed(p)) return KeptEnd.Finished(filesOnly = false, removalsNotKept = false, outcome = Written.APPLIED)
-        val current = p.itemId?.let { source.item(it) }
+        val current = p.itemId?.let { source.open(it) }
         val waiting = p.itemId != null && p.itemId in source.pendingSyncItemIds()
         return if (current != null && keptOlder(p, current)) {
             val added = p.doc.attachments.filter { it.id in p.newFiles }
@@ -1458,7 +1486,7 @@ internal class ContentController(
 
     override suspend fun readAttachment(itemId: String, attachmentId: String): AttachmentContent {
         if (closed) return AttachmentContent("", null, null)
-        val ref = source.item(itemId)?.doc?.attachments?.firstOrNull { it.id == attachmentId }
+        val ref = source.open(itemId)?.doc?.attachments?.firstOrNull { it.id == attachmentId }
             ?: return AttachmentContent("", null, ContentCopy.FILE_GONE)
         val name = AttachmentRules.safeFileName(ref.name)
         if (ref.size > AttachmentRules.MAX_FILE_BYTES) return AttachmentContent(name, null, ContentCopy.FILE_TOO_LARGE_TO_OPEN)
@@ -1561,13 +1589,17 @@ internal class ContentController(
         val deleted = trashRead?.get(itemId) ?: return@action ActionResult.Failed(ContentCopy.TRASH_GONE)
         if (source.halted) return@action ActionResult.Failed(stoppedLine)
         if (!writable(deleted.vaultId)) return@action ActionResult.Failed(readOnlyLine(deleted.vaultId))
-        // A row the trash's opening did not read is read now, on its own (one call), and the row says what it found.
-        val doc = deleted.doc ?: if (!deleted.notRead) {
+        // A row the trash's opening did not read is read now, on its own (one call), and the row says what it found; a
+        // row held closed is opened whole for this one write, and stays closed in the trash.
+        val held = deleted.doc
+        val doc = if (held != null && !ItemClosed.isClosed(held)) {
+            held
+        } else if (held == null && !deleted.notRead) {
             return@action ActionResult.Failed(ContentCopy.TRASH_UNREADABLE)
         } else {
             when (val r = source.deletedItemDoc(deleted)) {
                 is ItemResult.Ok -> {
-                    trashRead = trashRead?.let { it + (itemId to deleted.copy(doc = r.value, notRead = false)) }
+                    if (held == null) trashRead = trashRead?.let { it + (itemId to deleted.copy(doc = r.value?.let(ItemClosed::close), notRead = false)) }
                     r.value ?: return@action ActionResult.Failed(ContentCopy.TRASH_UNREADABLE)
                 }
                 is ItemResult.Failed -> return@action failed(r.why, ContentCopy.During.OTHER)
@@ -1630,13 +1662,13 @@ internal class ContentController(
         val vaultId = source.item(itemId)?.vaultId
         return ItemHistoryView(
             itemId = itemId,
-            versions = versions.map { v -> ItemVersionView(v.rev, v.archivedAt, v.doc.name, safeDetail(v.doc), !v.doc.login?.password.isNullOrEmpty()) },
+            versions = versions.map { v -> ItemVersionView(v.rev, v.archivedAt, v.doc.name, safeDetail(v.doc), ItemClosed.hasPassword(v.doc)) },
             canRestore = vaultId != null && writable(vaultId),
         )
     }
 
     override suspend fun openItemHistory(itemId: String): ActionResult = action(readOnly = true) {
-        val item = source.item(itemId) ?: return@action ActionResult.Failed(ContentCopy.ITEM_GONE)
+        val item = source.open(itemId) ?: return@action ActionResult.Failed(ContentCopy.ITEM_GONE)
         val token = ++historyToken
         when (val r = source.itemVersions(itemId, item.vaultId)) {
             is ItemResult.Ok -> {
@@ -1654,18 +1686,27 @@ internal class ContentController(
         publish()
     }
 
-    override fun historyPassword(itemId: String, rev: Long): String? =
-        historyRead?.takeIf { it.first == itemId }?.second?.firstOrNull { it.rev == rev }?.doc?.login?.password?.ifEmpty { null }
+    /**
+     * The version [rev] of the open history of [itemId] whole, for one use: the history holds closed forms, so it is
+     * opened through [ContentSource.openItemVersion]. Null when the open history does not list it or it does not open.
+     */
+    private fun wholeVersion(itemId: String, rev: Long): ItemDoc? {
+        val listed = historyRead?.takeIf { it.first == itemId }?.second?.firstOrNull { it.rev == rev } ?: return null
+        if (!ItemClosed.isClosed(listed.doc)) return listed.doc
+        val vaultId = source.item(itemId)?.vaultId ?: return null
+        return source.openItemVersion(itemId, vaultId, rev)
+    }
+
+    override fun historyPassword(itemId: String, rev: Long): String? = wholeVersion(itemId, rev)?.login?.password?.ifEmpty { null }
 
     override suspend fun restoreItemVersion(itemId: String, rev: Long): ActionResult = action {
-        val version = historyRead?.takeIf { it.first == itemId }?.second?.firstOrNull { it.rev == rev }
-            ?: return@action ActionResult.Failed(ContentCopy.HISTORY_GONE)
-        val item = source.item(itemId) ?: return@action ActionResult.Failed(ContentCopy.ITEM_GONE)
+        val version = wholeVersion(itemId, rev) ?: return@action ActionResult.Failed(ContentCopy.HISTORY_GONE)
+        val item = source.open(itemId) ?: return@action ActionResult.Failed(ContentCopy.ITEM_GONE)
         if (source.halted) return@action ActionResult.Failed(stoppedLine)
         if (!writable(item.vaultId)) return@action ActionResult.Failed(readOnlyLine(item.vaultId))
         // An item's kind never changes: a version of another kind is not this item's.
-        if (version.doc.type != item.doc.type) return@action ActionResult.Failed(ContentCopy.HISTORY_GONE)
-        val doc = source.versionDocForRestore(itemId, version.doc)
+        if (version.type != item.doc.type) return@action ActionResult.Failed(ContentCopy.HISTORY_GONE)
+        val doc = source.versionDocForRestore(itemId, version)
         val token = historyToken
         when (val r = notingUnkept(item.doc.name, itemId, kind = LockCutKind.VERSION) { source.save(itemId, doc, item.vaultId, emptyList(), null, null, null) }) {
             is ItemResult.Ok ->
@@ -1688,7 +1729,7 @@ internal class ContentController(
 
     override suspend fun deleteItem(itemId: String): ActionResult = action {
         if (source.halted) return@action ActionResult.Failed(stoppedLine)
-        val existing = source.item(itemId) ?: return@action ActionResult.Failed(goneLine(itemId))
+        val existing = source.open(itemId) ?: return@action ActionResult.Failed(goneLine(itemId))
         if (!writable(existing.vaultId)) return@action ActionResult.Failed(readOnlyLine(existing.vaultId))
         when (val r = cutting({ unsaved.cut(LockCutKind.ITEM_DELETE, existing.doc.name) }) { source.remove(itemId) }) {
             is ItemResult.Ok -> {
@@ -1722,7 +1763,7 @@ internal class ContentController(
         return source.items().filter { it.vaultId in ok }
     }
 
-    private fun fillItem(itemId: String): VaultItem? = if (closed) null else source.item(itemId)?.takeIf { offered(it.vaultId) }
+    private fun fillItem(itemId: String): VaultItem? = if (closed) null else source.item(itemId)?.takeIf { offered(it.vaultId) }?.let { source.open(itemId) }
 
     override fun fillLogins(hosts: List<String>): List<FillLogin> = FillRules.logins(workingSet(), hosts)
 
@@ -1793,7 +1834,11 @@ internal class ContentController(
         if (!host.offlineCacheAllowed()) return null
         // A login keeps its passkey record only when the content would offer that record (spec 08 §6, §8).
         val offered = passkeyWinners().values.mapTo(HashSet()) { it.itemId }
-        val items = workingSet().mapNotNull { ContentFillSnapshot.fillable(it, withPasskey = it.itemId in offered) }
+        // Each login and card is opened whole for the snapshot, which is sealed as a whole; nothing opened is kept here.
+        val items = workingSet().mapNotNull { shown ->
+            if (shown.doc.type != "login" && shown.doc.type != "card") return@mapNotNull null
+            source.open(shown.itemId)?.let { ContentFillSnapshot.fillable(it, withPasskey = it.itemId in offered) }
+        }
         if (items.isEmpty()) return null
         return ContentFillSnapshot(origin = host.origin(), userId = host.userId(), items = items, writtenAtMs = host.wallMs())
     }
@@ -1813,7 +1858,7 @@ internal class ContentController(
             val login = item.doc.login?.takeIf { item.doc.type == "login" && !it.username.isNullOrEmpty() } ?: return@flatMap emptyList()
             // Web addresses only: an app-package address (androidapp://…) names an Android app, never a domain.
             FillRules.addresses(login).mapNotNull { (UriMatch.parseSavedUri(it) as? SavedUri.Web)?.host }.distinct()
-                .map { CredentialIdentity(item.itemId, it, login.username!!, !login.totp.isNullOrEmpty()) }
+                .map { CredentialIdentity(item.itemId, it, login.username!!, ItemClosed.hasTotp(item.doc)) }
         }
     }
 
@@ -1852,10 +1897,12 @@ internal class ContentController(
     }
 
     override fun passkeyForSigning(itemId: String, credentialId: String): PasskeyRecord? =
-        passkeyWinners()[credentialId]?.takeIf { it.itemId == itemId }?.doc?.login?.passkey
+        // The private key is closed in the working set: the winning login is opened for this one signature.
+        passkeyWinners()[credentialId]?.takeIf { it.itemId == itemId }?.let { source.open(it.itemId) }
+            ?.let { shownPasskey(it.doc) }?.takeIf { it.credentialId == credentialId }
 
     override suspend fun removePasskey(itemId: String): ActionResult = action {
-        val existing = source.item(itemId) ?: return@action ActionResult.Failed(goneLine(itemId))
+        val existing = source.open(itemId) ?: return@action ActionResult.Failed(goneLine(itemId))
         val login = existing.doc.login
         // Nothing to remove: no write. A kept value that is no record stays where it is ([LoginData.extras]).
         if (login?.passkey == null) return@action ActionResult.Ok
@@ -1885,6 +1932,8 @@ internal class ContentController(
                 .filter { shownPasskey(it.doc)?.let { pk -> pk.rpId == record.rpId && pk.userHandle == record.userHandle } == true }
                 .sortedWith(PASSKEY_ORDER)
                 .firstOrNull()
+                // The list holds closed forms: the login is written over as it is whole, opened for this one save.
+                ?.let { shown -> source.open(shown.itemId)?.takeIf { it.vaultId == shown.vaultId } ?: return@action ActionResult.Failed(goneLine(shown.itemId)) }
             val doc = if (held != null) {
                 held.doc.copy(login = held.doc.login!!.copy(passkey = record))
             } else {
@@ -2068,7 +2117,7 @@ internal class ContentController(
                 return@action failed(s.why, ContentCopy.During.OTHER)
             }
         }
-        val current = source.item(itemId) ?: return@action ActionResult.Failed(ContentCopy.ITEM_GONE)
+        val current = source.open(itemId) ?: return@action ActionResult.Failed(ContentCopy.ITEM_GONE)
         if (move && !writable(current.vaultId)) return@action ActionResult.Failed(readOnlyLine(current.vaultId))
         if (moveTargets(itemId).none { it.vaultId == targetVaultId }) return@action ActionResult.Failed(notWritableTarget(targetVaultId))
         // Null where this device cannot read a vault's name, blank for an item with none: each line says plain words
@@ -2170,7 +2219,8 @@ internal class ContentController(
         val heldBefore = source.heldVaults().firstOrNull { it.vaultId == vaultId }
         // The personal vault is the account's own: the copy is checked on a fresh sync before anything is sent.
         // Of a held copy: what the copy makes (its items with the person's waiting changes, less those copied already).
-        val docs = if (heldBefore != null) source.heldDocsToRescue(vaultId) else source.items().filter { it.vaultId == vaultId }.map { it.doc }
+        // Sized whole; an item that does not open is not counted, and the copy itself refuses it as changed.
+        val docs = if (heldBefore != null) source.heldDocsToRescue(vaultId) else source.items().filter { it.vaultId == vaultId }.mapNotNull { source.open(it.itemId)?.doc }
         freshGate(source.copySize(docs, fileMax(), null), SpaceFor.INTO_PERSONAL, personal)?.let { return@action it }
         if (closed) return@action ActionResult.NotDone(null)
         // The kept copy as that sync left it. A sync that took the vault back (an accept stored after all, read at last)
@@ -2266,7 +2316,7 @@ internal class ContentController(
     override suspend fun spaceForMoveEverything(vaultId: String, newVaultName: String?, copiedItemIds: List<String>): SpaceCheck? {
         if (closed) return null
         val copied = copiedItemIds.toHashSet()
-        val docs = source.items().filter { it.vaultId == vaultId && it.itemId !in copied }.map { it.doc }
+        val docs = source.items().filter { it.vaultId == vaultId && it.itemId !in copied }.mapNotNull { source.open(it.itemId)?.doc }
         val r = source.roomFor(source.copySize(docs, fileMax(), newVaultName))
         publish()
         if (closed) return null
@@ -2319,7 +2369,7 @@ internal class ContentController(
     /** A health write: an ordinary save of the item in the vault it is in now (INV-EDIT). Null, or the failure's sentence. */
     private suspend fun healthSave(itemId: String, doc: ItemDoc): String? {
         if (source.halted) return stoppedLine
-        val item = source.item(itemId) ?: return ContentCopy.ITEM_GONE
+        val item = source.open(itemId) ?: return ContentCopy.ITEM_GONE
         return when (val r = notingUnkept(item.doc.name, itemId) { source.save(itemId, doc, item.vaultId, emptyList(), null, null, null) }) {
             is ItemResult.Ok -> {
                 ContentCopy.kept(r.value.outcome)?.let { say(it, ContentNoticeKind.QUEUED) }
@@ -2353,7 +2403,7 @@ internal class ContentController(
 
     override fun cardExpiry(itemId: String): CardExpiryView? {
         if (closed) return null
-        val card = source.item(itemId)?.doc?.takeIf { it.type == "card" }?.card ?: return null
+        val card = source.open(itemId)?.doc?.takeIf { it.type == "card" }?.card ?: return null
         val label = CardDisplay.expiryLabel(card) ?: return null
         val today = CalendarDay.of(wallMs(), kotlinx.datetime.TimeZone.currentSystemDefault())
         return CardExpiryView(
@@ -2585,7 +2635,7 @@ internal class ContentController(
             sealed ?: return KeptChange(p.newItemId, p.vaultId, emptyList(), null)
             files += id to sealed
         }
-        val current = p.itemId?.let { source.item(it) }
+        val current = p.itemId?.let { source.open(it) }
         val older = keptOlder(p, current)
         val doc = finishedDoc(p, current, older, overHeldChange(p, current))
         val base = if (older) current!!.rev else p.baseRev
@@ -2630,7 +2680,7 @@ internal class ContentController(
         if (all.isEmpty()) return null
         val pending = source.pendingSyncItemIds()
         // The changes refused and set aside that a backup file takes (a stopped copy's only, as the file's own items).
-        val refused by lazy { if (source.restoredStop) source.refusedChanges().associateBy { it.itemId } else emptyMap() }
+        val refused by lazy { if (source.restoredStop) source.openRefusedChanges().associateBy { it.itemId } else emptyMap() }
         val waiting = all.filter { (it.queuedAt == null || it.newItemId !in pending) && !landed(it) }
         // Of several saves of one item, the one made last stands for the item (the others' files come in through
         // [withEarlierFiles]): never the last in the record, where a save kept again moves to the end. A record of a build
@@ -2638,7 +2688,7 @@ internal class ContentController(
         val items = waiting.groupBy { it.newItemId }.values.map { saves ->
             saves.withIndex().maxWith(compareBy({ madeAfter(it.value, all) }, { it.index })).value
         }.map { p ->
-            val current = p.itemId?.let { source.item(it) }
+            val current = p.itemId?.let { source.open(it) }
             val older = keptOlder(p, current)
             // The older one goes over the latest change of its item this device holds, a refused one included.
             val over = if (older && p.before != null) refused[p.newItemId] ?: current else current
@@ -2775,19 +2825,21 @@ internal class ContentController(
     private fun summaryOf(item: VaultItem, pending: Boolean, vault: VaultView?, stopped: Boolean): ItemSummary {
         val doc = item.doc
         val first = doc.login?.uris?.firstOrNull()
-        // The brand is worked out from the number, never read from the stored field (another writer may have left it stale).
-        val digits = doc.card?.takeIf { doc.type == "card" }?.number?.let(CardNormalize::digitsOnly)?.ifEmpty { null }
+        // The brand is worked out from the number, never read from the stored field (another writer may have left it stale);
+        // a closed form keeps the brand and the last four digits worked out so when it was closed.
+        val isCard = doc.card != null && doc.type == "card"
+        val lastFour = if (isCard) ItemClosed.cardLastFour(doc) else null
         // A list row shows what the item's writer chose: each part is one safe line ([ItemText.label]).
         return ItemSummary(
             itemId = item.itemId, name = ItemText.label(doc.name), type = doc.type,
             username = doc.login?.username?.let { ItemText.label(it) }?.ifEmpty { null },
             host = first?.let(::hostOf)?.let { ItemText.label(it) }?.ifEmpty { null },
-            favorite = doc.favorite, hasTotp = !doc.login?.totp.isNullOrEmpty(), pendingSync = pending,
+            favorite = doc.favorite, hasTotp = ItemClosed.hasTotp(doc), pendingSync = pending,
             vaultId = item.vaultId,
             vaultName = vault?.name?.let { ItemText.label(it) }?.ifEmpty { null },
             sharedVault = vault != null && vault.type != "personal",
-            cardBrand = digits?.let { CardDisplay.brandLabel(CardNormalize.brand(it)) },
-            cardLastFour = digits?.takeLast(4),
+            cardBrand = lastFour?.let { CardDisplay.brandLabel(ItemClosed.cardBrand(doc)) },
+            cardLastFour = lastFour,
             updatedAt = item.updatedAt,
             // The rule of [itemDetail]'s `editable`, from the same vault row.
             editable = !stopped && doc.type in EDITABLE_TYPES && vault?.writable == true,
@@ -2834,12 +2886,14 @@ internal class ContentController(
         /** A fresh canonical id (an item, an attachment). */
         fun freshId(crypto: CryptoProvider): String = Bytes.uuidV4FromBytes(crypto.randomBytes(16))
 
-        /** The name, the notes, the username, every web address and a card's brand and last four (parity with web, desktop and Android). */
+        /**
+         * The name, the username, every web address and a card's brand and last four, on any part (parity with web,
+         * desktop and Android). Notes are matched by whole words through the notes word index ([ContentNoteWords]).
+         */
         fun matches(item: VaultItem, q: String): Boolean {
             if (q.isEmpty()) return true
             val d = item.doc
             return d.name.lowercase().contains(q) ||
-                (d.notes ?: "").lowercase().contains(q) ||
                 (d.login?.username ?: "").lowercase().contains(q) ||
                 (d.login?.uris ?: emptyList()).any { it.lowercase().contains(q) } ||
                 (d.type == "card" && CardDisplay.subtitle(d).lowercase().contains(q))

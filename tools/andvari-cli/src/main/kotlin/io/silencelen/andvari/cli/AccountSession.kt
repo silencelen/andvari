@@ -149,8 +149,8 @@ class AccountSession(val host: Host, val held: HeldSession) {
     /** The vault's name, when this device may read it. */
     fun vaultName(vaultId: String): String? = items.vaults().firstOrNull { it.vaultId == vaultId }?.name
 
-    /** The live items of [vaultId] this device can open, queued writes included. */
-    fun items(vaultId: String): List<PlainItem> = items.items().filter { it.vaultId == vaultId }.sortedBy { it.itemId }.map {
+    /** The live items of [vaultId] this device can open, queued writes included, each opened whole for this read. */
+    fun items(vaultId: String): List<PlainItem> = items.items().filter { it.vaultId == vaultId }.sortedBy { it.itemId }.mapNotNull { items.open(it.itemId) }.map {
         PlainItem(it.itemId, it.vaultId, it.rev, ItemCodec.docFloor(it.doc), json.encodeToJsonElement(ItemDoc.serializer(), it.doc).jsonObject)
     }
 

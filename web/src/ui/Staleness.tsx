@@ -7,7 +7,8 @@ import { Announcer, Msg } from "./Msg";
 import { useCopy } from "./usecopy";
 import { safeSiteHref } from "./safeurl";
 import { Empty } from "./Empty";
-import { type RoleFor, SNOOZE_MS, type StalenessRow, planCheck, planUnsnooze, stalenessRows } from "./staleness";
+import { hasPassword } from "../vault/itemclosed";
+import { type RoleFor, SNOOZE_MS, type StalenessRow, passwordForCopy, planCheck, planUnsnooze, saveCheckPlan, stalenessRows } from "./staleness";
 
 /**
  * The Staleness half of Vault health (design
@@ -171,7 +172,7 @@ export function Staleness({ items: given, roleFor, store, onOpenItem, onChanged,
     setBusy(true);
     setMsg(null);
     try {
-      await store.save(plan.write.itemId, plan.write.doc, [], undefined, boundVault(items, plan.write.itemId));
+      await saveCheckPlan(store, plan.write, boundVault(items, plan.write.itemId));
       // One offer at a time: each verdict's follow-up replaces the previous one, so the card
       // never stacks two "what now?" rows for two different logins.
       setOfferDelete(result === "gone" ? itemId : null);
@@ -195,7 +196,7 @@ export function Staleness({ items: given, roleFor, store, onOpenItem, onChanged,
     if (!plan.write) return;
     setBusy(true);
     try {
-      await store.save(plan.write.itemId, plan.write.doc, [], undefined, boundVault(items, plan.write.itemId));
+      await saveCheckPlan(store, plan.write, boundVault(items, plan.write.itemId));
       setMsg({ kind: "info", text: "Back on the list." });
     } catch {
       setMsg({ kind: "err", text: "Couldn't clear the snooze — try again." });
@@ -336,8 +337,8 @@ export function Staleness({ items: given, roleFor, store, onOpenItem, onChanged,
                 Copy username
               </button>
             )}
-            {current.doc.login?.password && (
-              <button type="button" className="ghost" onClick={() => { onUsed?.(current.itemId); copy("password", current.doc.login!.password!); }}>
+            {hasPassword(current.doc) && (
+              <button type="button" className="ghost" onClick={() => { const pw = passwordForCopy(store, current.itemId); if (pw === null) return; onUsed?.(current.itemId); copy("password", pw); }}>
                 Copy password
               </button>
             )}

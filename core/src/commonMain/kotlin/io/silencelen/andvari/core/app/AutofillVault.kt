@@ -4,6 +4,7 @@ import io.silencelen.andvari.core.client.Account
 import io.silencelen.andvari.core.client.CardDisplay
 import io.silencelen.andvari.core.client.AndvariApi
 import io.silencelen.andvari.core.client.InMemoryVaultCache
+import io.silencelen.andvari.core.client.ItemClosed
 import io.silencelen.andvari.core.client.OriginCanon
 import io.silencelen.andvari.core.client.SyncEngine
 import io.silencelen.andvari.core.client.autofill.FillTarget
@@ -208,7 +209,7 @@ class AutofillVault(
                     username = login.username.orEmpty(),
                     host = login.uris.firstOrNull()?.let { UriMatch.normalizeHostUnicode(it) ?: UriMatch.normalizeHost(it) },
                     matches = matchesAny(login.uris, hosts),
-                    hasTotp = !login.totp.isNullOrEmpty(),
+                    hasTotp = ItemClosed.hasTotp(item.doc),
                     uris = login.uris.filter { UriMatch.parseSavedUri(it) is SavedUri.Web },
                 )
             }
@@ -217,7 +218,7 @@ class AutofillVault(
 
     /** The username and password of [itemId]; null while locked or when it is not a login. */
     fun credential(itemId: String): FillCredential? {
-        val login = open?.engine?.item(itemId)?.doc?.login ?: return null
+        val login = open?.engine?.open(itemId)?.doc?.login ?: return null
         return FillCredential(login.username.orEmpty(), login.password.orEmpty())
     }
 
@@ -225,11 +226,11 @@ class AutofillVault(
     fun cards(): List<FillCard> {
         val live = open ?: return emptyList()
         return live.engine.items().filter { it.doc.type == "card" && it.doc.card != null }.map { item ->
-            val card = item.doc.card!!
+            val doc = item.doc
             FillCard(
-                itemId = item.itemId, name = item.doc.name, subtitle = CardDisplay.subtitle(item.doc),
-                hasNumber = !card.number.isNullOrEmpty(), hasExpiry = !card.expMonth.isNullOrEmpty() && !card.expYear.isNullOrEmpty(),
-                hasCvv = !card.securityCode.isNullOrEmpty(), hasName = !card.cardholderName.isNullOrEmpty(),
+                itemId = item.itemId, name = doc.name, subtitle = CardDisplay.subtitle(doc),
+                hasNumber = ItemClosed.hasCardNumber(doc), hasExpiry = ItemClosed.hasCardExpiry(doc),
+                hasCvv = ItemClosed.hasCardCode(doc), hasName = ItemClosed.hasCardHolder(doc),
             )
         }.sortedBy { it.name.lowercase() }
     }
@@ -239,7 +240,7 @@ class AutofillVault(
      * Null while locked, for another kind of item, for a field the card does not have, and for any other name.
      */
     fun cardField(itemId: String, field: String): String? {
-        val card = open?.engine?.item(itemId)?.doc?.takeIf { it.type == "card" }?.card ?: return null
+        val card = open?.engine?.open(itemId)?.doc?.takeIf { it.type == "card" }?.card ?: return null
         return when (field) {
             "number" -> card.number
             "expMonth" -> card.expMonth
@@ -253,7 +254,7 @@ class AutofillVault(
 
     /** The current one-time code of [itemId]; null while locked or when it has none. */
     fun oneTimeCode(itemId: String): String? = runCatching {
-        val uri = open?.engine?.item(itemId)?.doc?.login?.totp?.ifEmpty { null } ?: return null
+        val uri = open?.engine?.open(itemId)?.doc?.login?.totp?.ifEmpty { null } ?: return null
         Totp.code(crypto, Totp.parseUri(Totp.normalize(uri)), clocks.wallMs() / 1000)
     }.getOrNull()
 

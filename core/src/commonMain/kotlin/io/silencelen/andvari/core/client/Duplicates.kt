@@ -379,7 +379,7 @@ object Duplicates {
                             name = e.it.doc.name.ifEmpty { "(untitled)" },
                             username = e.it.doc.login?.username ?: "",
                             updatedAt = e.it.updatedAt,
-                            hasTotp = !e.it.doc.login?.totp.isNullOrEmpty(),
+                            hasTotp = ItemClosed.hasTotp(e.it.doc),
                             firstUri = (e.it.doc.login?.uris ?: emptyList())
                                 .firstOrNull { u -> UriMatch.parseSavedUri(u) is SavedUri.Web },
                         )

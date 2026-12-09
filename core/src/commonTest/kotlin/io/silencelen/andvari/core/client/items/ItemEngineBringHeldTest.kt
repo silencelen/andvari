@@ -61,7 +61,7 @@ class ItemEngineBringHeldTest {
         assertEquals(listOf(made.madeItemId), said.map { it.madeItemId }, "each copy is said as it is made")
         assertEquals(id to 0, made.itemId to made.filesLeftOut)
         assertFalse(made.earlierKept)
-        val copy = assertNotNull(r.engine.item(made.madeItemId))
+        val copy = assertNotNull(r.engine.open(made.madeItemId))
         assertEquals(into, copy.vaultId)
         assertEquals("Router", copy.doc.name)
         assertEquals(listOf("f1.txt", "f2.txt"), copy.doc.attachments.map { it.name })
@@ -131,7 +131,7 @@ class ItemEngineBringHeldTest {
     fun aLockDuringAFilesCopyMakesNothing_andTheNextRunLandsTheItemWhole() = runBlocking<Unit> {
         val (r, id) = rig()
         val first = r.engine.bringHeldInto(r.shared, into, listOf(HeldPick(id, null))).ok().single()
-        r.serve(r.itemRow(id, r.shared, r.sharedKey, r.doc.copy(name = "Router (changed)", attachments = r.engine.item(id)!!.doc.attachments), rev = r.server.rev + 1))
+        r.serve(r.itemRow(id, r.shared, r.sharedKey, r.doc.copy(name = "Router (changed)", attachments = r.engine.open(id)!!.doc.attachments), rev = r.server.rev + 1))
         r.engine.sync().ok()
         deleteBehindTheMove(r)
         var downloads = 0

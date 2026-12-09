@@ -8,8 +8,8 @@ import io.silencelen.andvari.core.app.LockedScreen
 /**
  * The rows of the lock screen ([AppSnapshot.locked]), drawn in the phone's order: the title; the server's card where it is
  * stopped or its record damaged, with "Forget this server" under a damaged record, and in its place, while a followed move
- * has not finished, the move's line with the old and the new address and the press that tries again; the line of the session's end, the line of keys kept at the server, the line of a
- * previous password that still opens the copy, the deletion's line; the password field and its unlock; the second ways
+ * has not finished, the move's line with the old and the new address and the press that tries again; the line of the session's end, the line of keys kept at the server, the line that the ask
+ * before a secret locked the vault after wrong answers, the line of a previous password that still opens the copy, the deletion's line; the password field and its unlock; the second ways
  * on; the sign-out. The master password typed here is read only at the unlock press and handed to the engine once per
  * press; the field is emptied after every answer of the engine, and kept after a throw. Every press acts only for the lock
  * screen object the newest list read showed: a tap made after another lock screen, another phase or another screen is on
@@ -48,6 +48,8 @@ internal object IphoneLockRows {
         }
         endLine(locked, IphoneEntryRows.signOutWayOutStands(s))?.let { rows += IphoneRow.Line("lock.end", it, IphoneLineLook.ERROR) }
         locked.keysAtServerLine?.let { rows += IphoneRow.Line("lock.keysAtServer", IphoneText.of(it), IphoneLineLook.PLAIN) }
+        // The ask before a secret locked the vault after its fifth wrong answer: why, until the next full unlock.
+        IphoneAskAgainRows.lockedLine(s)?.let { rows += IphoneRow.Line("lock.askLocked", it, IphoneLineLook.PLAIN) }
         if (locked.previousPasswordOpensCopy) {
             rows += IphoneRow.Line("lock.previous", IphoneSentences.placeholder(IphonePlaceholder.LOCK_PREVIOUS_PASSWORD_OPENS), IphoneLineLook.ERROR)
         }

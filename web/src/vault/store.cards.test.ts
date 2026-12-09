@@ -206,7 +206,7 @@ describe("VaultStore card formatVersion wiring (fv2)", () => {
     const rejoined = new VaultStore(api.asClient(), account, undefined, undefined, api.asWire()); // fresh working set, same keys
     api.queue.push({ rev: 9, full: true, vaults: [], grants: [], items: [echoed], removedGrants: [] });
     await rejoined.sync();
-    expect(rejoined.get(cardMut.itemId)?.doc).toEqual(CARD_DOC);
+    expect(rejoined.openItem(cardMut.itemId)?.doc).toEqual(CARD_DOC);
   });
 
   it("login/note saves still carry formatVersion 1 (bit-compat with the fielded fleet)", async () => {
@@ -234,7 +234,7 @@ describe("VaultStore card formatVersion wiring (fv2)", () => {
     const itemId = member.newItemId();
     api.queue.push({ rev: 5, full: true, vaults: [], grants: [], items: [wire(vaultId, itemId, sealAt(vk, vaultId, itemId, noteWithCard, 2), 2, 4)], removedGrants: [] });
     await store.sync();
-    expect(store.get(itemId)?.doc).toEqual(noteWithCard);
+    expect(store.openItem(itemId)?.doc).toEqual(noteWithCard);
 
     // The archive holds an fv1 original (the legacy-restore edge mints exactly these).
     api.itemVersionsById.set(itemId, [
@@ -245,14 +245,15 @@ describe("VaultStore card formatVersion wiring (fv2)", () => {
 
     // Restoring that version is a plain put — it must go out at 2, not mint a refused
     // fv downgrade because an older archive was merely LOOKED at.
-    await store.save(itemId, versions[0]!.doc, [], undefined, vaultId);
+    // The listed version is closed; the restore takes it opened whole through the store's one call for a version.
+    await store.save(itemId, store.openItemVersion(itemId, vaultId, versions[0]!.rev)!, [], undefined, vaultId);
     expect(api.pushes.at(-1)![0]!.item!.formatVersion).toBe(2);
 
     // The decisive monotonic leg: strip the card so docFloor drops to 1 — the per-item
     // memory ALONE must keep the reseal at 2 (else this very save would be the refused
     // fv_downgrade the server guard exists for).
-    await store.save(itemId, { ...store.get(itemId)!.doc, card: undefined }, [], undefined, vaultId);
-    expect(docFloor(store.get(itemId)!.doc)).toBe(1);
+    await store.save(itemId, { ...store.openItem(itemId)!.doc, card: undefined }, [], undefined, vaultId);
+    expect(docFloor(store.openItem(itemId)!.doc)).toBe(1);
     expect(api.pushes.at(-1)![0]!.item!.formatVersion).toBe(2);
   });
 
@@ -270,7 +271,7 @@ describe("VaultStore card formatVersion wiring (fv2)", () => {
     const { store, logs } = storeWithLog(api, member, vaultId, vk);
     api.queue.push({ rev: 5, full: true, vaults: [vault], grants: [grant], items: [wire(vaultId, itemId, up.blob, up.formatVersion, 4)], removedGrants: [] });
     await store.sync();
-    expect(store.get(itemId)?.doc).toEqual(CARD_DOC);
+    expect(store.openItem(itemId)?.doc).toEqual(CARD_DOC);
 
     // Revocation (the member left, as the log says): the card is re-sealed into the ciphertext-only holding snapshot.
     logs.remove(vaultId, false);
@@ -286,7 +287,7 @@ describe("VaultStore card formatVersion wiring (fv2)", () => {
     api.queue.push({ rev: 7, full: false, vaults: [{ ...vault, rev: 7 }], grants: [{ ...grant, rev: 7 }], items: [], removedGrants: [] });
     await store.sync();
     expect(store.heldVaults()).toHaveLength(0);
-    expect(store.get(itemId)?.doc).toEqual(CARD_DOC);
+    expect(store.openItem(itemId)?.doc).toEqual(CARD_DOC);
   });
 
   it("needsUpdateCount counts newer-fv items only — a corrupt blob at a supported fv is excluded", async () => {
@@ -338,9 +339,11 @@ describe("VaultStore card formatVersion wiring (fv2)", () => {
     ]);
 
     const trash = await store.deletedItems();
-    expect(trash[0]!.doc?.card?.number).toBe("4242424242424242"); // an fv2 archive decrypts on this build
+    // The row is closed; the deleted item opens whole through the store's one call for it.
+    const whole = store.deletedItemDoc(deadId, pv)!;
+    expect(whole.card?.number).toBe("4242424242424242"); // an fv2 archive decrypts on this build
 
-    await store.restoreDeleted(deadId, pv, trash[0]!.doc!);
+    await store.restoreDeleted(deadId, pv, whole);
     expect(api.restored).toHaveLength(1);
     expect(api.restored[0]!.upload.formatVersion).toBe(2); // the tombstone kept fv2 — a lower fv would be refused
   });

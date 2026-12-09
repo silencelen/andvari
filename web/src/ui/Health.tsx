@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiClient } from "../api/client";
 import { hibpCountInRange, hibpPrefix, hibpSha1UpperHex } from "../crypto/hibp";
+import { type ItemMarks, hasTotp } from "../vault/itemclosed";
 import type { VaultItem, VaultStore } from "../vault/store";
 import { boundVault } from "../vault/itemhome";
 import { duplicateClusters, planDismiss, planKeep, type DuplicateCluster, type RoleFor } from "./duplicates";
@@ -97,22 +98,25 @@ export function uncheckedTileTone(unchecked: number): "good" | undefined {
  *  sync — the old `store` prop never changed identity, so a memo keyed on it computed once per
  *  mount and the WS dirty-bell's live updates froze the whole view until a navigate-away.
  *  Exported pure so health-rows.test.ts pins the strength/reuse/TOTP derivation. */
-export function healthRows(items: VaultItem[]): Row[] {
-  const logins = items.filter((it) => it.doc.type === "login" && it.doc.login?.password);
+export function healthRows(items: VaultItem[], marks?: ReadonlyMap<string, ItemMarks>): Row[] {
+  // With [marks] (the store's closed items) a password is compared by its keyed mark and scored by the strength worked
+  // out while its item was open; without them, from whole documents.
+  const pwOf = (it: VaultItem): string => (marks ? (marks.get(it.itemId)?.pw ?? "") : (it.doc.login?.password ?? ""));
+  const logins = items.filter((it) => it.doc.type === "login" && pwOf(it) !== "");
   const byPassword = new Map<string, number>();
   for (const it of logins) {
-    const pw = it.doc.login!.password!;
+    const pw = pwOf(it);
     byPassword.set(pw, (byPassword.get(pw) ?? 0) + 1);
   }
   return logins.map((it) => {
-    const pw = it.doc.login!.password!;
+    const pw = pwOf(it);
     return {
       itemId: it.itemId,
       name: it.doc.name || "(untitled)",
       password: pw,
-      strength: estimateStrength(pw),
+      strength: marks ? (marks.get(it.itemId)?.strength ?? 0) : estimateStrength(pw),
       reused: (byPassword.get(pw) ?? 1) - 1,
-      hasTotp: !!it.doc.login!.totp,
+      hasTotp: hasTotp(it.doc),
       rev: it.rev,
     };
   });
@@ -128,7 +132,20 @@ export function Health({ items: given, client, userId, onOpenItem, store, onChan
   // Read through the store's guarded reader at each render (useListedNow), whatever re-renders this view.
   const items = useListedNow(store, given);
   const [tab, setTab] = useState<HealthTab>("passwords");
-  const rows = useMemo<Row[]>(() => healthRows(items), [items]);
+  // The store keeps items closed: reuse, strength and duplicates are read from its keyed marks, made after each change.
+  // The first render starts from the marks the store has already made (the vault screen makes them after each change).
+  const [marks, setMarks] = useState<ReadonlyMap<string, ItemMarks>>(() => store.itemMarksMade());
+  useEffect(() => {
+    let live = true;
+    store.itemMarks().then(
+      (m) => { if (live) setMarks(m); },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [store, items]);
+  const rows = useMemo<Row[]>(() => healthRows(items, marks), [items, marks]);
   // audit F03: duplicates cluster ACROSS vaults (the app mints cross-vault twins itself), so the
   // checker needs vault identity — names for the row badges and the confirm sentence, and the
   // role that decides whether a merge may write at all. Same source as Vault's row badge
@@ -142,7 +159,7 @@ export function Health({ items: given, client, userId, onOpenItem, store, onChan
     (vaultId: string) => vaultsInfo.find((v) => v.vaultId === vaultId)?.role ?? null,
     [vaultsInfo],
   );
-  const dupes = useMemo<DuplicateCluster[]>(() => duplicateClusters(items, roleFor), [items, roleFor]);
+  const dupes = useMemo<DuplicateCluster[]>(() => duplicateClusters(items, roleFor, marks), [items, roleFor, marks]);
   // Tiles derive from the SAME rows the Staleness tab shows (snoozed excluded, as there), so a
   // tile can never disagree with the list under it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -170,9 +187,13 @@ export function Health({ items: given, client, userId, onOpenItem, store, onChan
     try {
       // k-anonymity (spec 03 §8): hash every UNIQUE password, fetch each 5-hex
       // prefix range once, then map suffix counts back — sequential, gentle on the relay.
+      // Rows carry a password's keyed mark: each is opened once, through the store's opening point, to be hashed.
       const unique = [...new Set(rows.map((r) => r.password))];
-      const hashes = new Map<string, string>(); // password → sha1 upper hex
-      for (const pw of unique) hashes.set(pw, await hibpSha1UpperHex(pw));
+      const hashes = new Map<string, string>(); // password mark → sha1 upper hex
+      for (const pw of unique) {
+        const plain = rows.flatMap((r) => (r.password === pw ? [store.openItem(r.itemId)?.doc.login?.password ?? ""] : [])).find((p) => p !== "");
+        if (plain !== undefined) hashes.set(pw, await hibpSha1UpperHex(plain));
+      }
       const byPrefix = new Map<string, string[]>(); // prefix → passwords
       for (const [pw, hash] of hashes) {
         const p = hibpPrefix(hash);
@@ -448,8 +469,11 @@ function Duplicates({ clusters: givenClusters, items: given, roleFor, store, vau
 
   // Refusal-preview at the first click (retiredAt 0 — the probe never writes), so a cluster
   // that can't be cleaned up says why IMMEDIATELY instead of after a confirm.
+  // The store keeps items closed: a clean-up plans and writes from the members opened through its opening point.
+  const openedMembers = (c: DuplicateCluster): VaultItem[] => c.members.flatMap((m) => store.openItem(m.itemId) ?? []);
+
   const startKeep = (c: DuplicateCluster, keepId: string) => {
-    const probe = planKeep(items, c.members.map((m) => m.itemId), keepId, roleFor, 0);
+    const probe = planKeep(openedMembers(c), c.members.map((m) => m.itemId), keepId, roleFor, 0);
     if (!probe.keep) {
       setMsg({ kind: "err", text: probe.keepRefusal ?? "This cluster can't be cleaned up automatically." });
       return;
@@ -460,7 +484,7 @@ function Duplicates({ clusters: givenClusters, items: given, roleFor, store, vau
 
   const runKeep = async (c: DuplicateCluster, keepId: string) => {
     if (mergingId !== null) return;
-    const { keep, keepRefusal } = planKeep(items, c.members.map((m) => m.itemId), keepId, roleFor, Date.now());
+    const { keep, keepRefusal } = planKeep(openedMembers(c), c.members.map((m) => m.itemId), keepId, roleFor, Date.now());
     if (!keep) {
       setMsg({ kind: "err", text: keepRefusal ?? "This cluster can't be cleaned up automatically." });
       setKeepConfirm(null);
@@ -490,7 +514,7 @@ function Duplicates({ clusters: givenClusters, items: given, roleFor, store, vau
   // nothing is destroyed, and each direction is the other's undo.
   const runDismiss = async (c: DuplicateCluster, restore: boolean) => {
     if (mergingId !== null) return;
-    const { writes, dismissRefusal } = planDismiss(items, c.members.map((m) => m.itemId), restore ? "" : c.signature, roleFor);
+    const { writes, dismissRefusal } = planDismiss(openedMembers(c), c.members.map((m) => m.itemId), restore ? "" : c.signature, roleFor);
     if (!writes) {
       setMsg({ kind: "err", text: dismissRefusal ?? "These copies can't be updated." });
       return;
@@ -513,8 +537,10 @@ function Duplicates({ clusters: givenClusters, items: given, roleFor, store, vau
   };
 
   const runMerge = async (c: DuplicateCluster) => {
-    const plan = c.merge;
-    if (!plan || mergingId !== null) return;
+    if (!c.merge || mergingId !== null) return;
+    // The shown plan was made from keyed marks; the written one is made again from the opened members.
+    const plan = duplicateClusters(openedMembers(c), roleFor).find((o) => o.merge?.survivorId === c.merge!.survivorId)?.merge;
+    if (!plan) return;
     setMergingId(plan.survivorId);
     setMsg(null);
     try {

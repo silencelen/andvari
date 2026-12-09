@@ -85,7 +85,7 @@ internal object IphoneKitRows {
             // made none) is said here; the journey's page has no such section.
             KitStep.NOT_MADE -> rows += notMade(form, p, s, kit, if (p == VAULT) model.saidIn(s, SaidSection.RECOVERY)?.let { IphoneSentences.said(it) } else null, actions)
             KitStep.REVEAL -> rows += reveal(form, model, p, s, kit, actions)
-            KitStep.CONFIRM -> rows += confirm(form, p, s, kit, actions)
+            KitStep.CONFIRM -> rows += confirm(form, model, p, s, kit, actions)
         }
         return rows
     }
@@ -94,12 +94,13 @@ internal object IphoneKitRows {
      * The confirm step of [kit]: the title that names the groups to type, or, where the engine says this is the check of
      * a kit come back after a lock and an unlock ([KitScreen.resumedLine]), that line as the title, the engine's key as
      * given, with the sentence that names the groups under it as a plain line; the tries line, quiet, only after a wrong
-     * entry; one field per group to type, labelled with the group's number, shown as typed but never learned or
-     * suggested, in a fixed-width face; last, the main press, which hands every field to [IphoneActions.confirmKit] for
-     * [kit], the kit at the tap, exactly as typed and in the order of the groups to type. The press lets every field go
-     * at the tap, whatever follows; a field with nothing but spaces asks nothing.
+     * entry; what the press answered ([SaidSection.KIT_CHECK]), in the error look, with no panel; one field per group to
+     * type, labelled with the group's number, shown as typed but never learned or suggested, in a fixed-width face; last,
+     * the main press, which hands every field to [IphoneActions.confirmKit] for [kit], the kit at the tap, exactly as
+     * typed and in the order of the groups to type. The press lets every field go at the tap, whatever follows; a field
+     * with nothing but spaces asks nothing.
      */
-    private fun confirm(form: IphoneForm, p: String, s: AppSnapshot, kit: KitScreen, actions: IphoneActions): List<IphoneRow> {
+    private fun confirm(form: IphoneForm, model: IphoneTrustModel, p: String, s: AppSnapshot, kit: KitScreen, actions: IphoneActions): List<IphoneRow> {
         val fields = List(kit.groupsToType.size) { p + "group" + it }
         val rows = ArrayList<IphoneRow>()
         val resumed = kit.resumedLine
@@ -110,6 +111,7 @@ internal object IphoneKitRows {
             kit.confirmLine?.let { rows += IphoneRow.Title(p + "title", IphoneSentences.line(it), false, false) }
         }
         if (kit.failedTries > 0) rows += IphoneRow.Line(p + "tries", IphoneText.ph(IphonePlaceholder.KIT_FAILED_TRIES, kit.failedTries.toString()), IphoneLineLook.QUIET)
+        model.saidIn(s, SaidSection.KIT_CHECK)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line(p + "checkSaid", it, IphoneLineLook.ERROR) }
         kit.groupsToType.forEachIndexed { i, n ->
             rows += form.input(fields[i], IphoneText.ph(IphonePlaceholder.KIT_GROUP_FIELD, n.toString()), IphoneInputKind.NO_LEARN, true, false, false, false, null)
         }

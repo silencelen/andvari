@@ -10,6 +10,8 @@ import io.ktor.server.routing.Route
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
+import io.ktor.websocket.FrameTooBigException
+import io.ktor.websocket.ProtocolViolationException
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.silencelen.andvari.core.crypto.Bytes
@@ -39,8 +41,11 @@ import io.silencelen.andvari.core.model.wire.WireErrors
 import io.silencelen.andvari.core.model.wire.WireGrammar
 import io.silencelen.andvari.core.model.wire.WireJson
 import io.silencelen.andvari.core.model.wire.WireRoute
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -437,8 +442,21 @@ fun Route.vaultDataRoutes(s: Services) {
                     }
                 }
             }
-            for (frame in incoming) {
-                if (frame is Frame.Text && frame.readText() == "ping") outgoing.send(Frame.Text("pong"))
+            // A frame over the cap or a malformed frame ends `incoming` with the reader's failure after the reader has
+            // queued its close (1009, 1002). Returning normally lets the upgrade flush that close before the socket is
+            // torn down; a handler that throws is cancelled at once, and the queued close may never reach the client.
+            try {
+                for (frame in incoming) {
+                    if (frame is Frame.Text && frame.readText() == "ping") outgoing.send(Frame.Text("pong"))
+                }
+            } catch (e: FrameTooBigException) {
+                call.application.environment.log.info("events socket closed by its reader: ${e::class.simpleName}")
+            } catch (e: ProtocolViolationException) {
+                call.application.environment.log.info("events socket closed by its reader: ${e::class.simpleName}")
+            } catch (e: CancellationException) {
+                // The socket's own cancellation goes on up; only the end of `incoming` alone is taken as its close.
+                currentCoroutineContext().ensureActive()
+                call.application.environment.log.info("events socket closed by its reader: ${e::class.simpleName}")
             }
         } finally {
             recheck?.cancel()

@@ -43,7 +43,9 @@ import {
 import type { ClientStateStore } from "./accountstatesync";
 import { type Roster, type SharedLogSession, vaultNameUnder } from "./sharedlogs";
 import { itemLogHead, stampLogHead } from "./itemhead";
-import { docAcrossVaults } from "./passkey-boundary";
+import { docAcrossVaults, passkeyKey } from "./passkey-boundary";
+import { estimateStrength } from "../ui/strength";
+import { type ItemMarks, closeItemDoc, editFormOf, markOf, newMarkKey, noteWords, withKeptFields, wordMark } from "./itemclosed";
 import type { AppendOpts, AppendOutcome, HeldChange, HeldKnown, LogAction, LogStatus, MoveRecord, ResendOutcome, WatchFinding } from "./logstore";
 import { VAULT_META_MOVE_OF } from "./logstore";
 import type { VaultState } from "../crypto/trust/vaultlog";
@@ -76,7 +78,16 @@ export interface VaultItem {
    *  — record/display only (backups enumerate it, spec 07 §3; Android parity: the stored
    *  fv, not the doc floor). The seal-time authority is Account's monotonic per-item map. */
   formatVersion: number;
+  /**
+   * The item's document in its CLOSED form (itemclosed.ts) for every item the store keeps: what the list, search, sort,
+   * icons and fill matching read, never a hidden field. {@link VaultStore.openItem} hands out the whole document.
+   */
   doc: ItemDoc;
+  /**
+   * The item's sealed envelope (base64, AD-bound at {@link formatVersion}): the one thing its whole document opens from.
+   * Set on every item the store keeps; an item made by hand for a pure check (a whole document) has none.
+   */
+  sealed?: string;
 }
 
 /** A vault we hold the key for — for pickers, badges, and the Sharing view. */
@@ -1176,10 +1187,19 @@ export class VaultStore {
    * The one way a lock or a sign-out ends this session's work. The session's fence closes (every later
    * call of the store, its log layer, the settings flows and the usage ledger refuses before anything is sent), and
    * the store's own transports are swapped for refusing ones, as {@link freezeAsReadOnlyCopy} does. A sync asked for
-   * afterwards does nothing. Nothing is wiped: keys are left to the collector.
+   * afterwards does nothing. Nothing is wiped here: the lock zeroes the account's keys after this, once
+   * {@link settled} (lockwipe.ts wipeAtLock).
    */
   close(): void {
     this.closed = true;
+    // The key of this unlock's marks, and the marks made under it, go with the lock.
+    this.markKey = null;
+    this.wordKey = null;
+    this.markKeyMaking = null;
+    this.marksById.clear();
+    // What history and trash kept to open one version or one deleted item from.
+    this.versionsRead = null;
+    this.trashRead.clear();
     this.fence?.close();
     const refuse = new Proxy({}, { get: () => () => Promise.reject(new SessionClosedError()) });
     this.api = refuse as ApiClient;
@@ -1188,6 +1208,14 @@ export class VaultStore {
 
   isClosed(): boolean {
     return this.closed;
+  }
+
+  /**
+   * Resolves once the session's work still on its way has settled: every call through the session's fence, and the
+   * store's own sync and queue drain. Never rejects.
+   */
+  async settled(): Promise<void> {
+    await Promise.allSettled([this.fence?.settled() ?? Promise.resolve(), this.syncInFlight ?? Promise.resolve(), this.flushInFlight ?? Promise.resolve()]);
   }
 
   /** [fn] runs once when a lock or a sign-out overtakes this session's work (see SessionFence). */
@@ -1661,6 +1689,133 @@ export class VaultStore {
   }
 
   /**
+   * THE opening point: one item, whole, opened from its sealed envelope for one use (show, copy, edit, export, history,
+   * trash, fill). The caller gets the whole document; the store keeps nothing of it. Undefined where {@link get} hands
+   * out nothing. Every road to an item's hidden fields comes through here (or {@link openKept} inside the store).
+   */
+  openItem(itemId: string): VaultItem | undefined {
+    const it = this.openedItem(itemId);
+    return it === undefined ? undefined : { ...it, doc: this.openKept(it) };
+  }
+
+  /**
+   * The item as an editor opens on it: every field but the values of its hidden fields (password, one-time code key,
+   * notes, card number and security code), which it names as kept; see {@link editFormOf}. A save of this copy takes
+   * each kept field it left empty from the item's sealed envelope. Undefined where {@link get} hands out nothing.
+   */
+  editItem(itemId: string): VaultItem | undefined {
+    const it = this.openedItem(itemId);
+    return it === undefined ? undefined : { ...it, doc: editFormOf(this.openKept(it)) };
+  }
+
+  /** The whole document of a kept item, opened from its sealed envelope; nothing of it is kept. */
+  private openKept(it: VaultItem): ItemDoc {
+    if (it.sealed === undefined) throw new Error("an item kept without its sealed envelope cannot be opened");
+    return this.account.openKeptItem({
+      itemId: it.itemId,
+      vaultId: it.vaultId,
+      rev: it.rev,
+      createdAt: 0,
+      updatedAt: it.updatedAt,
+      deleted: false,
+      conflict: false,
+      formatVersion: it.formatVersion,
+      attachmentIds: [],
+      blob: it.sealed,
+    });
+  }
+
+  /** [row] kept in the working set: its document closed, its sealed envelope beside it. */
+  private keepItem(row: Omit<VaultItem, "doc" | "sealed">, doc: ItemDoc, sealed: string): void {
+    this.itemsById.set(row.itemId, { ...row, doc: closeItemDoc(doc), sealed });
+  }
+
+  /** The key the marks of this unlock are made under; dropped by {@link close}. */
+  private markKey: CryptoKey | null = null;
+  /** The key of this unlock's notes word index, derived from the UVK; dropped by {@link close}. */
+  private wordKey: CryptoKey | null = null;
+  private markKeyMaking: Promise<[CryptoKey, CryptoKey]> | null = null;
+  private marksById = new Map<string, ItemMarks>();
+
+  /**
+   * The keyed marks of every listed item (itemclosed.ts ItemMarks), made once per item and rev: each item is opened
+   * for that one use and only its marks are kept. Reuse, duplicates and health compare these, never the values.
+   */
+  async itemMarks(): Promise<Map<string, ItemMarks>> {
+    if (this.closed) throw new SessionClosedError();
+    if (this.markKey === null || this.wordKey === null) {
+      this.markKeyMaking ??= Promise.all([newMarkKey(), this.account.noteWordKey()]);
+      const [made, words] = await this.markKeyMaking;
+      if (this.closed) throw new SessionClosedError();
+      this.markKey = made;
+      this.wordKey = words;
+    }
+    const key = this.markKey;
+    const wordKey = this.wordKey;
+    const out = new Map<string, ItemMarks>();
+    for (const it of this.openedItems()) {
+      let m = this.marksById.get(it.itemId);
+      if (m === undefined || m.rev !== it.rev) {
+        let doc: ItemDoc;
+        try {
+          doc = this.openKept(it);
+        } catch {
+          continue;
+        }
+        const pw = doc.login?.password ?? "";
+        const totp = doc.login?.totp ?? "";
+        const notes = (doc.notes ?? "").trim();
+        const pk = passkeyKey(doc);
+        m = {
+          rev: it.rev,
+          pw: pw === "" ? null : await markOf(key, `pw:${pw}`),
+          strength: pw === "" ? null : estimateStrength(pw),
+          totp: totp === "" ? null : await markOf(key, `totp:${totp}`),
+          notes: notes === "" ? null : await markOf(key, `notes:${notes}`),
+          passkey: pk === null ? null : await markOf(key, `passkey:${pk}`),
+          words: [],
+        };
+        for (const w of noteWords(doc.notes ?? "")) m.words.push(await wordMark(wordKey, w));
+        if (this.closed || this.markKey !== key) throw new SessionClosedError();
+        this.marksById.set(it.itemId, m);
+      }
+      out.set(it.itemId, m);
+    }
+    return out;
+  }
+
+  /**
+   * The keyed marks {@link itemMarks} has already made for the listed items at their current revision, read without
+   * opening anything; an item not marked yet is left out. Empty while no marks key is held (before the first marks of
+   * this unlock, and after a lock).
+   */
+  itemMarksMade(): Map<string, ItemMarks> {
+    const out = new Map<string, ItemMarks>();
+    if (this.closed || this.markKey === null) return out;
+    for (const it of this.openedItems()) {
+      const m = this.marksById.get(it.itemId);
+      if (m !== undefined && m.rev === it.rev) out.set(it.itemId, m);
+    }
+    return out;
+  }
+
+  /**
+   * The listed items whose notes hold every whole word of [query] ({@link noteWords}), found through the keyed word
+   * index of this unlock: the query's words are marked under the same key and compared; no part of a word matches.
+   */
+  async noteSearch(query: string): Promise<Set<string>> {
+    const words = noteWords(query);
+    const hits = new Set<string>();
+    if (words.length === 0) return hits;
+    const marks = await this.itemMarks();
+    const key = this.wordKey!;
+    const wanted: string[] = [];
+    for (const w of words) wanted.push(await wordMark(key, w));
+    for (const [itemId, m] of marks) if (wanted.every((w) => m.words.includes(w))) hits.add(itemId);
+    return hits;
+  }
+
+  /**
    * THE guarded read of the working set: the opened items of the vaults whose key works now ({@link Account.keyWorks}).
    * Every screen and every gesture reads its items through this or {@link openedItem}; the functions that read the set
    * directly are a closed list, each with its reason (store.write-gate.test.ts).
@@ -2051,7 +2206,7 @@ export class VaultStore {
       const doc = this.account.decryptHeldItem(w, vk);
       this.missingVkById.delete(w.itemId);
       this.missingVkWire.delete(w.itemId);
-      this.itemsById.set(w.itemId, { itemId: w.itemId, vaultId: w.vaultId, rev: w.rev, updatedAt: w.updatedAt, formatVersion: w.formatVersion, doc });
+      this.keepItem({ itemId: w.itemId, vaultId: w.vaultId, rev: w.rev, updatedAt: w.updatedAt, formatVersion: w.formatVersion }, doc, w.blob!);
     } catch {
       /* it stays sealed as it was held; the held copy is made without it, as an item that cannot be read is */
     }
@@ -2213,7 +2368,7 @@ export class VaultStore {
       } else {
         const it = h.item!;
         try {
-          const upload = this.account.resealForHolding(vaultId, itemId, it.doc); // local, never pushed
+          const upload = this.account.resealForHolding(vaultId, itemId, this.openKept(it)); // local, never pushed
           wire = { itemId, vaultId, rev: it.rev, createdAt: 0, updatedAt: it.updatedAt, deleted: false, conflict: false, formatVersion: upload.formatVersion, attachmentIds: it.doc.attachments?.map((a) => a.id) ?? [], blob: upload.blob };
         } catch (e) {
           console.warn(`an item the full list left out was not set aside: its vault's key is gone (${itemId})`, e);
@@ -3038,14 +3193,7 @@ export class VaultStore {
       for (const wi of held.items) {
         if (this.itemsById.has(wi.itemId) || this.undecryptableById.has(wi.itemId) || this.serverTombstoned.has(wi.itemId) || deletedServedOf(held).includes(wi.itemId) || !this.admitHome(wi)) continue;
         try {
-          this.itemsById.set(wi.itemId, {
-            itemId: wi.itemId,
-            vaultId,
-            rev: wi.rev,
-            updatedAt: wi.updatedAt,
-            formatVersion: wi.formatVersion,
-            doc: this.account.decryptItem(wi),
-          });
+          this.keepItem({ itemId: wi.itemId, vaultId, rev: wi.rev, updatedAt: wi.updatedAt, formatVersion: wi.formatVersion }, this.account.decryptItem(wi), wi.blob!);
           ops.push((b) => b.upsertItem(wi)); // back into the live rows on disk too
         } catch {
           /* superseded by backfill or undecryptable — skip */
@@ -3636,14 +3784,7 @@ export class VaultStore {
     }
     try {
       const doc = this.account.decryptItem(item);
-      this.itemsById.set(item.itemId, {
-        itemId: item.itemId,
-        vaultId: item.vaultId,
-        rev: item.rev,
-        updatedAt: item.updatedAt,
-        formatVersion: item.formatVersion,
-        doc,
-      });
+      this.keepItem({ itemId: item.itemId, vaultId: item.vaultId, rev: item.rev, updatedAt: item.updatedAt, formatVersion: item.formatVersion }, doc, item.blob!);
       this.undecryptableById.delete(item.itemId); // became decryptable (e.g. rewritten at v1)
       this.homeApplied(item); // A9 (L-1): applied, so the first such row is the home
       if (item.conflict) conflicts?.push(item);
@@ -3893,18 +4034,21 @@ export class VaultStore {
                   rev: p.pre.rev,
                   updatedAt: p.pre.updatedAt,
                   formatVersion: p.pre.formatVersion,
-                  doc: this.account.decryptItem({
-                    itemId: r.itemId,
-                    vaultId: r.vaultId,
-                    rev: p.pre.rev,
-                    createdAt: 0,
-                    updatedAt: p.pre.updatedAt,
-                    deleted: false,
-                    conflict: false,
-                    formatVersion: p.pre.formatVersion,
-                    attachmentIds: p.pre.attachmentIds,
-                    blob: p.pre.blob,
-                  }),
+                  doc: closeItemDoc(
+                    this.account.decryptItem({
+                      itemId: r.itemId,
+                      vaultId: r.vaultId,
+                      rev: p.pre.rev,
+                      createdAt: 0,
+                      updatedAt: p.pre.updatedAt,
+                      deleted: false,
+                      conflict: false,
+                      formatVersion: p.pre.formatVersion,
+                      attachmentIds: p.pre.attachmentIds,
+                      blob: p.pre.blob,
+                    }),
+                  ),
+                  sealed: p.pre.blob,
                 },
         });
       } catch {
@@ -4336,7 +4480,7 @@ export class VaultStore {
    */
   private async isLiveValueOfCopiedItem(copyItemId: string, displaced: WireItem, content: string): Promise<boolean> {
     for (const live of this.openedItems()) {
-      if (live.vaultId !== displaced.vaultId || live.itemId === copyItemId || contentApartFromMark(live.doc) !== content) continue;
+      if (live.vaultId !== displaced.vaultId || live.itemId === copyItemId || contentApartFromMark(this.openKept(live)) !== content) continue;
       const newest = Math.max(live.rev, displaced.rev);
       for (let rev = newest; rev >= 1 && newest - rev < COPY_ID_SEARCH; rev--) {
         if ((await conflictCopyId(live.itemId, rev)) === copyItemId) return true;
@@ -4484,7 +4628,7 @@ export class VaultStore {
       // The snapshot's wire fv MUST be the fv the blob was just re-sealed at (the AD binds
       // it) — any restatement here would make reinstate's rehydrate decryptItem throw and
       // silently drop the item. encryptItem returns its fv for exactly this reason.
-      const upload = this.account.resealForHolding(vaultId, it.itemId, it.doc); // local, never pushed (A6)
+      const upload = this.account.resealForHolding(vaultId, it.itemId, this.openKept(it)); // local, never pushed (A6)
       items.push({
         itemId: it.itemId,
         vaultId,
@@ -4896,7 +5040,7 @@ export class VaultStore {
   private durablePreEdit(pre: VaultItem | null, op: "put" | "delete", optimisticRev: number, optimisticUpdatedAt: number): QueuedPreEdit | undefined {
     try {
       if (!pre) return { op, pre: null, optimisticRev, optimisticUpdatedAt };
-      const up = this.account.resealLocal(pre.vaultId, pre.itemId, pre.doc); // local snapshot, never pushed
+      const up = this.account.resealLocal(pre.vaultId, pre.itemId, this.openKept(pre)); // local snapshot, never pushed
       return {
         op,
         pre: {
@@ -5003,7 +5147,7 @@ export class VaultStore {
       this.undecryptableById.delete(id);
       this.missingVkById.delete(id);
       try {
-        const up = this.account.resealLocal(existing.vaultId, id, existing.doc); // re-seal the pre-edit value (local, never pushed)
+        const up = this.account.resealLocal(existing.vaultId, id, this.openKept(existing)); // re-seal the pre-edit value (local, never pushed)
         await this.cache.upsertItem({
           itemId: id,
           vaultId: existing.vaultId,
@@ -5065,6 +5209,9 @@ export class VaultStore {
     if (itemId !== null && !existing) {
       throw new ApiError(409, "vault_state_changed", "This item is no longer here — it may have been removed or its vault deleted.");
     }
+    // An editor's copy names the hidden fields it held closed: each one left empty is taken from the item's own sealed
+    // envelope here, so the screen never held it.
+    doc = withKeptFields(doc, existing === undefined ? undefined : this.openKept(existing));
     // INV-EDIT / INV-SEAL (root cause A §5.1, A1b; core saveWithUploads twin). An EDIT is sealed under the vault its
     // editor was bound to when it OPENED (`vaultId`, provenance (b)); it is never looked up by itemId here. If the item's
     // home is another vault now, the save is refused ("reopen it"), never re-targeted. A NEW item goes to the
@@ -5156,7 +5303,7 @@ export class VaultStore {
       // GENUINE denial, surfaceStagedDenials restores exactly this (memory + disk) so the
       // refused value cannot outlive its refusal.
       this.preEditByMutation.set(m.mutationId, { pre: preEdit, op: "put", optimisticRev, optimisticUpdatedAt: committedAt });
-      this.itemsById.set(id, { itemId: id, vaultId: targetVaultId, rev: optimisticRev, updatedAt: committedAt, formatVersion: m.item!.formatVersion, doc });
+      this.keepItem({ itemId: id, vaultId: targetVaultId, rev: optimisticRev, updatedAt: committedAt, formatVersion: m.item!.formatVersion }, doc, m.item!.blob);
       this.undecryptableById.delete(id); // it decrypts by construction — we wrote it
       this.pendingSyncItemIds.add(id);
       await this.persistEnvelope(id, targetVaultId, committedAt, optimisticRev, m);
@@ -5281,14 +5428,53 @@ export class VaultStore {
   async itemVersions(itemId: string, vaultId: string): Promise<{ rev: number; archivedAt: number; doc: ItemDoc }[]> {
     const resp = await this.wire.itemVersions(itemId);
     const out: { rev: number; archivedAt: number; doc: ItemDoc }[] = [];
+    // Each version comes back in its closed form; the versions as served are kept so that one can be opened whole.
+    this.versionsRead = { itemId, vaultId, versions: resp.versions };
     for (const v of resp.versions) {
       try {
-        out.push({ rev: v.rev, archivedAt: v.archivedAt, doc: this.account.decryptItemVersion(vaultId, itemId, v) });
+        out.push({ rev: v.rev, archivedAt: v.archivedAt, doc: closeItemDoc(this.account.decryptItemVersion(vaultId, itemId, v)) });
       } catch {
         /* undecryptable (post-rotation / held key) — bounded history, skip */
       }
     }
     return out;
+  }
+
+  /** The versions as served (sealed) of the item whose history was read last; dropped by {@link close}. */
+  private versionsRead: { itemId: string; vaultId: string; versions: ItemVersion[] } | null = null;
+
+  /**
+   * The archived version [rev] of [itemId] whole, for one use (show, copy, restore): opened from the versions the last
+   * {@link itemVersions} of that item kept as served, with no call. Undefined when that read did not hold it or it does
+   * not open.
+   */
+  openItemVersion(itemId: string, vaultId: string, rev: number): ItemDoc | undefined {
+    const read = this.versionsRead;
+    if (read === null || read.itemId !== itemId || read.vaultId !== vaultId) return undefined;
+    const v = read.versions.find((it) => it.rev === rev);
+    if (v === undefined) return undefined;
+    try {
+      return this.account.decryptItemVersion(vaultId, itemId, v);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The newest archived version (sealed) of each deleted item the last {@link deletedItems} read; dropped by {@link close}. */
+  private trashRead = new Map<string, { vaultId: string; version: ItemVersion }>();
+
+  /**
+   * A deleted item's document whole, for one restore: opened from the newest version the last {@link deletedItems} kept
+   * as served, with no call. Null when that read did not hold it or it does not open.
+   */
+  deletedItemDoc(itemId: string, vaultId: string): ItemDoc | null {
+    const read = this.trashRead.get(itemId);
+    if (read === undefined || read.vaultId !== vaultId) return null;
+    try {
+      return this.account.decryptItemVersion(vaultId, itemId, read.version);
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -5302,12 +5488,17 @@ export class VaultStore {
   async deletedItems(): Promise<{ itemId: string; vaultId: string; deletedAt: number; doc: ItemDoc | null }[]> {
     const resp = await this.wire.deletedItems();
     const out: { itemId: string; vaultId: string; deletedAt: number; doc: ItemDoc | null }[] = [];
+    // Each row's document comes back in its closed form; its newest version as served is kept for deletedItemDoc.
+    this.trashRead.clear();
     for (const d of resp.items) {
       if (!this.account.hasVault(d.vaultId)) continue;
       let doc: ItemDoc | null = null;
       try {
         const newest = (await this.wire.itemVersions(d.itemId)).versions[0]; // newest first
-        if (newest) doc = this.account.decryptItemVersion(d.vaultId, d.itemId, newest);
+        if (newest) {
+          doc = closeItemDoc(this.account.decryptItemVersion(d.vaultId, d.itemId, newest));
+          this.trashRead.set(d.itemId, { vaultId: d.vaultId, version: newest });
+        }
       } catch {
         /* no archive / undecryptable — surface as an unnamed deleted item */
       }
@@ -5377,8 +5568,10 @@ export class VaultStore {
     const notes: ImportProjections["notes"] = [];
     const names: string[] = [];
     this.refuseUnlessMayWrite(target);
-    for (const it of this.openedItems()) {
-      if (it.vaultId !== target) continue;
+    for (const kept of this.openedItems()) {
+      if (kept.vaultId !== target) continue;
+      // Each item is opened for this one use: the import compares against its whole document.
+      const it = { ...kept, doc: this.openKept(kept) };
       names.push(it.doc.name);
       if (it.doc.type === "login") {
         logins.push({
@@ -5471,7 +5664,8 @@ export class VaultStore {
     if (expected === null) throw new Error("attachment does not match its declared size");
     // Core ItemEngine.fetchAttachment twin: a file key that is no key (all zeros, the wrong length, not base64url) is
     // damaged content, refused before anything is downloaded, never read as a lock.
-    const fileKey = fileKeyOf(ref.fileKey);
+    // A closed item keeps no file key: the item is then opened through the opening point for this one fetch.
+    const fileKey = fileKeyOf(ref.fileKey !== "" ? ref.fileKey : (this.openItem(item.itemId)?.doc.attachments?.find((a) => a.id === ref.id)?.fileKey ?? ""));
     if (fileKey === null) throw new DamagedAttachmentError();
     try {
       // Another tab's stop, where only the copy keeps its mark: read beside the request (so it never delays it) and asked
@@ -5585,7 +5779,7 @@ export class VaultStore {
     this.undecryptableById.delete(itemId);
     this.missingVkById.delete(itemId);
     try {
-      const up = this.account.resealLocal(existing.vaultId, itemId, existing.doc); // local, never pushed
+      const up = this.account.resealLocal(existing.vaultId, itemId, this.openKept(existing)); // local, never pushed
       await this.cache.upsertItem({ itemId, vaultId: existing.vaultId, rev: existing.rev, createdAt: 0, updatedAt: existing.updatedAt, deleted: false, conflict: false, formatVersion: up.formatVersion, attachmentIds: existing.doc.attachments?.map((a) => a.id) ?? [], blob: up.blob });
     } catch {
       /* best-effort — the next successful pull re-delivers the true row */
@@ -6151,8 +6345,10 @@ export class VaultStore {
     // must be writable now, and the source is read through the guarded read.
     this.refuseUnlessMayWrite(g.targetVaultId);
     if (g.del) this.refuseUnlessMayWrite(g.sourceVaultId);
-    const src = this.openedItem(g.sourceItemId);
-    if (!src) throw new Error("The item to move is no longer here — it may have changed or been removed.");
+    const kept = this.openedItem(g.sourceItemId);
+    if (!kept) throw new Error("The item to move is no longer here — it may have changed or been removed.");
+    // The source is opened for this one use: its whole document is what the copy carries.
+    const src = { ...kept, doc: this.openKept(kept) };
     // INV-HOME (A1b; core twin): the gesture was minted for the source in its vault; never run against another's copy.
     if (src.vaultId !== g.sourceVaultId) throw new ItemChangedVaultsError();
     // A passkey stays in the personal vault: a login holding one is not moved or copied out of it (refused here, before
@@ -6220,14 +6416,11 @@ export class VaultStore {
       throw new ApiError(0, "copy_unconfirmed", "The copy could not be confirmed — nothing was moved. Try again.");
     }
     if (this.account.hasVault(g.targetVaultId)) {
-      this.itemsById.set(g.newItemId, {
-        itemId: g.newItemId,
-        vaultId: g.targetVaultId,
-        rev: copyResult?.newItemRev ?? 1,
-        updatedAt: Date.now(),
-        formatVersion: copyUpload.formatVersion,
-        doc: newDoc,
-      });
+      this.keepItem(
+        { itemId: g.newItemId, vaultId: g.targetVaultId, rev: copyResult?.newItemRev ?? 1, updatedAt: Date.now(), formatVersion: copyUpload.formatVersion },
+        newDoc,
+        copyUpload.blob,
+      );
     }
 
     // --- DELETE LEG (move only) ---
@@ -6841,7 +7034,7 @@ export class VaultStore {
     for (const it of this.openedItems()) {
       if (it.vaultId !== vaultId || copied?.has(it.itemId) === true) continue;
       count++;
-      bytes += sealedBlobLength(utf8(JSON.stringify(it.doc)).length);
+      bytes += sealedBlobLength(utf8(JSON.stringify(this.openKept(it))).length);
       for (const a of it.doc.attachments ?? []) bytes += storedAttachmentSize(a.size);
     }
     return newVaultName === null ? copySize(bytes, count) : copySize(bytes, count, true, sealedBlobLength(utf8(JSON.stringify({ name: newVaultName, [VAULT_META_MOVE_OF]: vaultId })).length));

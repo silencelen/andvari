@@ -45,10 +45,20 @@ object Ad {
     fun usage(userId: String): ByteArray = join("usage", userId)
 
     /**
-     * The secret of a recovery kit whose check is held across a lock, sealed under the UVK in memory only, bound to the
-     * account and to the kit's piece at the server, so it opens for no other account and as no other kit.
+     * The waiting check of a recovery kit made in Settings, kept on the device sealed under the UVK, bound to the server,
+     * the account, the kit's piece at the server and the time the kit was made, so it opens for no other server, account
+     * or kit, and a stored time moved on does not open at all.
      */
-    fun heldKit(userId: String, pieceId: String): ByteArray = join("held-kit", userId, pieceId)
+    fun heldKit(origin: String, userId: String, pieceId: String, madeAtMs: Long): ByteArray =
+        join("held-kit", origin, userId, pieceId, madeAtMs.toString())
+
+    /**
+     * A recovery kit made in Settings and held on the device while it is still at its reveal, sealed under the UVK with
+     * the same binding as [heldKit] and its own label, so a kit held at its reveal never opens as a held check, nor the
+     * reverse.
+     */
+    fun heldKitReveal(origin: String, userId: String, pieceId: String, madeAtMs: Long): ByteArray =
+        join("held-kit-reveal", origin, userId, pieceId, madeAtMs.toString())
 
     // ---- andvari/v2 (design 2026-11-15 §2.3) ----------------------------------------------------------
 

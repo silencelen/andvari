@@ -66,6 +66,8 @@ class ItemCodec(private val crypto: CryptoProvider) {
 
     /** Seal [doc] as [itemId] in [vaultId] under [vk]. The caller has already decided this vault may be written. */
     fun seal(vk: ByteArray, vaultId: String, itemId: String, doc: ItemDoc): ItemUpload {
+        // A closed form stands for an item it does not hold: sealing it would write over the item's closed fields.
+        require(!io.silencelen.andvari.core.client.ItemClosed.isClosed(doc)) { "a closed item document is never sealed" }
         val fv = synchronized(lock) {
             val v = maxOf(docFloor(doc), itemFv[itemId] ?: 1)
             itemFv[itemId] = v

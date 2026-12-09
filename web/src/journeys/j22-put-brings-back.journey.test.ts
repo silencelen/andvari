@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { initSodium } from "../crypto/sodium";
 import { fill, ITEM_BROUGHT_BACK } from "../ui/copy";
 import { noticeBody } from "../ui/Vault";
+import { isClosedDoc } from "../vault/itemclosed";
 import { Browser } from "./browser";
 import { journeysUnavailable, type SharePeerProcess, TestInstance } from "./harness";
 import { HOOK } from "./wait";
@@ -73,6 +74,9 @@ describe.skipIf(skip !== null)("journey 22: a change saved over an item deleted 
     // The second browser reads the item back, live, with the change, and no copy of it.
     await two.store.sync();
     expect(named(two.store)).toEqual(["router"]);
-    expect((two.store.get(itemId)?.doc as { login?: { password?: string } }).login?.password).toBe("changed");
+    // The store holds it closed; the change opens through the opening point a page uses.
+    expect(isClosedDoc(two.store.get(itemId)!.doc)).toBe(true);
+    expect(JSON.stringify({ ...two.store.get(itemId)!.doc, name: "" })).not.toContain("changed");
+    expect(two.store.openItem(itemId)?.doc.login?.password).toBe("changed");
   }, 400_000);
 });

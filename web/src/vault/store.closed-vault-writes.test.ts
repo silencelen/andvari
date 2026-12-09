@@ -75,7 +75,7 @@ class Server extends FakeSyncServer {
 type Standing = "frozen" | "withheld";
 
 const idOf = (who: Browser, name: string): string => who.store.list().find((i) => i.doc.name === name)!.itemId;
-const itemOf = (who: Browser, name: string) => who.store.list().find((i) => i.doc.name === name)!;
+const itemOf = (who: Browser, name: string) => who.store.openItem(idOf(who, name))!;
 
 async function saveWithFile(who: Browser, name: string, vaultId: string): Promise<void> {
   const data = utf8(`the file of ${name}`);

@@ -12,6 +12,7 @@
 // Unicode digit slipping through would compute garbage that could spuriously validate.
 
 import type { CardData, ItemDoc } from "../api/types";
+import { cardBrand, cardLastFour } from "./itemclosed";
 
 /**
  * Option A rollout gate (design 2026-07-09): card CREATION was
@@ -228,9 +229,10 @@ export function maskedLast4(digits: string): string {
  * if another writer skipped the recompute.
  */
 export function cardSubtitle(doc: ItemDoc): string {
-  const d = digitsOnly(doc.card?.number ?? "");
-  if (d === "") return "card";
-  return `${brandLabel(brand(d)) ?? "Card"} ${maskedLast4(d)}`;
+  // A closed form (itemclosed.ts) keeps the last four digits and the brand worked out from the whole number.
+  const last4 = cardLastFour(doc);
+  if (last4 === null) return "card";
+  return `${brandLabel(cardBrand(doc)) ?? "Card"} ${maskedLast4(last4)}`;
 }
 
 /** "MM/YYYY" for the detail view; a missing half renders as "—"; null when neither is set. */

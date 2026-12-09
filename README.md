@@ -68,8 +68,15 @@ vault, to recover it for you.
 | The web | [vault.andvaripass.com](https://vault.andvaripass.com), or your own server's address |
 | iPhone | coming |
 
-Every release lists SHA-256 checksums with a signature over them, so you can check a file before
-you install it.
+Every release on GitHub since 0.27.0 lists SHA-256 checksums in `SHA256SUMS-<version>.txt`, signed with our [release key](release-key.asc) in `SHA256SUMS-<version>.txt.asc`, so you can check a file before you install it. Download both and the release key next to your file, then run:
+
+```
+gpg --import release-key.asc
+gpg --verify SHA256SUMS-<version>.txt.asc SHA256SUMS-<version>.txt
+sha256sum -c --ignore-missing SHA256SUMS-<version>.txt
+```
+
+`gpg --verify` should say "Good signature from andvari releases" and show the fingerprint `741C F143 A5E1 EDF3 B9CB  E923 D1CC 699A 5984 17FC`. Compare it with this one: if it matches, a warning that the key isn't certified is normal. On Windows, install [Gpg4win](https://gpg4win.org) to run the two `gpg` commands, then `Get-FileHash <file> -Algorithm SHA256` gives the checksum to compare with the list.
 
 ## Our server, or your own
 

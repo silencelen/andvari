@@ -29,6 +29,9 @@ function gateOver(device = new FakeAskDevice()): FakeAskGate {
   return new FakeAskGate({ device, account: "acc", master: MASTER, now: () => clock, reveal: (itemId, field) => fields(itemId)[field] ?? null });
 }
 
+/** A store with no gate: the detail opens a hidden value through its opening point at the press. */
+const noGate = { openItem: (id: string) => [login, card].find((i) => i.itemId === id) };
+
 const noop = (): void => {};
 function detailOf(item: VaultItem, store: unknown, onUsed: () => void = noop) {
   return createElement(Detail, { item, client: {} as ApiClient, store: store as VaultStore, policy: null, readOnly: true, copyOut: false, moveTargets: [], onUsed, onEdit: noop, onDelete: async () => {}, onMoved: noop, onBack: noop });
@@ -112,7 +115,7 @@ describe("the ask before showing or copying, web vault", () => {
   });
 
   it("with no gate, Show and Copy work as before and nothing asks", async () => {
-    screen = await drawDetail(login, {});
+    screen = await drawDetail(login, noGate);
     await click(buttonNamed(screen.page, "Show"));
     expect(dialog(screen.page)).toBeNull();
     expect((screen.page.querySelector('input[aria-label="Password"]') as HTMLInputElement).value).toBe(PW);
@@ -274,13 +277,13 @@ describe("an ask belongs to the screen that started it, web vault", () => {
 
   it("with no gate, Copy of the password and of the card fields copies at once, as before", async () => {
     let used = 0;
-    screen = await drawDetail(login, {}, () => used++);
+    screen = await drawDetail(login, noGate, () => used++);
     await click(buttonsNamed(screen.page, "Copy").at(-1)!);
     expect(dialog(screen.page)).toBeNull();
     expect(copied).toEqual([PW]);
     expect(used).toBe(1);
     await screen.unmount();
-    screen = await drawDetail(card, {});
+    screen = await drawDetail(card, noGate);
     const [number, code] = buttonsNamed(screen.page, "Copy");
     await click(number!);
     await click(code!);

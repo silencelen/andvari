@@ -20,6 +20,7 @@ import platform.Foundation.CFBridgingRelease
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileProtectionKey
+import platform.Foundation.NSNumber
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLIsExcludedFromBackupKey
@@ -197,6 +198,18 @@ internal object IosFiles {
         fm.createDirectoryAtPath(path, withIntermediateDirectories = true, attributes = attributes, error = null)
         NSURL.fileURLWithPath(path).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
         return path
+    }
+
+    /**
+     * Marks [path] excluded from backup and reads the mark back through a fresh object: true only when the read says the folder is excluded.
+     * False where the mark could not be set or read (the folder is gone, or the system refused it).
+     */
+    fun outOfBackups(path: String): Boolean {
+        NSURL.fileURLWithPath(path).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
+        // Read back through a fresh object: an NSURL answers from the values it was given, not from the file system.
+        val values = NSURL.fileURLWithPath(path).resourceValuesForKeys(listOf(NSURLIsExcludedFromBackupKey), error = null)
+        val excluded = values?.get(NSURLIsExcludedFromBackupKey)
+        return excluded == true || (excluded as? NSNumber)?.boolValue == true
     }
 
     /**

@@ -16,7 +16,7 @@ const passwordsOf = (who: Browser, vaultId: string, name: string): string[] =>
   who.store
     .list()
     .filter((i) => i.vaultId === vaultId && i.doc.name === name)
-    .map((i) => (i.doc as { login?: { password?: string } }).login?.password ?? "")
+    .map((i) => who.store.openItem(i.itemId)?.doc.login?.password ?? "")
     .sort();
 const asideAtRest = async (): Promise<number[]> => (await (await openVaultCache(BOB)).heldVaults()).filter((h) => h.setAside === true).map((h) => h.items.length);
 const OTHER = "items-set-aside-other";
@@ -33,7 +33,7 @@ async function setAsideAfterTwoContents() {
   await bob.store.sync();
   const id = bob.store.list().find((i) => i.doc.name === "my-own")!.itemId;
   const first: WireItem = { ...server.items.get(id)! };
-  const it = bob.store.list().find((i) => i.itemId === id)!;
+  const it = bob.store.openItem(id)!;
   await bob.store.save(id, { ...it.doc, login: { username: "b", password: "second" } }, [], undefined, pv);
   await bob.store.sync();
   const second: WireItem = { ...server.items.get(id)! };
@@ -83,7 +83,7 @@ describe("an item set aside is back only when served again with the same content
     await bob.store.sync();
     const id = bob.store.list().find((i) => i.doc.name === "my-own")!.itemId;
     const first: WireItem = { ...server.items.get(id)! };
-    const it = bob.store.list().find((i) => i.itemId === id)!;
+    const it = bob.store.openItem(id)!;
     await bob.store.save(id, { ...it.doc, login: { username: "b", password: "second" } }, [], undefined, pv);
     await bob.store.sync();
     const bump = ++server.rev;

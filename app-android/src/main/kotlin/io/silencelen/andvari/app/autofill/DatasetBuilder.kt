@@ -69,10 +69,13 @@ object DatasetBuilder {
         trace?.pkg = form.appPackage.ifEmpty { null }
         trace?.setForm(form)
         trace?.setTrust(context, form)
-        trace?.inline = inlineRequest != null
+        // This answer carries the dropdown's rows only (below), whatever the keyboard asked for.
+        trace?.inline = false
         if (!form.fillable) return null // no login fields and no PAN-anchored card form
-        // An authentication result: it travels through the requesting app.
-        return buildUnlockedResponse(context, items, form, TrustedBrowsers.isTrusted(context, form.appPackage), inlineRequest, trace, throughApp = true, release = release)
+        // An authentication result: it travels through the requesting app. Its rows are the dropdown's alone: the
+        // window that asked took the focus, so the keyboard is down when it closes, and a row in the keyboard's strip
+        // would show only after the next tap. The dropdown is anchored to the field and shows at once.
+        return buildUnlockedResponse(context, items, form, TrustedBrowsers.isTrusted(context, form.appPackage), null, trace, throughApp = true, release = release)
     }
 
     /**
@@ -329,7 +332,7 @@ object DatasetBuilder {
 
     /**
      * One card dataset. Presentation: [CardFill.presentationLine] — brand + masked last4
-     * (+ expiry when composable) ONLY, never a full PAN or any CVV (test-pinned in core) —
+     * ONLY, never the expiry, the holder, a full PAN or any CVV (test-pinned in core) —
      * with the item name as the subtitle. HAZARD guard (type-pinned 1:1): forList on a TEXT
      * node or forText on a LIST node crashes/no-ops the fill, so [CardFill.Value] is mapped
      * MECHANICALLY — Text→forText, ListIndex→forList — never improvised.

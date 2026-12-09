@@ -24,7 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 object TrustSeam {
     fun model(home: DesktopHome = DesktopHome()): TrustModel {
         val platform = desktopPlatform()
-        val state = JsonDeviceState(home.stateFile())
+        val state = home.engineState
         val faults = BackgroundFaults()
         // The kept folder's path goes to the technical log once, as the other local paths there do.
         val oldStores = DesktopOldStores(home.root, log = { line -> io.silencelen.andvari.desktop.DesktopDiagnostics.log(line) })

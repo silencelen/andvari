@@ -202,7 +202,7 @@ describe("added again to a shared vault: what was deleted or moved while the per
     const bank = bob.store.list().find((i) => i.vaultId === old)!;
     vi.stubGlobal("navigator", { storage: { persisted: async () => true } });
     try {
-      await offline(bob, () => bob.store.save(bank.itemId, { ...bank.doc, name: "bank (edited)" }, [], undefined, old));
+      await offline(bob, () => bob.store.save(bank.itemId, { ...bob.store.openItem(bank.itemId)!.doc, name: "bank (edited)" }, [], undefined, old));
       expect(await bob.store.queuedMutationCount()).toBe(1);
       // The removal is learned before the edit is sent: the edit is parked with the held copy, never sent.
       await alice.store.removeVaultMember(old, BOB);
@@ -241,7 +241,7 @@ describe("added again to a shared vault: what was deleted or moved while the per
     try {
       await alice.store.remove(bank.itemId);
       await offline(bob, async () => {
-        await bob.store.save(bank.itemId, { ...bank.doc, name: "bank (edited)" }, [], undefined, old);
+        await bob.store.save(bank.itemId, { ...bob.store.openItem(bank.itemId)!.doc, name: "bank (edited)" }, [], undefined, old);
         await bob.store.sync().catch(() => {});
       });
       await bob.store.sync();
@@ -347,7 +347,7 @@ describe("added again to a shared vault: what was deleted or moved while the per
   it("(i) a deletion served while the copy is held is recorded with it at rest; a live row of the item served later takes the record out, and back the item shows once, at the served revision", async () => {
     freshDb();
     const { server, alice, bob, old } = await family(await openVaultCache(BOB));
-    const bank = alice.store.list().find((i) => i.vaultId === old)!;
+    const bank = alice.store.openItem(alice.store.list().find((i) => i.vaultId === old)!.itemId)!;
     await removeBob(alice, bob, old);
     expect((await heldAtRest(old))?.deletedServed).toBeUndefined();
     await alice.store.remove(bank.itemId);
@@ -477,7 +477,7 @@ describe("added again to a shared vault: what was deleted or moved while the per
     expect(namesIn(bob, old)).toEqual(["bank"]);
     expect(bob.store.get(bank.itemId)?.rev).toBe(bank.rev);
     expect(await atRest(bank.itemId)).toEqual({ live: 1, queued: 0 });
-    await bob.store.save(bank.itemId, { ...bank.doc, name: "bank (edited)" }, [], undefined, old);
+    await bob.store.save(bank.itemId, { ...bob.store.openItem(bank.itemId)!.doc, name: "bank (edited)" }, [], undefined, old);
     expect(server.items.get(bank.itemId)).toMatchObject({ vaultId: old, deleted: false });
     expect(noticesOf(bob, old)).toEqual(["removed", "restored"]);
   });

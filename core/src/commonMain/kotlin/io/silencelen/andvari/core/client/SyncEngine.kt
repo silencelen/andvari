@@ -460,6 +460,19 @@ class SyncEngine(
         return overlay.firstOrNull()
     }
 
+    /**
+     * The whole document of [itemId] for one use: every read of a password, one-time code key, note, card field, password
+     * history, passkey key or file key goes through here, never through [items] or [item]. The working set still holds
+     * whole documents today, so this answers [item]; once it keeps them closed, this is the one place that opens one.
+     */
+    fun open(itemId: String): VaultItem? = item(itemId)
+
+    /**
+     * The cached row of [itemId] whole, as the server last served it (no queued change over it), for one move, copy or
+     * save: this engine's own reads of a cached document go through here, beside [open].
+     */
+    private fun openCached(itemId: String): VaultItem? = cache.getItem(itemId)
+
     /** H18: itemIds with a queued (unflushed) put or delete — the list's "pending sync" mark. */
     fun pendingSyncItemIds(): Set<String> = cache.pending().mapTo(LinkedHashSet()) { it.itemId }
     fun hasPendingSync(itemId: String): Boolean = cache.pending().any { it.itemId == itemId }
@@ -538,7 +551,7 @@ class SyncEngine(
      */
     fun importProjections(vaultId: String? = null): CsvImport.ImportProjections {
         val target = vaultId ?: personalVaultOrRefuse()
-        return CsvImport.projections(items().filter { it.vaultId == target }.map { it.doc })
+        return CsvImport.projections(items().filter { it.vaultId == target }.map { (open(it.itemId) ?: it).doc })
     }
 
     /**
@@ -2525,7 +2538,7 @@ class SyncEngine(
      *  ONCE. A retry MUST reuse the SAME gesture (server dedup converges); a new deliberate
      *  copy gets a fresh one. [del]=true = move (copy then delete source); false = copy. */
     fun newMoveGesture(itemId: String, targetVaultId: String, del: Boolean): MoveGesture {
-        val src = cache.getItem(itemId) ?: throw CryptoException("the item to move is no longer here")
+        val src = openCached(itemId) ?: throw CryptoException("the item to move is no longer here")
         return MoveGesture(
             gestureId = account.newItemId(),
             sourceItemId = itemId,
@@ -2563,7 +2576,7 @@ class SyncEngine(
      * Pushed DIRECTLY (never queued): the gate must inspect this leg's own result.
      */
     suspend fun runGesture(g: MoveGesture, onProgress: ((done: Int, total: Int) -> Unit)? = null, finalSync: Boolean = true) {
-        val src = cache.getItem(g.sourceItemId)
+        val src = openCached(g.sourceItemId)
             ?: throw CryptoException("The item to move is no longer here — it may have changed or been removed.")
         // INV-HOME: the gesture was minted for the source in its vault; it never runs against another vault's copy.
         if (src.vaultId != g.sourceVaultId) throw ItemChangedVaultsException()
@@ -2814,7 +2827,7 @@ class SyncEngine(
         // a fresh mint would trip the push's attachment_mismatch validation forever. Used
         // only when [itemId] is null (an edit's identity is the itemId); callers keep one
         // draft id per editor session and clear it on success/cancel.
-        val existing = itemId?.let { cache.getItem(it) }
+        val existing = itemId?.let { openCached(it) }
         // H18: an edit to an item that exists ONLY as a queued, never-sent put (an offline
         // new-item save the list now projects). It is still the SAME new item: the server has
         // never seen it, so the newer doc simply supersedes the queued one. H37 generalizes

@@ -482,7 +482,7 @@ enum class CopyKey(
      * confirmed every unlock asks for a kit again.
      */
     PEOPLE_BODY_OPERATOR_UNKNOWN("You signed in without linking from another device, so andvari can't check this list yet. It may be missing people, or show someone you removed or don't know. If you chose admin recovery, the server's admin could have added someone. Untick anyone you don't recognize."),
-    KIT_NEW_VOIDS_OLD("Your current kit stops working as soon as the new one is made. If andvari locks before you've finished checking it, unlocking within 24 hours brings you back to the check, as long as andvari wasn't closed in between."),
+    KIT_NEW_VOIDS_OLD("Your current kit stops working as soon as the new one is made. If andvari locks before you've saved and checked it, unlocking within 24 hours brings you back to it."),
 
     /**
      * [LiveUpdates.line]: one quiet line on the open vault while live updates cannot connect. It
@@ -1485,6 +1485,9 @@ enum class CopyKey(
 
     /** [KitScreen.resumedLine]: above the check of a kit made in Settings when that check comes back after an unlock. */
     KIT_CHECK_RESUMED("Finish checking your new recovery kit."),
+
+    /** [KitScreen.resumedLine]: above the reveal of a kit made in Settings when that kit comes back after an unlock. */
+    KIT_REVEAL_RESUMED("Finish saving your new recovery kit."),
 
     /**
      * On [KitStep.NOT_MADE] with [KitScreen.checkFailed]: three wrong entries on the check; the master password makes a

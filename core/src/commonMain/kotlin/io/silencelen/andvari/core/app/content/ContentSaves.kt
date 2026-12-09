@@ -374,7 +374,7 @@ internal class ContentSaves(
         for ((id, login) in opened) {
             val superseded = login.capturedAtMs < (newest[key(login)] ?: 0L) ||
                 applied.values.any { !it.intent && it.site == login.site && it.username == login.username && (if (it.capturedAtMs > 0) it.capturedAtMs else it.appliedAtMs) >= login.capturedAtMs }
-            val already = vault.any { sameLogin(it, login) && it.doc.login?.password == login.password }
+            val already = vault.any { sameLogin(it, login) && source.open(it.itemId)?.doc?.login?.password == login.password }
             if (superseded || already) {
                 runCatching { queue.remove(id) }
                 continue
@@ -448,7 +448,7 @@ internal class ContentSaves(
             val item = source.item(record.itemId)
             when {
                 record.intent && item == null && id in sentUnseen -> Unit
-                record.intent && item != null && (record.replacedName == null || item.doc.login?.password == record.password) -> {
+                record.intent && item != null && (record.replacedName == null || source.open(item.itemId)?.doc?.login?.password == record.password) -> {
                     runCatching { queue.remove(record.entry) }
                     applied[id] = record.settled()
                     changed = true
@@ -473,7 +473,12 @@ internal class ContentSaves(
             ?: return ItemResult.Failed(io.silencelen.andvari.core.client.items.ItemFailure.NotAllowed(io.silencelen.andvari.core.client.items.ItemRefusal.ITEM_GONE))
         val personal = source.personalVaultId ?: return ItemResult.Failed(io.silencelen.andvari.core.client.items.ItemFailure.NotAllowed(io.silencelen.andvari.core.client.items.ItemRefusal.NO_PERSONAL_VAULT))
         val now = wallMs()
-        val target = p.target
+        // The login it goes into, opened whole for this save: the working set keeps it closed. One that does not open is
+        // refused as changed: a save is never built on the closed form.
+        val target = p.target?.let {
+            source.open(it.itemId)
+                ?: return ItemResult.Failed(io.silencelen.andvari.core.client.items.ItemFailure.NotAllowed(io.silencelen.andvari.core.client.items.ItemRefusal.ITEM_CHANGED))
+        }
         val old = target?.doc?.login?.password.orEmpty()
         val keep = target != null && old.isNotEmpty() && old != captured.password
         val itemId = target?.itemId ?: ContentController.freshId(crypto)
@@ -592,7 +597,7 @@ internal class ContentSaves(
 
     private suspend fun undoOne(id: String): SaveOutcome {
         val record = applied[id] ?: return SaveOutcome.Gone
-        val item = source.item(record.itemId)
+        val item = source.open(record.itemId)
         val login = item?.doc?.login
         if (item == null || login == null || login.password.orEmpty() != record.password || login.username.orEmpty() != record.username) return SaveOutcome.Failed(UNDO_CHANGED)
         val r: ItemResult<Written> = if (record.replacedName == null) {

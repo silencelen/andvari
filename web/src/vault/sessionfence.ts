@@ -9,7 +9,8 @@
  * the session refuse with {@link SessionClosedError} before anything is sent. A call already on its way finishes (its
  * bearer was read when it was made, and the transport retries it only for the account it was made for).
  *
- * Nothing is wiped here: no key array is zero-filled at a lock (the Account and its store are left to the collector).
+ * Nothing is wiped here. The lock zeroes the opened account's keys once the fence is closed and {@link SessionFence.settled}
+ * says no call is still on its way (lockwipe.ts).
  *
  * What the person is told: when the fence closes on work still on its way, or a call of the session is refused after
  * it closed, [onInterrupted] runs once, and the unlock card says that a change may not have reached the server.
@@ -45,6 +46,13 @@ export class SessionFence {
   private closed = false;
   private inFlight = 0;
   private told = false;
+  private idleWaiters: (() => void)[] = [];
+
+  /** Resolves once no call made through a wrapped transport is still on its way (at once when none is). */
+  settled(): Promise<void> {
+    if (this.inFlight === 0) return Promise.resolve();
+    return new Promise((resolve) => this.idleWaiters.push(resolve));
+  }
 
   /** Told once, as the class comment says. The app sets it when the session opens. */
   onInterrupted: () => void = () => {};
@@ -83,6 +91,7 @@ export class SessionFence {
           this.inFlight++;
           return out.finally(() => {
             this.inFlight--;
+            if (this.inFlight === 0) for (const resolve of this.idleWaiters.splice(0)) resolve();
           });
         };
       },

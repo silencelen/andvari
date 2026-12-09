@@ -584,8 +584,8 @@ object MailTemplates {
     private const val NEXT_STEP ="If this wasn't you, open andvari on a device you trust → Settings → Your devices, and change your master password. If no device is left, use your recovery kit."
 
     val ALL = setOf(
-        "signup_code", "signup_existing", "new_device", "password_changed", "two_step_off", "recovery_changed",
-        "device_removed", "operator_escrow_read", "recovery_request_code", "recovery_request_open",
+        "signup_code", "signup_existing", "new_device", "password_changed", "two_step_off", "two_step_on", "two_step_replaced",
+        "recovery_changed", "device_removed", "operator_escrow_read", "recovery_request_code", "recovery_request_open",
         "recovery_request_cancelled", "recovery_request_private", "recovery_applied", "account_disabled",
         "account_enabled", "account_deleted", "account_deleted_by_operator", "require_link_cleared",
     )
@@ -593,7 +593,8 @@ object MailTemplates {
     /** Which help page each template links to (spec 03 §14.5); templates absent here carry no link. */
     val HELP_PAGE: Map<String, String> = mapOf(
         "new_device" to "compromised", "device_removed" to "compromised", "password_changed" to "compromised",
-        "two_step_off" to "compromised", "recovery_changed" to "compromised", "operator_escrow_read" to "compromised",
+        "two_step_off" to "compromised", "two_step_on" to "compromised", "two_step_replaced" to "compromised",
+        "recovery_changed" to "compromised", "operator_escrow_read" to "compromised",
         "recovery_request_open" to "compromised", "require_link_cleared" to "compromised",
         "signup_existing" to "lost-password", "recovery_request_private" to "lost-password",
         "recovery_applied" to "recovery-kit",
@@ -826,6 +827,15 @@ object MailTemplates {
             "two_step_off" -> Slots(
                 "Two-step sign-in was turned off", listOf("Two-step sign-in was turned off for your account on $inst.") + listOfNotNull(v["why"]),
                 facts = (if (v["why"] == null) device else emptyList()) + at, todo = listOf(NEXT_STEP),
+            )
+            "two_step_on" -> Slots(
+                "Two-step sign-in was turned on", listOf("Two-step sign-in was turned on for your account on $inst."),
+                facts = device + at, todo = listOf(NEXT_STEP),
+            )
+            "two_step_replaced" -> Slots(
+                "Two-step sign-in now uses a new authenticator",
+                listOf("The authenticator for two-step sign-in on your account on $inst was replaced. Codes from the old one no longer work."),
+                facts = device + at, todo = listOf(NEXT_STEP),
             )
             "recovery_changed" -> Slots(
                 "Your recovery settings changed",

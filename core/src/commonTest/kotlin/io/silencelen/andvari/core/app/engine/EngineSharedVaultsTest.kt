@@ -3327,7 +3327,7 @@ class EngineSharedVaultsTest {
      * stored on the server, as their device would. Answers its id.
      */
     private fun anotherMemberAdds(a: EngineAppApi, server: VaultServer, vaultId: String, name: String): String {
-        val doc = a.vault!!.items.items().first { it.vaultId == vaultId }.doc.copy(name = name)
+        val doc = a.vault!!.items.items().first { it.vaultId == vaultId }.let { assertNotNull(a.vault!!.items.open(it.itemId)) }.doc.copy(name = name)
         val id = Bytes.uuidV4FromBytes(crypto.randomBytes(16))
         val up = assertNotNull(a.vault!!.logs.withKey(vaultId) { vk -> io.silencelen.andvari.core.client.items.ItemCodec(crypto).seal(vk, vaultId, id, doc) })
         server.items[id] = io.silencelen.andvari.core.model.wire.SyncItem(id, vaultId, server.rev++, server.instance.now, server.instance.now,

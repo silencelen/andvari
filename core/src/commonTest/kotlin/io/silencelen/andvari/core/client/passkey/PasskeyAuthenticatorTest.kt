@@ -125,6 +125,30 @@ class PasskeyAuthenticatorTest {
     }
 
     @Test
+    fun aCreationNotYetBackedUp_clearsOnlyBs_andLeavesTheRestOfTheAuthenticatorDataAsItWas() {
+        for (verified in listOf(true, false)) {
+            val request = createRequest(verified = verified)
+            val id = ByteArray(16) { (0x40 + it).toByte() }
+            val usual = assertIs<PasskeyCreateOutcome.Created>(
+                PasskeyAuthenticator.create(request, emptyList(), id, assertNotNull(P256.fromPkcs8(v.b64("pkcs8B64")))),
+            ).authenticatorData
+            val waiting = assertIs<PasskeyCreateOutcome.Created>(
+                PasskeyAuthenticator.create(request, emptyList(), id, assertNotNull(P256.fromPkcs8(v.b64("pkcs8B64"))), backedUp = false),
+            ).authenticatorData
+            assertEquals(usual.size, waiting.size)
+            val usualFlags = usual[32].toInt() and 0xFF
+            val waitingFlags = waiting[32].toInt() and 0xFF
+            assertEquals(AuthenticatorData.FLAG_BE or AuthenticatorData.FLAG_BS, usualFlags and (AuthenticatorData.FLAG_BE or AuthenticatorData.FLAG_BS))
+            assertEquals(AuthenticatorData.FLAG_BE, waitingFlags and (AuthenticatorData.FLAG_BE or AuthenticatorData.FLAG_BS))
+            assertEquals(usualFlags and AuthenticatorData.FLAG_BS.inv(), waitingFlags, "no other flag changes")
+            assertContentEquals(usual.copyOfRange(0, 32), waiting.copyOfRange(0, 32))
+            assertContentEquals(usual.copyOfRange(33, usual.size), waiting.copyOfRange(33, waiting.size), "the same counter and attested data")
+        }
+        val fresh = assertIs<PasskeyCreateOutcome.Created>(PasskeyAuthenticator.create(crypto, createRequest(), emptyList(), backedUp = false))
+        assertEquals(0x4D, fresh.authenticatorData[32].toInt() and 0xFF) // UP UV BE AT
+    }
+
+    @Test
     fun theCreatedKeyVerifiesAGetSignature() {
         val c = created()
         val out = assertIs<PasskeyGetOutcome.Signed>(PasskeyAuthenticator.get(getRequest(), c.record))

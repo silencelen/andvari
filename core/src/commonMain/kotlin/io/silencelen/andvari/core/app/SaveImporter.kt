@@ -213,7 +213,8 @@ internal class SaveImporter(
     private fun personalTarget(logins: List<VaultItem>, captured: CapturedLogin, account: Account): VaultItem? =
         logins.firstOrNull { account.personalVaultId.isNotEmpty() && it.vaultId == account.personalVaultId && sameLogin(it, captured) }
 
-    private fun logins(live: VaultSession.Unlocked) = live.engine.items().filter { it.doc.type == "login" }
+    /** Every login whole: a capture is compared with each login's password, so each is opened for this one decision. */
+    private fun logins(live: VaultSession.Unlocked) = live.engine.items().filter { it.doc.type == "login" }.map { live.engine.open(it.itemId) ?: it }
 
     // ---- the queue ----
 
@@ -357,7 +358,7 @@ internal class SaveImporter(
     private fun settleLocked(live: VaultSession.Unlocked) {
         var changed = false
         for ((id, record) in applied.toList()) {
-            val item = live.engine.item(record.itemId)
+            val item = live.engine.open(record.itemId)
             when {
                 record.intent && item != null && (record.replacedName == null || item.doc.login?.password == record.password) -> {
                     queue.remove(record.entry)
@@ -491,7 +492,7 @@ internal class SaveImporter(
 
     private suspend fun undoLocked(live: VaultSession.Unlocked, id: String): ImportResult {
         val record = applied[id] ?: return ImportResult.Gone
-        val item = live.engine.item(record.itemId)
+        val item = live.engine.open(record.itemId)
         val login = item?.doc?.login
         if (item == null || login == null || login.password.orEmpty() != record.password || login.username.orEmpty() != record.username) return ImportResult.Failed(UNDO_CHANGED)
         val outcome = if (record.replacedName == null) {

@@ -354,6 +354,10 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     REFUSAL("result without wording", words = "andvari couldn't do that."),
     WORKING("working", words = "Working…"),
 
+    // ---- the eye beside a hidden field: spoken only, never drawn; {0} the field's own label as drawn ----
+    SHOW_FIELD_NAMED("show the hidden value of (field)", words = "Show {0}"),
+    HIDE_FIELD_NAMED("hide the shown value of (field)", words = "Hide {0}"),
+
     // ---- the model's own lines ----
     RECOVERY_IDLE_DROPPED("the recovery was left unattended and was dropped", words = "This recovery took too long, so it was stopped. Nothing changed. Start again."),
     LOCK_OVERTOOK("not done: andvari locked before this finished; do it again once unlocked", words = "andvari locked before this was done. Do it again once you've unlocked."),
@@ -992,6 +996,21 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     WAIT_HOURS("a wait in whole hours, rounded up (n)", words = "{0} hours"),
     TROUBLE_UPDATE_REQUIRED("this build is too old for this server: update andvari", words = "This version of andvari is too old for this server. Update andvari."),
     TROUBLE_FAILED("that did not work: try again", words = "That didn't work. Try again later."),
+
+    // ---- the ask before a secret is shown or copied, and its setting ----
+    ASK_TITLE_SHOW("ask again: title, show", words = "Confirm it's you to show this"),
+    ASK_TITLE_COPY("ask again: title, copy", words = "Confirm it's you to copy this"),
+    ASK_TITLE_SETTING_OFF("ask again: title, turning the setting off", words = "Confirm it's you to turn this off"),
+    ASK_LINE("ask again: line under the title", words = "You won't be asked again for 30 seconds."),
+    ASK_PASSWORD_FIELD("ask again: password field label", words = "Master password"),
+    ASK_CONFIRM("ask again: the password dialog's yes", words = "Confirm"),
+    ASK_WRONG_ANSWER("ask again: wrong password", words = "That master password isn't right. Try again."),
+    /** {0} the whole seconds left. */
+    ASK_WAIT("ask again: the wait after wrong answers", words = "Too many wrong tries. Try again in {0} seconds."),
+    ASK_WAIT_ONE("ask again: the wait, one second", words = "Too many wrong tries. Try again in 1 second."),
+    ASK_SETTING_ROW("ask again: Settings row", words = "Ask before showing or copying"),
+    ASK_SETTING_LINE_MASTER("ask again: Settings explanation, password apps", words = "andvari asks for your master password before it shows or copies a password or other secret. After you enter it, it won't ask again for 30 seconds."),
+    ASK_LOCKED_WRONG("ask again: the vault locked after 5 wrong master passwords", words = "andvari locked because the master password was wrong 5 times. Unlock with your master password to carry on."),
 
     // ---- above every screen ----
     /** The notice above the lock screen and the open vault while the server needs a newer build. */

@@ -365,7 +365,7 @@ describe("A9 — second API-review round (VaultStore / Account)", () => {
       await s.sync();
       const label = tombstoneFirst ? "tombstone first" : "unheld row first";
       expect(s.get(x)?.vaultId, label).toBe(p);
-      expect(s.get(x)?.doc, label).toEqual(doc);
+      expect(s.openItem(x)?.doc, label).toEqual(doc);
       expect(s.quarantinedItems(), label).toEqual([]);
       expect(s.notices().filter((n) => n.kind === "wrong-vault"), label).toHaveLength(0);
     }

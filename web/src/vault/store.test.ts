@@ -182,7 +182,7 @@ describe("VaultStore family sharing (P5)", () => {
 
     expect(s.member.hasVault(s.vaultId)).toBe(true);
     expect(s.member.roleFor(s.vaultId)).toBe("reader");
-    expect(store.get(s.itemId)?.doc).toEqual(DOC);
+    expect(store.openItem(s.itemId)?.doc).toEqual(DOC);
     const info = store.vaults().find((v) => v.vaultId === s.vaultId);
     expect(info).toEqual({ vaultId: s.vaultId, type: "shared", name: "Family", role: "reader", createdAt: 0 });
   });
@@ -286,7 +286,7 @@ describe("VaultStore family sharing (P5)", () => {
     // Member holds the shared vault + item (our local base = the future winner).
     api.queue.push({ rev: 5, full: true, vaults: [s.vault], grants: [s.grant], items: [s.item], removedGrants: [] });
     await store.sync();
-    expect(store.get(s.itemId)?.doc).toEqual(DOC);
+    expect(store.openItem(s.itemId)?.doc).toEqual(DOC);
 
     // The DISPLACED (losing) value the server returns on our conflicting push: a different
     // concurrent edit by another device, encrypted under the shared VK.
@@ -323,7 +323,8 @@ describe("VaultStore family sharing (P5)", () => {
     expect(copyDoc.login.password).toBe("THEIRS-lost");
     expect(copyDoc.name).toMatch(/\(conflict \d{4}-\d\d-\d\d\)$/);
     // Our value stays live locally (the winner), never overwritten by the copy.
-    expect(store.get(s.itemId)?.doc).toEqual(ourDoc);
+    // Opened from its sealed envelope, the item also carries the log head its seal wrote.
+    expect({ ...store.openItem(s.itemId)?.doc, logHead: undefined }).toEqual(ourDoc);
   });
 
   /**
@@ -355,7 +356,7 @@ describe("VaultStore family sharing (P5)", () => {
     const { s, store, ourDoc, copyId, after } = await putOverDeleted(false);
     expect(after.some((m) => m.itemId === copyId), "no copy of the item that came back").toBe(false);
     expect(store.list().filter((i) => i.doc.name.startsWith("Shared login"))).toHaveLength(1);
-    expect(store.get(s.itemId)?.doc).toMatchObject(ourDoc);
+    expect(store.openItem(s.itemId)?.doc).toMatchObject(ourDoc);
     // On the code before: nothing was said.
     const n = store.notices().filter((x) => x.kind === "item-brought-back");
     expect(n).toHaveLength(1);
@@ -447,14 +448,15 @@ describe("VaultStore family sharing (P5)", () => {
 
     const versions = await store.itemVersions(s.itemId, s.vaultId);
     expect(versions.map((v) => v.rev)).toEqual([8, 7]); // newest first
-    expect(versions[0]!.doc.login?.password).toBe("old-2");
-    expect(versions[1]!.doc.login?.password).toBe("old-1");
+    // The listed versions are closed; each opens whole through the store's one call for a version.
+    expect(store.openItemVersion(s.itemId, s.vaultId, versions[0]!.rev)!.login?.password).toBe("old-2");
+    expect(store.openItemVersion(s.itemId, s.vaultId, versions[1]!.rev)!.login?.password).toBe("old-1");
 
     // Restore the older version — an ordinary put over the live item.
     const pushesBefore = api.pushes.length;
-    await store.save(s.itemId, versions[1]!.doc, [], undefined, s.vaultId);
+    await store.save(s.itemId, store.openItemVersion(s.itemId, s.vaultId, versions[1]!.rev)!, [], undefined, s.vaultId);
     expect(api.pushes.length).toBeGreaterThan(pushesBefore);
-    expect(store.get(s.itemId)?.doc.login?.password).toBe("old-1");
+    expect(store.openItem(s.itemId)?.doc.login?.password).toBe("old-1");
   });
 
   it("deletedItems names each tombstone from its last version; restoreDeleted re-encrypts + restores (undelete)", async () => {
@@ -492,7 +494,8 @@ describe("VaultStore family sharing (P5)", () => {
     expect(trash[0]!.doc?.name).toBe("Deleted Netflix"); // named from its last archived version
     expect(asked).toEqual([s.itemId]);
 
-    await store.restoreDeleted(s.itemId, s.vaultId, trash[0]!.doc!);
+    // The row is closed; the restore takes the deleted item opened whole through the store's one call for it.
+    await store.restoreDeleted(s.itemId, s.vaultId, store.deletedItemDoc(s.itemId, s.vaultId)!);
     expect(api.restored.map((r) => r.itemId)).toEqual([s.itemId]);
     expect(api.restored[0]!.upload.blob.length).toBeGreaterThan(0); // re-encrypted content POSTed
     expect(api.restored[0]!.upload.attachmentIds).toEqual([]); // attachment ref dropped — its blob is gone
@@ -538,7 +541,7 @@ describe("VaultStore family sharing (P5)", () => {
       const kinds = store.notices().filter((n) => n.vaultId === s.vaultId).map((n) => n.kind);
       if (c.kind === null) {
         expect(kinds, "kept").toEqual([]);
-        expect(store.get(s.itemId)?.doc).toEqual(DOC);
+        expect(store.openItem(s.itemId)?.doc).toEqual(DOC);
       } else {
         expect(kinds, c.kind).toEqual([c.kind]);
         expect(store.get(s.itemId), c.kind).toBeUndefined();
@@ -696,7 +699,7 @@ describe("VaultStore undecryptable retention (spec 07 §2.4)", () => {
     api.queue.push({ rev: 6, full: false, vaults: [], grants: [], items: [{ ...s.item, rev: 6 }], removedGrants: [] });
     await store.sync();
     expect(store.undecryptable()).toEqual([]);
-    expect(store.get(s.itemId)?.doc).toEqual(DOC);
+    expect(store.openItem(s.itemId)?.doc).toEqual(DOC);
 
     // A newer undecryptable rev supersedes the held plaintext (never BOTH surfaces)…
     api.queue.push({ rev: 7, full: false, vaults: [], grants: [], items: [{ ...s.item, rev: 7, formatVersion: 3 }], removedGrants: [] });
@@ -783,7 +786,7 @@ describe("VaultStore rollback guards (F31)", () => {
       await expect(store.sync()).rejects.toBeInstanceOf(SyncIntegrityError);
 
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/went backwards/)); // surfaced, not silent
-      expect(store.get(s.itemId)?.doc).toEqual(DOC); // the tombstone was NOT applied
+      expect(store.openItem(s.itemId)?.doc).toEqual(DOC); // the tombstone was NOT applied
       expect(store.lastSyncAt).toBe(stamped); // not stamped as a successful sync
       api.queue.push(emptySync(5));
       await store.sync();
@@ -805,7 +808,7 @@ describe("VaultStore rollback guards (F31)", () => {
       await expect(store.sync()).rejects.toThrow(/unsolicited full snapshot/);
 
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/unsolicited full snapshot/));
-      expect(store.get(s.itemId)?.doc).toEqual(DOC); // store not wiped
+      expect(store.openItem(s.itemId)?.doc).toEqual(DOC); // store not wiped
       api.queue.push(emptySync(5));
       await store.sync();
       expect(api.sinceLog).toEqual([0, 5, 5]); // cursor never moved to 9
@@ -834,7 +837,7 @@ describe("VaultStore rollback guards (F31)", () => {
     };
     api.queue.push({ rev: 8, full: true, vaults: [s.vault], grants: [s.grant], items: [s.item], removedGrants: [] });
     await store.sync(); // must NOT trip the unsolicited-snapshot guard
-    expect(store.get(s.itemId)?.doc).toEqual(DOC);
+    expect(store.openItem(s.itemId)?.doc).toEqual(DOC);
     api.queue.push(emptySync(8));
     await store.sync();
     expect(api.sinceLog.at(-1)).toBe(8); // cursor followed the resync snapshot
@@ -851,7 +854,7 @@ describe("VaultStore rollback guards (F31)", () => {
     };
     await expect(store.sync()).rejects.toThrow(/network down/);
     // The store was NOT emptied ahead of a snapshot that never arrived.
-    expect(store.get(s.itemId)?.doc).toEqual(DOC);
+    expect(store.openItem(s.itemId)?.doc).toEqual(DOC);
     expect(store.list()).toHaveLength(1);
   });
 
@@ -875,7 +878,7 @@ describe("VaultStore rollback guards (F31)", () => {
       await expect(store.sync()).rejects.toBeInstanceOf(SyncIntegrityError);
 
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/resync returned a non-full/));
-      expect(store.get(s.itemId)?.doc).toEqual(DOC); // nothing wiped, nothing applied
+      expect(store.openItem(s.itemId)?.doc).toEqual(DOC); // nothing wiped, nothing applied
       expect(store.list()).toHaveLength(1);
       api.queue.push(emptySync(5));
       await store.sync();
@@ -924,7 +927,7 @@ describe("VaultStore sync single-flight", () => {
     api.sync = FakeApi.prototype.sync.bind(api);
     api.queue.push({ rev: 5, full: true, vaults: [s.vault], grants: [s.grant], items: [s.item], removedGrants: [] });
     await store.sync();
-    expect(store.get(s.itemId)?.doc).toEqual(DOC);
+    expect(store.openItem(s.itemId)?.doc).toEqual(DOC);
   });
 });
 
@@ -1146,7 +1149,7 @@ describe("VaultStore shared keys come from the log alone (design §3.6, §15)", 
     api.queue.push(emptySync(6)); // a delta: the vault row and the item are not re-sent
     await store.sync();
     expect(s.member.hasVault(s.vaultId)).toBe(true);
-    expect(store.get(s.itemId)?.doc).toEqual(DOC);
+    expect(store.openItem(s.itemId)?.doc).toEqual(DOC);
     expect(store.undecryptable()).toEqual([]);
   });
 

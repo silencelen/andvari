@@ -80,7 +80,7 @@ final class N9bSafariExtensionTests: UITestCase {
             XCTAssertTrue(popupHeading("Cards").exists, "the popup has no heading for cards; \(newSafariExtOnShow())")
             for _ in 0..<3 where !(self.safelyHittable(card)) { popupWebView.swipeUp() }
             XCTAssertTrue(card.exists, "the popup does not list the seeded card; \(newSafariExtOnShow())")
-            XCTAssertTrue(safari.webViews.staticTexts["Visa ••1111"].exists, "the card's row does not show its masked number; \(newSafariExtOnShow())")
+            XCTAssertTrue(safari.webViews.staticTexts["Visa ending in 1111"].exists, "the card's row does not say its network and last four; \(newSafariExtOnShow())")
         }
         step("centred") {
             let window = safari.windows.firstMatch.frame

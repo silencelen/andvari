@@ -3,7 +3,20 @@ import { holdsPasskeyKey, passkeyKey, passkeyOf } from "../vault/passkey-boundar
 import { pslResolve } from "../vault/psl";
 import { MERGE_PASSKEYS_DIFFER } from "./copy";
 import type { VaultItem } from "../vault/store";
+import type { ItemMarks } from "../vault/itemclosed";
 import { normalizeHostUnicode, parseSavedUri } from "../vault/urimatch";
+
+/** [it] with each hidden field the duplicate check compares put back as its keyed mark (absent where unset). */
+function markedStandIn(it: VaultItem, m: ItemMarks | undefined): VaultItem {
+  const doc: ItemDoc = { ...it.doc, notes: m?.notes ?? undefined };
+  if (it.doc.login) {
+    const login: Record<string, unknown> = { ...it.doc.login, password: m?.pw ?? undefined, totp: m?.totp ?? undefined };
+    const pk = (it.doc.login as Record<string, unknown>).passkey;
+    if (typeof pk === "object" && pk !== null) login.passkey = { ...pk, privateKey: m?.passkey ?? "" };
+    doc.login = login as ItemDoc["login"];
+  }
+  return { ...it, doc };
+}
 
 /**
  * Duplicate-entry detection + the guided-merge plan (ROADMAP P6).
@@ -329,7 +342,11 @@ export function planDismiss(
   };
 }
 
-export function duplicateClusters(items: VaultItem[], roleFor: RoleFor): DuplicateCluster[] {
+export function duplicateClusters(given: VaultItem[], roleFor: RoleFor, marks?: ReadonlyMap<string, ItemMarks>): DuplicateCluster[] {
+  // With [marks] (the store's closed items), each hidden field compared below stands as its keyed mark: equal marks
+  // for equal values, so the clusters, tiers and refusals are those of the whole items. A plan made from them is shown,
+  // never written: the writer plans again from the opened members.
+  const items = marks ? given.map((it) => markedStandIn(it, marks.get(it.itemId))) : given;
   const logins = items
     .filter((it) => it.doc.type === "login")
     .map((it) => ({ it, sites: siteKeysOf(it.doc), user: normUser(it.doc), labels: siteLabelsOf(it.doc) }))

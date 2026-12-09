@@ -7,7 +7,8 @@ import UIKit
 
 /// A question drawn in place, as the content of its section: the question, the rows of its body, and its two answers,
 /// one under the other, each at least a row high. The section draws the background and the padding. A question over
-/// the screen is drawn by the list as the iPhone's own question instead.
+/// the screen is drawn by the list as the iPhone's own question instead, except one that asks for a sheet, which the
+/// sheet draws with this view.
 struct RowAskView: View {
     let row: IphoneRow.Ask
     let ctx: RowContext

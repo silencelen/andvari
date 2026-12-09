@@ -28,7 +28,7 @@ struct RowAsked: Hashable {
 
 /// What the row views need to know of the whole list: every input with its reset number, every press by its id
 /// (the rows inside a notice and an ask included), the inputs that start with a text, the way back and the presses drawn
-/// in the bar, and the question drawn over the screen.
+/// in the bar, and the question drawn over the screen: as the system's own question, or as a sheet.
 struct RowShape {
     let key: String
     let resets: [String: Int32]
@@ -36,7 +36,10 @@ struct RowShape {
     /// The inputs that start with a text, by id.
     let starts: [String: IphoneRow.Input]
     let back: IphoneRow.Back?
+    /// The question over the screen that the system's own question draws: never one that asks for a sheet.
     let over: IphoneRow.Ask?
+    /// The question over the screen that asks for a sheet: drawn as a sheet over the page, never by the system's question.
+    let sheet: IphoneRow.Ask?
     /// The presses of the list's own rows (not one inside a question or a notice) that say they stand in the top bar,
     /// at its leading and at its trailing edge, in the list's order.
     let barLeading: [IphoneRow.Press]
@@ -77,14 +80,18 @@ struct RowShape {
         walk(list.rows)
         var back: IphoneRow.Back?
         var over: IphoneRow.Ask?
+        var sheet: IphoneRow.Ask?
         var barLeading: [IphoneRow.Press] = []
         var barTrailing: [IphoneRow.Press] = []
         for row in list.rows {
             if back == nil, let found = row as? IphoneRow.Back {
                 back = found
             }
-            if over == nil, let found = row as? IphoneRow.Ask, found.over {
+            if over == nil, let found = row as? IphoneRow.Ask, found.over, !found.sheet {
                 over = found
+            }
+            if sheet == nil, let found = row as? IphoneRow.Ask, found.over, found.sheet {
+                sheet = found
             }
             if let press = row as? IphoneRow.Press {
                 if press.place == RowNames.placeBarLeading {
@@ -100,6 +107,7 @@ struct RowShape {
         self.starts = starts
         self.back = back
         self.over = over
+        self.sheet = sheet
         self.barLeading = barLeading
         self.barTrailing = barTrailing
         signature = list.screenKey + "|" + resets.keys.sorted().map { "\($0)=\(resets[$0] ?? 0)" }.joined(separator: "|")

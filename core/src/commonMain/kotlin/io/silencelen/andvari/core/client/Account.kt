@@ -74,6 +74,10 @@ internal abstract class ExtrasOverlaySerializer<T>(
     private val delegate: KSerializer<T>,
     private val extrasOf: (T) -> Map<String, JsonElement>,
     private val withExtras: (T, Map<String, JsonElement>) -> T,
+    /** Keys never read from the JSON nor written to it: dropped on decode, left out on encode. */
+    private val reserved: Set<String> = emptySet(),
+    /** A value that is never encoded: its encode throws. */
+    private val unwritable: (T) -> Boolean = { false },
 ) : KSerializer<T> {
     override val descriptor: SerialDescriptor get() = delegate.descriptor
     private val known = delegate.descriptor.elementNames.toSet()
@@ -83,14 +87,15 @@ internal abstract class ExtrasOverlaySerializer<T>(
         val obj = jd.decodeJsonElement().jsonObject
         // Delegate only the known keys (a strict Json instance would throw on unknowns).
         val typed = jd.json.decodeFromJsonElement(delegate, JsonObject(obj.filterKeys { it in known }))
-        val rest = obj.filterKeys { it !in known }
+        val rest = obj.filterKeys { it !in known && it !in reserved }
         return if (rest.isEmpty()) typed else withExtras(typed, rest)
     }
 
     override fun serialize(encoder: Encoder, value: T) {
         val je = encoder as? JsonEncoder ?: throw SerializationException("item documents are JSON-only")
+        if (unwritable(value)) throw SerializationException("a closed item document is never written")
         val emitted = je.json.encodeToJsonElement(delegate, value).jsonObject
-        val rest = extrasOf(value).filterKeys { it !in known }
+        val rest = extrasOf(value).filterKeys { it !in known && it !in reserved }
         je.encodeJsonElement(JsonObject(emitted + rest))
     }
 }
@@ -309,7 +314,14 @@ internal object AttachmentRefSerializer : ExtrasOverlaySerializer<AttachmentRef>
 internal object ItemCheckSerializer : ExtrasOverlaySerializer<ItemCheck>(ItemCheck.generatedSerializer(), ItemCheck::extras, { v, e -> v.copy(extras = e) })
 
 @OptIn(ExperimentalSerializationApi::class)
-internal object ItemDocSerializer : ExtrasOverlaySerializer<ItemDoc>(ItemDoc.generatedSerializer(), ItemDoc::extras, { v, e -> v.copy(extras = e) })
+/**
+ * The item document: a plaintext never makes a document closed, so the closed form's key and the web editor's kept key
+ * are dropped from every plaintext read ([ItemClosed.RESERVED]); a closed form is never written, and neither key is.
+ */
+internal object ItemDocSerializer : ExtrasOverlaySerializer<ItemDoc>(
+    ItemDoc.generatedSerializer(), ItemDoc::extras, { v, e -> v.copy(extras = e) },
+    reserved = ItemClosed.RESERVED, unwritable = { ItemClosed.isClosed(it) },
+)
 
 /**
  * The result of [Account.enroll]: the one-shot [RegisterRequest], the unlocked [Account], and the

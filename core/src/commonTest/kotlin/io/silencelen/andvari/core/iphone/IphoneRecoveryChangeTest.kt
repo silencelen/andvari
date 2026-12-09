@@ -783,7 +783,10 @@ class IphoneRecoveryChangeTest {
         val s = x.api.snapshot
         assertEquals(AppPhase.ENTRY, s.phase, "the vault stays shut")
         val kit = assertIs<EntryScreen.Kit>(s.entry, "the kit to confirm").kit
-        assertEquals(KitReason.NEVER_SAVED, kit.reason)
+        // The same kit, held at its reveal across the lock, comes back on its reveal.
+        assertEquals(KitReason.MADE_IN_SETTINGS, kit.reason)
+        assertEquals(KitStep.REVEAL, kit.step)
+        assertEquals(CopyKey.KIT_REVEAL_RESUMED, kit.resumedLine)
         val ids = x.ids()
         assertTrue(ids.isNotEmpty(), "something drawn")
         for (id in ids) assertTrue(id.startsWith(IphoneKitRows.ENTRY), "the kit's page only: $ids")

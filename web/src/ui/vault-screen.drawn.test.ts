@@ -9,7 +9,7 @@ import type { ItemDoc } from "../api/types";
 import { BOB, browser, type Browser, family, freshDb, listed } from "../vault/fakesyncserver.testkit";
 import { openVaultCache } from "../vault/idbcache";
 import { EDITOR_VAULT_GONE, ITEM_CLOSED, ITEM_CLOSED_EDITING, ITEM_CLOSED_EDITING_NOT_KEPT } from "./copy";
-import { buttonNamed, click, closePage, settle, type } from "./dom.testkit";
+import { buttonNamed, buttonsNamed, click, closePage, settle, type } from "./dom.testkit";
 import { byText, drawVault, type DrawnVault } from "./vaultscreen.testkit";
 
 beforeAll(async () => {
@@ -27,6 +27,10 @@ const GATE: ItemDoc = {
   notes: "spare key under the third stone",
 };
 const FIELDS = ["Garden gate", "gate-keeper-41", "Tr0ub4dor-pw-93", "gate.example.org", "spare key under the third stone"];
+/** The hidden values of [GATE]: the item view and its editor hold them closed, so they are not in the page until Show. */
+const HIDDEN = ["Tr0ub4dor-pw-93", "spare key under the third stone"];
+/** The fields of [GATE] the item view and its editor draw before any Show. */
+const SHOWN = FIELDS.filter((f) => !HIDDEN.includes(f));
 /** The fields of [GATE] still somewhere in the page: its text, its markup, or the value of a field. */
 const leftIn = (screen: DrawnVault): string[] => FIELDS.filter((f) => screen.html().includes(f));
 
@@ -114,7 +118,7 @@ describe("after a removal, the screen shows nothing of the vault's items", () =>
   it("an open editor, then the owner removes the person, then a sync carries the removal out: the editor closes and says why", async () => {
     const { alice, bob, old, screen } = await opened();
     await openEditor(screen, GATE.name);
-    expect(leftIn(screen)).toEqual(FIELDS);
+    expect(leftIn(screen)).toEqual(SHOWN);
     await removeBob(alice, old);
     await screen.bell();
     expect(listed(bob.store, old)).toBe(false);
@@ -164,6 +168,9 @@ describe("after a removal, the screen shows nothing of the vault's items", () =>
   it("Health, its duplicates and its staleness after another tab of the same profile carried the removal out", async () => {
     const f = await opened({ cache: true });
     await click(buttonNamed(f.screen.page, "Health"));
+    // Health draws its rows from the store's keyed marks, made without blocking the screen: wait until they are made.
+    await f.bob.store.itemMarks();
+    await settle();
     expect(leftIn(f.screen)).toContain(GATE.name);
     await removeBob(f.alice, f.old);
     await anotherTabSyncs(f);
@@ -211,7 +218,7 @@ describe("controls: the parts of the item view that read through the guarded rea
     await openItem(f.screen, GATE.name);
     await click(buttonNamed(f.screen.page, "Version history"));
     const before = { fields: leftIn(f.screen), attachment: f.screen.html().includes("gate-plan.pdf"), history: f.screen.text().includes("Hide history") };
-    expect(before).toEqual({ fields: FIELDS, attachment: true, history: true });
+    expect(before).toEqual({ fields: SHOWN, attachment: true, history: true });
     await removeBob(f.alice, f.old);
     await f.screen.bell();
     expect({ fields: leftIn(f.screen), attachment: f.screen.html().includes("gate-plan.pdf"), history: f.screen.text().includes("Hide history") }).toEqual({ fields: [], attachment: false, history: false });
@@ -464,7 +471,8 @@ describe("a second tab carries the removal out while this tab only renders again
     await openItem(f.screen, GATE.name);
     await removeBob(f.alice, f.old);
     await anotherTabSyncs(f);
-    await click(buttonNamed(f.screen.page, "Show"));
+    // The password's Show: the first of the item's Show buttons (the notes' follows it).
+    await click(buttonsNamed(f.screen.page, "Show")[0]!);
     expect(shown(f.screen)).toEqual({ fieldsLeft: [], editorOpen: false, closedLine: [ITEM_CLOSED] });
   });
 
@@ -494,5 +502,43 @@ describe("a second tab carries the removal out while this tab only renders again
     const { hibpPrefix, hibpSha1UpperHex } = await import("../crypto/hibp");
     const removedPrefixes = [hibpPrefix(await hibpSha1UpperHex(GATE.login!.password!)), hibpPrefix(await hibpSha1UpperHex("pw1"))];
     expect({ tabs, asked: f.screen.ranges.filter((r) => removedPrefixes.includes(r)) }).toEqual({ tabs: { Duplicates: [], Staleness: [], Passwords: [] }, asked: [] });
+  });
+});
+
+describe("values shown in the item view are cleared from the page when the item goes", () => {
+  /** The item view open on [GATE] with its password and its notes shown by their Show presses. */
+  async function shownGate(): Promise<Awaited<ReturnType<typeof opened>>> {
+    const f = await opened();
+    await openItem(f.screen, GATE.name);
+    expect(leftIn(f.screen)).toEqual(SHOWN);
+    // The password's Show first; once it reads Hide, the remaining Show is the notes'.
+    await click(buttonsNamed(f.screen.page, "Show")[0]!);
+    await click(buttonNamed(f.screen.page, "Show"));
+    expect(leftIn(f.screen)).toEqual(FIELDS);
+    return f;
+  }
+
+  it("deleted on this device by the item view's Delete", async () => {
+    const f = await shownGate();
+    await click(buttonNamed(f.screen.page, "Delete"));
+    await click(buttonNamed(f.screen.page, "Confirm delete"));
+    await settle();
+    expect(f.bob.store.get(f.gate.itemId)).toBeUndefined();
+    expect(leftIn(f.screen)).toEqual([]);
+  });
+
+  it("deleted on another device, then this one syncs", async () => {
+    const f = await shownGate();
+    await f.alice.store.remove(f.gate.itemId);
+    await f.screen.bell();
+    expect(f.bob.store.get(f.gate.itemId)).toBeUndefined();
+    expect(leftIn(f.screen)).toEqual([]);
+  });
+
+  it("the person removed from its vault on another device, then this one syncs", async () => {
+    const f = await shownGate();
+    await removeBob(f.alice, f.old);
+    await f.screen.bell();
+    expect(shown(f.screen)).toEqual({ fieldsLeft: [], editorOpen: false, closedLine: [ITEM_CLOSED] });
   });
 });

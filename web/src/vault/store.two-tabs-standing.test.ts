@@ -104,7 +104,7 @@ async function offerToBob(s: Scene, who: Browser): Promise<void> {
 /** A save of "bank" in [who]'s session: what it answered, and every write to [s]'s vault it and one more sync sent. */
 async function saveBank(s: Scene, who: Browser, name: string): Promise<{ answer: string; sent: string[] }> {
   const before = s.server.writes.length;
-  const bank = who.store.get(s.bankId)!;
+  const bank = who.store.openItem(s.bankId)!;
   const answer = await who.store.save(bank.itemId, { ...bank.doc, name }, [], undefined, s.old).then(
     () => "ok",
     (e: unknown) => (e instanceof VaultKeyNotVerifiedError ? "refused:read_only" : `threw:${(e as Error)?.message}`),

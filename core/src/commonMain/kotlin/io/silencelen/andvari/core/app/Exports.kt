@@ -122,6 +122,10 @@ object ExportCopy {
         "Your vault changed while you were choosing where to save, so nothing was written. Check the cells listed and tick the acknowledgement again."
     const val NOTHING_TO_EXPORT = "There is nothing to export in the vaults chosen."
 
+    /** The CSV export's refusal while an item of the chosen vaults can't be opened on this device (voice batch-23). */
+    const val CSV_ITEM_UNOPENED =
+        "No CSV file was made, because an item in your vault can't be opened on this device. You can still export a backup: it says how many items it leaves out."
+
     const val BACKUP_ABOUT =
         "The backup holds every item of the vaults chosen, encrypted under the passphrase you set here: without it the file can't be opened. If you change your master password later, the file still opens with this passphrase."
     const val PASSPHRASE_TIP =

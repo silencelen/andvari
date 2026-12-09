@@ -94,7 +94,7 @@ async function seededMember(): Promise<Seed> {
   logs.share(fx.vaultId, fx.vk, "writer");
   api.queue.push({ rev: 5, full: true, vaults: [fx.vault], grants: [], items: [item], removedGrants: [] });
   await store.sync();
-  expect(store.get(item.itemId)?.doc).toEqual(DOC);
+  expect(store.openItem(item.itemId)?.doc).toEqual(DOC);
   return { member, store, api, logs, vaultId: fx.vaultId, vk: fx.vk, itemId: item.itemId, vault: fx.vault, item };
 }
 

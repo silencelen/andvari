@@ -303,8 +303,8 @@ describe("the browser's stop and the write gate of a shared vault, asked of the 
           const bank = itemOf(s.bob, "bank");
           const photo = itemOf(s.bob, "photo");
           s.server.pushDown = true;
-          await s.bob.store.save(bank.itemId, { ...bank.doc, name: "bank-queued" }, [], undefined, s.old);
-          await s.bob.store.save(photo.itemId, { ...photo.doc, name: "photo-queued" }, [], undefined, s.personal);
+          await s.bob.store.save(bank.itemId, { ...s.bob.store.openItem(bank.itemId)!.doc, name: "bank-queued" }, [], undefined, s.old);
+          await s.bob.store.save(photo.itemId, { ...s.bob.store.openItem(photo.itemId)!.doc, name: "photo-queued" }, [], undefined, s.personal);
           s.server.pushDown = false;
           expect((await (await openVaultCache(BOB)).pending()).map((m) => m.itemId).sort()).toEqual([bank.itemId, photo.itemId].sort());
           // Another tab of bob's (without the copy, so its own sync drains nothing) reads the log and finds it closed.

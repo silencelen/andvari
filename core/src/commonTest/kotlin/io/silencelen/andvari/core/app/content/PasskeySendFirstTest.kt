@@ -99,7 +99,7 @@ class PasskeySendFirstTest {
         return Held(
             b.cache.queueRows.map { it.mutationId },
             e.refusedChanges().size + e.keptRefusedChanges().size,
-            e.items().map { it.doc.login?.passkey }.sortedBy { it?.credentialId },
+            e.items().map { e.open(it.itemId)?.doc?.login?.passkey }.sortedBy { it?.credentialId },
         )
     }
 
@@ -121,7 +121,7 @@ class PasskeySendFirstTest {
         val again = b.r.restarted()
         again.hydrate()
         check(again.sync() is ItemResult.Ok)
-        return again.items().map { it.doc.login?.passkey }
+        return again.items().map { again.open(it.itemId)?.doc?.login?.passkey }
     }
 
     @Test
@@ -271,7 +271,7 @@ class PasskeySendFirstTest {
         val row = b.cache.envelopes().single { it.itemId == b.id }
         assertEquals(served.rev, row.rev, "the copy holds the server's row, at the server's revision")
         assertEquals(served.blob, row.blob)
-        assertEquals(fresh(), b.r.engine.item(b.id)?.doc?.login?.passkey)
+        assertEquals(fresh(), b.r.engine.open(b.id)?.doc?.login?.passkey)
     }
 
     @Test

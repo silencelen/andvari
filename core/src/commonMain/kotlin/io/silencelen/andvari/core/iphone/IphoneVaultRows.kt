@@ -791,6 +791,8 @@ internal object IphoneVaultRows {
         state.storage?.let { rows += storageRows(it) }
         rows += IphoneAutofillRows.rows(form, model, s.busy, contentBusy, actions)
         rows += IphoneQuickUnlockRows.rows(form, model, account.quickUnlock, s, contentBusy, actions)
+        // The ask before a secret is shown or copied, in the section with quick unlock, where the engine asks.
+        rows += IphoneAskAgainRows.setting(form, model, s)
         if (IphoneTwoStepRows.offered(account)) rows += IphoneTwoStepRows.rows(form, model, account.twoStep, s, contentBusy, actions)
         if (IphoneDevicesRows.offered(account)) rows += IphoneDevicesRows.rows(form, model, account.devices, s, contentBusy, actions)
         if (model.passwordChangeOffered(account)) rows += IphonePassChangeRows.rows(form, model, s, actions)

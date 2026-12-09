@@ -145,7 +145,7 @@ class PasskeyVaultBorderTest {
                 assertEquals(uploads, r.server.uploadsTried.size, "$role $move: no file sent")
                 assertTrue(r.engine.pendingSyncItemIds().isEmpty(), "$role $move")
                 assertNull(s.moves.bytes, "$role $move: no plan kept")
-                val src = assertNotNull(r.engine.item(id), "$role $move")
+                val src = assertNotNull(r.engine.open(id), "$role $move")
                 assertEquals(r.personal, src.vaultId)
                 assertEquals(original, src.doc, "$role $move: the source as it was, its record too")
                 assertEquals(emptyList(), r.engine.items().filter { it.vaultId == r.shared }, "$role $move: nothing in the target")
@@ -193,7 +193,7 @@ class PasskeyVaultBorderTest {
             val pushed = r.pushedDoc(put)
             assertNull(pushed.login?.passkey, "$move: no record sent")
             assertSameButRecord(withoutRecord(original), pushed, "$move: what was sent")
-            val kept = assertNotNull(r.engine.item(copyId), "$move").doc
+            val kept = assertNotNull(r.engine.open(copyId), "$move").doc
             assertNull(kept.login?.passkey, "$move")
             assertSameButRecord(withoutRecord(original), kept, "$move: what this device holds")
             assertNull(c.itemDetail(copyId)?.passkey, "$move")
@@ -202,7 +202,7 @@ class PasskeyVaultBorderTest {
             if (move) {
                 assertNull(r.engine.item(id), "a move still takes the source away")
             } else {
-                assertEquals(original, assertNotNull(r.engine.item(id)).doc, "the source keeps its record")
+                assertEquals(original, assertNotNull(r.engine.open(id)).doc, "the source keeps its record")
             }
         }
     }
@@ -228,7 +228,7 @@ class PasskeyVaultBorderTest {
         val copies = r.engine.items().filter { it.vaultId == r.personal }
         assertEquals(3, copies.size)
         assertTrue(copies.all { it.doc.login?.passkey == null })
-        assertEquals(record(), r.engine.item(ids[1])?.doc?.login?.passkey, "the source keeps its record")
+        assertEquals(record(), r.engine.open(ids[1])?.doc?.login?.passkey, "the source keeps its record")
         assertEquals(emptyList(), c.offerablePasskeys(null))
 
         // The engine's own count of the same copy, step by step, as for three plain logins.
@@ -257,7 +257,7 @@ class PasskeyVaultBorderTest {
         assertEquals(record(), pk)
         assertEquals(keyDer, pk.privateKey)
         assertEquals(record().extras, pk.extras)
-        assertEquals(record(), r.engine.item(assertNotNull(made.madeItemId))?.doc?.login?.passkey)
+        assertEquals(record(), r.engine.open(assertNotNull(made.madeItemId))?.doc?.login?.passkey)
         assertEquals(emptyList(), c.offerablePasskeys(null))
     }
 

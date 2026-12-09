@@ -69,6 +69,9 @@ enum class PasskeyRequestFault {
 
     /** The client data hash is not 32 bytes (SHA-256). */
     CLIENT_DATA_HASH_SIZE,
+
+    /** The relying party id is not a plain site name, as the vault keeps one. */
+    RP_ID_NOT_PLAIN,
 }
 
 /**
@@ -170,8 +173,9 @@ sealed class PasskeyGetOutcome {
  * request with a record the caller passes. It stores nothing; the caller keeps the records, chooses which ones to
  * pass (the personal vault only, duplicates removed), and calls only after the person pressed andvari's own prompt
  * for this request, which is why UP is always set. The rules (spec 08): ES256 only; UV only when the person was
- * verified for the request; BE and BS always; AT at creation only; the counter is always 0; attestation "none"; the
- * one AAGUID [AAGUID]; a record is signed with only for a request whose rpId equals its own exactly.
+ * verified for the request; BE always, and BS always but at a creation whose caller says the passkey is not backed up
+ * yet; AT at creation only; the counter is always 0; attestation "none"; the one AAGUID [AAGUID]; a record is signed
+ * with only for a request whose rpId equals its own exactly.
  */
 object PasskeyAuthenticator {
     const val ALG_ES256 = -7L
@@ -194,10 +198,13 @@ object PasskeyAuthenticator {
      * The request's rpId must ALREADY have been checked against the calling origin or app by the platform that
      * calls this (the browser or the operating system's credential service). Nothing here checks it: the
      * authenticator trusts its caller for which site is asking, and only refuses an empty rpId.
+     *
+     * [backedUp] false leaves the BS flag out of the new passkey's authenticator data (BE stays set): for a caller that
+     * answers the site before the server holds the passkey.
      */
-    fun create(crypto: CryptoProvider, request: PasskeyCreateRequest, existing: List<PasskeyKeyRecord>): PasskeyCreateOutcome {
+    fun create(crypto: CryptoProvider, request: PasskeyCreateRequest, existing: List<PasskeyKeyRecord>, backedUp: Boolean = true): PasskeyCreateOutcome {
         precheck(request, existing)?.let { return it }
-        return make(request, crypto.randomBytes(CREDENTIAL_ID_BYTES), P256.generate())
+        return make(request, crypto.randomBytes(CREDENTIAL_ID_BYTES), P256.generate(), backedUp)
     }
 
     /** [create] with a given credential id and key, for known-answer tests. The key is wiped. */
@@ -206,12 +213,13 @@ object PasskeyAuthenticator {
         existing: List<PasskeyKeyRecord>,
         credentialId: ByteArray,
         key: P256PrivateKey,
+        backedUp: Boolean = true,
     ): PasskeyCreateOutcome {
         precheck(request, existing)?.let {
             key.wipe()
             return it
         }
-        return make(request, credentialId, key)
+        return make(request, credentialId, key, backedUp)
     }
 
     private fun precheck(request: PasskeyCreateRequest, existing: List<PasskeyKeyRecord>): PasskeyCreateOutcome? {
@@ -225,11 +233,12 @@ object PasskeyAuthenticator {
         return null
     }
 
-    private fun make(request: PasskeyCreateRequest, credentialId: ByteArray, key: P256PrivateKey): PasskeyCreateOutcome {
+    private fun make(request: PasskeyCreateRequest, credentialId: ByteArray, key: P256PrivateKey, backedUp: Boolean): PasskeyCreateOutcome {
         try {
             val publicKey = key.publicKey
             val attested = AttestedCredentialData(aaguid, credentialId, CoseKey.encodeEs256(publicKey))
-            val flags = AuthenticatorData.FLAG_UP or AuthenticatorData.FLAG_BE or AuthenticatorData.FLAG_BS or AuthenticatorData.FLAG_AT or
+            val flags = AuthenticatorData.FLAG_UP or AuthenticatorData.FLAG_BE or AuthenticatorData.FLAG_AT or
+                (if (backedUp) AuthenticatorData.FLAG_BS else 0) or
                 (if (request.userVerified) AuthenticatorData.FLAG_UV else 0)
             val authData = AuthenticatorData.build(AuthenticatorData.rpIdHash(request.rpId), flags, 0, attested)
             val attestation = Cbor.encode(

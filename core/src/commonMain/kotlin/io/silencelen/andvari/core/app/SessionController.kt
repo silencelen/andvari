@@ -36,6 +36,7 @@ import io.silencelen.andvari.core.client.HouseholdCopy
 import io.silencelen.andvari.core.client.LifecycleNoticeCopy
 import io.silencelen.andvari.core.client.VaultInfo
 import io.silencelen.andvari.core.client.ItemChangedVaultsException
+import io.silencelen.andvari.core.client.ItemClosed
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.KdfPolicyViolationException
 import io.silencelen.andvari.core.client.KdfReKeyCore
@@ -822,7 +823,8 @@ open class SessionController(
     /** An item's detail, without its secrets; null if the vault is locked or the item is gone. */
     fun itemDetail(itemId: String): ItemDetail? = guarded({ null }) {
         val live = session.get() ?: return@guarded null
-        val item = live.engine.item(itemId) ?: return@guarded null
+        // The detail shows a card's holder, expiry and postal code and counts the earlier passwords: opened for it.
+        val item = live.engine.open(itemId) ?: return@guarded null
         val doc = item.doc
         val role = live.account.roleFor(item.vaultId)
         ItemDetail(
@@ -846,7 +848,7 @@ open class SessionController(
 
     /** One secret field of an item, for an explicit reveal or copy; null if locked, gone or empty. */
     fun revealSecret(itemId: String, field: SecretField): String? = guarded({ null }) {
-        val doc = session.get()?.engine?.item(itemId)?.doc ?: return@guarded null
+        val doc = session.get()?.engine?.open(itemId)?.doc ?: return@guarded null
         session.touch()
         when (field) {
             SecretField.PASSWORD -> doc.login?.password
@@ -862,19 +864,19 @@ open class SessionController(
      * [previousPassword] takes. The passwords themselves are read one at a time, on request.
      */
     fun passwordHistory(itemId: String): List<Long> = guarded({ emptyList() }) {
-        session.get()?.engine?.item(itemId)?.doc?.login?.passwordHistory.orEmpty().map { it.retiredAt }.reversed()
+        session.get()?.engine?.open(itemId)?.doc?.login?.passwordHistory.orEmpty().map { it.retiredAt }.reversed()
     }
 
     /** One earlier password of a login, by its place in [passwordHistory] (0 is the most recent); null when there is none. */
     fun previousPassword(itemId: String, index: Int): String? = guarded({ null }) {
-        val history = session.get()?.engine?.item(itemId)?.doc?.login?.passwordHistory.orEmpty()
+        val history = session.get()?.engine?.open(itemId)?.doc?.login?.passwordHistory.orEmpty()
         session.touch()
         history.reversed().getOrNull(index)?.password
     }
 
     /** The item's current one-time code; null if it has none, or the vault is locked. */
     fun oneTimeCode(itemId: String): OneTimeCode? = guarded({ null }) {
-        val uri = session.get()?.engine?.item(itemId)?.doc?.login?.totp?.ifEmpty { null } ?: return@guarded null
+        val uri = session.get()?.engine?.open(itemId)?.doc?.login?.totp?.ifEmpty { null } ?: return@guarded null
         val config = Totp.parseUri(Totp.normalize(uri))
         val nowSeconds = clocks.wallMs() / 1000
         val period = config.periodSeconds
@@ -891,7 +893,7 @@ open class SessionController(
         if (input.name.isBlank()) return@action ActionResult.Failed(NAME_REQUIRED)
         val totp = if (input.totp.isBlank()) "" else Totp.normalize(input.totp)
         if (totp.isNotEmpty() && runCatching { Totp.parseUri(totp) }.isFailure) return@action ActionResult.Failed(TOTP_INVALID)
-        val existing = itemId?.let { live.engine.item(it) ?: return@action ActionResult.Failed(ITEM_GONE) }
+        val existing = itemId?.let { live.engine.open(it) ?: return@action ActionResult.Failed(ITEM_GONE) }
         // A9 review LOW-2: a new item never goes to a guessed vault.
         if (existing == null) newHomeRefusal(live, vaultId)?.let { return@action it }
         // A copy of the existing document, never a rebuild: favorites, the password history, attachments and fields
@@ -933,7 +935,7 @@ open class SessionController(
         val month = combined?.expMonth ?: CardNormalize.padMonth(input.expMonth)
         val year = combined?.expYear ?: CardNormalize.yearTo4(input.expYear)
         if ((input.expMonth.isNotBlank() && month == null) || (input.expYear.isNotBlank() && year == null)) return@action ActionResult.Failed(CARD_EXPIRY_INVALID)
-        val existing = itemId?.let { live.engine.item(it) ?: return@action ActionResult.Failed(ITEM_GONE) }
+        val existing = itemId?.let { live.engine.open(it) ?: return@action ActionResult.Failed(ITEM_GONE) }
         if (existing != null && existing.doc.type != "card") return@action ActionResult.Failed(ITEM_GONE)
         // No card number is longer than 19 digits (ISO/IEC 7812). A number already stored is kept as it is, whatever
         // its length, so editing an odd card's name never fails on a number the person did not touch.
@@ -987,7 +989,7 @@ open class SessionController(
     suspend fun saveNote(itemId: String?, input: NoteInput, vaultId: String? = null): ActionResult = action {
         val live = session.get() ?: return@action ActionResult.NotDone(null)
         if (input.name.isBlank()) return@action ActionResult.Failed(NOTE_NAME_REQUIRED)
-        val existing = itemId?.let { live.engine.item(it) ?: return@action ActionResult.Failed(ITEM_GONE) }
+        val existing = itemId?.let { live.engine.open(it) ?: return@action ActionResult.Failed(ITEM_GONE) }
         if (existing != null && existing.doc.type != "note") return@action ActionResult.Failed(ITEM_GONE)
         if (existing == null) newHomeRefusal(live, vaultId)?.let { return@action it }
         // A copy of the existing document, never a rebuild: attachments and fields this client does not know survive.
@@ -1127,7 +1129,7 @@ open class SessionController(
         val vaultId = live.engine.item(itemId)?.vaultId
         return ItemHistoryView(
             itemId = itemId,
-            versions = versions.map { v -> ItemVersionView(v.rev, v.archivedAt, v.doc.name, safeDetail(v.doc), !v.doc.login?.password.isNullOrEmpty()) },
+            versions = versions.map { v -> ItemVersionView(v.rev, v.archivedAt, v.doc.name, safeDetail(v.doc), ItemClosed.hasPassword(v.doc)) },
             canRestore = vaultId != null && canWrite(live, vaultId),
         )
     }
@@ -1217,7 +1219,7 @@ open class SessionController(
         AttachmentRules.limits(state.policy?.attachmentMaxBytes, state.policy?.itemAttachmentsMaxBytes)
 
     private fun keptFiles(live: VaultSession.Unlocked, d: Draft): List<AttachmentRef> =
-        d.itemId?.let { live.engine.item(it)?.doc?.attachments }.orEmpty().filter { it.id !in d.removed }
+        d.itemId?.let { live.engine.open(it)?.doc?.attachments }.orEmpty().filter { it.id !in d.removed }
 
     private fun draftView(live: VaultSession.Unlocked, d: Draft): AttachmentDraftView {
         val kept = keptFiles(live, d)
@@ -1329,7 +1331,7 @@ open class SessionController(
     @Throws(CancellationException::class)
     suspend fun readAttachment(itemId: String, attachmentId: String): AttachmentContent = withContext(uiContext) {
         val live = session.get() ?: return@withContext AttachmentContent("", null, null)
-        val ref = live.engine.item(itemId)?.doc?.attachments?.firstOrNull { it.id == attachmentId }
+        val ref = live.engine.open(itemId)?.doc?.attachments?.firstOrNull { it.id == attachmentId }
             ?: return@withContext AttachmentContent("", null, AttachmentCopy.FILE_GONE)
         val name = fileName(ref.name)
         if (ref.size > AttachmentRules.MAX_FILE_BYTES) return@withContext AttachmentContent(name, null, AttachmentCopy.FILE_TOO_LARGE_TO_OPEN)
@@ -1432,7 +1434,7 @@ open class SessionController(
             return saves.exclusive {
                 if (session.get() !== live) return@exclusive null
                 if (landed(live, p)) return@exclusive Finished(SaveOutcome.APPLIED, filesOnly = false).also { pendingSaves.forget(live.account, p.id) }
-                val current = p.itemId?.let { live.engine.item(it) }
+                val current = p.itemId?.let { live.engine.open(it) }
                 val waiting = p.itemId != null && live.engine.hasPendingSync(p.itemId)
                 val finished = if (resumed && current != null && (current.rev != p.baseRev || waiting)) {
                     val added = p.doc.attachments.filter { it.id in p.newFiles }
@@ -2818,7 +2820,7 @@ open class SessionController(
     @Throws(CancellationException::class)
     suspend fun moveOrCopyItem(itemId: String, targetVaultId: String, move: Boolean): ActionResult = action {
         val live = session.get() ?: return@action ActionResult.NotDone(null)
-        val current = live.engine.item(itemId) ?: return@action ActionResult.Failed(ITEM_GONE)
+        val current = live.engine.open(itemId) ?: return@action ActionResult.Failed(ITEM_GONE)
         val vaults = vaultList(live)
         if (move && !VaultMoves.canTakeOut(current.vaultId, vaults)) return@action ActionResult.Failed(ItemCopy.READ_ONLY)
         if (VaultMoves.targets(current.vaultId, vaults, live.account::canSealUnder).none { it.vaultId == targetVaultId }) {
@@ -2936,12 +2938,18 @@ open class SessionController(
         update { it.copy(health = view) }
     }
 
+    /**
+     * Every shown item whole, each opened through the engine's opening point ([SyncEngine.open]), for health's checks and
+     * plans, which read passwords and write whole documents back.
+     */
+    private fun openedItems(live: VaultSession.Unlocked): List<VaultItem> = live.engine.items().mapNotNull { live.engine.open(it.itemId) }
+
     /** The open health screen as the vault is now; null when it is closed. A run whose login is gone ends. */
     private fun healthNow(live: VaultSession.Unlocked): HealthView? {
         val h = health ?: return null
         val names = vaultList(live).associate { it.vaultId to it.name }
         fun build() = healthView(
-            h, live.engine.items(), runCatching { live.engine.pendingSyncItemIds() }.getOrDefault(emptySet()), breaches,
+            h, openedItems(live), runCatching { live.engine.pendingSyncItemIds() }.getOrDefault(emptySet()), breaches,
             { live.account.roleFor(it) }, { names[it] ?: "Shared" }, clocks.wallMs(),
         )
         val view = build()
@@ -2978,7 +2986,7 @@ open class SessionController(
         val live = session.get() ?: return@action ActionResult.NotDone(null)
         val h = health ?: return@action ActionResult.NotDone(null)
         if (h.scan != null) return@action ActionResult.NotDone(null)
-        val items = live.engine.items()
+        val items = openedItems(live)
         val rows = VaultHealth.healthRows(items)
         if (rows.isEmpty()) return@action ActionResult.Ok
         // The revision each verdict is about, taken with the passwords: a sync during the check must not pair the two.
@@ -3035,7 +3043,7 @@ open class SessionController(
     }
 
     private fun clusterOf(live: VaultSession.Unlocked, signature: String): Duplicates.DuplicateCluster? =
-        Duplicates.duplicateClusters(live.engine.items()) { live.account.roleFor(it) }.firstOrNull { it.signature == signature }
+        Duplicates.duplicateClusters(openedItems(live)) { live.account.roleFor(it) }.firstOrNull { it.signature == signature }
 
     private suspend fun saveIn(live: VaultSession.Unlocked, itemId: String, doc: ItemDoc) {
         // INV-EDIT: in the vault the item is in now; core refuses a save that would move it.
@@ -3079,7 +3087,7 @@ open class SessionController(
     @Throws(CancellationException::class)
     suspend fun keepDuplicate(signature: String, keepId: String): ActionResult = healthAction { live, h ->
         val cluster = clusterOf(live, signature) ?: return@healthAction ActionResult.Failed(HealthCopy.GROUP_CHANGED)
-        val plan = Duplicates.planKeep(live.engine.items(), cluster.members.map { it.itemId }, keepId, { live.account.roleFor(it) }, clocks.wallMs())
+        val plan = Duplicates.planKeep(openedItems(live), cluster.members.map { it.itemId }, keepId, { live.account.roleFor(it) }, clocks.wallMs())
         val keep = plan.keep ?: return@healthAction ActionResult.Failed(plan.keepRefusal ?: HealthCopy.GROUP_CHANGED)
         runMerge(live, h, keep, HealthCopy::kept, HealthCopy.KEEP_DIDNT_FINISH)
     }
@@ -3094,7 +3102,7 @@ open class SessionController(
 
     private suspend fun acknowledgeCluster(signature: String, restoring: Boolean): ActionResult = healthAction { live, h ->
         val cluster = clusterOf(live, signature) ?: return@healthAction ActionResult.Failed(HealthCopy.GROUP_CHANGED)
-        val plan = Duplicates.planDismiss(live.engine.items(), cluster.members.map { it.itemId }, if (restoring) "" else cluster.signature) { live.account.roleFor(it) }
+        val plan = Duplicates.planDismiss(openedItems(live), cluster.members.map { it.itemId }, if (restoring) "" else cluster.signature) { live.account.roleFor(it) }
         val writes = plan.writes ?: return@healthAction ActionResult.Failed(plan.dismissRefusal ?: HealthCopy.GROUP_CHANGED)
         busy()
         var written = 0
@@ -3178,7 +3186,7 @@ open class SessionController(
     suspend fun recordCheck(itemId: String, result: String): ActionResult = healthAction { live, h ->
         if (result !in HealthCopy.CHECK_RESULTS) return@healthAction ActionResult.Failed(HealthCopy.CHOOSE_RESULT)
         val snooze = if (result == "blocked") Staleness.SNOOZE_MS else null
-        val plan = Staleness.planCheck(live.engine.items(), itemId, result, clocks.wallMs(), { live.account.roleFor(it) }, snooze)
+        val plan = Staleness.planCheck(openedItems(live), itemId, result, clocks.wallMs(), { live.account.roleFor(it) }, snooze)
         val write = plan.write ?: return@healthAction ActionResult.Failed(plan.refusal ?: HealthCopy.GROUP_CHANGED)
         busy()
         h.message = null
@@ -3192,7 +3200,7 @@ open class SessionController(
     /** Bring a snoozed login back into the list now; its verdict stays. */
     @Throws(CancellationException::class)
     suspend fun unsnoozeLogin(itemId: String): ActionResult = healthAction { live, h ->
-        val plan = Staleness.planUnsnooze(live.engine.items(), itemId) { live.account.roleFor(it) }
+        val plan = Staleness.planUnsnooze(openedItems(live), itemId) { live.account.roleFor(it) }
         val write = plan.write ?: return@healthAction plan.refusal?.let { ActionResult.Failed(it) } ?: ActionResult.Ok
         busy()
         saveIn(live, write.itemId, write.doc)
@@ -4114,7 +4122,7 @@ open class SessionController(
             itemId = item.itemId, name = doc.name, type = doc.type,
             username = doc.login?.username?.ifEmpty { null },
             host = first?.let(::hostOf),
-            favorite = doc.favorite, hasTotp = !doc.login?.totp.isNullOrEmpty(), pendingSync = pending,
+            favorite = doc.favorite, hasTotp = io.silencelen.andvari.core.client.ItemClosed.hasTotp(doc), pendingSync = pending,
         )
     }
 
@@ -4343,7 +4351,7 @@ open class SessionController(
             val login = item.doc.login?.takeIf { item.doc.type == "login" && !it.username.isNullOrEmpty() } ?: return@flatMap emptyList()
             // Web addresses only: an app-package address (androidapp://…) names an Android app, never a domain.
             login.uris.mapNotNull { (UriMatch.parseSavedUri(it) as? SavedUri.Web)?.host }.distinct()
-                .map { CredentialIdentity(item.itemId, it, login.username!!, !login.totp.isNullOrEmpty()) }
+                .map { CredentialIdentity(item.itemId, it, login.username!!, io.silencelen.andvari.core.client.ItemClosed.hasTotp(item.doc)) }
         }
     }
 

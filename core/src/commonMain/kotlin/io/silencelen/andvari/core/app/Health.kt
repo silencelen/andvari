@@ -165,8 +165,10 @@ internal fun healthView(
     roleFor: (String) -> String?,
     vaultName: (String) -> String,
     now: Long,
+    /** With [items] whose passwords stand as keyed hashes: each login's strength worked out from its password. */
+    strengthOf: ((itemId: String) -> Int?)? = null,
 ): HealthView {
-    val rows = VaultHealth.healthRows(items)
+    val rows = VaultHealth.healthRows(items, strengthOf)
     val summary = VaultHealth.summarize(rows)
     val fresh = breaches?.fresh(items, pending)
     val retired = breaches != null && fresh != null && breaches.byItem.keys.any { it !in fresh }

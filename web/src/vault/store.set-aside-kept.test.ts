@@ -13,7 +13,7 @@ const passwordsOf = (who: Browser, vaultId: string, name: string): string[] =>
   who.store
     .list()
     .filter((i) => i.vaultId === vaultId && i.doc.name === name)
-    .map((i) => (i.doc as { login?: { password?: string } }).login?.password ?? "")
+    .map((i) => who.store.openItem(i.itemId)?.doc.login?.password ?? "")
     .sort();
 const OTHER = "items-set-aside-other";
 
@@ -26,7 +26,7 @@ async function setAside() {
   await bob.store.sync();
   const id = bob.store.list().find((i) => i.doc.name === "my-own")!.itemId;
   const base: WireItem = { ...server.items.get(id)! };
-  const doc = bob.store.get(id)!.doc;
+  const doc = bob.store.openItem(id)!.doc;
   const leaveOut = (r: SyncResponse): SyncResponse => ({ ...r, items: r.items.filter((i) => i.itemId !== id) }) as SyncResponse;
   server.tamper = (r, _s, userId) => (userId !== BOB || !r.full ? r : leaveOut(r));
   server.forgetHistory();

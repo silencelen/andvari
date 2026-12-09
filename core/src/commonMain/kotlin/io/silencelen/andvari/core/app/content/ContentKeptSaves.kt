@@ -186,7 +186,12 @@ internal class ContentKeptSaves(
             runCatching { log.delete() }
             return true
         }
-        val plain = json.encodeToString(serializer, saves).encodeToByteArray()
+        // A closed form is never written (its encoder refuses it): a save holding one is not kept, and said so.
+        val plain = try {
+            json.encodeToString(serializer, saves).encodeToByteArray()
+        } catch (e: kotlinx.serialization.SerializationException) {
+            return false
+        }
         try {
             val sealed = records.seal(LocalRecords.KEPT_SAVES, plain) ?: return false
             return runCatching { log.write(sealed) }.getOrDefault(false)

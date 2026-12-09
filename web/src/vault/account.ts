@@ -12,6 +12,7 @@ import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/
 import { identityFingerprint, shortIdentityFingerprint } from "../crypto/fingerprint";
 import { CryptoError } from "../crypto/sodium";
 import { emailNorm, plainTextOf } from "../crypto/trust/grammar";
+import { KEPT_MARK, isClosedDoc, noteWordKey, withoutMarkTexts } from "./itemclosed";
 import { itemDocProblem, vaultMetaName } from "./itemdoc-shape";
 import { type ItemLogHead, stampLogHead } from "./itemhead";
 import type { SealProvenance } from "./itemhome";
@@ -719,6 +720,15 @@ export class Account {
     this.signSecret.fill(0);
   }
 
+  /**
+   * The lock's wipe of every vault key this account holds: the personal vault's and every shared vault's key its
+   * vault logs gave it are zero-filled in place. The entries stay, so a seal that comes after meets the key floor
+   * (KeysGoneError) rather than a missing key. Called only by the lock, once the work on its way has settled.
+   */
+  wipeVaultKeys(): void {
+    for (const vk of this.vaultKeys.values()) vk.fill(0);
+  }
+
   /** Membership revoked (sync `removedGrants`): wipe and forget the VK, and the role. The key is zero-filled
    *  here, before its map entry goes; the log key ring's own delete found no entry left to wipe. */
   removeVault(vaultId: string) {
@@ -982,6 +992,10 @@ export class Account {
   }
 
   private sealUnder(vaultId: string, itemId: string, doc: ItemDoc): ItemUpload {
+    // A closed form stands for an item and lacks its hidden fields: sealing it would write it over the item.
+    if (isClosedDoc(doc)) throw new Error("a closed item form is never sealed");
+    // An editor's copy with fields held closed is sealed only after the save took them back from the item.
+    if (KEPT_MARK in (doc as object)) throw new Error("an item form with kept fields is never sealed");
     const fv = Math.max(docFloor(doc), this.itemFv.get(itemId) ?? 1);
     this.itemFv.set(itemId, fv);
     const blob = seal(this.vk(vaultId), utf8(JSON.stringify(doc)), adItem(vaultId, itemId, fv));
@@ -1000,6 +1014,20 @@ export class Account {
    */
   decryptHeldItem(item: WireItem, vk: Uint8Array): ItemDoc {
     return this.decryptItemWith(item, () => vk);
+  }
+
+  /** The key of this unlock's notes word index, derived from the UVK (itemclosed.ts {@link noteWordKey}). */
+  noteWordKey(): Promise<CryptoKey> {
+    return noteWordKey(this.uvk);
+  }
+
+  /**
+   * An item the store keeps closed, opened from its sealed envelope under the ring's key for one use. The store hands
+   * an item out only while its key works; its own local re-seals open an item under the same key they seal it with
+   * ({@link resealLocal}).
+   */
+  openKeptItem(item: WireItem): ItemDoc {
+    return this.decryptItemWith(item, () => this.vk(item.vaultId));
   }
 
   /** [vk] is read only after the format gate, so a newer format fails as such before any key is looked up. */
@@ -1024,7 +1052,8 @@ export class Account {
     // already treats a throw here as undecryptable: the item is quarantined, never rendered.
     const problem = itemDocProblem(parsed);
     if (problem !== null) throw new MalformedItemError(`item document is malformed: ${problem}`);
-    const doc = parsed as ItemDoc;
+    // The text keys the closed form's and an edit's marks once used are taken out: a document never marks itself.
+    const doc = withoutMarkTexts(parsed as ItemDoc);
     // Remember the fv monotonically (an OLDER archived version arriving via
     // decryptItemVersion must not lower it) so a later re-seal can't downgrade.
     this.itemFv.set(item.itemId, Math.max(this.itemFv.get(item.itemId) ?? 1, item.formatVersion));

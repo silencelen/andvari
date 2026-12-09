@@ -3424,7 +3424,7 @@ above).
   `https://andvaripass.com/help/`, published with the product's website: `/help/lost-password/`,
   `/help/recovery-kit/`, `/help/add-device/`, `/help/connect/`, `/help/compromised/` and
   `/help/delete-account/`. A template links only to the page that fits it: `new_device`,
-  `device_removed`, `password_changed`, `two_step_off`, `recovery_changed`, `operator_escrow_read`,
+  `device_removed`, `password_changed`, `two_step_on`, `two_step_replaced`, `two_step_off`, `recovery_changed`, `operator_escrow_read`,
   `recovery_request_open` and `require_link_cleared` to `/help/compromised/`; `signup_existing` and
   `recovery_request_private` to `/help/lost-password/`; `recovery_applied` to `/help/recovery-kit/`;
   `account_deleted` and `account_deleted_by_operator` to `/help/delete-account/`; the code messages
@@ -3442,7 +3442,8 @@ above).
   that mail reaches the person in the middle of the very flow whose check the account ID must not
   feed. The person compares the account ID against the operator's answer, so the server's own mails
   must not be its source during that flow. Every other mail keeps the account ID.
-- **Templates:** `signup_code`, `signup_existing`, `new_device`, `password_changed`, `two_step_off`,
+- **Templates:** `signup_code`, `signup_existing`, `new_device`, `password_changed`, `two_step_on`,
+  `two_step_replaced`, `two_step_off`,
   `recovery_changed`, `device_removed`, `operator_escrow_read`, `recovery_request_code`,
   `recovery_request_open`, `recovery_request_cancelled`, `recovery_request_private`,
   `recovery_applied`, `account_disabled`, `account_enabled`, `account_deleted`,

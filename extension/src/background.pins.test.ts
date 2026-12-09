@@ -799,7 +799,7 @@ test("every place that sets the session's list of opened items keeps only items 
 
 test("the check above finds a new place that sets the list without the function", () => {
   const install = "session.items = itemsUnderHeldKeys(homed.items, session.vaultKeys);";
-  const added = "owner.items = itemsUnderHeldKeys([...owner.items, { itemId, vaultId, rev, formatVersion: LOGIN_FORMAT_VERSION, doc }], owner.vaultKeys);";
+  const added = "owner.items = itemsUnderHeldKeys([...owner.items, { itemId, vaultId, rev, formatVersion: LOGIN_FORMAT_VERSION, ...r.sealed }], owner.vaultKeys);";
   const unlocked = "items: itemsUnderHeldKeys(homed.items, vaultKeys),";
   for (const anchor of [install, added, unlocked]) assert.ok(bg.includes(anchor), `anchor present: ${anchor}`);
   const variants: [string, string][] = [

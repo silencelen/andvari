@@ -696,7 +696,7 @@ class IphoneKitPageTest {
         journey.seen()
         val kit = assertNotNull(journey.kit)
         assertEquals(1, kit.failedTries, "the bed: one wrong entry")
-        assertEquals(confirmIds(IphoneKitRows.ENTRY, kit), journey.ids())
+        assertEquals(confirmIds(IphoneKitRows.ENTRY, kit).let { it.take(2) + (IphoneKitRows.ENTRY + "checkSaid") + it.drop(2) }, journey.ids())
         val tries = journey.row<IphoneRow.Line>(IphoneKitRows.ENTRY + "tries")
         assertEquals(IphoneLineLook.QUIET, tries.look)
         assertEquals(IphoneText.ph(IphonePlaceholder.KIT_FAILED_TRIES, "1").shown(), tries.text.shown())
@@ -859,6 +859,8 @@ class IphoneKitPageTest {
         for (n in 0 until 5) b.screens.rows
         assertEquals(before, b.api.documents, "nothing of the kit is read")
         assertTrue(b.all().none { r -> r is IphoneRow.Code || textsOf(r).any { t -> groups.any { t.contains(it) } } }, "no group is drawn")
+        assertTrue(b.screens.form.keptTexts.values.none { t -> asTyped.any { t.contains(it.trim()) } }, "the fields are empty")
+        assertTrue(b.holdsNoTypedGroup(), "the hold holds nothing typed")
         b.crashes.none()
     }
 

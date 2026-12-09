@@ -321,7 +321,7 @@ class SharedTestServerWalksTest {
     // ---- 3. the unlock for filling ----
 
     @Test
-    fun theAutofillWindowsUnlockMakesNoKitAndSendsNothingOfOneTheAppLocksFirstAndItsUnlockShowsTheFreshKit() = walk {
+    fun theAutofillWindowsUnlockMakesNoKitAndSendsNothingOfOneTheAppLocksFirstAndItsUnlockShowsTheHeldKit() = walk {
         val server = FakeInstance(crypto)
         val a = app(server)
         val m = model(a)
@@ -350,10 +350,12 @@ class SharedTestServerWalksTest {
         m.openedAsTheApp()
         m.onSnapshot(a.snapshot)
         assertEquals(AppPhase.LOCKED, a.snapshot.phase)
-        // The next unlock with the master password shows the fresh kit; only now is the server's kit replaced.
+        // The next unlock with the master password shows the Settings kit held since the first lock, the same kit: the
+        // server's kit is not replaced again.
         assertEquals(VaultUnlockResult.DONE, m.done { unlock(assertNotNull(snapshot.locked), strong) })
-        assertEquals(KitReason.NEVER_SAVED, a.at<EntryScreen.Kit>().kit.reason)
-        assertTrue(piece != account.pieceId)
+        assertEquals(KitReason.MADE_IN_SETTINGS, a.at<EntryScreen.Kit>().kit.reason)
+        assertEquals(io.silencelen.andvari.core.app.CopyKey.KIT_REVEAL_RESUMED, a.at<EntryScreen.Kit>().kit.resumedLine)
+        assertEquals(piece, account.pieceId)
         m.confirmKit()
         assertTrue(account.recoveryConfirmed)
         assertFalse(assertNotNull(a.snapshot.account).kitDueAtOpening)

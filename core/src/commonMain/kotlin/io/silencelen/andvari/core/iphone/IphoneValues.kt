@@ -68,6 +68,9 @@ enum class SaidSection {
 
     /** The quick-unlock question in front of the vault's list: what its Turn on answered is said where it stood. */
     QUICK_UNLOCK_FRONT,
+
+    /** The check of a recovery kit: what its Confirm answered is said under its tries line. */
+    KIT_CHECK,
 }
 
 /**

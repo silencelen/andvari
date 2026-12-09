@@ -212,7 +212,7 @@ class PasskeyOffersTest {
             assertEquals(input.password, pushed.login?.password)
             assertEquals(input.uris, pushed.login?.uris)
             assertTrue(pushed.favorite)
-            assertEquals(record(), r.engine.item(id)?.doc?.login?.passkey)
+            assertEquals(record(), r.engine.open(id)?.doc?.login?.passkey)
             assertEquals(listOf(id), c.offerablePasskeys("example.com").map { it.itemId })
         }
     }
@@ -251,7 +251,7 @@ class PasskeyOffersTest {
         assertEquals(ActionResult.Ok, c.openItemHistory(id))
         val earlier = assertNotNull(r.server.versions[id]).first().rev
         assertEquals(ActionResult.Ok, c.restoreItemVersion(id, earlier))
-        assertEquals(record(), r.engine.item(id)?.doc?.login?.passkey)
+        assertEquals(record(), r.engine.open(id)?.doc?.login?.passkey)
         assertEquals(listOf(id), c.offerablePasskeys(null).map { it.itemId })
         assertNotNull(c.itemDetail(id)?.passkey)
 
@@ -263,7 +263,7 @@ class PasskeyOffersTest {
         assertIs<ActionResult.Failed>(c2.removePasskey(ours))
         assertEquals(sent, r2.server.pushes.size)
         assertTrue(r2.engine.pendingSyncItemIds().isEmpty())
-        assertEquals(record(), r2.engine.item(ours)?.doc?.login?.passkey)
+        assertEquals(record(), r2.engine.open(ours)?.doc?.login?.passkey)
     }
 
     @Test

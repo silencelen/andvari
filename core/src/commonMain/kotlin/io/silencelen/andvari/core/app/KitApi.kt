@@ -67,7 +67,8 @@ class KitScreen internal constructor(
      * On [KitStep.CONFIRM], one line above the check: this is the check of a kit made in Settings, come back after a lock
      * and an unlock ([CopyKey.KIT_CHECK_RESUMED]). A lock keeps such a kit, once it reached its check, sealed under the
      * account's key and never in the clear, for a bounded time; the next unlock is back at the same check before the
-     * vault opens. Null on every other step and for every other kit. Additive.
+     * vault opens. On [KitStep.REVEAL], the same for a kit made in Settings that was held while still at its reveal and
+     * came back, the same kit ([CopyKey.KIT_REVEAL_RESUMED]). Null on every other step and for every other kit. Additive.
      */
     val resumedLine: CopyKey? = null,
     /**
@@ -195,8 +196,31 @@ interface KitApi {
     /** From the reveal to "Type groups …". */
     fun proceedToConfirm(screen: KitScreen)
 
-    /** From the confirm back to the reveal. */
+    /**
+     * Does nothing: once a kit is at its check, nothing shows it again, and on every other step there is nothing to show
+     * again. Kept so that callers built against it still compile.
+     */
     fun showKitAgain(screen: KitScreen)
+
+    /**
+     * The person leaves the kit of [screen] in Settings ([AccountSnapshot.kit]) without finishing it. On the check
+     * ([KitStep.CONFIRM]) the check is held: sealed under the account's key and kept on the device for at most a day from
+     * the kit's making, off the screen, with [AccountSnapshot.heldKitWaiting] true; it comes back with [resumeHeldKit] or
+     * at the next unlock, on the same check, and its groups are never shown again ([KitAside.CHECK_HELD]). On the reveal
+     * ([KitStep.REVEAL]) the kit is held the same way, sealed on the device for at most a day from its making, with
+     * [AccountSnapshot.heldKitAtReveal] true too; it comes back on its reveal, the same kit ([KitAside.REVEAL_HELD]).
+     * Any other screen or step: [KitAside.NOT_ASIDE], nothing changes.
+     */
+    fun setKitAside(screen: KitScreen): KitAside
+
+    /**
+     * Back to the kit set aside ([AccountSnapshot.heldKitWaiting]): it comes back as [AccountSnapshot.kit] on the step it
+     * was held at, when it is this account's at this server, within its day, and opens under the account's key. A kit
+     * held at its reveal is a secret shown again, so it passes the same ask as any other secret first. [KitConfirmResult.DONE]
+     * when it is back; [KitConfirmResult.STALE] when there is nothing to come back to (a held kit that does not come back
+     * is removed) or the ask was refused (the kit stays held).
+     */
+    fun resumeHeldKit(): KitConfirmResult
 
     /**
      * The three groups as typed, in the order of [KitScreen.groupsToType]. They are compared exactly, case and all.
@@ -212,6 +236,21 @@ interface KitApi {
     suspend fun retryKit(screen: KitScreen, password: String): KitConfirmResult
 }
 
+/** What [KitApi.setKitAside] did with the kit. */
+enum class KitAside {
+    /** The check is held, sealed, on the device ([AccountSnapshot.heldKitWaiting]). */
+    CHECK_HELD,
+
+    /**
+     * The kit at its reveal is held, sealed, on the device, as a check is ([AccountSnapshot.heldKitWaiting] with
+     * [AccountSnapshot.heldKitAtReveal]): it comes back on its reveal, the same kit.
+     */
+    REVEAL_HELD,
+
+    /** Nothing was set aside: not a Settings kit on show, or not on its reveal or its check. */
+    NOT_ASIDE,
+}
+
 enum class KitConfirmResult(override val trouble: Trouble? = null, override val sentence: CopyKey? = null) : IntentResult {
     /** Saved. The vault opens, or the Settings screen returns. */
     DONE,
@@ -222,7 +261,10 @@ enum class KitConfirmResult(override val trouble: Trouble? = null, override val 
     /** As [ProofResult.PROOF_REFUSED]: the server refused a proof this device made; never a wrong password. Additive. */
     PROOF_REFUSED(sentence = CopyKey.SERVER_REFUSED_PROOF),
 
-    /** A group does not match. After the third wrong entry the kit is shown again ([KitStep.REVEAL]). */
+    /**
+     * A group does not match. After the third wrong entry the kit is void and never shown again: the screen is on
+     * [KitStep.NOT_MADE] with [KitScreen.checkFailed], and [KitApi.retryKit] with the master password makes a new kit.
+     */
     MISMATCH,
 
     /**

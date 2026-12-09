@@ -12,6 +12,7 @@ import io.silencelen.andvari.core.client.passkey.PasskeyGetRequest
 import io.silencelen.andvari.core.client.passkey.PasskeyKeyRecord
 import io.silencelen.andvari.core.client.passkey.PasskeyRequestFault
 import io.silencelen.andvari.core.client.passkey.PublicKeyCredentialParam
+import io.silencelen.andvari.core.client.passkey.isPlainSiteId
 import io.silencelen.andvari.core.client.session.Clocks
 import io.silencelen.andvari.core.client.session.KeyWrapOpen
 import io.silencelen.andvari.core.client.session.PlatformKeyWrap
@@ -332,6 +333,8 @@ class ExtensionFill(
      * [clientDataHash], and [userVerified], whether the caller's own prompt verified the person for this request. The
      * open copy's passkeys for exactly [rpId] are what the exclusion is checked against.
      *
+     * Before anything is made, a site id the app's save step would refuse ([isPlainSiteId]) answers
+     * [PasskeyMade.Invalid] with [PasskeyRequestFault.RP_ID_NOT_PLAIN], and an empty one [PasskeyRequestFault.RP_ID_EMPTY].
      * On a new key, in this order: the key becomes the vault's record ([PasskeyRecord], with the request's names and this
      * process's wall time), the record must read back as itself in the vault's format, it is sealed to the published key
      * of the open copy's own account, and it is added to the waiting passkeys ([PasskeyQueue.enqueueOrWhy], which never
@@ -354,6 +357,9 @@ class ExtensionFill(
     ): PasskeyMade? {
         val (v, account) = synchronized(lock) { open to openFor }
         if (v == null || account == null) return null
+        // The rule the app's save step applies, held before anything is made: an empty id keeps its own fault.
+        if (rpId.isEmpty()) return PasskeyMade.Invalid(PasskeyRequestFault.RP_ID_EMPTY)
+        if (!isPlainSiteId(rpId)) return PasskeyMade.Invalid(PasskeyRequestFault.RP_ID_NOT_PLAIN)
         var existing: List<PasskeyKeyRecord> = emptyList()
         var created: PasskeyCreateOutcome? = null
         try {
@@ -364,7 +370,8 @@ class ExtensionFill(
                 rpId, rpName, userHandle, userName, userDisplayName,
                 algorithms.map { PublicKeyCredentialParam(PUBLIC_KEY, it) }, excluded, clientDataHash, userVerified,
             )
-            val outcome = PasskeyAuthenticator.create(crypto, request, existing).also { created = it }
+            // Not backed up: the site is answered while the passkey waits on this device, before the server holds it.
+            val outcome = PasskeyAuthenticator.create(crypto, request, existing, backedUp = false).also { created = it }
             return when (outcome) {
                 is PasskeyCreateOutcome.Created -> kept(outcome, request, account, site)
                 PasskeyCreateOutcome.Excluded -> PasskeyMade.Excluded

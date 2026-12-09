@@ -113,12 +113,13 @@ class EngineKitOnScreenTest {
         assertEquals(RecoveryChangeResult.DONE, a.recovery.makeKit(strong))
         assertLimit(assertNotNull(a.snapshot.account!!.kit), 60_000L, warned = true, where = "Settings kit")
 
-        // The lock takes it; the unlock's kit in the journey (no account open, the apps see no policy) has the same figure.
+        // The lock holds it; the same kit back in the journey (no account open, the apps see no policy) has the same figure.
         a.lock()
         assertEquals(VaultUnlockResult.DONE, a.unlock(a.snapshot.locked!!, strong))
         val kit = a.at<EntryScreen.Kit>().kit
-        assertEquals(KitReason.NEVER_SAVED, kit.reason)
-        assertLimit(kit, 60_000L, warned = true, where = "never-saved kit")
+        assertEquals(KitReason.MADE_IN_SETTINGS, kit.reason)
+        assertEquals(CopyKey.KIT_REVEAL_RESUMED, kit.resumedLine)
+        assertLimit(kit, 60_000L, warned = true, where = "Settings kit back after the unlock")
         a.kit.proceedToConfirm(kit)
         assertLimit(a.at<EntryScreen.Kit>().kit, 60_000L, warned = true, where = "its confirm step")
 
@@ -191,9 +192,11 @@ class EngineKitOnScreenTest {
         assertEquals(RecoveryChangeResult.DONE, a.recovery.makeKit(strong))
         assertNull(assertNotNull(a.snapshot.account!!.kit).earlierKitVoidLine)
 
-        // A lock takes the Settings kit; the app is closed and started again: the unlock's kit still says it.
+        // A lock holds the Settings kit; the app is closed and started again after the kit's day, so the held kit is gone:
+        // the unlock's fresh kit still says it.
         a.lock()
         a.close()
+        server.now += EngineKit.HELD_CHECK_MS + 1
         val again = app(server, transport, state, secure)
         assertEquals(AppPhase.LOCKED, again.snapshot.phase)
         assertEquals(VaultUnlockResult.DONE, again.unlock(again.snapshot.locked!!, strong))
@@ -246,11 +249,13 @@ class EngineKitOnScreenTest {
         assertTrue(a.snapshot.account!!.kitDueAtOpening, "the app's next opening is told to lock first")
         assertFalse(a.keeper.session!!.recoveryConfirmed)
 
-        // The app's own unlock, after the lock its opening calls, makes the kit as before.
+        // The app's own unlock, after the lock its opening calls, brings back the Settings kit held since the first lock:
+        // the same kit, so the server's kit is not replaced again.
         a.lock()
         assertEquals(VaultUnlockResult.DONE, a.unlock(a.snapshot.locked!!, strong))
-        assertEquals(KitReason.NEVER_SAVED, a.at<EntryScreen.Kit>().kit.reason)
-        assertTrue(piece != account.pieceId, "now the server's kit is replaced")
+        assertEquals(KitReason.MADE_IN_SETTINGS, a.at<EntryScreen.Kit>().kit.reason)
+        assertEquals(CopyKey.KIT_REVEAL_RESUMED, a.at<EntryScreen.Kit>().kit.resumedLine)
+        assertEquals(piece, account.pieceId, "the same kit: the server's kit stays as it was")
         confirmKit(a)
         assertFalse(a.snapshot.account!!.kitDueAtOpening)
 

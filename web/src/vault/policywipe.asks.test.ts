@@ -105,7 +105,7 @@ describe("the one attempt before a policy's wipe asks mayWrite for every change"
     const personal = bob.account.personalVaultId;
     const bank = bob.store.list().find((i) => i.vaultId === old)!;
     await offline(bob, async () => {
-      await bob.store.save(bank.itemId, { ...bank.doc, name: "bank edited" }, [], undefined, old);
+      await bob.store.save(bank.itemId, { ...bob.store.openItem(bank.itemId)!.doc, name: "bank edited" }, [], undefined, old);
       await bob.store.save(null, { type: "note", name: "mine", notes: "x" }, [], undefined, personal);
     });
     expect(await bob.store.queuedMutationCount()).toBe(2);
@@ -125,7 +125,7 @@ describe("the one attempt before a policy's wipe asks mayWrite for every change"
     const personal = bob.account.personalVaultId;
     const bank = bob.store.list().find((i) => i.vaultId === old)!;
     await offline(bob, async () => {
-      await bob.store.save(bank.itemId, { ...bank.doc, name: "bank edited" }, [], undefined, old);
+      await bob.store.save(bank.itemId, { ...bob.store.openItem(bank.itemId)!.doc, name: "bank edited" }, [], undefined, old);
       await bob.store.save(null, { type: "note", name: "mine", notes: "x" }, [], undefined, personal);
     });
     // The next unlock of the same browser profile: the account is open in the tab, its first pull has not run.

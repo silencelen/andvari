@@ -197,17 +197,18 @@ class CardFillTest {
         assertEquals(emptyList(), empty)
     }
 
-    // (f) Presentation pin: brand + last4 + expiry ONLY — never full PAN, never CVV.
+    // (f) Presentation pin: brand + last4 ONLY — never the expiry, never full PAN, never CVV.
     @Test
     fun presentationLineNeverLeaksPanOrCvv() {
         val doc = ItemDoc(type = "card", name = "Personal Visa", card = fullCard)
         val line = CardFill.presentationLine(doc)
-        assertEquals("Visa ••4242 · 12/27", line)
+        assertEquals("Visa ••4242", line)
         assertFalse("4242424242424242" in line)
         assertFalse(CardNormalize.digitsOnly(line).contains("4242424242424242"))
         assertFalse("986" in line)
+        assertEquals("4242", CardNormalize.digitsOnly(line), "no digit beyond the last four: no expiry")
 
-        // Partial expiry degrades to subtitle-only — no dangling separator.
+        // Partial expiry: the same line.
         val partial = ItemDoc(type = "card", name = "Personal Visa", card = fullCard.copy(expYear = null))
         assertEquals("Visa ••4242", CardFill.presentationLine(partial))
         val noCard = ItemDoc(type = "card", name = "Empty", card = CardData())

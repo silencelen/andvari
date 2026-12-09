@@ -185,7 +185,7 @@ const doubles = (s: Sc, api: Server): string[] => names(s, api).filter((n) => n.
 const view = (s: Sc, api: Server): string[][] => rowsOpened(s, api).map((r) => [r.doc.name, r.doc.login?.password ?? ""]).sort();
 const listNames = (st: VaultStore, s: Sc): string[] => st.list().filter((i) => i.vaultId === s.vaultId).map((i) => i.doc.name).sort();
 const listView = (st: VaultStore, s: Sc): string[][] =>
-  st.list().filter((i) => i.vaultId === s.vaultId).map((i) => [i.doc.name, i.doc.login?.password ?? ""]).sort();
+  st.list().filter((i) => i.vaultId === s.vaultId).map((i) => [i.doc.name, st.openItem(i.itemId)?.doc.login?.password ?? ""]).sort();
 const PEER_COPY = "peer value (conflict 1970-01-01)";
 
 /** The name of a put's document, or null for anything else or a document that cannot be opened. */

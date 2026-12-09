@@ -5,6 +5,7 @@ import type { ClientPolicyV2 as ClientPolicy } from "../api/wire";
 import { initSodium } from "../crypto/sodium";
 import { KdfPolicyError } from "../crypto/keys";
 import { Account } from "../vault/account";
+import { wipeAtLock } from "../vault/lockwipe";
 import { dropHeldKit } from "../vault/kithold";
 import { cardNamesOperator } from "../vault/pinstore";
 import { ANOTHER_ACCOUNT_SIGNED_IN, fill, kdfRefusalText, LOCK_INTERRUPTED_WORK, OFFLINE_COPY_OFFER, OPERATOR_NOT_ON_WEB, policyWipeText, REMADE_ACCOUNT_REMEMBERED, RESTORED_STOPPED, SIGN_OUT_KEPT_NOT_REMOVED, SIGN_OUT_NOT_CONFIRMED } from "./copy";
@@ -862,6 +863,15 @@ export function App() {
   useEffect(() => {
     if (openStore === null) return;
     return () => openStore.close();
+  }, [openStore]);
+  // After that close, once the session's work on its way has settled, the opened account's keys are zero-filled
+  // (vault/lockwipe.ts): nothing of them stays in the tab after a lock, and nothing is sealed under a zeroed key.
+  useEffect(() => {
+    const p = phaseRef.current;
+    if (openStore === null || p.kind !== "vault" || p.store !== openStore) return;
+    const { account } = p;
+    const { opened } = p.meta.settings;
+    return () => void wipeAtLock(openStore, account, opened);
   }, [openStore]);
   // While this tab has an account open it holds that account's lock (a Web Lock, which the browser lets go when the tab
   // ends), so a forgetting of the account in another tab is refused, also where this tab's session record never got written.

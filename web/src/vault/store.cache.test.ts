@@ -248,7 +248,7 @@ describe("VaultStore durable offline cache (S2, design §D)", () => {
 
   it("a pull commits wire rows + cursor + lastSyncAt — ciphertext only, no decrypted twin at rest", async () => {
     const { s, cache, store } = await seeded();
-    expect(store.get(s.itemId)?.doc).toEqual(DOC); // memory decrypted…
+    expect(store.openItem(s.itemId)?.doc).toEqual(DOC); // memory decrypted…
     expect(store.cacheDurable).toBe(true);
 
     expect(await cache.cursor()).toBe(5);
@@ -424,7 +424,7 @@ describe("VaultStore durable offline cache (S2, design §D)", () => {
     await storeB.hydrate();
 
     // The exact tri-state, byte for byte against the synced twin.
-    expect(storeB.get(s.itemId)?.doc).toEqual(DOC);
+    expect(storeB.openItem(s.itemId)?.doc).toEqual(DOC);
     expect(storeB.list()).toEqual(storeA.list());
     expect(storeB.undecryptable()).toEqual(storeA.undecryptable());
     expect(storeB.undecryptable().map((u) => u.itemId).sort()).toEqual([fv3Id, foreignId].sort());
@@ -454,7 +454,7 @@ describe("VaultStore durable offline cache (S2, design §D)", () => {
     try {
       api2.queue.push({ rev: 3, full: false, vaults: [], grants: [], items: [{ ...s.item, rev: 3, deleted: true, blob: null }], removedGrants: [] });
       await expect(store2.sync()).rejects.toBeInstanceOf(SyncIntegrityError);
-      expect(store2.get(s.itemId)?.doc).toEqual(DOC); // the replayed tombstone was NOT applied
+      expect(store2.openItem(s.itemId)?.doc).toEqual(DOC); // the replayed tombstone was NOT applied
     } finally {
       warn.mockRestore();
     }
@@ -798,7 +798,7 @@ describe("VaultStore durable offline cache (S2, design §D)", () => {
     api.queue.push({ rev: 5, full: true, vaults: [s.vault], grants: [s.grant], items: [s.item], removedGrants: [] });
     await store.sync();
     expect(api.sinceLog).toEqual([0]); // fresh-device pull, unchanged
-    expect(store.get(s.itemId)?.doc).toEqual(DOC);
+    expect(store.openItem(s.itemId)?.doc).toEqual(DOC);
   });
 });
 

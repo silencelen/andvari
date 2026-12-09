@@ -202,7 +202,7 @@ class MailValuesTest {
     }
 
     /**
-     * All 18 mails with the approved design's example data, on the public instance (whose mails are sent from the product's
+     * All 20 mails with the approved design's example data, on the public instance (whose mails are sent from the product's
      * support address), written as one `.txt` and one `.html` file per template into the folder `MAIL_RENDER_DIR` names, or
      * into a new folder of its own, for a comparison by eye with the design's samples. The new-device mail's plain text is
      * the approved sample's, character for character, but for its rows that speak of a device, which hold the server's
@@ -228,6 +228,8 @@ class MailValuesTest {
             "new_device" to (id to mapOf("device" to added, "how" to "linked from $laptop")),
             "password_changed" to (id to mapOf("device" to pixel)),
             "two_step_off" to (id to mapOf("device" to pixel)),
+            "two_step_on" to (id to mapOf("device" to pixel)),
+            "two_step_replaced" to (id to mapOf("device" to pixel)),
             "recovery_changed" to (id to mapOf("device" to pixel, "old" to "your kit only", "new" to "your kit and the operator", "kit" to "A new recovery kit was made.")),
             "device_removed" to (id to mapOf("removed" to laptop, "by" to "you, from $pixel")),
             "operator_escrow_read" to (id to emptyMap()),
@@ -249,7 +251,7 @@ class MailValuesTest {
             File(out, "$t.txt").writeText(m.text)
             File(out, "$t.html").writeText(m.html)
         }
-        println("The 18 mails are in ${out.path}")
+        println("The 20 mails are in ${out.path}")
         val approved = listOf(
             "andvari · vault.andvaripass.com", "", "A new device was added to your andvari account", "==============================================", "",
             "A new device was added to your account on andvari (https://vault.andvaripass.com).", "",

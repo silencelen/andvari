@@ -62,7 +62,7 @@ class KeyTextIsDataTest {
     /** Everything Bob reads of the vault: its name, the notes, and the file, which opens to the key's bytes. */
     private suspend fun AccountSession.readsAll(v: String, name: String, vk: ByteArray, what: String) {
         assertEquals(name, vaultName(v), "$what: the vault is listed under the name its owner gave it")
-        val all = items.items().filter { it.vaultId == v }
+        val all = items.items().filter { it.vaultId == v }.mapNotNull { items.open(it.itemId) }
         for (f in forms(vk)) assertTrue(all.any { it.doc.notes == f }, "$what: the note holding $f is shown")
         val ref = all.single { it.doc.name == "the key as a file" }.doc.attachments.single()
         assertContentEquals(vk, assertIs<ItemResult.Ok<ByteArray>>(items.downloadAttachment(ref), what).value, "$what: the file opens")

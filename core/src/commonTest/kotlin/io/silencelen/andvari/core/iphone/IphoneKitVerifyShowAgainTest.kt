@@ -130,7 +130,7 @@ class IphoneKitVerifyShowAgainTest {
             b.press(p + "confirm").tap.press(b.fields(p).associateWith { "x" })
             b.seen()
             assertEquals(1, assertNotNull(b.kit).failedTries, "$p: the bed: one wrong entry")
-            val expected = listOf(p + "title", p + "tries") + b.fields(p) + listOf(p + "confirm")
+            val expected = listOf(p + "title", p + "tries", p + "checkSaid") + b.fields(p) + listOf(p + "confirm")
             assertEquals(expected, b.ids(), p)
             assertTrue(noWayBack(b.ids()), "$p: no way back: ${b.ids()}")
             b.crashes.none()

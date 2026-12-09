@@ -2198,6 +2198,8 @@ It removes no data, changes no password, key or setting, raises the change count
 | `signup_existing` | Someone tried to sign up with your address | "You already have an account on *instance*. If that was you, sign in instead. Nothing changed." |
 | `new_device` | A new device was added to your andvari account | platform and name, time, how (linked from *device* or signed in with your master password), the next step |
 | `password_changed` | Your andvari master password was changed | time, device, the next step |
+| `two_step_on` | Two-step sign-in was turned on | time, device, the next step |
+| `two_step_replaced` | Two-step sign-in now uses a new authenticator | time, device, the next step |
 | `two_step_off` | Two-step sign-in was turned off | time, device, the next step |
 | `recovery_changed` | Your recovery settings changed | the old and new posture, "a new recovery kit was made" where it applies, the next step |
 | `device_removed` | A device was removed from your account | which device, by you (from *device*) or by the operator |

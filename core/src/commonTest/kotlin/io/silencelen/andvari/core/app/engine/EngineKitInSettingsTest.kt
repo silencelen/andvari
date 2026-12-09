@@ -73,12 +73,15 @@ class EngineKitInSettingsTest {
         assertEquals(AppPhase.UNLOCKED, b.snapshot.phase)
     }
 
-    /** Lock, unlock: true when the unlock asked for a fresh kit before the vault (the phase is the journey's). */
-    private suspend fun kitAskedAtUnlock(a: EngineAppApi): Boolean {
+    /**
+     * Lock, unlock: true when the unlock asked for a kit before the vault (the phase is the journey's): a fresh kit, or,
+     * with [reason] [KitReason.MADE_IN_SETTINGS], the Settings kit held across the lock.
+     */
+    private suspend fun kitAskedAtUnlock(a: EngineAppApi, reason: KitReason = KitReason.NEVER_SAVED): Boolean {
         a.lock()
         assertEquals(VaultUnlockResult.DONE, a.unlock(a.snapshot.locked!!, strong))
         val kit = (a.snapshot.entry as? EntryScreen.Kit) ?: return false
-        assertEquals(KitReason.NEVER_SAVED, kit.kit.reason)
+        assertEquals(reason, kit.kit.reason)
         return a.snapshot.phase == AppPhase.ENTRY
     }
 
@@ -96,8 +99,8 @@ class EngineKitInSettingsTest {
         assertEquals(RecoveryChangeResult.DONE, a.recovery.makeKit(strong))
         assertFalse(server.accounts.values.single().recoveryConfirmed, "the server replaced the kit and holds it unconfirmed")
         assertFalse(a.keeper.session!!.recoveryConfirmed, "and so does this device, at once")
-        // A lock (or the app killed) before the type-back: every unlock makes a fresh kit until one is confirmed.
-        assertTrue(kitAskedAtUnlock(a), "the kit is asked for at the next unlock")
+        // A lock (or the app killed) before the type-back: the unlock asks for the same kit, held across the lock.
+        assertTrue(kitAskedAtUnlock(a, KitReason.MADE_IN_SETTINGS), "the kit is asked for at the next unlock")
         confirmKit(a)
         assertEquals(AppPhase.UNLOCKED, a.snapshot.phase)
         assertTrue(a.keeper.session!!.recoveryConfirmed)

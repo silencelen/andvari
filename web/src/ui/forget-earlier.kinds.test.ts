@@ -29,6 +29,11 @@ const BY_ADDRESS = ["selfIdentityByEmail"];
 const NAMED_IN_VALUE = ["session", "tabTokens", "tabLockRevoke", "device", "policyWipeNotice", "forgetting", "rememberNext", "rememberedNew", "unconfirmedRefresh"];
 /** The browser's or the server's, never an account's. */
 const NOT_AN_ACCOUNTS = ["theme", "installId", "baseUrl", "cacheOptOut", "orgCacheOff", "persistRequested", "cacheConsentMigrated", "pin2"];
+/**
+ * No record the browser keeps: the key that marks an item's closed form in memory, and the key that names the fields an
+ * editor's copy holds closed; neither is ever sealed nor stored (vault/itemclosed.ts).
+ */
+const NOT_A_RECORD = ["closed", "kept"];
 
 /** Every `andvari.<kind>` a source of the web app names (tests, test kits and the journeys' harness aside). */
 function kindsInSources(): string[] {
@@ -66,7 +71,7 @@ describe("the kinds of record the forgetting walks", () => {
   });
 
   it("every kind of record the web app keeps is placed by how it is keyed: a new kind fails here until it is", () => {
-    const placed = [...BY_ACCOUNT_ID, ...KEPT_BY_ACCOUNT_ID, ...BY_ADDRESS, ...NAMED_IN_VALUE, ...NOT_AN_ACCOUNTS].sort();
+    const placed = [...BY_ACCOUNT_ID, ...KEPT_BY_ACCOUNT_ID, ...BY_ADDRESS, ...NAMED_IN_VALUE, ...NOT_AN_ACCOUNTS, ...NOT_A_RECORD].sort();
     expect(new Set(placed).size).toBe(placed.length);
     expect(kindsInSources()).toEqual(placed);
   });

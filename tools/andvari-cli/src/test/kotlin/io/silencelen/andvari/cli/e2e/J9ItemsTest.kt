@@ -145,7 +145,7 @@ class J9ItemsTest {
             val ref = AttachmentRef(Bytes.uuidV4FromBytes(ah.crypto.randomBytes(16)), "scan.pdf", data.size.toLong(), Bytes.toB64(ah.crypto.randomBytes(32)))
             a.items.save(null, login("passport").copy(attachments = listOf(ref)), v, uploads = listOf(NewAttachment(ref, data))).ok("save with a file")
             b.synced()
-            val got = b.items.items().single { it.doc.name == "passport" }.doc.attachments.single()
+            val got = b.items.open(b.items.items().single { it.doc.name == "passport" }.itemId)!!.doc.attachments.single()
             assertContentEquals(data, b.items.downloadAttachment(got).ok("download"))
 
             // Bob leaves: his copy moves to the holding area and nothing of the vault is listed any more.

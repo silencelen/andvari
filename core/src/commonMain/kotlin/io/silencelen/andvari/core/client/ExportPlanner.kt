@@ -114,6 +114,8 @@ object ExportPlanner {
         return engine.items()
             .filter { it.vaultId in pos }
             .sortedWith(compareBy({ pos[it.vaultId] }, { it.updatedAt }, { it.itemId }))
+            // An export writes every field: each item is opened whole for it.
+            .map { engine.open(it.itemId) ?: it }
     }
 
     /** Greedy §2.5 plan over [items] (already in export order): every attachment that

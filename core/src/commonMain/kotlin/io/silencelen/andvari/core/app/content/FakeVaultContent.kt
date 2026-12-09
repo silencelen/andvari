@@ -442,6 +442,9 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
 
     override fun offlineCacheAllowed(): Boolean = keepsData
 
+    /** The fake has no account: its notes word index is keyed under a fixed pretend UVK, as an unlock keys the real one. */
+    override fun noteWordKey(): ByteArray = io.silencelen.andvari.core.client.NoteWords.key(crypto, ByteArray(32) { 7 })
+
     /** The uses the content recorded ([ContentHost.recordUse]), item ids in order. */
     val uses = ArrayList<String>()
     val useTimes = ArrayList<Long>()
@@ -679,6 +682,8 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         unreachable()?.let { return ItemResult.Failed(it) }
         return ItemResult.Ok(versions[itemId].orEmpty().toList())
     }
+
+    override fun openItemVersion(itemId: String, vaultId: String, rev: Long): ItemDoc? = versions[itemId]?.firstOrNull { it.rev == rev }?.doc
 
     override fun versionDocForRestore(itemId: String, version: ItemDoc): ItemDoc {
         val liveIds = item(itemId)?.doc?.attachments?.mapTo(HashSet()) { it.id } ?: return version

@@ -10,6 +10,7 @@ import { randomBytes } from "../crypto/provider";
 import { normalizeTotp, parseOtpauthUri, totpCode, totpSecondsRemaining } from "../crypto/totp";
 import type { Account } from "../vault/account";
 import { CARD_CREATE_ENABLED, brand, brandLabel, cardSubtitle, composeShortExpiry, digitsOnly, expiryLabel, groupNumber, isExpired, luhnValid, maskedLast4, padMonth, yearTo4 } from "../vault/card";
+import { KEPT_MARK, type KeptField, cardLastFour, hasCardCode, hasCardNumber, hasNotes, hasPassword, hasTotp, isClosedDoc, keptFields, withKeptList } from "../vault/itemclosed";
 import {
   CopyDeniedError,
   ALREADY_RECORDED,
@@ -573,19 +574,41 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
   // A vault filter pointing at a vault we no longer hold (left/revoked mid-session) degrades
   // to "all" instead of pinning the list to a silent empty set behind a blank select.
   const effVaultFilter = vaultFilter !== "all" && !vaultsInfo.some((v) => v.vaultId === vaultFilter) ? "all" : vaultFilter;
+  // The keyed marks Health reads are made after each change of the items, so Health opens with them made. A failure
+  // here only leaves them unmade: Health makes them itself when it opens.
+  useEffect(() => {
+    store.itemMarks().catch(() => undefined);
+  }, [store, items]);
+  // Notes are searched by whole words through the store's keyed word index (vault/itemclosed.ts noteWords).
+  const [noteHits, setNoteHits] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    let live = true;
+    const q = query.trim();
+    if (q === "") {
+      setNoteHits(new Set());
+      return;
+    }
+    store.noteSearch(q).then(
+      (hits) => { if (live) setNoteHits(hits); },
+      () => { if (live) setNoteHits(new Set()); },
+    );
+    return () => {
+      live = false;
+    };
+  }, [store, query, items]);
   const filtered = useMemo(() => {
     // Facets first (listview.ts), then the free-text search over what survives them.
     const base = applyListView(items, sortMode, typeFilter, effVaultFilter);
     const q = query.trim().toLowerCase();
     if (!q) return base;
-    // F79: search name + username + EVERY uri (not just the first) + notes + a card's
-    // brand/••last4 identity — so a login found only by its 2nd website, a secure note found
-    // by its body, and a card found by "visa" all match. Secrets (passwords/PANs/CVVs) are
-    // never search keys.
+    // F79: search name + username + EVERY uri (not just the first) + a card's brand/••last4
+    // identity — so a login found only by its 2nd website and a card found by "visa" both
+    // match. The store keeps items closed (vault/itemclosed.ts): notes, a secure note's body
+    // included, are found only by whole words through the keyed word index (noteHits).
     return base.filter((it) => {
       const d = it.doc;
       if (d.name.toLowerCase().includes(q)) return true;
-      if ((d.notes ?? "").toLowerCase().includes(q)) return true;
+      if (noteHits.has(it.itemId)) return true;
       if (d.type === "login" && d.login) {
         if ((d.login.username ?? "").toLowerCase().includes(q)) return true;
         if ((d.login.uris ?? []).some((u) => u.toLowerCase().includes(q))) return true;
@@ -593,7 +616,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
       if (d.type === "card") return cardSubtitle(d).toLowerCase().includes(q);
       return false;
     });
-  }, [items, query, sortMode, typeFilter, effVaultFilter]);
+  }, [items, query, sortMode, typeFilter, effVaultFilter, noteHits]);
   // New items may target the personal vault or any shared vault we can write to.
   // Design §3.13: a vault whose move's deletion waits takes nothing new, so it is no target.
   // Read per render from the store, not memoized: a move's deletion starts waiting, and a move's new vault appears,
@@ -702,7 +725,8 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
     closeLayers();
     setSelected(itemId);
     if (opts?.generate) {
-      const it = store.get(itemId);
+      // The editor opens with the hidden fields closed; the generated password replaces the kept one.
+      const it = store.editItem(itemId);
       if (it && it.doc.type === "login") {
         setEditorGenerate(true);
         setEditing(it.doc);
@@ -719,6 +743,8 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
   // The open item through the guarded reader at this render. The detail is drawn from it, and the editor of an existing
   // item is drawn only while it is handed out; a render that finds it gone has followStore close both and say why
   // (before the browser paints).
+  // The detail is drawn from the item's closed form; a hidden value is opened only at the press of Show or Copy, and the
+  // editor opens on the store's editor copy, which holds no hidden value.
   const current = selected ? store.get(selected) : null;
   const openGone = selected !== null && current === undefined;
   useLayoutEffect(() => {
@@ -995,6 +1021,8 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
             }}
             onCancel={() => { setEditing(null); setEditorGenerate(false); }}
             backRef={editorBack}
+            store={store}
+            itemId={selected}
           />
         ) : current ? (
           <>
@@ -1013,7 +1041,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
             vaultName={current.vaultId !== account.personalVaultId ? vaultNameById.get(current.vaultId) : undefined}
             moveTargets={newItemVaultChoices.filter((v) => v.vaultId !== current.vaultId)}
             onUsed={() => usage.record(current.itemId)}
-            onEdit={() => { setEditing(current.doc); setEditingVaultId(current.vaultId); }}
+            onEdit={() => { const e = store.editItem(current.itemId); if (e) { setEditing(e.doc); setEditingVaultId(e.vaultId); } }}
             onDelete={() => remove(current.itemId)}
             onMoved={() => { leaveItem(); refresh(); }}
             onBack={() => setSelected(null)}
@@ -1535,7 +1563,7 @@ export function MoveLateCopy({ notice, store, onCopied }: { notice: LifecycleNot
  *  has none of these (the tile already shows the kind, so the row never falls back to naming it). */
 function rowSub(doc: ItemDoc): string {
   if (doc.type === "login") return doc.login?.username || doc.login?.uris?.[0] || "";
-  if (doc.type === "card") return digitsOnly(doc.card?.number ?? "") !== "" ? cardSubtitle(doc) : "";
+  if (doc.type === "card") return cardLastFour(doc) !== null ? cardSubtitle(doc) : "";
   return "";
 }
 
@@ -1685,15 +1713,19 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
   const { flash, copyErr, wipeStuck, copy } = useCopy(clearSecs);
   // The ask before showing or copying: where a gate is wired, a secret is opened only through it; with none, as before.
   const asking = useAskHost(liveAskGate(store));
-  const opener = (field: SecretField, shown: (v: string) => string = (v) => v) =>
-    asking.gate ? () => asking.request(item.itemId, field, "show").then((v) => (v === null ? null : shown(v))) : undefined;
-  const copySecret = (label: string, field: SecretField, value: string, used = false) => {
-    if (!asking.gate) {
-      if (used) onUsed();
-      copy(label, value);
-      return;
-    }
-    void asking.request(item.itemId, field, "copy").then((v) => {
+  // The detail is drawn from the item's closed form: a hidden value is opened only at the press of Show or Copy, through
+  // the gate where one is wired, else through the store's opening point.
+  // An item the store no longer hands out (a removal another tab carried out) is closed at the press, saying why.
+  const guard = useContext(OpenItemGuard);
+  const reveal = (field: SecretField, use: "show" | "copy"): Promise<string | null> => {
+    if (asking.gate) return asking.request(item.itemId, field, use);
+    const whole = store.openItem(item.itemId);
+    if (whole === undefined) guard.onGone();
+    return Promise.resolve(hiddenValue(whole?.doc, field));
+  };
+  const opener = (field: SecretField, shown: (v: string) => string = (v) => v) => () => reveal(field, "show").then((v) => (v === null ? null : shown(v)));
+  const copySecret = (label: string, field: SecretField, used = false) => {
+    void reveal(field, "copy").then((v) => {
       if (v === null) return;
       if (used) onUsed();
       copy(label, v);
@@ -1703,6 +1735,12 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
   const [delBusy, setDelBusy] = useState(false);
   const [delErr, setDelErr] = useState("");
   const doc = item.doc;
+  // A card's holder, expiry and postal code are no hidden values but the closed form does not keep them: they are read
+  // from the store's editor copy, which holds no hidden value.
+  const cardShown = useMemo(
+    () => (doc.type === "card" && isClosedDoc(doc) ? (store.editItem(item.itemId)?.doc.card ?? {}) : (doc.card ?? {})),
+    [doc, item.itemId, item.rev, store],
+  );
   /** The one copy-state pill for every secret row (audit F05): the auto-clear promise, retracted
    *  in place when the platform refused the wipe — it used to assert "clears in Ns" regardless. */
   const copyPill = (label: string) =>
@@ -1751,7 +1789,7 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
       <div className="muted" style={{ marginBottom: 18 }}>
         {/* Cards identify themselves by brand + ••last4 (design contract) — the one line
             that lets the user pick the right card without revealing the full PAN. */}
-        {doc.type === "login" ? "Login" : doc.type === "card" ? (doc.card?.number ? cardSubtitle(doc) : "Card") : "Secure note"}
+        {doc.type === "login" ? "Login" : doc.type === "card" ? (hasCardNumber(doc) ? cardSubtitle(doc) : "Card") : "Secure note"}
         {vaultName && <> · in “{vaultName}”</>}
         {readOnly && <> · view only</>}
       </div>
@@ -1767,16 +1805,16 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
               </div>
             </div>
           )}
-          {doc.login.password && (
+          {hasPassword(doc) && (
             <div className="field">
               <label>Password {copyPill("password")}</label>
               <div className="secret-row">
-                <PasswordField label="Password" value={doc.login.password} open={opener("password")} />
-                <button className="ghost" onClick={() => copySecret("password", "password", doc.login!.password!, true)}>Copy</button>
+                <PasswordField label="Password" open={opener("password")} />
+                <button className="ghost" onClick={() => copySecret("password", "password", true)}>Copy</button>
               </div>
             </div>
           )}
-          {doc.login.totp && <TotpView uri={doc.login.totp} pill={copyPill("code")} onCopy={(code) => { onUsed(); copy("code", code); }} />}
+          {hasTotp(doc) && <HiddenTotp open={opener("totp")} pill={copyPill("code")} onCopy={(code) => { onUsed(); copy("code", code); }} />}
           {/* H53 (audit 2026-09-13): the website was a read-only text box — no link, no copy, and
               only uris[0] — while the extension detail, the Staleness run card and the Duplicates
               checker all offer a safeSiteHref link. Every saved uri is listed; a navigable one is
@@ -1803,71 +1841,67 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
               })}
             </div>
           )}
-          {doc.login.password && <HealthLine password={doc.login.password} client={client} />}
+          {hasPassword(doc) && <HealthLine open={() => Promise.resolve(hiddenValue(store.openItem(item.itemId)?.doc, "password"))} client={client} />}
         </>
       )}
 
       {doc.type === "card" && doc.card && (
         <>
-          {doc.card.cardholderName && (
+          {cardShown.cardholderName && (
             <div className="field">
               <label>Cardholder</label>
               <div className="secret-row">
-                <input readOnly aria-label="Cardholder" value={doc.card.cardholderName} />
-                <button className="ghost" onClick={() => copy("cardholder", doc.card!.cardholderName!)}>Copy</button>
+                <input readOnly aria-label="Cardholder" value={cardShown.cardholderName} />
+                <button className="ghost" onClick={() => copy("cardholder", cardShown.cardholderName!)}>Copy</button>
               </div>
             </div>
           )}
-          {doc.card.number && (
+          {hasCardNumber(doc) && (
             <div className="field">
               <label>Card number {copyPill("card number")}</label>
               {/* Reveal shows the grouped form; Copy hands checkout forms the bare digits. */}
               <div className="secret-row">
-                <PasswordField label="Card number" value={groupNumber(doc.card.number)} masked={maskedLast4(doc.card.number)} open={opener("cardNumber", groupNumber)} />
-                <button className="ghost" onClick={() => copySecret("card number", "cardNumber", doc.card!.number!)}>Copy</button>
+                <PasswordField label="Card number" masked={maskedLast4(cardLastFour(doc) ?? "")} open={opener("cardNumber", groupNumber)} />
+                <button className="ghost" onClick={() => copySecret("card number", "cardNumber")}>Copy</button>
               </div>
             </div>
           )}
-          {expiryLabel(doc.card) !== null && (
+          {expiryLabel(cardShown) !== null && (
             <div className="field">
               <label>Expiry</label>
               <div className="secret-row" style={{ alignItems: "center" }}>
-                <input readOnly aria-label="Expiry" className="mono" value={expiryLabel(doc.card)!} />
-                {isExpired(doc.card.expMonth, doc.card.expYear) && <span className="tag expired">expired</span>}
+                <input readOnly aria-label="Expiry" className="mono" value={expiryLabel(cardShown)!} />
+                {isExpired(cardShown.expMonth, cardShown.expYear) && <span className="tag expired">expired</span>}
                 {/* Copy hands combined checkout inputs the canonical MM/YY (Tier 2 §6 parity) —
                     a half that won't canonicalize keeps the row copy-less, never copies junk. */}
-                {composeShortExpiry(doc.card.expMonth ?? "", doc.card.expYear ?? "") !== null && (
-                  <button className="ghost" onClick={() => copy("expiry", composeShortExpiry(doc.card!.expMonth ?? "", doc.card!.expYear ?? "")!)}>Copy</button>
+                {composeShortExpiry(cardShown.expMonth ?? "", cardShown.expYear ?? "") !== null && (
+                  <button className="ghost" onClick={() => copy("expiry", composeShortExpiry(cardShown.expMonth ?? "", cardShown.expYear ?? "")!)}>Copy</button>
                 )}
               </div>
             </div>
           )}
-          {doc.card.securityCode && (
+          {hasCardCode(doc) && (
             <div className="field">
               <label>Security code {copyPill("security code")}</label>
               <div className="secret-row">
-                <PasswordField label="Security code" value={doc.card.securityCode} open={opener("cardCode")} />
-                <button className="ghost" onClick={() => copySecret("security code", "cardCode", doc.card!.securityCode!)}>Copy</button>
+                <PasswordField label="Security code" open={opener("cardCode")} />
+                <button className="ghost" onClick={() => copySecret("security code", "cardCode")}>Copy</button>
               </div>
             </div>
           )}
-          {doc.card.postalCode && (
+          {cardShown.postalCode && (
             <div className="field">
               <label>Billing ZIP / postal code</label>
               <div className="secret-row">
-                <input readOnly aria-label="Billing ZIP / postal code" value={doc.card.postalCode} />
-                <button className="ghost" onClick={() => copy("postal code", doc.card!.postalCode!)}>Copy</button>
+                <input readOnly aria-label="Billing ZIP / postal code" value={cardShown.postalCode} />
+                <button className="ghost" onClick={() => copy("postal code", cardShown.postalCode!)}>Copy</button>
               </div>
             </div>
           )}
         </>
       )}
 
-      {doc.notes && (
-        <Field label="Notes">
-          <textarea readOnly rows={5} value={doc.notes} />
-        </Field>
-      )}
+      {hasNotes(doc) && <HiddenNotes open={opener("notes")} />}
 
       {(doc.attachments?.length ?? 0) > 0 && <AttachmentList item={item} store={store} />}
 
@@ -1976,7 +2010,10 @@ function TrashView({ store, roleFor, onRestored }: { store: VaultStore; roleFor:
     setRestoringId(d.itemId);
     setErr("");
     try {
-      await store.restoreDeleted(d.itemId, d.vaultId, d.doc);
+      // The row holds the item closed; it is opened whole for this one restore.
+      const whole = store.deletedItemDoc(d.itemId, d.vaultId);
+      if (whole === null) throw new Error("the deleted item no longer opens");
+      await store.restoreDeleted(d.itemId, d.vaultId, whole);
       onRestored(); // re-sync so the item reappears in the vault
     } catch (e) {
       // G22: same 403 mapping as the purge arm — the honest permission sentence, never a retry.
@@ -2108,7 +2145,10 @@ function ItemHistory({ item, store, readOnly, onRestored }: { item: VaultItem; s
       // ciphertext from its day, and a ref to a since-removed (server-swept) attachment would make
       // this put a `rejected` row (core SyncEngine.versionDocForRestore twin).
       const liveIds = new Set((item.doc.attachments ?? []).map((a) => a.id));
-      const doc: ItemDoc = { ...v.doc, attachments: v.doc.attachments?.filter((a) => liveIds.has(a.id)) };
+      // The listed version is closed; it is opened whole for this one restore.
+      const whole = store.openItemVersion(item.itemId, item.vaultId, v.rev);
+      if (whole === undefined) throw new Error("the version no longer opens");
+      const doc: ItemDoc = { ...whole, attachments: whole.attachments?.filter((a) => liveIds.has(a.id)) };
       await store.save(item.itemId, doc, [], undefined, item.vaultId); // an ordinary put over the live item, bound to its vault
       onRestored(); // back to the vault; the live item now holds the restored version
     } catch {
@@ -2128,14 +2168,14 @@ function ItemHistory({ item, store, readOnly, onRestored }: { item: VaultItem; s
       {err && <Msg kind="err">{err}</Msg>}
       {versions?.length === 0 && <Empty><p>No earlier versions yet — history starts from the next change.</p></Empty>}
       {versions?.map((v) => (
-        <div key={v.rev} className="secret-row" style={{ alignItems: "center", marginTop: 6 }}>
+        <div key={v.rev} className="secret-row history-row" style={{ alignItems: "center", marginTop: 6 }}>
           {/* bug-web--6 / ux-parity--6: same UTC-ISO substring as Trash, same fix.
               H131: fmtDayYear, not fmtDay — the list is capped at ten SAVES with no age bound, so
               an item edited twice a year puts a 2024 version on screen as a bare "July 14" that
               reads as this July. Trash keeps fmtDay: its rows expire in 30 days. */}
           <span className="muted mono" style={{ minWidth: 92 }}>{fmtDayYear(v.archivedAt)}</span>
-          {v.doc.type === "login" && v.doc.login?.password ? (
-            <PasswordField label={`Password, version of ${fmtDayYear(v.archivedAt)}`} value={v.doc.login.password} />
+          {v.doc.type === "login" && hasPassword(v.doc) ? (
+            <PasswordField label={`Password, version of ${fmtDayYear(v.archivedAt)}`} open={async () => store.openItemVersion(item.itemId, item.vaultId, v.rev)?.login?.password ?? null} />
           ) : (
             <span className="muted" style={{ flex: 1 }}>{v.doc.type === "login" ? "(no password in this version)" : v.doc.type === "card" ? cardSubtitle(v.doc) : "note"}</span>
           )}
@@ -2296,43 +2336,95 @@ function AttachmentList({ item, store }: { item: VaultItem; store: VaultStore })
 
 /** [masked], when given, is what the hidden field shows in place of a run of dots (a card's last four behind the list's
  *  mask), so a long value never draws more dots than its field holds. */
-function PasswordField({ value, label, masked, open }: { value: string; label: string; masked?: string; open?: () => Promise<string | null> }) {
+/** What every hidden value shows, whatever its kind and length: eight bullets, drawn as text in the value's font. */
+export const HIDDEN_MASK = "•".repeat(8);
+
+/** The value of the hidden [field] of a whole [doc]; null when it has none. */
+function hiddenValue(doc: ItemDoc | undefined, field: SecretField): string | null {
+  const v =
+    field === "password" ? doc?.login?.password
+    : field === "totp" ? doc?.login?.totp
+    : field === "notes" ? doc?.notes
+    : field === "cardNumber" ? doc?.card?.number
+    : doc?.card?.securityCode;
+  return v === undefined || v === null || v === "" ? null : v;
+}
+
+/**
+ * A hidden value: the fixed mask (or [masked], a card's last four) until Show, then the value [open] gives, taken from
+ * the store or the ask at the press and dropped at Hide. The field keeps its element and width at Show and Hide.
+ */
+function PasswordField({ label, masked, open }: { label: string; masked?: string; open: () => Promise<string | null> }) {
   const shownNow = useStillShown();
-  const [show, setShow] = useState(false);
-  // With the ask wired, the value comes only from [open] (the gate) and only after a yes; hidden, the field holds none.
   const [opened, setOpened] = useState<string | null>(null);
   if (!shownNow) return null;
-  if (open !== undefined) {
-    const on = opened !== null;
+  const on = opened !== null;
+  return (
+    <>
+      <input readOnly aria-label={label} className="mono" type="text" value={on ? opened : (masked ?? HIDDEN_MASK)} />
+      <button className="ghost reveal" onClick={() => (on ? setOpened(null) : void open().then((v) => { if (v !== null) setOpened(v); }))}>{on ? "Hide" : "Show"}</button>
+    </>
+  );
+}
+
+/** The notes of an item: the fixed mask until Show, then the text [open] gives, dropped at Hide. */
+function HiddenNotes({ open }: { open: () => Promise<string | null> }) {
+  const shownNow = useStillShown();
+  const [opened, setOpened] = useState<string | null>(null);
+  if (!shownNow) return null;
+  const on = opened !== null;
+  return (
+    <div className="field">
+      <label>Notes</label>
+      <div className="secret-row">
+        {/* One element at Show and Hide: a value of one line keeps the field's height, a longer one grows it. */}
+        <textarea readOnly aria-label="Notes" className={on ? undefined : "mono"} rows={on ? Math.max(1, opened.split("\n").length) : 1} value={on ? opened : HIDDEN_MASK} />
+        <button className="ghost reveal" onClick={() => (on ? setOpened(null) : void open().then((v) => { if (v !== null) setOpened(v); }))}>{on ? "Hide" : "Show"}</button>
+      </div>
+    </div>
+  );
+}
+
+/** A login's one-time code: the fixed mask until Show, then the ticking code from the key [open] gives. */
+function HiddenTotp({ open, pill, onCopy }: { open: () => Promise<string | null>; pill: ReactNode; onCopy: (code: string) => void }) {
+  const shownNow = useStillShown();
+  const [uri, setUri] = useState<string | null>(null);
+  if (!shownNow) return null;
+  if (uri !== null) {
     return (
       <>
-        <input readOnly aria-label={label} className="mono" type={on || masked !== undefined ? "text" : "password"} value={on ? opened : (masked ?? "•".repeat(value.length))} />
-        <button className="ghost" onClick={() => (on ? setOpened(null) : void open().then((v) => { if (v !== null) setOpened(v); }))}>{on ? "Hide" : "Show"}</button>
+        <TotpView uri={uri} pill={pill} onCopy={onCopy} />
+        <button className="ghost reveal" onClick={() => setUri(null)}>Hide</button>
       </>
     );
   }
   return (
-    <>
-      <input readOnly aria-label={label} className="mono" type={show || masked !== undefined ? "text" : "password"} value={show || masked === undefined ? value : masked} />
-      <button className="ghost" onClick={() => setShow((s) => !s)}>{show ? "Hide" : "Show"}</button>
-    </>
+    <div className="field">
+      <label>One-time code {pill}</label>
+      <div className="secret-row">
+        <input readOnly aria-label="One-time code" className="mono" type="text" value={HIDDEN_MASK} />
+        <button className="ghost reveal" onClick={() => void open().then((v) => { if (v !== null) setUri(v); })}>Show</button>
+      </div>
+    </div>
   );
 }
 
 /** Editable sibling of PasswordField — masked by default with a reveal toggle. The editor
  *  CVV renders through this (design: SecretField); login passwords keep the plain editor
  *  idiom (generate-and-glance), a deliberate difference, not an oversight. */
-function SecretInput({ value, onChange, ariaLabel }: { value: string; onChange: (v: string) => void; ariaLabel?: string }) {
+function SecretInput({ value, onChange, ariaLabel, placeholder, shown, onToggle }: { value: string; onChange: (v: string) => void; ariaLabel?: string; placeholder?: string; shown?: boolean; onToggle?: () => void }) {
   const shownNow = useStillShown();
-  const [show, setShow] = useState(false);
+  const [ownShow, setShow] = useState(false);
+  // Shown and its toggle come from the editor when it gives them (its Show opens a value held closed); else its own.
+  const show = shown ?? ownShow;
   if (!shownNow) return null;
   return (
     <div className="secret-row">
       {/* BL-2: this custom input never gets Field's injected id, so name it here. */}
       {/* Cut E review: browsers ignore autocomplete="off" on password-type inputs —
           "new-password" is the signal that actually suppresses fill/save offers. */}
-      <input className="mono" type={show ? "text" : "password"} inputMode="numeric" autoComplete="new-password" aria-label={ariaLabel} value={value} onChange={(e) => onChange(e.target.value)} />
-      <button type="button" className="ghost" aria-label={show ? "Hide value" : "Show value"} onClick={() => setShow((s) => !s)}>{show ? "Hide" : "Show"}</button>
+      <input className={placeholder === undefined ? "mono" : "mono kept"} type={show ? "text" : "password"} inputMode="numeric" autoComplete="new-password" aria-label={ariaLabel} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      <button type="button" className="ghost" aria-label={show ? "Hide value" : "Show value"} onClick={() => (onToggle ? onToggle() : setShow((s) => !s))}>{show ? "Hide" : "Show"}</button>
     </div>
   );
 }
@@ -2395,7 +2487,7 @@ function TotpView({ uri, pill, onCopy }: { uri: string; pill: ReactNode; onCopy:
   );
 }
 
-function HealthLine({ password, client }: { password: string; client: ApiClient }) {
+function HealthLine({ open, client }: { open: () => Promise<string | null>; client: ApiClient }) {
   // R05 (H132's missed leg): the in-flight state is a real network wait — a k-anonymity range
   // fetch to the relay — so it renders as the shared <Busy> dial in sentence case like every
   // other wait in the app, not as a bare lower-case muted line. The VERDICTS below stay plain
@@ -2408,6 +2500,12 @@ function HealthLine({ password, client }: { password: string; client: ApiClient 
     setChecking(true);
     setStatus("");
     try {
+      // The password is opened at the press, hashed, and dropped.
+      const password = await open();
+      if (password === null) {
+        if (!guard.shown()) guard.onGone();
+        return;
+      }
       const hash = await hibpSha1UpperHex(password);
       // Asked again after the digest, before anything of it is sent: an item a removal took away meanwhile sends nothing.
       if (!guard.shown()) {
@@ -2451,9 +2549,21 @@ function expiryYearChoices(stored: (string | undefined)[]): string[] {
   return ys;
 }
 
-function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCancel, backRef, dirtyRef, ownsTarget }: { initial: ItemDoc; policy: ClientPolicy | null; vaultChoices?: VaultInfo[]; generateOnOpen?: boolean; ownsTarget: (pickedVaultId: string | undefined) => boolean; onSave: (d: ItemDoc, files: PendingUpload[], onProgress?: (done: number, total: number) => void, vaultId?: string) => Promise<void>; onCancel: () => void; backRef?: React.MutableRefObject<(() => void) | null>; dirtyRef?: React.MutableRefObject<boolean> }) {
+export function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCancel, backRef, dirtyRef, ownsTarget, store, itemId }: { initial: ItemDoc; policy: ClientPolicy | null; vaultChoices?: VaultInfo[]; generateOnOpen?: boolean; ownsTarget: (pickedVaultId: string | undefined) => boolean; onSave: (d: ItemDoc, files: PendingUpload[], onProgress?: (done: number, total: number) => void, vaultId?: string) => Promise<void>; onCancel: () => void; backRef?: React.MutableRefObject<(() => void) | null>; dirtyRef?: React.MutableRefObject<boolean>; store?: VaultStore; itemId?: string | null }) {
   const shownNow = useStillShown();
-  const [doc, setDoc] = useState<ItemDoc>(structuredClone(initial));
+  // The Show of a hidden field the editor holds closed: the stored value is opened at the press, through the ask where
+  // a gate is wired, else through the store's opening point, and is held only while the field shows it.
+  const asking = useAskHost(liveAskGate(store));
+  const guard = useContext(OpenItemGuard);
+  const revealKept = (field: KeptField): Promise<string | null> => {
+    if (store === undefined || itemId === undefined || itemId === null) return Promise.resolve(null);
+    if (asking.gate) return asking.request(itemId, field, "show");
+    const whole = store.openItem(itemId);
+    if (whole === undefined) guard.onGone();
+    return Promise.resolve(hiddenValue(whole?.doc, field));
+  };
+  // The kept list is held out of the document's text, so a structured copy loses it: it is put on the copy again.
+  const [doc, setDoc] = useState<ItemDoc>(() => (KEPT_MARK in initial ? withKeptList(structuredClone(initial), keptFields(initial)) : structuredClone(initial)));
   // New items only: which vault to create in (existing items never move vaults). A9 review LOW-2: the default is the
   // PERSONAL vault; with none in force there is no default — the human picks (the select shows a placeholder) and Save
   // stays disabled until then, so nothing lands in a shared vault by omission.
@@ -2472,7 +2582,11 @@ function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCance
   // F78: the editor password is masked by default (reveal toggle), and Generate over an
   // EXISTING password asks first — a mistyped-then-generated field silently losing what the
   // user typed was the reported footgun.
-  const [showPw, setShowPw] = useState(false);
+  // Which hidden fields show their value, and the stored values a Show opened for fields still held closed.
+  const [open, setOpen] = useState<Partial<Record<KeptField, boolean>>>({});
+  const [shown, setShown] = useState<Partial<Record<KeptField, string>>>({});
+  const showPw = open.password === true;
+  const setShowPw = (on: boolean) => setOpen((o) => ({ ...o, password: on }));
   const [confirmGen, setConfirmGen] = useState(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const isLogin = doc.type === "login";
@@ -2482,16 +2596,53 @@ function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCance
 
   const setLogin = (patch: Partial<NonNullable<ItemDoc["login"]>>) => setDoc({ ...doc, login: { ...login, ...patch } });
   const setCard = (patch: Partial<NonNullable<ItemDoc["card"]>>) => setDoc({ ...doc, card: { ...card, ...patch } });
+  // The hidden fields this editor holds closed: each shows the fixed mask and holds no value until typed into. Typing
+  // takes the field off the kept list, so a field typed into and emptied is saved empty; one left alone keeps its value.
+  const kept = keptFields(doc);
+  const unkept = (d: ItemDoc, f: KeptField): ItemDoc => (kept.includes(f) ? ({ ...d, [KEPT_MARK]: kept.filter((k) => k !== f) } as ItemDoc) : d);
+  const keptMask = (f: KeptField): string | undefined => (kept.includes(f) ? HIDDEN_MASK : undefined);
+  const keptClass = (f: KeptField, base: string): string => (kept.includes(f) ? `${base} kept` : base);
+  // The fields held closed when the editor opened: each has a Show. A field still held closed and shown holds the value
+  // its Show opened; the save still takes that field from the item, since nothing was typed into it.
+  const [closedAtOpen] = useState<KeptField[]>(() => keptFields(initial));
+  const fieldValue = (f: KeptField, v: string | undefined): string => (kept.includes(f) && !v ? (shown[f] ?? "") : (v ?? ""));
+  const drop = (f: KeptField) => setShown((s) => {
+    if (!(f in s)) return s;
+    const n = { ...s };
+    delete n[f];
+    return n;
+  });
+  /** Typing into [f]: the typed value is the field's from now on, and the value a Show opened is dropped. */
+  const typed = (d: ItemDoc, f: KeptField) => {
+    drop(f);
+    setDoc(unkept(d, f));
+  };
+  const toggleShown = (f: KeptField) => {
+    if (open[f]) {
+      setOpen((o) => ({ ...o, [f]: false }));
+      drop(f);
+      return;
+    }
+    if (!kept.includes(f)) {
+      setOpen((o) => ({ ...o, [f]: true }));
+      return;
+    }
+    void revealKept(f).then((v) => {
+      if (v === null) return;
+      setShown((s) => ({ ...s, [f]: v }));
+      setOpen((o) => ({ ...o, [f]: true }));
+    });
+  };
 
   // Generate: an empty field fills immediately; a non-empty one arms an inline confirm
   // (house style — no native dialogs) so a real password is never clobbered by a stray tap.
   // Either way the new password is revealed, so the user sees what will be saved.
   const gen = () => {
-    if ((login.password ?? "").length > 0 && !confirmGen) {
+    if (((login.password ?? "").length > 0 || kept.includes("password")) && !confirmGen) {
       setConfirmGen(true);
       return;
     }
-    setLogin({ password: generatePassword() });
+    setDoc(unkept({ ...doc, login: { ...login, password: generatePassword() } }, "password"));
     setShowPw(true);
     setConfirmGen(false);
   };
@@ -2647,6 +2798,9 @@ function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCance
     // interposes save/fill prompts inside the vault's editor (its suggestions overlay the
     // generator, and it offers to save the household's secrets into the browser store).
     // Password fields ignore form-level "off", so the password input adds "new-password".
+    <>
+    {/* The ask is drawn beside the form, never inside it: its own form must not submit the editor's. */}
+    {asking.dialog}
     <form className="sheet" autoComplete="off" onSubmit={submit}>
       <button type="button" className="link" onClick={cancel}>
         {/* H133: the two-state twin of BackLink — same glyph and casing, but the label flips to
@@ -2682,8 +2836,8 @@ function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCance
             <div className="secret-row">
               {/* Masked by default (F78); typing stays possible — a password field the user
                   can't read is the login-editor's one blind spot the reveal toggle fixes. */}
-              <input className="mono" aria-label="Password" type={showPw ? "text" : "password"} autoComplete="new-password" value={login.password ?? ""} onChange={(e) => { setLogin({ password: e.target.value }); setConfirmGen(false); }} />
-              <button type="button" className="ghost" aria-label={showPw ? "Hide password" : "Show password"} onClick={() => setShowPw((s) => !s)}>{showPw ? "Hide" : "Show"}</button>
+              <input className={keptClass("password", "mono")} aria-label="Password" type={showPw ? "text" : "password"} autoComplete="new-password" value={fieldValue("password", login.password)} placeholder={keptMask("password")} onChange={(e) => { typed({ ...doc, login: { ...login, password: e.target.value } }, "password"); setConfirmGen(false); }} />
+              <button type="button" className="ghost" aria-label={showPw ? "Hide password" : "Show password"} onClick={() => toggleShown("password")}>{showPw ? "Hide" : "Show"}</button>
               <button type="button" className="ghost" onClick={gen}>{confirmGen ? "Replace?" : "Generate"}</button>
             </div>
             {confirmGen && <span className="muted" style={{ color: "var(--gold-text)" }}>{GENERATE_REPLACE_ASK}</span>}
@@ -2700,7 +2854,14 @@ function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCance
           <Field label="TOTP secret (otpauth:// URI or base32)">
             {/* RAW text while typing — normalizing per keystroke rewrote the field to an
                 otpauth:// URI on the first character. Normalized once, in submit. */}
-            <input className="mono" data-print-secret value={login.totp ?? ""} onChange={(e) => setLogin({ totp: e.target.value })} placeholder="optional" />
+            {closedAtOpen.includes("totp") ? (
+              <div className="secret-row">
+                <input className={keptClass("totp", "mono")} aria-label="TOTP secret (otpauth:// URI or base32)" type={open.totp ? "text" : "password"} autoComplete="new-password" data-print-secret value={fieldValue("totp", login.totp)} onChange={(e) => typed({ ...doc, login: { ...login, totp: e.target.value } }, "totp")} placeholder={keptMask("totp") ?? "optional"} />
+                <button type="button" className="ghost" aria-label={open.totp ? "Hide value" : "Show value"} onClick={() => toggleShown("totp")}>{open.totp ? "Hide" : "Show"}</button>
+              </div>
+            ) : (
+              <input className={keptClass("totp", "mono")} data-print-secret value={login.totp ?? ""} onChange={(e) => typed({ ...doc, login: { ...login, totp: e.target.value } }, "totp")} placeholder={keptMask("totp") ?? "optional"} />
+            )}
           </Field>
         </>
       )}
@@ -2721,7 +2882,14 @@ function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCance
           >
             {/* RAW text while typing (separators and all) — digits-only ONCE, in submit (the
                 TOTP idiom). The badge + Luhn line read the live digits; warn, never block. */}
-            <input className="mono" inputMode="numeric" autoComplete="off" data-print-secret value={card.number ?? ""} onChange={(e) => setCard({ number: e.target.value })} />
+            {closedAtOpen.includes("cardNumber") ? (
+              <div className="secret-row">
+                <input className={keptClass("cardNumber", "mono")} aria-label="Card number" type={open.cardNumber ? "text" : "password"} inputMode="numeric" autoComplete="new-password" data-print-secret value={fieldValue("cardNumber", card.number)} placeholder={keptMask("cardNumber")} onChange={(e) => typed({ ...doc, card: { ...card, number: e.target.value } }, "cardNumber")} />
+                <button type="button" className="ghost" aria-label={open.cardNumber ? "Hide value" : "Show value"} onClick={() => toggleShown("cardNumber")}>{open.cardNumber ? "Hide" : "Show"}</button>
+              </div>
+            ) : (
+              <input className={keptClass("cardNumber", "mono")} inputMode="numeric" autoComplete="off" data-print-secret value={card.number ?? ""} placeholder={keptMask("cardNumber")} onChange={(e) => typed({ ...doc, card: { ...card, number: e.target.value } }, "cardNumber")} />
+            )}
           </Field>
           <div className="field">
             <label>Expiry</label>
@@ -2748,7 +2916,7 @@ function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCance
             {/* Masked-with-reveal (unlike the login password's plain editor field): a CVV is
                 glanceable-short and worth shielding from shoulders by default. Digits-only
                 is applied once, at submit, beside the other card normalizations. */}
-            <SecretInput ariaLabel="Security code" value={card.securityCode ?? ""} onChange={(v) => setCard({ securityCode: v })} />
+            <SecretInput ariaLabel="Security code" value={fieldValue("cardCode", card.securityCode)} placeholder={keptMask("cardCode")} shown={open.cardCode === true} onToggle={() => toggleShown("cardCode")} onChange={(v) => typed({ ...doc, card: { ...card, securityCode: v } }, "cardCode")} />
           </div>
           <Field label="Billing ZIP / postal code">
             {/* Verbatim (alphanumeric internationally) — trimmed once, at submit. */}
@@ -2759,7 +2927,16 @@ function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCance
         </>
       )}
       <Field label="Notes">
-        <textarea rows={isLogin || isCard ? 3 : 6} value={doc.notes ?? ""} onChange={(e) => setDoc({ ...doc, notes: e.target.value })} />
+        {/* Notes held closed when the editor opened: the fixed mask until Show, which opens the stored notes at the press
+            for editing in place. Typed notes show as typed; their Hide masks them in a read-only field until Show. */}
+        {closedAtOpen.includes("notes") ? (
+          <div className="secret-row">
+            <textarea aria-label="Notes" className={kept.includes("notes") ? "kept" : open.notes ? undefined : "mono"} rows={isLogin || isCard ? 3 : 6} readOnly={!open.notes && !kept.includes("notes")} value={open.notes || kept.includes("notes") ? fieldValue("notes", doc.notes) : HIDDEN_MASK} placeholder={keptMask("notes")} onChange={(e) => { typed({ ...doc, notes: e.target.value }, "notes"); setOpen((o) => ({ ...o, notes: true })); }} />
+            <button type="button" className="ghost" aria-label={open.notes ? "Hide value" : "Show value"} onClick={() => toggleShown("notes")}>{open.notes ? "Hide" : "Show"}</button>
+          </div>
+        ) : (
+          <textarea className={kept.includes("notes") ? "kept" : undefined} rows={isLogin || isCard ? 3 : 6} value={doc.notes ?? ""} placeholder={keptMask("notes")} onChange={(e) => typed({ ...doc, notes: e.target.value }, "notes")} />
+        )}
       </Field>
 
       <div className="field">
@@ -2792,6 +2969,7 @@ function Editor({ initial, policy, vaultChoices, generateOnOpen, onSave, onCance
         <button type="button" className="ghost" onClick={cancel}>{confirmCancel ? "Discard changes?" : "Cancel"}</button>
       </div>
     </form>
+    </>
   );
 }
 

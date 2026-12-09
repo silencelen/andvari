@@ -44,12 +44,25 @@ class DesktopHome(
     val keyStore: OsKeyStore = OsKeyStores.forThisComputer(),
     log: (String) -> Unit = io.silencelen.andvari.desktop.DesktopDiagnostics::log,
     keyStorePause: () -> Unit = { Thread.sleep(SignInStoreFile.ASK_AGAIN_MS) },
+    /** Where the recovery kit kept for a day is written ([HeldKitPlace]); null keeps it in memory only. */
+    val heldDir: File? = HeldKitPlace.forHome(root),
+    private val osName: String = System.getProperty("os.name").orEmpty(),
 ) {
     val dir: File = File(root, NEW_DIR)
 
     init {
         ownerOnlyDir(root)
         ownerOnlyDir(dir)
+        // On macOS the state folder is marked out of Time Machine as well.
+        excludeFromBackups(dir, log = log)
+    }
+
+    /**
+     * The engine's device state: [stateFile], with the record of a kit kept for a day apart in [heldDir] (or in memory
+     * only). Made once; a record an earlier build left in [stateFile] goes when it is made.
+     */
+    val engineState: io.silencelen.andvari.core.client.DeviceState by lazy {
+        HeldKitApartState.over(JsonDeviceState(stateFile()), heldDir, HeldKitPlace.os(osName))
     }
 
     val prefs = DesktopTrustPrefs(OwnerOnlyFile(File(dir, "desktop-prefs.json")))
@@ -190,7 +203,10 @@ class DesktopHome(
         const val NEW_DIR = "v2"
 
         /** `~/.andvari-desktop`, the old app's root and the new path's. */
-        fun defaultRoot(): File = File(System.getProperty("user.home"), ".andvari-desktop")
+        fun defaultRoot(): File = File(System.getProperty("user.home"), ROOT_NAME)
+
+        /** The home's folder in the person's home folder. */
+        const val ROOT_NAME = ".andvari-desktop"
     }
 }
 
@@ -685,6 +701,57 @@ class DesktopOldStores(
 }
 
 internal fun posix(dir: File): Boolean = runCatching { Files.getFileStore(dir.toPath()).supportsFileAttributeView("posix") }.getOrDefault(false)
+
+/**
+ * Keeps [dir] out of the computer's own backup where the system has a mark for that: on macOS, Time Machine's exclusion
+ * attribute, the one `tmutil addexclusion` sets, which stays with the folder. It is written by its exact name through
+ * libc's `setxattr` ([setXattr]): Java's own user-attribute view puts `user.` before every name, and Time Machine does
+ * not read the mark under that name. Windows and Linux have no such mark. True when the mark was written; a failure is
+ * logged (the error number or the kind of failure, never the path) and leaves the folder as it was.
+ */
+internal fun excludeFromBackups(
+    dir: File,
+    mac: Boolean = System.getProperty("os.name").orEmpty().lowercase().startsWith("mac"),
+    log: (String) -> Unit = {},
+    setXattr: (path: String, name: String, value: ByteArray) -> Int = ::macSetXattr,
+): Boolean {
+    if (!mac) return false
+    return try {
+        val rc = setXattr(dir.absolutePath, TIME_MACHINE_EXCLUDE, timeMachineExcludeValue())
+        if (rc != 0) log("the backup exclusion of the state folder was not set: errno ${com.sun.jna.Native.getLastError()}")
+        rc == 0
+    } catch (e: Throwable) {
+        if (e is VirtualMachineError) throw e
+        log("the backup exclusion of the state folder was not set: ${e::class.simpleName}")
+        false
+    }
+}
+
+/** macOS libc's `setxattr(path, name, value, size, position, options)`: six arguments, unlike Linux's five. */
+private interface MacLibC : com.sun.jna.Library {
+    fun setxattr(path: String, name: String, value: ByteArray, size: Long, position: Int, options: Int): Int
+}
+
+/** [excludeFromBackups]'s write on macOS: the attribute [name] exactly as given, at position 0, with no options. */
+private fun macSetXattr(path: String, name: String, value: ByteArray): Int =
+    com.sun.jna.Native.load("c", MacLibC::class.java).setxattr(path, name, value, value.size.toLong(), 0, 0)
+
+/** Time Machine's exclusion attribute. */
+internal const val TIME_MACHINE_EXCLUDE = "com.apple.metadata:com_apple_backup_excludeItem"
+
+/** Its value: a binary property list holding the one string `com.apple.backupd`, as `tmutil addexclusion` writes it. */
+internal fun timeMachineExcludeValue(): ByteArray {
+    val name = "com.apple.backupd".encodeToByteArray()
+    val head = "bplist00".encodeToByteArray() + byteArrayOf(0x5F, 0x10, name.size.toByte()) + name
+    val offsetTable = byteArrayOf(8)
+    // The trailer: six unused bytes, offset size 1, reference size 1, one object, top object 0, offset table's offset.
+    val trailer = ByteArray(32)
+    trailer[6] = 1
+    trailer[7] = 1
+    trailer[15] = 1
+    trailer[31] = head.size.toByte()
+    return head + offsetTable + trailer
+}
 
 /** Made `rwx------` on POSIX; Windows relies on the profile's ACL, as the old app did. */
 internal fun ownerOnlyDir(dir: File) {

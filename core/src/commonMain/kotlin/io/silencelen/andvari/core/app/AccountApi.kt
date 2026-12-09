@@ -153,6 +153,20 @@ class AccountSnapshot internal constructor(
      * ([DesktopAppApi.keepOffCheck]). It holds only as far as the mark in the copy holds. Additive.
      */
     val restoredStop: List<CopyLine> = emptyList(),
+    /**
+     * The check of a kit made in Settings is held, sealed on the device, while no kit is on show ([KitApi.setKitAside],
+     * or a lock or a close at the check): [KitApi.resumeHeldKit] brings it back on the same check, and the next unlock
+     * does so by itself. False once it is back, confirmed, past its day or otherwise ended. Additive.
+     *
+     * A kit made in Settings is held the same way while it is still at its reveal (set aside there, or a lock or a close
+     * at the reveal): then [heldKitAtReveal] is true too, and it comes back on its reveal, the same kit.
+     */
+    val heldKitWaiting: Boolean = false,
+    /**
+     * With [heldKitWaiting]: the kit held is still at its reveal (it was never taken on to its check), so the way back
+     * leads to saving the kit, not to checking it. False when the held kit is at its check, or none is held. Additive.
+     */
+    val heldKitAtReveal: Boolean = false,
 )
 
 /**

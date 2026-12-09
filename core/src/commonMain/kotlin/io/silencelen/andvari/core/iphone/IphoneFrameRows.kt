@@ -15,7 +15,8 @@ import io.silencelen.andvari.core.app.SignInAnswer
 internal object IphoneFrameRows {
     /**
      * [own], the screen's own rows, with the frame's rows of the snapshot [now] gives in front; last of them, while it is
-     * open, the question for the name ([IphoneNameAskRows]), over whatever screen stands.
+     * open, the question for the name ([IphoneNameAskRows]), over whatever screen stands, and while the engine asks before
+     * a secret is shown or copied, its sheet ([IphoneAskAgainRows.panel]), over whichever page of the open vault stands.
      */
     fun inFront(form: IphoneForm, model: IphoneTrustModel, now: () -> AppSnapshot, actions: IphoneActions, own: List<IphoneRow>): List<IphoneRow> {
         val s = now()
@@ -39,6 +40,8 @@ internal object IphoneFrameRows {
             if (text != null) add(IphoneRow.Line("frame.said", text, IphoneLineLook.ERROR))
             addAll(waysOut(form, s, said?.result?.takeIf { text != null }, actions))
             IphoneNameAskRows.ask(form, model.nameAsk.value, s, actions)?.let { add(it) }
+            // The ask before a secret is shown or copied, over whichever page of the open vault stands.
+            IphoneAskAgainRows.panel(form, model, s)?.let { add(it) }
         }
         return frame + own
     }

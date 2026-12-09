@@ -71,6 +71,11 @@ internal object FillLog {
     /** A passkey creation refused because the caller may not speak for the site: the reason and the package only. */
     fun passkeyCreateRefused(pkg: String?, reason: Refusal) = emit { "passkey create refused reason=${reason.name} pkg=${pkg(pkg)}" }
 
+    /** Whether the phone uses andvari for passkeys, as the app last asked: the state's enum name only (ON, OFF, UNKNOWN). */
+    fun passkeyProvider(state: String) = emit { "passkey provider=${if (state in PROVIDER_STATES) state else "?"}" }
+
+    private val PROVIDER_STATES = setOf("ON", "OFF", "UNKNOWN")
+
     fun connected() = emit { "service connected" }
 
     fun disconnected() = emit { "service disconnected" }

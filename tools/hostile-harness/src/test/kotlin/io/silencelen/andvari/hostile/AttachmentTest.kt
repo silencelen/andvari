@@ -35,7 +35,7 @@ class AttachmentTest {
         return ref
     }
 
-    private fun AccountSession.refOf(name: String): AttachmentRef = items.items().single { it.doc.name == name }.doc.attachments.single()
+    private fun AccountSession.refOf(name: String): AttachmentRef = items.open(items.items().single { it.doc.name == name }.itemId)!!.doc.attachments.single()
 
     /**
      * The server serves, for one item's attachment, the ciphertext of another item's attachment in the same vault, then of

@@ -133,6 +133,14 @@ tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
     jvmArgs("-XX:ErrorFile=" + File(File(System.getProperty("user.home"), ".andvari-desktop"), "hs_err_pid%p.log").path)
 }
 
+// A probe for a run on macOS: marks a fresh temporary folder out of Time Machine through the app's own code and prints
+// `PROBE_DIR=<folder>`, so `tmutil isexcluded` can be asked about it; elsewhere it prints `PROBE_SKIPPED`. It touches no
+// account and no key, and always ends with 0.
+tasks.register<JavaExec>("macBackupExclusionProbe") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("io.silencelen.andvari.desktop.trust.MacBackupExclusionProbeKt")
+}
+
 compose.desktop {
     application {
         mainClass = "io.silencelen.andvari.desktop.MainKt"

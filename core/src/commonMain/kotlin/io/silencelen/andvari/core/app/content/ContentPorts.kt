@@ -265,6 +265,24 @@ internal class ContentPorts(
      * each laid over the item of its id under the kept saves. Each is the latest change of its item this device holds, so it
      * never covers a later change that waits to be sent ([ContentSource.refusedChanges]).
      */
+    /** [items] as a file takes them: those that open ([items]), and those that do not ([leftOut]), in the same order. */
+    private class Whole(val items: List<VaultItem>, val leftOut: List<VaultItem>)
+
+    /**
+     * [items] whole, for what a file holds: an item the working set keeps closed ([io.silencelen.andvari.core.client.ItemClosed])
+     * is opened for this use. One that does not open is never written closed: it is in [Whole.leftOut], which a backup
+     * file names and over which a CSV file is not written, so no item is left out without a word.
+     */
+    private fun whole(items: List<VaultItem>): Whole {
+        val opened = ArrayList<VaultItem>(items.size)
+        val leftOut = ArrayList<VaultItem>()
+        for (it in items) {
+            val w = if (io.silencelen.andvari.core.client.ItemClosed.isClosed(it.doc)) source.open(it.itemId)?.takeIf { o -> o.vaultId == it.vaultId } else it
+            if (w == null) leftOut.add(it) else opened.add(w)
+        }
+        return Whole(opened, leftOut)
+    }
+
     private fun orderedItems(order: List<String>, kept: KeptForBackup? = null, refused: List<VaultItem> = emptyList()): List<VaultItem> {
         val pos = order.withIndex().associate { (i, id) -> id to i }
         val items = if ((kept == null || kept.items.isEmpty()) && refused.isEmpty()) source.items() else {
@@ -284,7 +302,7 @@ internal class ContentPorts(
      * over any other copy, those refused for good and kept ([ContentSource.keptRefusedChanges]), which no list shows. One
      * set aside for a later pull to judge waits for that verdict.
      */
-    private fun refusedForBackup(): List<VaultItem> = if (source.restoredStop) source.refusedChanges() else source.keptRefusedChanges()
+    private fun refusedForBackup(): List<VaultItem> = if (source.restoredStop) source.openRefusedChanges() else source.openKeptRefusedChanges()
 
     /**
      * A file a kept save set aside on this device ([KeptForBackup.file]), decrypted under its own key; null when this device
@@ -322,7 +340,7 @@ internal class ContentPorts(
         val s = exporting ?: return null
         val items = orderedItems(s.order())
         return if (s.kind == ExportKind.CSV) {
-            val docs = items.map { it.doc }
+            val docs = whole(items).items.map { it.doc }
             val warnings = ExportCsv.warnings(docs)
             // What a tick acknowledges: the cells shown now (re-checked against what is written, [csvFile]).
             s.shownCells = warnings.formulaCells
@@ -330,10 +348,13 @@ internal class ContentPorts(
         } else {
             // A backup file holds the saves kept to finish too: the screen counts what the file will hold, and each vault's
             // line what it would hold of that vault, counted now, so that a save kept since the screen opened is counted.
+            // An item that does not open is not in the file (it is named there), so it is not counted either.
             val kept = keptForBackup()
             val refused = refusedForBackup()
-            val held = orderedItems(s.order(), kept, refused)
-            val counts = orderedItems(s.lines.map { it.vaultId }, kept, refused).groupingBy { it.vaultId }.eachCount()
+            val all = whole(orderedItems(s.lines.map { it.vaultId }, kept, refused)).items
+            val order = s.order().toSet()
+            val held = all.filter { it.vaultId in order }
+            val counts = all.groupingBy { it.vaultId }.eachCount()
             exportView(s, null, 0, held.size, ExportPlanner.planAttachments(held), counts)
         }
     }
@@ -355,8 +376,11 @@ internal class ContentPorts(
     fun csvFile(acknowledged: Boolean): ExportFile? {
         val s = exporting?.takeIf { it.kind == ExportKind.CSV && !it.busy } ?: return null
         s.done = null
-        val docs = orderedItems(s.order()).map { it.doc }
+        val whole = whole(orderedItems(s.order()))
+        val docs = whole.items.map { it.doc }
         val refusal = when {
+            // A CSV has no place to name an item it leaves out: one that does not open stops the file.
+            whole.leftOut.isNotEmpty() -> ExportCopy.CSV_ITEM_UNOPENED
             docs.none { it.type == "login" } -> ExportCopy.NOTHING_TO_EXPORT
             s.shownCells.isNotEmpty() && !acknowledged -> ExportCopy.FORMULA_ACK_NEEDED
             else -> null
@@ -440,13 +464,18 @@ internal class ContentPorts(
         // this device (§2.5), so a stopped copy, which fetches nothing, still puts them in.
         val kept = keptForBackup()
         // The refused changes this device holds too, each as the version its change carries.
-        val items = orderedItems(order, kept, refusedForBackup())
+        val whole = whole(orderedItems(order, kept, refusedForBackup()))
+        val items = whole.items
+        val formatVersions = source.envelopes().associate { it.itemId to it.formatVersion }
         // §2.4: envelopes with no decrypted twin (a newer formatVersion, a vault not open here) are named, not dropped.
         // One whose version is in the file all the same (a change of the person's laid over it) is not left out.
+        // A listed item that does not open (a waiting change of it that does not open) is named the same way.
         val inFile = items.mapTo(HashSet()) { it.itemId }
-        val undecryptable = source.envelopes().filter { !it.deleted && it.vaultId in order && source.item(it.itemId) == null && it.itemId !in inFile }
-            .map { BackupSkippedItem(it.itemId, it.vaultId, it.formatVersion) }
-        val formatVersions = source.envelopes().associate { it.itemId to it.formatVersion }
+        val undecryptable = (
+            source.envelopes().filter { !it.deleted && it.vaultId in order && source.item(it.itemId) == null && it.itemId !in inFile }
+                .map { BackupSkippedItem(it.itemId, it.vaultId, it.formatVersion) } +
+                whole.leftOut.map { BackupSkippedItem(it.itemId, it.vaultId, formatVersions[it.itemId] ?: 1) }
+            ).distinctBy { it.itemId }
         val plan = if (s.includeAttachments) ExportPlanner.planAttachments(items) else AttachmentPlan(emptyList(), 0L, emptyList())
         val fetched = ArrayList<Pair<PlannedAttachment, ByteArray>>()
         val fetchFailed = ArrayList<String>()

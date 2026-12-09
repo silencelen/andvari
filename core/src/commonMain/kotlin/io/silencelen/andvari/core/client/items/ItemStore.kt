@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.client.items
 
 import io.silencelen.andvari.core.client.HeldVaultRecord
+import io.silencelen.andvari.core.client.ItemClosed
 import io.silencelen.andvari.core.client.VaultCache
 import io.silencelen.andvari.core.client.VaultItem
 import io.silencelen.andvari.core.model.WireGrant
@@ -43,7 +44,11 @@ internal class ItemStore(private val cache: VaultCache) {
     fun cursorRead(): Long? = cache.cursorRead()
     fun setCursor(rev: Long) = cache.setCursor(rev)
 
-    fun upsertItem(row: SyncItem, item: VaultItem?) = cache.upsertItem(row.cached(), item)
+    /**
+     * The cache keeps [item] in its closed form only ([ItemClosed]): the whole document is opened per use from [row].
+     */
+    fun upsertItem(row: SyncItem, item: VaultItem?) =
+        cache.upsertItem(row.cached(), item?.let { ItemClosed.close(it.doc).let { c -> if (c === it.doc) it else it.copy(doc = c) } })
     fun deleteItem(itemId: String) = cache.deleteItem(itemId)
     fun allItems(): List<VaultItem> = cache.allItems()
     fun getItem(itemId: String): VaultItem? = cache.getItem(itemId)

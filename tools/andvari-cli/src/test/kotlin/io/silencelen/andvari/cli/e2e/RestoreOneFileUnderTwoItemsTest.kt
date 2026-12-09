@@ -107,7 +107,8 @@ class RestoreOneFileUnderTwoItemsTest {
             assertTrue(second.contains("nothing of the chosen vaults was left to restore"), second)
             assertTrue(!second.contains("run the same command again"), second)
             a.sync()
-            val held = a.items.items()
+            val held = a.items.items().mapNotNull { i -> a.items.open(i.itemId) }
+            assertEquals(a.items.items().size, held.size, "every listed item opens")
             assertEquals(listOf("Bank", "Bank (conflict copy)"), held.map { i -> i.doc.name }.sorted())
             for (i in held) assertEquals("SCANBYTES", bytesOf(a, i.doc.attachments.single()), i.doc.name)
             assertEquals(2, held.map { i -> i.doc.attachments.single().id }.toSet().size, "each item has an upload of its own")
@@ -160,7 +161,7 @@ class RestoreOneFileUnderTwoItemsTest {
             )
             restore(home, File(home, "first.andvari").also { f -> f.writeBytes(sealed(first, listOf(kz to "ORIGINAL"), "eeeeeeee-eeee-4eee-8eee-eeeeeeeee203")) }, a)
             a.sync()
-            val passport = a.items.items().single()
+            val passport = a.items.open(a.items.items().single().itemId)!!
             val own = passport.doc.attachments.single().id
 
             // A file whose items name x in two vaults, the old file's id and the account's own file id.
@@ -194,7 +195,8 @@ class RestoreOneFileUnderTwoItemsTest {
             val out = restore(home, oneVault, a)
             assertTrue(out.contains("restored 3 items"), out)
             a.sync()
-            val now = a.items.items()
+            val now = a.items.items().mapNotNull { i -> a.items.open(i.itemId) }
+            assertEquals(a.items.items().size, now.size, "every listed item opens")
             val still = now.single { i -> i.itemId == passport.itemId }
             assertEquals(passport.doc, still.doc, "what the account held is unchanged")
             assertEquals("ORIGINAL", bytesOf(a, still.doc.attachments.single()))

@@ -62,9 +62,9 @@ object CardDisplay {
      * display-only and could be stale if another writer skipped the recompute.
      */
     fun subtitle(doc: ItemDoc): String {
-        val d = CardNormalize.digitsOnly(doc.card?.number ?: "")
-        if (d.isEmpty()) return "card"
-        return "${brandLabel(CardNormalize.brand(d)) ?: "Card"} ${maskedLast4(d)}"
+        // A closed form ([ItemClosed]) keeps the brand and last four digits worked out from the number when it was closed.
+        val last4 = ItemClosed.cardLastFour(doc) ?: return "card"
+        return "${brandLabel(ItemClosed.cardBrand(doc)) ?: "Card"} ${maskedLast4(last4)}"
     }
 
     /** "MM/YYYY" for the detail view; a missing half renders as "—"; null when neither is set. */

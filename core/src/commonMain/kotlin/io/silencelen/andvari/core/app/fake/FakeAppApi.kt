@@ -577,7 +577,8 @@ open class FakeAppApi(
             openedWithoutKit = false
             // The vault stays shut until a kit is saved (§10): a fresh one, made with the password just given.
             phase = AppPhase.ENTRY
-            kitPart.make(account, KitReason.NEVER_SAVED, inEntry = true) { openVault() }
+            // As the engine: a Settings kit's held check comes back on the same check before the vault; otherwise a fresh kit.
+            if (!kitPart.resumeAtUnlock(account) { openVault() }) kitPart.make(account, KitReason.NEVER_SAVED, inEntry = true) { openVault() }
         }
         return VaultUnlockResult.DONE
     }
@@ -715,7 +716,12 @@ open class FakeAppApi(
         s.devicesOpen = false
         s.recoveryOpen = false
         s.reviewing = false
-        if (s.kit?.inEntry == false) s.kit = null
+        // As the engine: a Settings kit at its reveal or its check is held for later; any other Settings kit goes.
+        s.kit?.takeIf { !it.inEntry }?.let { k ->
+            val held = k.step == io.silencelen.andvari.core.app.KitStep.CONFIRM || k.step == io.silencelen.andvari.core.app.KitStep.REVEAL
+            if (k.reason == io.silencelen.andvari.core.app.KitReason.MADE_IN_SETTINGS && held) s.heldKit = k
+            s.kit = null
+        }
         s.deletionOpen = false
         s.deletionPlanned = false
         s.deletionRetrying = false
@@ -1833,6 +1839,8 @@ open class FakeAppApi(
             moveNotes = shared.moveNotes(s),
             waitingNotices = shared.waitingNotices(s),
             restoredStop = if (contentNow?.stoppedAtJump == true) restoredStopLines else emptyList(),
+            heldKitWaiting = s.kit == null && s.heldKit != null,
+            heldKitAtReveal = s.kit == null && s.heldKit?.step == io.silencelen.andvari.core.app.KitStep.REVEAL,
         )
     }
 
@@ -1969,9 +1977,15 @@ open class FakeAppApi(
             else -> null
         }
         val failed = k.checkFailed && k.step == io.silencelen.andvari.core.app.KitStep.NOT_MADE
-        return keepOf("kit", listOf(l), "${k.reason}:${k.step}:${k.groups}:${k.tries}:${k.account.kitSerial}:${k.account.email}:${k.notKeptLine}:$limit:$void:$failed") {
+        val resumed = when {
+            !k.resumed -> null
+            k.step == io.silencelen.andvari.core.app.KitStep.CONFIRM -> CopyKey.KIT_CHECK_RESUMED
+            k.step == io.silencelen.andvari.core.app.KitStep.REVEAL -> CopyKey.KIT_REVEAL_RESUMED
+            else -> null
+        }
+        return keepOf("kit", listOf(l), "${k.reason}:${k.step}:${k.groups}:${k.tries}:${k.account.kitSerial}:${k.account.email}:${k.notKeptLine}:$limit:$void:$failed:$resumed") {
             KitScreen(k.reason, k.step, k.account.email, l, if (k.step == io.silencelen.andvari.core.app.KitStep.CONFIRM) k.groups else emptyList(), k.tries, k.notKeptLine,
-                limit, warnBefore, warning, void, checkFailed = failed)
+                limit, warnBefore, warning, void, resumed, checkFailed = failed)
         }
     }
 

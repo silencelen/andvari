@@ -132,7 +132,7 @@ async function tryRoad(s: Scene, who: Browser, fn: () => Promise<unknown>): Prom
 
 /** A change of "bank" (found by its id, whatever its name is now) in [s]'s vault, made in [who]'s session. */
 const saveBank = (s: Scene, who: Browser, name: string): Promise<void> => {
-  const bank = who.store.get(s.bankId)!;
+  const bank = who.store.openItem(s.bankId)!;
   return who.store.save(bank.itemId, { ...bank.doc, name }, [], undefined, s.old);
 };
 

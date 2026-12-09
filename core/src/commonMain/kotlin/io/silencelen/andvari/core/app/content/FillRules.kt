@@ -46,7 +46,7 @@ internal object FillRules {
             FillLogin(
                 itemId = item.itemId, name = ItemText.label(item.doc.name), username = ItemText.label(login.username.orEmpty()),
                 host = addresses.firstOrNull()?.let { UriMatch.normalizeHostUnicode(it) ?: UriMatch.normalizeHost(it) }?.let { ItemText.label(it) },
-                matches = matchesAny(addresses, hosts), hasTotp = !login.totp.isNullOrEmpty(),
+                matches = matchesAny(addresses, hosts), hasTotp = io.silencelen.andvari.core.client.ItemClosed.hasTotp(item.doc),
                 uris = addresses.filter { UriMatch.parseSavedUri(it) is SavedUri.Web },
                 // App addresses in their own field: never in [uris], where a web rule would read them.
                 appUris = addresses.filter { UriMatch.parseSavedUri(it) is SavedUri.AndroidApp }.map { it.trim() },
@@ -63,11 +63,12 @@ internal object FillRules {
 
     /** The payment cards of [items], by name. Nothing secret: [cardField] releases one field at a time. */
     fun cards(items: List<VaultItem>): List<FillCard> = items.filter { it.doc.type == "card" && it.doc.card != null }.map { item ->
-        val card = item.doc.card!!
+        // Whether each field is set, from the whole card or its closed form ([io.silencelen.andvari.core.client.ItemClosed]).
+        val d = item.doc
         FillCard(
-            itemId = item.itemId, name = ItemText.label(item.doc.name), subtitle = ItemText.label(CardDisplay.subtitle(item.doc)),
-            hasNumber = !card.number.isNullOrEmpty(), hasExpiry = !card.expMonth.isNullOrEmpty() && !card.expYear.isNullOrEmpty(),
-            hasCvv = !card.securityCode.isNullOrEmpty(), hasName = !card.cardholderName.isNullOrEmpty(),
+            itemId = item.itemId, name = ItemText.label(d.name), subtitle = ItemText.label(CardDisplay.subtitle(d)),
+            hasNumber = io.silencelen.andvari.core.client.ItemClosed.hasCardNumber(d), hasExpiry = io.silencelen.andvari.core.client.ItemClosed.hasCardExpiry(d),
+            hasCvv = io.silencelen.andvari.core.client.ItemClosed.hasCardCode(d), hasName = io.silencelen.andvari.core.client.ItemClosed.hasCardHolder(d),
         )
     }.sortedBy { it.name.lowercase() }
 

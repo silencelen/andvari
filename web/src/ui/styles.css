@@ -551,6 +551,13 @@ label.prompt { font-size: 13px; color: var(--ink-dim); }
 .getbtns a:hover { color: var(--gold-bright); border-color: var(--edge-strong); }
 .secret-row { display: flex; gap: 8px; align-items: stretch; }
 .secret-row input { flex: 1; }
+/* Show and Hide keep one width, so the field beside them does not change width when the value is shown. */
+.reveal { flex: none; width: 4.5em; text-align: center; }
+/* A version-history row wraps on a narrow screen, so its field keeps a width the eight dots and a value fit in. */
+.history-row { flex-wrap: wrap; }
+.history-row input { min-width: 12em; }
+/* A hidden field an editor holds closed shows the eight dots in the value's colour, not a hint's. */
+input.kept::placeholder, textarea.kept::placeholder { color: var(--ink); }
 /* H53: a website row in Detail is a link (or inert text) beside its Copy — it takes the input's
    slot, breaks a long uri instead of pushing Copy off the row, and sits on the button's baseline. */
 .secret-row .site-uri { flex: 1; min-width: 0; overflow-wrap: anywhere; align-self: center; padding: 6px 0; }

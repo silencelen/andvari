@@ -29,7 +29,7 @@ import {
   writeLastExportAt,
 } from "../export/plan";
 import type { Account } from "../vault/account";
-import type { VaultStore } from "../vault/store";
+import type { VaultItem, VaultStore } from "../vault/store";
 import { BACKUP_NOT_MADE_CHANGED, BACKUP_UNOPENED, BACKUP_UNOPENED_ONE, fill } from "./copy";
 import { Field } from "./Field";
 import { answerLimitText } from "./errors";
@@ -136,6 +136,8 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
   const vaultsKey = JSON.stringify(vaultsNow);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const allVaults = useMemo(() => vaultsNow, [vaultsKey]);
+  // The panel lists the items closed; the file is written from items opened through the store's opening point at the
+  // moment it is written (wholeItems below), and nothing opened is kept while the panel stays open.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const allItems = useMemo(() => (syncDone ? store.list() : []), [store, syncDone, vaultsKey]);
   const preflight = useMemo(() => buildPreflight(allVaults, allItems), [allVaults, allItems]);
@@ -155,6 +157,9 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
       items: orderedItems.filter((it) => listed.has(it.vaultId) && store.get(it.itemId) !== undefined),
     };
   };
+  /** The whole items of [items], each opened through the store's opening point for this one write; an item no longer
+   *  handed out is left out. */
+  const wholeItems = (items: readonly VaultItem[]): VaultItem[] => items.flatMap((it) => store.openItem(it.itemId) ?? []);
 
   const toggleVault = (vaultId: string) =>
     setExcluded((old) => {
@@ -209,8 +214,11 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
         ? orderedItems.flatMap((item) => (item.doc.attachments ?? []).filter((ref) => !planned.has(ref)).map((ref) => ({ itemId: item.itemId, name: ref.name })))
         : [];
       if (withFiles) {
-        for (const { item, ref } of attachmentPlan.included) {
-          if (store.get(item.itemId) === undefined) continue; // no longer handed out: neither fetched nor written
+        for (const planned of attachmentPlan.included) {
+          // The item is opened for this one fetch: the file's key is in the whole item only.
+          const item = store.openItem(planned.item.itemId);
+          if (item === undefined) continue; // no longer handed out: neither fetched nor written
+          const ref = item.doc.attachments?.find((a) => a.id === planned.ref.id) ?? planned.ref;
           setProgress(`Fetching attachment “${ref.name}”…`);
           keepAutoLockAlive();
           let data: Uint8Array | null = null;
@@ -268,7 +276,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
           userId: account.userId,
           identityFingerprint: fingerprint,
           vaults: now.vaults.map((v) => ({ vaultId: v.vaultId, type: v.type, name: v.name, role: v.role ?? "" })),
-          items: now.items.map((it) => ({
+          items: wholeItems(now.items).map((it) => ({
             itemId: it.itemId,
             vaultId: it.vaultId,
             formatVersion: it.formatVersion,
@@ -328,7 +336,10 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
   };
 
   // ---- CSV (spec 07 §1) ----
-  const warnings = useMemo(() => csvWarnings(orderedItems.map((it) => it.doc)), [orderedItems]);
+  // The warnings read every written cell: the items are opened for this one reading, and only the names and columns
+  // the warnings list are kept.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const warnings = useMemo(() => csvWarnings(mode === "csv" ? wholeItems(orderedItems).map((it) => it.doc) : []), [mode, orderedItems]);
   const [plaintextAck, setPlaintextAck] = useState(false);
   // A14 (F6): the cells the user acknowledged, exactly as shown. A vault re-included afterwards
   // brings new cells, and formulaAckSatisfied then asks again.
@@ -344,7 +355,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
       // Every cell is written verbatim, formula characters included. A CSV export is input for
       // another password manager, and a ' prefix would corrupt a real password that starts with
       // = + - or @ there; the acknowledged warning above is the control instead.
-      const csv = writeCsv(handedOutNow().items.map((it) => it.doc));
+      const csv = writeCsv(wholeItems(handedOutNow().items).map((it) => it.doc));
       const filename = exportFilename("csv");
       // UTF-8, no BOM (spec 07 §1) — encode explicitly rather than trusting Blob string handling.
       downloadBlob([utf8(csv) as BlobPart], "text/csv", filename);

@@ -288,11 +288,11 @@ class SaveConfirmActivity : ComponentActivity() {
         if (!username.isNullOrEmpty()) {
             val exact = matches.firstOrNull { (it.doc.login?.username ?: "") == username } ?: return LoginPlan.New
             // Unchanged username+password re-login → nothing to save (extension :967 parity, amend C).
-            return if ((exact.doc.login?.password ?: "") == creds.password) null
+            return if ((engine.open(exact.itemId)?.doc?.login?.password ?: "") == creds.password) null
             else LoginPlan.Update(exact.itemId, exact.doc.name, exact.doc.login?.username)
         }
         // Password-only: a password-equal item is the SAME login being re-entered → nothing to save (2a).
-        if (matches.any { (it.doc.login?.password ?: "") == creds.password }) return null
+        if (matches.any { (engine.open(it.itemId)?.doc?.login?.password ?: "") == creds.password }) return null
         val lone = matches.singleOrNull() ?: return LoginPlan.New // 2c: ambiguous multi-login → New (recoverable)
         return LoginPlan.Update(lone.itemId, lone.doc.name, lone.doc.login?.username) // 2b: a password change
     }
@@ -337,7 +337,7 @@ class SaveConfirmActivity : ComponentActivity() {
                         // .copy() on the EXISTING doc + card — never a field-by-field rebuild.
                         // Name untouched; only captured (non-null) fields overwrite; number stays
                         // the matched number; brand recomputed (the stored field is display-only).
-                        val existing = engine.items().firstOrNull { it.itemId == plan.itemId }
+                        val existing = engine.open(plan.itemId)
                             ?: throw SaveStageException("That card is no longer in your vault.")
                         boundVault = existing.vaultId
                         val c = existing.doc.card ?: CardData()
@@ -409,7 +409,7 @@ class SaveConfirmActivity : ComponentActivity() {
                         // EXISTING doc + login — swap ONLY the password; username/uris/totp/
                         // passwordHistory/notes/favorite/extras/attachments all ride the copy. Never
                         // a field-by-field rebuild (the 0.2.x data-loss class, :77). Amendment D.
-                        val existing = engine.items().firstOrNull { it.itemId == plan.itemId }
+                        val existing = engine.open(plan.itemId)
                             ?: throw SaveStageException("That login is no longer in your vault.")
                         val doc = existing.doc.copy(login = (existing.doc.login ?: LoginData()).copy(password = creds.password))
                         withContext(Dispatchers.IO) { engine.save(plan.itemId, doc, existing.vaultId) } // INV-EDIT (A1b)

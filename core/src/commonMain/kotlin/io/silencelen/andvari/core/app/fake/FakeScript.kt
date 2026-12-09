@@ -1384,6 +1384,9 @@ internal class FakeSession(
     var recoveryOpen = false
     var reviewing = false
     var kit: FakeKitState? = null
+
+    /** As the engine: a Settings kit held off the screen at its reveal or its check ([io.silencelen.andvari.core.app.AccountSnapshot.heldKitWaiting]). */
+    var heldKit: FakeKitState? = null
     var deletionOpen = false
     var deletionPlanned = false
     var deletionRetrying = false
@@ -1490,6 +1493,9 @@ internal class FakeKitState(
 
     /** Made after three wrong entries voided the one before. */
     var afterThreeWrong: Boolean = false
+
+    /** As the engine: this check came back after it was held ([io.silencelen.andvari.core.app.KitScreen.resumedLine]). */
+    var resumed: Boolean = false
 
     /** The flow of the kit's screen in the signed-out journey: at the account's server. */
     val flow: FakeFlow = FakeFlow(account.server)

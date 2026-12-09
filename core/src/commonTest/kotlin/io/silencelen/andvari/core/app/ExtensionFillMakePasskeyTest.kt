@@ -12,6 +12,7 @@ import io.silencelen.andvari.core.client.session.KeyWrapPrepare
 import io.silencelen.andvari.core.client.session.TestClocks
 import io.silencelen.andvari.core.client.session.TestKeyWrap
 import io.silencelen.andvari.core.crypto.Bytes
+import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.P256
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.crypto.passkey.AuthenticatorData
@@ -305,6 +306,51 @@ class ExtensionFillMakePasskeyTest {
         val made = bed.opened().make()
         assertIs<PasskeyMade.Made>(made)
         assertEquals(1, bed.waiting.map.size)
+    }
+
+    @Test
+    fun aSiteIdTheVaultWouldRefuse_isInvalid_beforeAnyKeyIsMade() {
+        val bed = Bed()
+        var drawn = 0
+        val counting = object : CryptoProvider by crypto {
+            override fun randomBytes(n: Int): ByteArray {
+                drawn++
+                return crypto.randomBytes(n)
+            }
+        }
+        val ext = ExtensionFill(counting, bed.record, bed.fill, bed.saves, bed.wrap, bed.clocks, passkeys = bed.waiting)
+        assertEquals(ExtensionUnlock.Unlocked, runBlocking { ext.unlock() })
+        val before = drawn
+        // An upper-case letter, a trailing dot, a last label of digits only, an empty label.
+        for (rpId in listOf("Example.com", "example.com.", "example.123", "example..com")) {
+            val made = ext.makePasskey(rpId, "Example", handle, "ana@example.com", "Ana", listOf(-7L), emptyList(), hash, true, null)
+            assertEquals(PasskeyRequestFault.RP_ID_NOT_PLAIN, assertIs<PasskeyMade.Invalid>(made, rpId).fault, rpId)
+        }
+        assertEquals(before, drawn, "no credential id was drawn, so no key was made")
+        assertTrue(bed.waiting.map.isEmpty(), "nothing waits for the app")
+        assertTrue(bed.saves.map.isEmpty(), "nothing was queued to go anywhere")
+        assertIs<PasskeyMade.Made>(ext.make())
+        assertTrue(drawn > before, "a plain site id still makes a key")
+        assertEquals(1, bed.waiting.map.size)
+    }
+
+    @Test
+    fun anEmptySiteId_keepsItsOwnFault() {
+        val bed = Bed()
+        val made = bed.opened().makePasskey("", "Example", handle, "ana@example.com", "Ana", listOf(-7L), emptyList(), hash, true, null)
+        assertEquals(PasskeyRequestFault.RP_ID_EMPTY, assertIs<PasskeyMade.Invalid>(made).fault)
+        assertTrue(bed.waiting.map.isEmpty())
+    }
+
+    @Test
+    fun theAttestationHandedOut_isBackupEligible_butNotYetBackedUp() {
+        val bed = Bed()
+        val ext = bed.opened()
+        for (verified in listOf(true, false)) {
+            val flags = authData(assertIs<PasskeyMade.Made>(ext.make(verified = verified)).attestationObject)[32].toInt()
+            assertEquals(AuthenticatorData.FLAG_BE, flags and AuthenticatorData.FLAG_BE, "eligible for backup")
+            assertEquals(0, flags and AuthenticatorData.FLAG_BS, "not backed up while it waits on this device")
+        }
     }
 
     private companion object {

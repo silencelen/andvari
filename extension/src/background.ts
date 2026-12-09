@@ -78,6 +78,7 @@ import type {
 import { currentCode, isValidTotp, normalizeTotp } from "./totp";
 import { isPlainHttp, matchLogins, matchLoginsAt, matchLoginsOnPage, normalizeHost, offeredUris, parseSavedUri } from "./urimatch";
 import { itemDocProblem } from "./itemdocshape";
+import { cardFlags, closedFacts, closedFromCopy, closeItemDoc, hasTotp, isClosedDoc, markOf, newMarkKey, withoutMarkTexts } from "./itemclosed";
 import { revealGate } from "./revealgate";
 import { pslResolve } from "./psl"; // A8: the SW is the ONLY bundle that carries the PSL blob
 import { resolveSaveAction, saveTargetFor, stepUsernameFor, type StepUsername } from "./savetarget";
@@ -382,6 +383,9 @@ interface ItemDoc {
   card?: CardData;
   attachments?: { id: string }[];
 }
+/** An item as the worker holds it once its row was decrypted and checked: the CLOSED form of its document (itemclosed.ts:
+ *  what matching and the lists read, never a hidden field) beside the sealed envelope it came in or was last sent in.
+ *  Every use of a hidden field opens the item from that envelope through {@link openItem} and keeps nothing. */
 interface DecryptedItem {
   itemId: string;
   vaultId: string;
@@ -389,7 +393,10 @@ interface DecryptedItem {
   /** The fv this item was decrypted (or last sealed) at — every re-seal AD-binds and rewires
    *  this same value (monotonic client rule, web Account.itemFv parity; format.ts has the law). */
   formatVersion: number;
+  /** The closed form (itemclosed.ts closeItemDoc). */
   doc: ItemDoc;
+  /** The sealed envelope (base64) under the item's vault key and AD, as served or as last sent. */
+  blob: string;
 }
 
 interface Session {
@@ -454,6 +461,12 @@ interface Session {
    *  before anything is served (lockIfDue), whether or not the "autolock" alarm fired; the alarm is only what normally
    *  locks it on time. Set at the install, moved by user activity (armAutoLock), kept in the snapshot. */
   lockAt: number;
+  /** The key of this session's marks (reuse alert): HMAC-SHA-256, never extractable, made at its first use, in memory
+   *  only. It goes with the session: a lock or a sign-out drops it, and a new unlock makes a new one. */
+  markKey?: Promise<CryptoKey>;
+  /** Each held item's password mark under {@link markKey} (null: no password), worked out at its first use. An item
+   *  object replaced or changed in place loses its entry; never persisted. */
+  pwMarks?: WeakMap<DecryptedItem, string | null>;
 }
 
 /** What survives SW death (JSON-safe: keys as b64 — Uint8Array doesn't cross chrome.storage). The UVK
@@ -496,7 +509,8 @@ interface SessionSnapshot {
   /** Session.lockAt as last written (the write is skipped while the deadline moved less than LOCK_AT_SAVE_SLACK_MS, so
    *  it is at most that much earlier than the live one). Absent (a snapshot no deadline was kept for) = past. */
   lockAt?: number;
-  items: DecryptedItem[];
+  /** Each item with the facts of its closed form beside it (itemclosed.ts closedFromCopy). */
+  items: (DecryptedItem & { facts?: unknown })[];
 }
 
 interface TabState {
@@ -2460,8 +2474,17 @@ function ensureLoaded(): Promise<void> {
         // and that client's read gate only admitted fv≤1, so defaulting 1 is exact, not a guess.
         // spec 02 §3.2: a snapshot persisted by a pre-check build may hold a malformed doc — the
         // restore applies the same shape check decryptItems does (security review 2026-10).
+        // Each item is held closed beside its envelope: one written by an older worker with no envelope or without its
+        // facts beside the document is left out (the next pull brings it back). The closed form is made here again, with
+        // the facts the copy kept beside it, never from a mark in the document's text.
         items: itemsUnderHeldKeys(
-          snap.items.filter((i) => itemDocProblem(i.doc) === null).map((i) => ({ ...i, formatVersion: i.formatVersion ?? 1 })),
+          snap.items.flatMap((i) => {
+            if (itemDocProblem(i.doc) !== null || typeof i.blob !== "string") return [];
+            const doc = closedFromCopy(i.doc, i.facts);
+            if (doc === null) return [];
+            const { facts: _facts, ...item } = i;
+            return [{ ...item, formatVersion: i.formatVersion ?? 1, doc }];
+          }),
           vaultKeys,
         ),
         // §4.4: a session the server ended stays ended across a worker restart (its snapshot carries no tokens).
@@ -2477,6 +2500,8 @@ function ensureLoaded(): Promise<void> {
       clipboardClearSeconds = clampClipboardClearSeconds(snap.clipboardClearSeconds, DEFAULT_CLIPBOARD_CLEAR_SECONDS);
       // A key the standing no longer gives was wiped above: the snapshot is written again at once without it.
       if (snapKeys.dropped) void persistSession();
+      // A copy an older worker wrote with whole documents is written again at once, closed.
+      else if (snap.items.some((i) => typeof i.blob !== "string" || closedFromCopy(i.doc, i.facts) === null)) void persistSession();
     }
     const t = tabsRead;
     if (t) {
@@ -2541,7 +2566,8 @@ function persistSession(): Promise<void> {
     ...(session.serverEnded ? { serverEnded: true as const } : {}),
     ...(session.endedUnconfirmed ? { endedUnconfirmed: true as const } : {}),
     lockAt: session.lockAt, // the deadline is kept with the session; a worker that restores it checks it
-    items: session.items,
+    // The closed form's facts are held under a symbol, which the copy cannot carry: each item's facts go beside it.
+    items: session.items.map((i) => ({ ...i, facts: closedFacts(i.doc) })),
   };
   lockAtSaved = session.lockAt;
   // The known-logins digest tracks the items it is derived from: every persist of the session
@@ -3803,7 +3829,10 @@ async function dispatch(msg: Req, sender: chrome.runtime.MessageSender): Promise
       reuseAskLast.set(tabId, now);
       const pw = msg.password;
       if (!pw) return { ok: false } satisfies Res<"passwordReuse">;
-      const hits = session.items.filter((i) => i.doc.type === "login" && i.doc.login?.password === pw).length;
+      // Compared by keyed marks (reuseCount), never by the saved passwords: the worker holds none of them.
+      const asker = session;
+      const hits = await reuseCount(asker, pw);
+      if (session !== asker) return { ok: false } satisfies Res<"passwordReuse">;
       if (hits > 0) reuseNotices.set(tabId, { count: hits });
       else reuseNotices.delete(tabId); // the user changed their mind to a unique one: drop the stale warning
       refreshTabBadge(tabId);
@@ -3825,7 +3854,8 @@ async function dispatch(msg: Req, sender: chrome.runtime.MessageSender): Promise
       // setTotp). Without this, any page frame could pull the live 2FA code for an arbitrary
       // itemId while unlocked; the popup has no tab, so this is behavior-preserving for it.
       if (sender.tab !== undefined) return { ok: false } satisfies Res<"totp">;
-      const uri = session?.items.find((i) => i.itemId === msg.itemId)?.doc.login?.totp;
+      const held = session?.items.find((i) => i.itemId === msg.itemId);
+      const uri = held === undefined ? undefined : openItem(held)?.login?.totp;
       if (!uri) return { ok: false } satisfies Res<"totp">;
       try {
         const { code, secondsLeft } = currentCode(uri, Date.now());
@@ -4302,8 +4332,7 @@ function reofferPendingSaves(): void {
     // loop closes; capture-time ran this same check against an empty vault and couldn't). A changed
     // password falls through to the offer, which resolveSaveAction will land as an Update (A11: only of a
     // personal-vault item; a match the "Save" banner never named in another vault becomes a new personal item).
-    const target = saveTargetFor(matchesFor(pendingPage(st.pending)), st.pending.username, st.pending.password, session?.personalVaultId);
-    if (target && (target.doc.login?.password ?? "") === st.pending.password) {
+    if (captureTarget(matchesFor(pendingPage(st.pending)), st.pending.username, st.pending.password).samePassword) {
       st.pending = undefined;
       persistTabs();
       continue;
@@ -5303,6 +5332,12 @@ async function homeAndDecrypt(
   return { items, homes: h, known, wrongVault: tally.refused };
 }
 
+/** The plaintext of one item envelope under [vk], bound to the item's vault, id and format version; throws when it does
+ *  not open. The one place an item envelope is opened: decryptItem at a pull and openItem for each use. */
+function openEnvelope(vk: Uint8Array, row: { vaultId: string; itemId: string; formatVersion: number; blob: string }): Uint8Array {
+  return open(vk, fromB64(row.blob), adItem(row.vaultId, row.itemId, row.formatVersion));
+}
+
 /** One row, decrypted under a held key to a well-formed doc, or null (tombstone, no key, undecryptable, malformed). */
 function decryptItem(it: SyncResponse["items"][number], vaultKeys: Map<string, Uint8Array>): DecryptedItem | null {
   if (it.deleted || !it.blob) return null;
@@ -5315,12 +5350,13 @@ function decryptItem(it: SyncResponse["items"][number], vaultKeys: Map<string, U
   if (!vk) return null;
   try {
     const doc: unknown = JSON.parse(
-      new TextDecoder().decode(open(vk, fromB64(it.blob), adItem(it.vaultId, it.itemId, it.formatVersion))),
+      new TextDecoder().decode(openEnvelope(vk, { vaultId: it.vaultId, itemId: it.itemId, formatVersion: it.formatVersion, blob: it.blob })),
     );
     // spec 02 §3.2 (security review 2026-10): any writer of a shared vault can seal any JSON
     // under its VK — a malformed doc is skipped like an undecryptable one, never admitted.
     if (itemDocProblem(doc) !== null) return null;
-    return { itemId: it.itemId, vaultId: it.vaultId, rev: it.rev, formatVersion: it.formatVersion, doc: doc as ItemDoc };
+    // Held closed beside the envelope it came in: the whole document is not kept (openItem opens it for each use).
+    return { itemId: it.itemId, vaultId: it.vaultId, rev: it.rev, formatVersion: it.formatVersion, doc: closeItemDoc(doc as ItemDoc), blob: it.blob };
   } catch {
     return null; // undecryptable — skip
   }
@@ -5342,6 +5378,78 @@ function decryptItems(sync: SyncResponse, vaultKeys: Map<string, Uint8Array>): D
  *  pull dropped their vault's key, and installs after it, installs none of them. A source test holds every such place. */
 function itemsUnderHeldKeys(items: readonly DecryptedItem[], vaultKeys: ReadonlyMap<string, Uint8Array>): DecryptedItem[] {
   return items.filter((i) => vaultKeys.has(i.vaultId));
+}
+
+/**
+ * THE OPENING POINT: the whole document of one held item, opened from its sealed envelope under [vaultKeys] (the live
+ * session's by default) for one use, or null when it cannot be opened (no key held, the envelope does not open, the
+ * document is malformed). Nothing of it is kept: the opened bytes are zeroed, and the caller drops the document once the
+ * use is done. Every fill, card fill, card copy, one-time code, capture comparison and re-seal opens its item here.
+ */
+function openItem(it: DecryptedItem, vaultKeys: ReadonlyMap<string, Uint8Array> | undefined = session?.vaultKeys): ItemDoc | null {
+  const vk = vaultKeys?.get(it.vaultId);
+  if (vk === undefined || typeof it.blob !== "string") return null;
+  let plain: Uint8Array | null = null;
+  try {
+    plain = openEnvelope(vk, { vaultId: it.vaultId, itemId: it.itemId, formatVersion: it.formatVersion, blob: it.blob });
+    const doc: unknown = JSON.parse(new TextDecoder().decode(plain));
+    return itemDocProblem(doc) === null ? withoutMarkTexts(doc as ItemDoc) : null;
+  } catch {
+    return null;
+  } finally {
+    plain?.fill(0);
+  }
+}
+
+/** [items], each opened for one decision that compares saved passwords (savetarget.ts); an item that does not open
+ *  stays closed (it then matches no password). The answers are mapped back to the held items (heldItem). */
+function openedForUse(items: readonly DecryptedItem[]): DecryptedItem[] {
+  return items.map((i) => {
+    const doc = openItem(i);
+    return doc === null ? i : { ...i, doc };
+  });
+}
+
+/** The held item an opened copy (openedForUse) stands for, in the live session; undefined when it is gone. */
+function heldItem(view: DecryptedItem): DecryptedItem | undefined {
+  return session?.items.find((i) => i.itemId === view.itemId && i.vaultId === view.vaultId);
+}
+
+/** The capture-time save target among [matches] (saveTargetFor), as the held item, and whether its saved password is
+ *  [password]: the matches are opened for this comparison only. */
+function captureTarget(matches: readonly DecryptedItem[], username: string, password: string): { target: DecryptedItem | undefined; samePassword: boolean } {
+  const view = saveTargetFor(openedForUse(matches), username, password, session?.personalVaultId);
+  if (view === undefined) return { target: undefined, samePassword: false };
+  return { target: heldItem(view), samePassword: (view.doc.login?.password ?? "") === password };
+}
+
+/**
+ * How many held logins of [s] save [pw]: their password marks (worked out once per held item, opening it then) against
+ * the mark of [pw], all under the session's mark key. No saved password is compared or kept; a lock drops key and marks.
+ */
+async function reuseCount(s: Session, pw: string): Promise<number> {
+  let key: CryptoKey;
+  try {
+    key = await (s.markKey ??= newMarkKey());
+  } catch {
+    s.markKey = undefined; // the browser refused the key: no notice now, a new try at the next ask
+    return 0;
+  }
+  const marks = (s.pwMarks ??= new WeakMap<DecryptedItem, string | null>());
+  const want = await markOf(key, pw);
+  let hits = 0;
+  for (const it of s.items) {
+    if (it.doc.type !== "login") continue;
+    let mark = marks.get(it);
+    if (mark === undefined) {
+      const saved = openItem(it, s.vaultKeys)?.login?.password;
+      mark = saved ? await markOf(key, saved) : null;
+      if (session !== s) return 0; // locked meanwhile: nothing more is opened or marked
+      marks.set(it, mark);
+    }
+    if (mark === want) hits++;
+  }
+  return hits;
 }
 
 // ---- matching ----
@@ -5387,7 +5495,7 @@ function toMatchItem(it: DecryptedItem, siteMatch: boolean): MatchItem {
     username: it.doc.login?.username ?? null,
     uris: it.doc.login?.uris ?? [],
     siteMatch,
-    hasTotp: Boolean(it.doc.login?.totp),
+    hasTotp: hasTotp(it.doc),
     // G21: let the page-side surfaces suppress write offers a reader can never complete (popup
     // TOTP paste-add, search-all URI-link) — writableItem() stays the honest SW backstop.
     readOnly: !writableItem(it),
@@ -5402,15 +5510,16 @@ function cardItems(): DecryptedItem[] {
 
 /** Masked, list-safe projection — the number/expiry/CVV never ride a list (messages contract). */
 function toCardItem(it: DecryptedItem): CardItem {
-  const c = it.doc.card;
+  // From the closed form's facts (its brand and last four digits, and which fields are set).
+  const f = cardFlags(it.doc);
   return {
     itemId: it.itemId,
     name: it.doc.name,
-    subtitle: cardSubtitle(c?.number),
-    hasNumber: digitsOnly(c?.number ?? "") !== "",
-    hasExpiry: composeShortExpiry(c?.expMonth ?? "", c?.expYear ?? "") !== null,
-    hasCvv: (c?.securityCode ?? "") !== "",
-    hasName: (c?.cardholderName ?? "") !== "",
+    subtitle: f.subtitle,
+    hasNumber: f.hasNumber,
+    hasExpiry: f.hasExpiry,
+    hasCvv: f.hasCvv,
+    hasName: f.hasName,
   };
 }
 
@@ -5586,8 +5695,11 @@ function reveal(msg: Extract<Req, { type: "reveal" }>, sender: chrome.runtime.Me
   }
   if (!allowed) return { ok: false, code: "not_allowed", error: "not allowed for this site" };
 
+  // Opened for this fill only, after every gate.
+  const whole = openItem(it);
+  if (whole === null) return { ok: false, code: "not_allowed", error: "the item could not be opened" };
   let totpCode: string | null = null;
-  const totp = it.doc.login?.totp;
+  const totp = whole.login?.totp;
   if (totp) {
     try {
       totpCode = currentCode(totp, Date.now()).code;
@@ -5600,7 +5712,7 @@ function reveal(msg: Extract<Req, { type: "reveal" }>, sender: chrome.runtime.Me
   recordUsage(msg.itemId);
   return {
     ok: true,
-    secret: { username: it.doc.login?.username ?? null, password: it.doc.login?.password ?? null, totpCode },
+    secret: { username: whole.login?.username ?? null, password: whole.login?.password ?? null, totpCode },
   };
 }
 
@@ -5873,9 +5985,17 @@ function revealCardField(
 ): Res<"revealCardField"> {
   if (sender.tab !== undefined) return { ok: false, error: "not allowed from a page" };
   if (!session) return { ok: false, error: "locked" };
-  const c = session.items.find((i) => i.itemId === msg.itemId && i.doc.type === "card")?.doc.card;
+  // Opened for this one copy; only the asked field leaves.
+  const c = openedCard(msg.itemId);
   if (!c) return { ok: false, error: "unknown item" };
   return cardFieldValue(c, msg.field);
+}
+
+/** The card fields of the session's card item [itemId], opened for one copy or fill (openItem); undefined when there is
+ *  no such card or it does not open. */
+function openedCard(itemId: string): CardData | undefined {
+  const held = session?.items.find((i) => i.itemId === itemId && i.doc.type === "card");
+  return held === undefined ? undefined : (openItem(held)?.card ?? undefined);
 }
 
 /** The stored fields of a card that the copy and fill paths read (a session's card document, or the app's answer). */
@@ -6563,7 +6683,7 @@ async function revealCardForFill(
   if (!Array.isArray(grant.kinds) || typeof grant.sig !== "string") return { ok: false, error: "no grant kinds" };
   // Safari: only the fields this frame's form declared are asked of the app.
   const c: StoredCard | null | undefined =
-    APP_VAULT !== null ? await appVaultCard(msg.itemId, cardFieldsForKinds(grant.kinds)) : session!.items.find((i) => i.itemId === msg.itemId && i.doc.type === "card")?.doc.card;
+    APP_VAULT !== null ? await appVaultCard(msg.itemId, cardFieldsForKinds(grant.kinds)) : openedCard(msg.itemId);
   if (!c) return { ok: false, error: "unknown item" }; // consumes nothing
   // The grant is looked at again: the app may have taken a moment (a second Face ID), and a navigation or a new
   // fill in between voids this one.
@@ -6748,8 +6868,9 @@ async function capturedCredential(
   // A11 (q14): a personal-vault match outranks a co-member's matching item in another vault.
   // F4: matched as the page it was captured on (bound.uri keeps the http origin of a plain-http page), so a password
   // typed on http://bank.example is never offered as an update of the login saved for https://bank.example.
-  const existing = saveTargetFor(matchesFor(bound.uri), username, msg.password, session?.personalVaultId);
-  if (existing && (existing.doc.login?.password ?? "") === msg.password) {
+  // The matches are opened for this comparison only (captureTarget); what stays is the held, closed item.
+  const { target: existing, samePassword } = captureTarget(matchesFor(bound.uri), username, msg.password);
+  if (existing && samePassword) {
     // Unchanged password (a re-login of a known item — 2a) — every successful re-login would banner otherwise.
     if (st.pending) {
       st.pending = undefined;
@@ -6938,13 +7059,18 @@ async function commitPendingSave(
   const frozen = pending.updatesItemId ? session.items.find((i) => i.itemId === pending.updatesItemId) : undefined;
   const namedVault = pending.updatesVaultId ?? session.personalVaultId;
   const frozenTarget = frozen && frozen.vaultId === namedVault ? frozen : undefined;
+  // The host matches are opened for this decision only; an update's target is mapped back to its held item.
   let decision = resolveSaveAction(
     frozenTarget,
-    matchesFor(pendingPage(pending)),
+    openedForUse(matchesFor(pendingPage(pending))),
     pending.username,
     pending.password,
     session.personalVaultId,
   );
+  if (decision.kind === "update") {
+    const held = decision.target === frozenTarget ? frozenTarget : heldItem(decision.target);
+    decision = held === undefined ? { kind: "create" } : { kind: "update", target: held };
+  }
   // The write gate, asked again at the press: a frozen target in a shared vault it refuses now (the banner was the
   // notice that andvari can't change it from this browser, or the vault's standing changed since the offer) is never written; a
   // host∧username match outside the personal vault that the banner never named lands as a NEW personal item
@@ -6965,7 +7091,10 @@ async function commitPendingSave(
   if (decision.kind === "update") {
     // Update = the same doc with ONLY the password swapped — uris tail, totp, notes, favorite,
     // attachments all ride the spread — put against the rev we decrypted (server 409s a racer).
-    const doc: ItemDoc = { ...decision.target.doc, login: { ...decision.target.doc.login, password: pending.password } };
+    // The whole document is opened for this re-seal (openItem); the held item stays closed.
+    const whole = openItem(decision.target);
+    if (whole === null) return { res: { ok: false, code: "failed", error: "the login could not be opened" }, wrote: false };
+    const doc: ItemDoc = { ...whole, login: { ...whole.login, password: pending.password } };
     result = await putExisting(decision.target, doc);
   } else {
     // New login — the frozen/username target vanished, or a locked-2b / 2c ambiguity (recoverable New).
@@ -7093,7 +7222,11 @@ async function captureCard(
   // Only a card the extension may write (the personal vault, or a shared vault the write gate lets it write) is an
   // update target; a card in any other shared vault is no target at all, so a page that knows its number cannot get its
   // fields written into that vault.
-  const existing = number !== "" ? session.items.find((i) => i.doc.type === "card" && writableItem(i) && digitsOnly(i.doc.card?.number ?? "") === number) : undefined;
+  // The closed form's last four digits pick the candidates; only those are opened, each for this comparison only.
+  const existing =
+    number !== ""
+      ? session.items.find((i) => i.doc.type === "card" && writableItem(i) && closedFacts(i.doc)?.last4 === number.slice(-4) && digitsOnly(openItem(i)?.card?.number ?? "") === number)
+      : undefined;
   const rec = {
     host,
     number,
@@ -7137,12 +7270,14 @@ async function resolvePendingCardSave(
   }
   const target = rec.updatesItemId ? session.items.find((i) => i.itemId === rec.updatesItemId && i.doc.type === "card" && writableItem(i)) : undefined;
   let result: { ok: boolean; code?: SaveErrorCode; error?: string };
-  if (target && digitsOnly(target.doc.card?.number ?? "") === digitsOnly(rec.number)) {
+  // Opened for this comparison and re-seal only; the held card stays closed.
+  const whole = target === undefined ? null : openItem(target);
+  if (target && whole && digitsOnly(whole.card?.number ?? "") === digitsOnly(rec.number)) {
     // [X2-A5b] UPDATE = spread the existing doc AND card; refresh only expMonth/expYear/cardholderName
     // (+ postal when captured); NEVER touch securityCode or the number (digits already matched). The
     // `|| prev` fallback keeps an empty capture (a checkout that omits a name/expiry field) from
     // CLOBBERING a stored value — the spread already preserves securityCode + any unknown keys.
-    const prevCard = target.doc.card ?? {};
+    const prevCard = whole.card ?? {};
     const card: CardData = {
       ...prevCard,
       expMonth: rec.expMonth || prevCard.expMonth,
@@ -7150,7 +7285,7 @@ async function resolvePendingCardSave(
       cardholderName: rec.cardholderName || prevCard.cardholderName,
     };
     if (rec.postalCode) card.postalCode = rec.postalCode;
-    result = await putCard(target, { ...target.doc, card });
+    result = await putCard(target, { ...whole, card });
   } else {
     // A NEW card (no match / the matched item vanished); a first try whose answer was lost: the same item, same ids.
     const made = await putNewCard(rec, rec.lost);
@@ -7392,7 +7527,9 @@ async function putItem(
   // A second try of a put whose answer was lost passes the first one's id: the server answers a replayed mutation id
   // from its journal (spec 03 §5), so the item is taken once.
   mutationId: string = crypto.randomUUID(),
-): Promise<MutationResult | undefined> {
+): Promise<SentPut | undefined> {
+  // A closed form stands for an item without its hidden fields: sealing it would overwrite them (as the web refuses).
+  if (isClosedDoc(doc)) throw new Error("a closed item form is never sealed");
   if (!session || session.personalVaultId === "") return undefined;
   // §4.4: under a block (a fork), or while a session the server ended stands, nothing is written; saveFailure says why.
   if (dialBlock !== null || session.serverEnded) return undefined;
@@ -7441,10 +7578,23 @@ async function putItem(
       owner.homes.set(itemId, vaultId);
       if (owner.homesKnown) void saveHomes(owner.userId, owner.homes); // §4.4: an unread record is never written back
     }
-    return r;
+    // What the worker holds of the item once the write landed: the closed form of what was sealed, and the envelope sent.
+    return r === undefined ? undefined : { ...r, sealed: { doc: closeItemDoc(doc), blob } };
   } finally {
     writesInFlight--;
   }
+}
+
+/** A put's answer, with what the worker holds of the item it sent: the closed form of the sealed document (its log head
+ *  included) and the envelope itself. */
+type SentPut = MutationResult & { readonly sealed: { readonly doc: ItemDoc; readonly blob: string } };
+
+/** [target] now holds what its landed put sent: the closed form and the envelope. Its password mark is worked out again
+ *  at its next use. */
+function holdSent(target: DecryptedItem, sealed: SentPut["sealed"]): void {
+  target.doc = sealed.doc;
+  target.blob = sealed.blob;
+  session?.pwMarks?.delete(target);
 }
 
 /**
@@ -7483,7 +7633,7 @@ interface LostPut {
 type NewPutResult = { ok: boolean; code?: SaveErrorCode; error?: string; reason?: string; lost?: LostPut; savedIn?: string; savedShared?: boolean; alsoMaybeIn?: { shared: boolean; name?: string } };
 
 /** {@link putItem} of a NEW item under [ids]: its answer, or, where the answer was lost, the `cannot_tell` result. */
-async function putNewItem(ids: LostPut, vaultId: string, doc: ItemDoc, fv: number): Promise<{ readonly landed: MutationResult | undefined } | { readonly lostAnswer: NewPutResult }> {
+async function putNewItem(ids: LostPut, vaultId: string, doc: ItemDoc, fv: number): Promise<{ readonly landed: SentPut | undefined } | { readonly lostAnswer: NewPutResult }> {
   try {
     return { landed: await putItem(ids.itemId, vaultId, doc, 0, fv, ids.mutationId) };
   } catch (e) {
@@ -7551,9 +7701,11 @@ async function materializeConflictCopy(r: MutationResult, vaultId: string, owner
   // binding and the undecryptable-skip all live there; a second open here would dodge those pins).
   const [displaced] = decryptItems({ rev: 0, vaults: [], grants: [], items: [losing] }, owner.vaultKeys);
   if (!displaced) return; // above the read ceiling, no key, or not ours to read — nothing safe to copy
-  const losingDoc = displaced.doc;
   const copyId = conflictCopyId(losing.itemId, r.newItemRev);
   if (owner.items.some((i) => i.itemId === copyId)) return; // already materialized (peer / retry / pull fallback)
+  // The displaced version is held closed like every item: it is opened whole for the copy's seal only.
+  const losingDoc = openItem(displaced, owner.vaultKeys);
+  if (losingDoc === null) return;
   const copyDoc: ItemDoc = { ...losingDoc, name: conflictCopyName(losingDoc.name, losing.updatedAt ?? Date.now()) };
   // Seal the copy at the fv the displaced version carried (floored by its doc type, the monotonic
   // rule every re-seal here follows) — the copy IS that version, so that is the fv its semantics are.
@@ -7561,7 +7713,7 @@ async function materializeConflictCopy(r: MutationResult, vaultId: string, owner
   try {
     const cr = await putItem(copyId, vaultId, copyDoc, 0, fv);
     if (putLanded(cr) && session === owner) {
-      owner.items = itemsUnderHeldKeys([...owner.items, { itemId: copyId, vaultId, rev: cr.newItemRev ?? 1, formatVersion: fv, doc: copyDoc }], owner.vaultKeys);
+      owner.items = itemsUnderHeldKeys([...owner.items, { itemId: copyId, vaultId, rev: cr.newItemRev ?? 1, formatVersion: fv, ...cr.sealed }], owner.vaultKeys);
       persistSession();
     }
   } catch {
@@ -7579,7 +7731,7 @@ async function putExisting(target: DecryptedItem, doc: ItemDoc): Promise<{ ok: b
   const owner = session; // the session this write is made under (materializeConflictCopy)
   const r = await putItem(target.itemId, target.vaultId, doc, target.rev, fv);
   if (!putLanded(r)) return saveFailure(r?.status, r?.reason, target.vaultId);
-  target.doc = doc;
+  holdSent(target, r.sealed);
   target.rev = r.newItemRev ?? target.rev + 1;
   target.formatVersion = fv; // what this write actually sealed at (web store.ts parity)
   if (session === owner) persistSession(); // ended meanwhile: its items are gone, nothing of them is written
@@ -7613,7 +7765,7 @@ async function putNewLogin(host: string, username: string, password: string, uri
   // added to the session that holds the worker now, which may be another account's.
   if (session !== owner) return { ok: true };
   const rev = r.newItemRev ?? 1; // matchable immediately:
-  owner.items = itemsUnderHeldKeys([...owner.items, { itemId, vaultId, rev, formatVersion: LOGIN_FORMAT_VERSION, doc }], owner.vaultKeys);
+  owner.items = itemsUnderHeldKeys([...owner.items, { itemId, vaultId, rev, formatVersion: LOGIN_FORMAT_VERSION, ...r.sealed }], owner.vaultKeys);
   persistSession();
   await materializeConflictCopy(r, vaultId, owner);
   return { ok: true };
@@ -7647,7 +7799,7 @@ async function putNewCard(rec: {
   if (!putLanded(r)) return saveFailure(r?.status, r?.reason); // H20: a conflict on a fresh id still LANDED
   if (session !== owner) return { ok: true }; // ended while on the wire: as putNewLogin
   const rev = r.newItemRev ?? 1;
-  owner.items = itemsUnderHeldKeys([...owner.items, { itemId, vaultId: owner.personalVaultId, rev, formatVersion: CARD_FORMAT_VERSION, doc }], owner.vaultKeys);
+  owner.items = itemsUnderHeldKeys([...owner.items, { itemId, vaultId: owner.personalVaultId, rev, formatVersion: CARD_FORMAT_VERSION, ...r.sealed }], owner.vaultKeys);
   persistSession();
   await materializeConflictCopy(r, owner.personalVaultId, owner);
   return { ok: true };
@@ -7666,10 +7818,13 @@ async function putNewCard(rec: {
  *  never stored. Callers guarantee `target` is a LOGIN doc (putExisting is the login re-seal
  *  path; a card doc must never grow a `login` key via this spread). */
 async function writeTotp(target: DecryptedItem, rawTotp: string): Promise<{ ok: boolean; code?: TotpAddCode; error?: string }> {
-  if ((target.doc.login?.totp ?? "") !== "") return { ok: false, code: "exists", error: "item already has a totp" };
+  // Opened for this write only: the add-only check reads the saved key itself, and the re-seal keeps every field.
+  const whole = openItem(target);
+  if (whole === null) return { ok: false, code: "failed", error: "the login could not be opened" };
+  if ((whole.login?.totp ?? "") !== "") return { ok: false, code: "exists", error: "item already has a totp" };
   const totp = normalizeTotp(rawTotp);
   if (!isValidTotp(totp)) return { ok: false, code: "invalid", error: "not a parseable otpauth secret" };
-  const doc: ItemDoc = { ...target.doc, login: { ...target.doc.login, totp } };
+  const doc: ItemDoc = { ...whole, login: { ...whole.login, totp } };
   const r = await putExisting(target, doc);
   if (r.ok) return { ok: true };
   // A shared vault the write gate refused at the press: the TOTP add's own word for a vault it may not write.
@@ -7705,7 +7860,7 @@ async function putCard(target: DecryptedItem, doc: ItemDoc): Promise<{ ok: boole
   // (the server applied our value, the displaced card comes back as serverItem), so it gets the
   // putExisting treatment: a landed conflict is ok:true and the displaced version is materialized.
   if (!putLanded(r)) return saveFailure(r?.status, r?.reason, target.vaultId);
-  target.doc = doc;
+  holdSent(target, r.sealed);
   target.rev = r.newItemRev ?? target.rev + 1;
   target.formatVersion = fv;
   if (session === owner) persistSession(); // ended meanwhile: its items are gone, nothing of them is written
@@ -7746,7 +7901,10 @@ async function linkUri(msg: Extract<Req, { type: "linkUri" }>, sender: chrome.ru
   // browser-set `sender.origin` is the only source (a page-supplied url could not be trusted for the [A2] host check
   // either). The popup names the active tab's origin (F4), so an http page links its http origin there too.
   const uri = capturedSiteUri(page, webHost);
-  const doc: ItemDoc = { ...it.doc, login: { ...it.doc.login, uris: [...kept, uri] } };
+  // Opened for this re-seal only: every field the item holds rides the write.
+  const whole = openItem(it);
+  if (whole === null) return { ok: false, error: "the login could not be opened" };
+  const doc: ItemDoc = { ...whole, login: { ...whole.login, uris: [...kept, uri] } };
   return putExisting(it, doc);
 }
 

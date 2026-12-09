@@ -3,16 +3,21 @@ import SwiftUI
 import UIKit
 
 /// A heading, heard as one by a screen reader. A large title is a section's heading in the serif face; a small one is
-/// a section's header, written in upper case as the system writes one and heard in its own words. At large type a
-/// title that may shrink keeps to two lines.
+/// a section's header, written in upper case as the system writes one and heard in its own words. A title that may
+/// shrink keeps to three lines and shrinks to no less than 85 percent at the ordinary text sizes; at the largest text
+/// sizes it does not shrink and takes as many lines as it needs. It is never cut.
 struct RowTitleView: View {
     let row: IphoneRow.Title
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if row.shrinkAtLargeType {
+        if row.shrinkAtLargeType && typeSize.isAccessibilitySize {
             title
-                .lineLimit(2)
-                .minimumScaleFactor(0.5)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if row.shrinkAtLargeType {
+            title
+                .lineLimit(3)
+                .minimumScaleFactor(0.85)
         } else {
             title
         }
@@ -233,12 +238,21 @@ struct RowWaitingView: View {
 /// with its number above it where the row says so.
 struct RowCodeView: View {
     let row: IphoneRow.Code
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var cellMin: CGFloat = 84
+    @ScaledMetric(relativeTo: .body) private var largeCellMin: CGFloat = 120
+
+    init(row: IphoneRow.Code) {
+        self.row = row
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             RowWords(text: row.label, font: .subheadline, color: Palette.inkDim)
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: row.large ? 120 : 84), spacing: 10, alignment: .leading)],
+                columns: [
+                    GridItem(.adaptive(minimum: row.large ? largeCellMin : cellMin), spacing: 10, alignment: .leading)
+                ],
                 alignment: .leading,
                 spacing: 8
             ) {
@@ -249,12 +263,13 @@ struct RowCodeView: View {
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(Palette.inkDim)
                         }
+                        // A person reads a group against paper, so it is never broken or cut.
                         Text(verbatim: pair.element)
                             .font(groupFont)
                             .monospacedDigit()
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.5)
+                            .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.5 : 0.85)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, RowLook.codeCellPadV)

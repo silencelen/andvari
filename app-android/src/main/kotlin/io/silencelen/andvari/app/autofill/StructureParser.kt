@@ -1,6 +1,7 @@
 package io.silencelen.andvari.app.autofill
 
 import android.app.assist.AssistStructure
+import android.content.res.Resources
 import android.os.Build
 import android.view.View
 import android.view.autofill.AutofillId
@@ -129,6 +130,24 @@ internal interface WalkNode<N : WalkNode<N, I>, I> {
 
     /** The HTML element's tag, when the node is one. */
     val htmlTag: String? get() = null
+
+    /** `View.VISIBLE`, `View.INVISIBLE` or `View.GONE`, as the structure gives it. */
+    val visibility: Int get() = View.VISIBLE
+
+    /** The node's size on screen, in pixels, as the structure gives it (an ordinary field's size unless given). */
+    val width: Int get() = 48
+    val height: Int get() = 48
+
+    /** The node's opacity, 1 unless the structure gives another. */
+    val alpha: Float get() = 1f
+
+    /** Where the node sits in its parent, in pixels, as the structure gives it. */
+    val left: Int get() = 0
+    val top: Int get() = 0
+
+    /** How far the node's own content is scrolled, in pixels: its children sit that much further up and left. */
+    val scrollX: Int get() = 0
+    val scrollY: Int get() = 0
     val childCount: Int
     fun getChildAt(index: Int): N
 }
@@ -142,6 +161,14 @@ internal class PlatformNode(val node: AssistStructure.ViewNode) : WalkNode<Platf
     override val htmlInfo: Any? get() = node.htmlInfo
     override val className: String? get() = node.className
     override val htmlTag: String? get() = node.htmlInfo?.tag
+    override val visibility: Int get() = node.visibility
+    override val width: Int get() = node.width
+    override val height: Int get() = node.height
+    override val alpha: Float get() = node.alpha
+    override val left: Int get() = node.left
+    override val top: Int get() = node.top
+    override val scrollX: Int get() = node.scrollX
+    override val scrollY: Int get() = node.scrollY
     override val childCount: Int get() = node.childCount
     override fun getChildAt(index: Int): PlatformNode = PlatformNode(node.getChildAt(index))
 }
@@ -163,9 +190,11 @@ internal enum class FrameAt {
 
 /**
  * A node the walk keeps as a candidate field, with the frame's domain and scheme it sits in. [frame] is set for a
- * known browser's page fields only.
+ * known browser's page fields only. [shown] is false for a node the person cannot see: it or a node above it is not
+ * VISIBLE or is fully see-through, it is smaller than 4 by 4 dp, or it lies wholly outside its page's visible area
+ * ([StructureParser.walkTree]).
  */
-internal class Kept<N, I>(val node: N, val id: I, val domain: String?, val scheme: String?, val html: Boolean, val frame: FrameAt? = null)
+internal class Kept<N, I>(val node: N, val id: I, val domain: String?, val scheme: String?, val html: Boolean, val frame: FrameAt? = null, val shown: Boolean = true)
 
 /** What a walk kept, and how many nodes it visited (never more than its node cap). */
 internal class Walked<N, I>(val kept: List<Kept<N, I>>, val visited: Int)
@@ -255,11 +284,25 @@ object StructureParser {
         }
     }
 
+    /**
+     * The fields a fill may reach and the form is classified from: those [fillableFrames] keeps, and of them only the
+     * ones the person can see ([Kept.shown]). A hidden field, in a login form or beside a card's fields in the same
+     * frame, gets no value and does not count toward the form, for logins and cards alike.
+     */
+    internal fun <N, I> fillTargets(kept: List<Kept<N, I>>, framesShown: Boolean): List<Kept<N, I>> =
+        fillableFrames(kept, framesShown).filter { it.shown }
+
+    /**
+     * Pixels per dp of the screen. The structure gives sizes in pixels and no density of its own, so the screen's
+     * density is the scale; a value the system does not give counts as 1.
+     */
+    internal fun screenDensity(): Float = runCatching { Resources.getSystem().displayMetrics.density }.getOrNull()?.takeIf { it > 0f } ?: 1f
+
     fun parse(structure: AssistStructure, focusedId: AutofillId?): ParsedForm {
         val appPackage = structure.activityComponent?.packageName ?: ""
         val roots = (0 until structure.windowNodeCount).map { PlatformNode(structure.getWindowNodeAt(it).rootViewNode) }
-        val walked = walkTree<PlatformNode, AutofillId>(roots, isKnownBrowser(appPackage), compat = isCompatBrowser(appPackage)).kept
-        val candidates = fillableFrames(walked, framesShownBy(appPackage)).map { k ->
+        val walked = walkTree<PlatformNode, AutofillId>(roots, isKnownBrowser(appPackage), compat = isCompatBrowser(appPackage), density = screenDensity()).kept
+        val candidates = fillTargets(walked, framesShownBy(appPackage)).map { k ->
             val node = k.node.node
             Candidate(
                 id = k.id,
@@ -307,6 +350,13 @@ object StructureParser {
      * frame element, or a node that reports an address of its own (the field itself included). A page field outside
      * that root is [FrameAt.UNTOLD]. In another known browser a page field whose frame reports an address is
      * [FrameAt.OWN_DOMAIN], and one with no frame address is [FrameAt.UNTOLD].
+     *
+     * Each kept node says whether the person can see it ([Kept.shown]): not when it or a node above it is not VISIBLE
+     * or has an opacity of 0, not when either side is under [MIN_SIDE_DP] (the structure's pixels divided by
+     * [density]), and not when no part of it lies inside its page's visible area. That area is the outermost page node
+     * with a size (a web view, or a node that reports an address or is an HTML element), narrowed by any web view
+     * inside it; positions add each node's place in its parent less the parent's scroll. An app's own screens, with
+     * no page node above, have no such area.
      */
     internal fun <N : WalkNode<N, I>, I> walkTree(
         roots: List<N>,
@@ -314,11 +364,12 @@ object StructureParser {
         maxDepth: Int = MAX_DEPTH,
         maxNodes: Int = MAX_NODES,
         compat: Boolean = false,
+        density: Float = 1f,
     ): Walked<N, I> {
         val budget = Budget(maxNodes)
         val out = ArrayList<Kept<N, I>>()
-        val ctx = WalkContext(browser, compat, maxDepth, budget)
-        for (root in roots) walk(root, Inherited(null, null, false, false, false, false), 0, ctx, out)
+        val ctx = WalkContext(browser, compat, maxDepth, budget, density)
+        for (root in roots) walk(root, Inherited(null, null, false, false, false, false, true), 0, ctx, out)
         return Walked(out, budget.used)
     }
 
@@ -327,7 +378,7 @@ object StructureParser {
         val spent: Boolean get() = used >= max
     }
 
-    private class WalkContext(val browser: Boolean, val compat: Boolean, val maxDepth: Int, val budget: Budget)
+    private class WalkContext(val browser: Boolean, val compat: Boolean, val maxDepth: Int, val budget: Budget, val density: Float)
 
     /** What a node passes down to its children. */
     private class Inherited(
@@ -339,7 +390,23 @@ object StructureParser {
         val underRoot: Boolean,
         /** A frame node lies between the page's root and here. */
         val inFrame: Boolean,
+        /** Every node above here is VISIBLE and not fully see-through. */
+        val visible: Boolean,
+        /** Where the children's own positions start, in the window's pixels: the parent's place less its scroll. */
+        val originX: Int = 0,
+        val originY: Int = 0,
+        /** The page's visible area in the window's pixels, once a page node with a size lies above; null before. */
+        val area: Box? = null,
     )
+
+    /** A rectangle in the window's pixels, right and bottom excluded. */
+    private class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        fun overlaps(o: Box): Boolean = left < o.right && right > o.left && top < o.bottom && bottom > o.top
+        fun narrowedTo(o: Box): Box = Box(maxOf(left, o.left), maxOf(top, o.top), minOf(right, o.right), minOf(bottom, o.bottom))
+    }
+
+    /** The smallest side a field may have to be a field the person can see, in dp. */
+    internal const val MIN_SIDE_DP = 4f
 
     private fun isFrameNode(node: WalkNode<*, *>): Boolean =
         node.className == WEB_VIEW_CLASS ||
@@ -380,6 +447,18 @@ object StructureParser {
         val isRoot = ctx.compat && !up.underRoot && domain == null && node.className == WEB_VIEW_CLASS
         val underRoot = up.underRoot || isRoot
         val inFrame = up.inFrame || (up.underRoot && isFrameNode(node))
+        // Hidden or see-through here hides the whole subtree; a size under the minimum hides this node only, so a
+        // wrapper the structure gives no size hides none of its fields.
+        val visible = up.visible && node.visibility == View.VISIBLE && node.alpha > 0f
+        val x = up.originX + node.left
+        val y = up.originY + node.top
+        val box = Box(x, y, x + node.width, y + node.height)
+        val minSide = MIN_SIDE_DP * ctx.density
+        val shown = visible && node.width >= minSide && node.height >= minSide && (up.area == null || box.overlaps(up.area))
+        // The page's visible area: the outermost page node with a size (a web view, or a node that reports an address
+        // or is an HTML element); a web view nested inside it narrows it. A node with no size is no area.
+        val pageNode = node.className == WEB_VIEW_CLASS || (up.area == null && (!node.webDomain.isNullOrEmpty() || node.htmlInfo != null))
+        val area = if (pageNode && node.width > 0 && node.height > 0) up.area?.narrowedTo(box) ?: box else up.area
 
         val id = node.autofillId
         if (id != null && important != View.IMPORTANT_FOR_AUTOFILL_NO && (!browser || page)) {
@@ -390,9 +469,9 @@ object StructureParser {
                 domain != null -> FrameAt.OWN_DOMAIN
                 else -> FrameAt.UNTOLD
             }
-            out.add(Kept(node, id, domain, scheme, html || browser, frame))
+            out.add(Kept(node, id, domain, scheme, html || browser, frame, shown))
         }
-        val down = Inherited(domain, scheme, html, page, underRoot, inFrame)
+        val down = Inherited(domain, scheme, html, page, underRoot, inFrame, visible, x - node.scrollX, y - node.scrollY, area)
         for (i in 0 until node.childCount) {
             if (budget.spent) break // no child is asked for once the budget is spent
             walk(node.getChildAt(i), down, depth + 1, ctx, out)

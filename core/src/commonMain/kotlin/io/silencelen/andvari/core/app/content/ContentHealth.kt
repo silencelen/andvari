@@ -8,6 +8,7 @@ import io.silencelen.andvari.core.app.HealthView
 import io.silencelen.andvari.core.app.ScanProgressView
 import io.silencelen.andvari.core.app.healthView
 import io.silencelen.andvari.core.client.Duplicates
+import io.silencelen.andvari.core.client.ItemClosed
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.Staleness
 import io.silencelen.andvari.core.client.Strength
@@ -41,6 +42,57 @@ internal class ContentHealth(
 ) {
     var health: HealthSession? = null
     private var breaches: BreachVerdicts? = null
+
+    /**
+     * The key of this session's keyed hashes of passwords (HMAC-SHA-256): random, made when first needed, never stored
+     * or sent, and wiped by [close]. Health's screens compare these hashes, never the passwords.
+     */
+    private var hashKey: ByteArray? = null
+
+    /** What health shows of one login's password, worked out once per revision of it: its keyed hash and its strength. */
+    private class Keyed(val vaultId: String, val rev: Long, val updatedAt: Long, val hash: String?, val strength: Int)
+
+    private val keyedById = HashMap<String, Keyed>()
+
+    /** Whether the key of the keyed hashes is held. */
+    val hashKeyHeld: Boolean get() = hashKey != null
+
+    /**
+     * [items] as health's screens read them: closed, with each login's password standing as its keyed hash. A login is
+     * opened only when it is new here or changed since; the password opened is let go at once.
+     */
+    private fun keyed(items: List<VaultItem>): List<VaultItem> {
+        val key = hashKey ?: crypto.randomBytes(32).also { hashKey = it }
+        keyedById.keys.retainAll(items.mapTo(HashSet()) { it.itemId })
+        return items.map { item ->
+            val login = item.doc.login
+            if (item.doc.type != "login" || login == null) return@map item
+            val k = keyedById[item.itemId]?.takeIf { it.vaultId == item.vaultId && it.rev == item.rev && it.updatedAt == item.updatedAt }
+                ?: keyedOf(key, item).also { keyedById[item.itemId] = it }
+            val closed = ItemClosed.close(item.doc)
+            item.copy(doc = closed.copy(login = (closed.login ?: login).copy(password = k.hash)))
+        }
+    }
+
+    private fun keyedOf(key: ByteArray, item: VaultItem): Keyed {
+        val pw = (if (ItemClosed.isClosed(item.doc)) source.open(item.itemId) else item)?.doc?.login?.password
+        if (pw.isNullOrEmpty()) return Keyed(item.vaultId, item.rev, item.updatedAt, null, 0)
+        val bytes = pw.encodeToByteArray()
+        try {
+            return Keyed(item.vaultId, item.rev, item.updatedAt, io.silencelen.andvari.core.crypto.Bytes.toHexLower(crypto.hmacSha256(key, bytes)), Strength.estimateStrength(pw))
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    private fun strengthOf(itemId: String): Int? = keyedById[itemId]?.strength
+
+    /**
+     * Every item whole, for an action that writes or checks passwords: opened for this action only. An item that does
+     * not open is left out, never taken in its closed form: an action on it, or on a group that holds it, is then refused
+     * as changed, and a breach check gives it no verdict.
+     */
+    private fun whole(): List<VaultItem> = source.items().mapNotNull { if (ItemClosed.isClosed(it.doc)) source.open(it.itemId) else it }
 
     /** The usage ledger as last read ([readUsage]); null before the first read that worked. */
     private var usage: Map<String, UsageLedger.Entry>? = null
@@ -103,7 +155,7 @@ internal class ContentHealth(
         if (key == linesKey) return linesBuilt
         val fresh = breaches?.fresh(items, pending)
         val out = LinkedHashMap<String, ItemHealthLine>()
-        for (r in VaultHealth.healthRows(items)) {
+        for (r in VaultHealth.healthRows(keyed(items), ::strengthOf)) {
             out[r.itemId] = ItemHealthLine(r.itemId, Strength.label(r.strength), r.strength <= 1, r.reused, used[r.itemId]?.lastUsedAt, fresh?.get(r.itemId))
         }
         linesKey = key
@@ -139,13 +191,16 @@ internal class ContentHealth(
         usedHere = emptyMap()
         linesKey = null
         linesBuilt = emptyMap()
+        hashKey?.fill(0)
+        hashKey = null
+        keyedById.clear()
     }
 
     /** The open health screen as the vault is now; null when it is closed. A run whose login is gone ends. */
     fun view(): HealthView? {
         val h = health ?: return null
         val names = source.vaults().associate { it.vaultId to it.name }
-        fun build() = healthView(h, source.items(), source.pendingSyncItemIds(), breaches, roleFor, { names[it] ?: "Shared" }, host.wallMs())
+        fun build() = healthView(h, keyed(source.items()), source.pendingSyncItemIds(), breaches, roleFor, { names[it] ?: "Shared" }, host.wallMs(), ::strengthOf)
         val view = build()
         if (!h.running || view.run != null) return view
         h.queue = emptyList()
@@ -160,7 +215,8 @@ internal class ContentHealth(
     suspend fun checkBreaches(published: () -> Unit, stillOpen: () -> Boolean): ActionResult {
         val h = health ?: return ActionResult.NotDone(null)
         if (h.scan != null) return ActionResult.NotDone(null)
-        val items = source.items()
+        // The check needs each password's own hash: the items are opened for it, and let go when it ends.
+        val items = whole()
         val rows = VaultHealth.healthRows(items)
         if (rows.isEmpty()) return ActionResult.Ok
         // The revision each verdict is about, taken with the passwords: a sync during the check must not pair the two.
@@ -202,8 +258,9 @@ internal class ContentHealth(
         return result
     }
 
-    private fun clusterOf(signature: String): Duplicates.DuplicateCluster? =
-        Duplicates.duplicateClusters(source.items(), roleFor).firstOrNull { it.signature == signature }
+    /** The cluster [signature] names, from the items whole: what an action writes is planned from what the items hold. */
+    private fun clusterOf(signature: String, items: List<VaultItem> = whole()): Duplicates.DuplicateCluster? =
+        Duplicates.duplicateClusters(items, roleFor).firstOrNull { it.signature == signature }
 
     /** Save the survivor core composed, then move the other copies to the trash; a failure after the survivor is partial. */
     private suspend fun runMerge(h: HealthSession, plan: Duplicates.MergePlan, success: (Int) -> String, partial: String): ActionResult {
@@ -220,15 +277,17 @@ internal class ContentHealth(
     }
 
     suspend fun keepDuplicate(signature: String, keepId: String): ActionResult = act { h ->
-        val cluster = clusterOf(signature) ?: return@act ActionResult.Failed(HealthCopy.GROUP_CHANGED)
-        val plan = Duplicates.planKeep(source.items(), cluster.members.map { it.itemId }, keepId, roleFor, host.wallMs())
+        val items = whole()
+        val cluster = clusterOf(signature, items) ?: return@act ActionResult.Failed(HealthCopy.GROUP_CHANGED)
+        val plan = Duplicates.planKeep(items, cluster.members.map { it.itemId }, keepId, roleFor, host.wallMs())
         val keep = plan.keep ?: return@act ActionResult.Failed(plan.keepRefusal ?: HealthCopy.GROUP_CHANGED)
         runMerge(h, keep, HealthCopy::kept, HealthCopy.KEEP_DIDNT_FINISH)
     }
 
     suspend fun acknowledgeCluster(signature: String, restoring: Boolean): ActionResult = act { h ->
-        val cluster = clusterOf(signature) ?: return@act ActionResult.Failed(HealthCopy.GROUP_CHANGED)
-        val plan = Duplicates.planDismiss(source.items(), cluster.members.map { it.itemId }, if (restoring) "" else cluster.signature, roleFor)
+        val items = whole()
+        val cluster = clusterOf(signature, items) ?: return@act ActionResult.Failed(HealthCopy.GROUP_CHANGED)
+        val plan = Duplicates.planDismiss(items, cluster.members.map { it.itemId }, if (restoring) "" else cluster.signature, roleFor)
         val writes = plan.writes ?: return@act ActionResult.Failed(plan.dismissRefusal ?: HealthCopy.GROUP_CHANGED)
         var written = 0
         for (w in writes) {
@@ -265,7 +324,7 @@ internal class ContentHealth(
     suspend fun recordCheck(itemId: String, result: String): ActionResult = act { h ->
         if (result !in HealthCopy.CHECK_RESULTS) return@act ActionResult.Failed(HealthCopy.CHOOSE_RESULT)
         val snooze = if (result == "blocked") Staleness.SNOOZE_MS else null
-        val plan = Staleness.planCheck(source.items(), itemId, result, host.wallMs(), roleFor, snooze)
+        val plan = Staleness.planCheck(whole(), itemId, result, host.wallMs(), roleFor, snooze)
         val write = plan.write ?: return@act ActionResult.Failed(plan.refusal ?: HealthCopy.GROUP_CHANGED)
         h.message = null
         save(write.itemId, write.doc)?.let { return@act ActionResult.Failed(it) }
@@ -276,7 +335,7 @@ internal class ContentHealth(
     }
 
     suspend fun unsnoozeLogin(itemId: String): ActionResult = act { h ->
-        val plan = Staleness.planUnsnooze(source.items(), itemId, roleFor)
+        val plan = Staleness.planUnsnooze(whole(), itemId, roleFor)
         val write = plan.write ?: return@act plan.refusal?.let { ActionResult.Failed(it) } ?: ActionResult.Ok
         save(write.itemId, write.doc)?.let { return@act ActionResult.Failed(it) }
         h.message = HealthCopy.BACK_ON_THE_LIST

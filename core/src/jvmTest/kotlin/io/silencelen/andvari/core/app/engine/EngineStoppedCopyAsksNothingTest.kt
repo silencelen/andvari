@@ -362,6 +362,8 @@ class EngineStoppedCopyAsksNothingTest {
         w("KitApi.showKitAgain/1") { a.kit.showKitAgain(acc()?.kit ?: any()) }
         w("KitApi.confirmKit/2") { a.kit.confirmKit(acc()?.kit ?: any(), emptyList()) }
         w("KitApi.retryKit/2") { a.kit.retryKit(acc()?.kit ?: any(), strong) }
+        w("KitApi.setKitAside/1") { a.kit.setKitAside(acc()?.kit ?: any()) }
+        w("KitApi.resumeHeldKit/0") { a.kit.resumeHeldKit() }
 
         // InstanceApi: a move or a change of kind is not on show; forgetting the server is the person's own end.
         val ins = a.instance
@@ -759,7 +761,6 @@ class EngineStoppedCopyAsksNothingTest {
         "ContactsApi.openContacts/0" to "opens from what this device holds; its refused read leaves the page as it was",
         "LinksApi.openLinks/0" to "opens from what this device holds; its refused read leaves the page as it was",
         "AppApi.unlock/2" to "opens this device's own copy, stopped, with its reads only",
-        "FastUnlock.unlockPuttingOffReKey/2" to "opens this device's own copy, stopped, with its reads only",
         "UnlockForFilling.unlockForFilling/2" to "opens this device's own copy, stopped, with its reads only",
         "VaultContent.spaceForMoveEverything/3" to "a reading before the move, not a send: null where it cannot be made, and the move answers the stop",
         "VaultContent.confirmImport/0" to "sends only a plan an import made; with none on show over the stopped copy it answers NotDone",

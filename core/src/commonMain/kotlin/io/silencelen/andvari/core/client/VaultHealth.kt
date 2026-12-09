@@ -37,7 +37,14 @@ object VaultHealth {
      * and a password-less login is not a weak password — it is an absence, and scoring it would
      * report a defect the vault does not have.
      */
-    fun healthRows(items: List<VaultItem>): List<HealthRow> {
+    fun healthRows(items: List<VaultItem>): List<HealthRow> = healthRows(items, null)
+
+    /**
+     * [healthRows] where each login's password may stand as a keyed hash of it: equal hashes are equal passwords, so
+     * reuse is counted the same, and [strengthOf] gives the strength worked out from the password itself (by item id).
+     * [HealthRow.password] is then the hash.
+     */
+    fun healthRows(items: List<VaultItem>, strengthOf: ((itemId: String) -> Int?)?): List<HealthRow> {
         val logins = items.filter { it.doc.type == "login" && !it.doc.login?.password.isNullOrEmpty() }
         val byPassword = HashMap<String, Int>()
         for (it in logins) {
@@ -50,9 +57,9 @@ object VaultHealth {
                 itemId = it.itemId,
                 name = it.doc.name.ifEmpty { "(untitled)" },
                 password = pw,
-                strength = Strength.estimateStrength(pw),
+                strength = strengthOf?.invoke(it.itemId) ?: Strength.estimateStrength(pw),
                 reused = (byPassword[pw] ?: 1) - 1,
-                hasTotp = !it.doc.login?.totp.isNullOrEmpty(),
+                hasTotp = ItemClosed.hasTotp(it.doc),
             )
         }
     }

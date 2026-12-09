@@ -90,8 +90,52 @@ internal class FakeKitFlow(private val app: FakeAppApi) : KitApi {
     /** A fresh kit that has to be committed first: it replaces the account's kit when the commit lands. */
     fun make(account: FakeAccount, reason: KitReason, inEntry: Boolean, then: () -> Unit) {
         val kit = FakeKitState(account, reason, KitStep.MAKING, inEntry, then)
+        // As the engine: a new kit ends a check held before.
+        app.session?.heldKit = null
         app.session?.kit = kit
         commit(kit)
+    }
+
+    /** As the engine: a Settings kit at its reveal or its check is held off the screen. */
+    override fun setKitAside(screen: KitScreen): io.silencelen.andvari.core.app.KitAside {
+        val kit = shown(screen)?.takeIf { !it.inEntry && it.reason == KitReason.MADE_IN_SETTINGS && it !== loose }
+            ?: return io.silencelen.andvari.core.app.KitAside.NOT_ASIDE
+        val s = app.session ?: return io.silencelen.andvari.core.app.KitAside.NOT_ASIDE
+        val held = when (kit.step) {
+            KitStep.CONFIRM -> io.silencelen.andvari.core.app.KitAside.CHECK_HELD
+            KitStep.REVEAL -> io.silencelen.andvari.core.app.KitAside.REVEAL_HELD
+            else -> return io.silencelen.andvari.core.app.KitAside.NOT_ASIDE
+        }
+        s.heldKit = kit
+        s.kit = null
+        app.publish()
+        return held
+    }
+
+    /** As the engine at an unlock: the held kit of [account] comes back in the journey, on the same step, saying so. */
+    fun resumeAtUnlock(account: FakeAccount, then: () -> Unit): Boolean {
+        val s = app.session ?: return false
+        val held = s.heldKit?.takeIf { it.account === account } ?: return false.also { s.heldKit = null }
+        s.heldKit = null
+        val kit = FakeKitState(account, KitReason.MADE_IN_SETTINGS, held.step, inEntry = true, then)
+        kit.groups = held.groups
+        kit.tries = held.tries
+        kit.resumed = true
+        s.kit = kit
+        put(kit)
+        return true
+    }
+
+    /** As the engine: the held kit comes back in Settings, on the same step, saying so. */
+    override fun resumeHeldKit(): KitConfirmResult {
+        val s = app.session ?: return KitConfirmResult.STALE
+        if (s.kit?.inEntry == false) return KitConfirmResult.STALE
+        val kit = s.heldKit ?: return KitConfirmResult.STALE
+        s.heldKit = null
+        kit.resumed = true
+        s.kit = kit
+        put(kit)
+        return KitConfirmResult.DONE
     }
 
     private fun commit(kit: FakeKitState) {
@@ -158,6 +202,7 @@ internal class FakeKitFlow(private val app: FakeAppApi) : KitApi {
         if (kit.step != KitStep.REVEAL) return
         kit.step = KitStep.CONFIRM
         kit.groups = app.script.kitGroupsAsked
+        kit.resumed = false
         put(kit)
     }
 

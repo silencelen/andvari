@@ -93,6 +93,8 @@ fun TrustApp(model: TrustModel) {
             if (model.updateNoticeOn(s)) UpdateNotice()
             // A fault the app contained in work that answers nothing in place: said once, closable.
             WentWrongNotice(model)
+            // The phone stopped using andvari for passkeys after it did: said once, until the person answers it.
+            PasskeysDroppedNotice()
             // A recovery kit that was on show with a refusal was wiped (a lock by hand, the kit's idle limit, or the app's
             // close): said above whatever is on show, in every phase, until the person dismisses it (section AZ, second
             // point; section BL, first and fourth).

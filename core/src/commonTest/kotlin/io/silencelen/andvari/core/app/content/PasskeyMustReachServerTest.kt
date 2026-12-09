@@ -63,7 +63,7 @@ class PasskeyMustReachServerTest {
 
     private fun waiting(r: ItemRig): List<String> = r.cache.pending().map { it.mutationId }
 
-    private fun shown(r: ItemRig): List<Pair<String, PasskeyRecord?>> = r.engine.items().map { it.itemId to it.doc.login?.passkey }.sortedBy { it.first }
+    private fun shown(r: ItemRig): List<Pair<String, PasskeyRecord?>> = r.engine.items().map { it.itemId to r.engine.open(it.itemId)?.doc?.login?.passkey }.sortedBy { it.first }
 
     @Test
     fun theOrdinarySave_waitsInTheDurableQueue_andAnswersOk_whenTheServerCannotBeReached() = runBlocking<Unit> {
@@ -72,7 +72,7 @@ class PasskeyMustReachServerTest {
         r.server.offline = true
         assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred), null, mustReachServer = false))
         assertEquals(1, waiting(r).size, "the write waits on the device")
-        assertEquals(listOf(record(id = newCred)), r.engine.items().mapNotNull { it.doc.login?.passkey })
+        assertEquals(listOf(record(id = newCred)), r.engine.items().mapNotNull { r.engine.open(it.itemId)?.doc?.login?.passkey })
     }
 
     @Test
@@ -102,11 +102,11 @@ class PasskeyMustReachServerTest {
         assertIs<ActionResult.Failed>(c.savePasskey(record(id = newCred, at = 2_000L), null, mustReachServer = true))
         assertEquals(emptyList(), waiting(r))
         assertEquals(before, shown(r))
-        assertEquals(record(), r.engine.item(id)?.doc?.login?.passkey)
+        assertEquals(record(), r.engine.open(id)?.doc?.login?.passkey)
         assertEquals(listOf(cred), c.passkeyExcludes("example.com"))
         r.server.offline = false
         assertEquals(ActionResult.Ok, c.refresh())
-        assertEquals(record(), r.engine.item(id)?.doc?.login?.passkey, "nothing lands later")
+        assertEquals(record(), r.engine.open(id)?.doc?.login?.passkey, "nothing lands later")
     }
 
     @Test
@@ -123,7 +123,7 @@ class PasskeyMustReachServerTest {
         assertEquals(before, shown(r))
         r.server.offline = false
         assertEquals(ActionResult.Ok, c.refresh())
-        assertEquals(listOf(record(id = newCred)), r.engine.items().mapNotNull { it.doc.login?.passkey })
+        assertEquals(listOf(record(id = newCred)), r.engine.items().mapNotNull { r.engine.open(it.itemId)?.doc?.login?.passkey })
     }
 
     @Test
@@ -152,7 +152,7 @@ class PasskeyMustReachServerTest {
         val c = content(r, emptyList())
         assertEquals(ActionResult.Ok, c.savePasskey(record(id = newCred), null, mustReachServer = true))
         assertEquals(emptyList(), waiting(r))
-        val saved = r.engine.items().single()
+        val saved = r.engine.open(r.engine.items().single().itemId)!!
         assertTrue(saved.itemId in r.server.itemRows, "the server holds it")
         assertEquals(record(id = newCred), saved.doc.login?.passkey)
     }

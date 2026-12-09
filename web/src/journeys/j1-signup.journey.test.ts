@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
 import { initSodium } from "../crypto/sodium";
 import { accountId, wipeOpened } from "../vault/accountopen";
+import { isClosedDoc } from "../vault/itemclosed";
 import { Browser } from "./browser";
 import { journeysUnavailable, TestInstance } from "./harness";
 import { HOOK } from "./wait";
@@ -70,11 +71,19 @@ describe.skipIf(skip !== null)("journey 1: sign-up and sign-in on a public insta
     await v1.store.save(null, { type: "login", name: "Example", login: { username: "carol", password: "hunter2" } });
     await v1.store.save(null, { type: "note", name: "A note", notes: "kept" });
     const login = v1.store.list().find((i) => i.doc.name === "Example")!;
-    expect(login).toMatchObject({ vaultId: personal, doc: { login: { username: "carol", password: "hunter2" } } });
+    // The list holds the item closed: the username is there, the password is not; the password opens only through
+    // the opening point a page uses to show, copy or edit an item.
+    expect(login).toMatchObject({ vaultId: personal, doc: { login: { username: "carol" } } });
+    expect(isClosedDoc(login.doc)).toBe(true);
+    expect(JSON.stringify({ ...login.doc, name: "" })).not.toContain("hunter2");
+    expect(v1.store.openItem(login.itemId)).toMatchObject({ vaultId: personal, doc: { login: { username: "carol", password: "hunter2" } } });
     expect(login.rev).toBeGreaterThan(0);
-    // An edit lands over the stored row, and the store's pull sees its own write.
-    await v1.store.save(login.itemId, { ...login.doc, login: { username: "carol", password: "hunter3" } }, [], undefined, personal);
-    expect(v1.store.get(login.itemId)!.doc.login!.password).toBe("hunter3");
+    // An edit of the opened item lands over the stored row, and the store's pull sees its own write.
+    const opened = v1.store.openItem(login.itemId)!;
+    await v1.store.save(login.itemId, { ...opened.doc, login: { username: "carol", password: "hunter3" } }, [], undefined, personal);
+    expect(v1.store.openItem(login.itemId)!.doc.login!.password).toBe("hunter3");
+    expect(isClosedDoc(v1.store.get(login.itemId)!.doc)).toBe(true);
+    expect(JSON.stringify({ ...v1.store.get(login.itemId)!.doc, name: "" })).not.toContain("hunter3");
     expect(v1.store.notices()).toEqual([]);
     // The vault's own syncs left the account state as sign-up wrote it: this account's v2 document, with the
     // recovery record. (The store still carries the old account-state reader; it must never overwrite this.)
@@ -99,16 +108,26 @@ describe.skipIf(skip !== null)("journey 1: sign-up and sign-in on a public insta
     // The items come back from the server and open under the personal vault's key.
     const v2 = await browser.openVault(again.opened, again.wrap);
     expect(v2.store.list().map((i) => i.doc.name).sort()).toEqual(["A note", "Example"]);
-    expect(v2.store.get(login.itemId)!.doc.login).toEqual({ username: "carol", password: "hunter3" });
-    // History holds the version the edit displaced; a delete goes to the trash and comes back.
+    expect(isClosedDoc(v2.store.get(login.itemId)!.doc)).toBe(true);
+    expect(JSON.stringify({ ...v2.store.get(login.itemId)!.doc, name: "" })).not.toContain("hunter3");
+    expect(v2.store.openItem(login.itemId)!.doc.login).toEqual({ username: "carol", password: "hunter3" });
+    // History holds the version the edit displaced (listed closed, opened whole for one use); a delete goes to the
+    // trash (listed closed) and comes back from the deleted item opened whole.
     const versions = await v2.store.itemVersions(login.itemId, personal);
-    expect(versions.map((v) => v.doc.login?.password)).toContain("hunter2");
+    for (const v of versions) expect(isClosedDoc(v.doc)).toBe(true);
+    expect(JSON.stringify(versions.map((v) => ({ ...v.doc, name: "" })))).not.toContain("hunter2");
+    expect(versions.map((v) => v2.store.openItemVersion(login.itemId, personal, v.rev)?.login?.password)).toContain("hunter2");
     await v2.store.remove(login.itemId);
     expect(v2.store.get(login.itemId)).toBeUndefined();
     const trash = await v2.store.deletedItems();
     expect(trash.map((t) => t.itemId)).toEqual([login.itemId]);
-    await v2.store.restoreDeleted(login.itemId, personal, trash[0]!.doc!);
-    expect(v2.store.get(login.itemId)!.doc.login!.password).toBe("hunter3");
+    expect(isClosedDoc(trash[0]!.doc!)).toBe(true);
+    expect(JSON.stringify({ ...trash[0]!.doc!, name: "" })).not.toContain("hunter3");
+    const whole = v2.store.deletedItemDoc(login.itemId, personal)!;
+    expect(whole.login?.password).toBe("hunter3");
+    await v2.store.restoreDeleted(login.itemId, personal, whole);
+    expect(v2.store.openItem(login.itemId)!.doc.login!.password).toBe("hunter3");
+    expect(isClosedDoc(v2.store.get(login.itemId)!.doc)).toBe(true);
 
     // A fresh browser passes the Trust Gate and signs in with the password: a new device, and the mail says so.
     const other = new Browser(inst, "Safari on a Mac");

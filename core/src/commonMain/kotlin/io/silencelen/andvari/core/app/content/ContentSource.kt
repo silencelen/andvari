@@ -47,6 +47,12 @@ internal interface ContentSource {
     suspend fun hydrate()
     fun items(): List<VaultItem>
     fun item(itemId: String): VaultItem?
+
+    /**
+     * [ItemEngine.open]: the whole document of [itemId] for one use, where [items] and [item] may hold closed forms
+     * ([io.silencelen.andvari.core.client.ItemClosed]). A source that holds whole documents answers [item].
+     */
+    fun open(itemId: String): VaultItem? = item(itemId)
     fun pendingSyncItemIds(): Set<String>
 
     /** [ItemEngine.refusedChanges]; a source that sets no refused change aside has none. */
@@ -54,6 +60,15 @@ internal interface ContentSource {
 
     /** [ItemEngine.keptRefusedChanges]: of [refusedChanges], those refused for good and kept; none by default. */
     fun keptRefusedChanges(): List<VaultItem> = emptyList()
+
+    /**
+     * [ItemEngine.openRefusedChanges]: [refusedChanges] whole, for one use, where that list may hold closed forms. A
+     * source that holds whole documents answers [refusedChanges].
+     */
+    fun openRefusedChanges(): List<VaultItem> = refusedChanges()
+
+    /** [ItemEngine.openKeptRefusedChanges]: [keptRefusedChanges] whole, for one use, as [openRefusedChanges]. */
+    fun openKeptRefusedChanges(): List<VaultItem> = keptRefusedChanges()
 
     /** [ItemEngine.queueRowsOf]; a source with no durable queue rows to tell apart has none. */
     fun queueRowsOf(itemId: String): List<io.silencelen.andvari.core.client.items.QueueRow> = emptyList()
@@ -93,9 +108,18 @@ internal interface ContentSource {
     suspend fun uploadEncryptedAttachment(attachmentId: String, itemId: String, vaultId: String, sealed: ByteArray): ItemResult<Unit>
     suspend fun downloadAttachment(ref: AttachmentRef): ItemResult<ByteArray>
     suspend fun itemVersions(itemId: String, vaultId: String): ItemResult<List<DecryptedItemVersion>>
+
+    /**
+     * [ItemEngine.openItemVersion]: the archived version [rev] of [itemId] whole for one use, where [itemVersions] may
+     * hand back closed forms; null when it is not held.
+     */
+    fun openItemVersion(itemId: String, vaultId: String, rev: Long): ItemDoc?
     fun versionDocForRestore(itemId: String, version: ItemDoc): ItemDoc
     suspend fun deletedItems(): ItemResult<List<DeletedItemView>>
-    /** A trash row's document for a restore, read when the trash's opening did not ([DeletedItemView.notRead]). */
+    /**
+     * A trash row's document whole for a restore: read when the trash's opening did not ([DeletedItemView.notRead]), and
+     * opened again when the row holds a closed form.
+     */
     suspend fun deletedItemDoc(row: DeletedItemView): ItemResult<ItemDoc?>
     suspend fun restoreDeleted(itemId: String, vaultId: String, doc: ItemDoc): ItemResult<Unit>
     suspend fun purgeDeleted(itemId: String, vaultId: String): ItemResult<Unit>
@@ -124,6 +148,11 @@ internal interface ContentSource {
     ): ItemResult<List<HeldCopied>>
     fun heldVaults(): List<HeldVaultView>
     fun heldItems(vaultId: String): List<VaultItem>
+    /**
+     * [ItemEngine.openHeldItem]: one held item whole, for one use, where [heldItems] may hold closed forms. A source that
+     * holds whole documents answers from [heldItems].
+     */
+    fun openHeldItem(vaultId: String, itemId: String): VaultItem? = heldItems(vaultId).firstOrNull { it.itemId == itemId }
     /** [ItemEngine.heldDocsToRescue]; a source with no parked changes and no record of copies made copies its held items. */
     fun heldDocsToRescue(vaultId: String): List<ItemDoc> = heldItems(vaultId).map { it.doc }
     /** [ItemEngine.vaultDeleted]; a source without the engine's log knows of no deletion. */
@@ -161,9 +190,12 @@ internal class EngineContentSource(private val engine: ItemEngine) : ContentSour
     override suspend fun hydrate() = engine.hydrate()
     override fun items(): List<VaultItem> = engine.items()
     override fun item(itemId: String): VaultItem? = engine.item(itemId)
+    override fun open(itemId: String): VaultItem? = engine.open(itemId)
     override fun pendingSyncItemIds(): Set<String> = engine.pendingSyncItemIds()
     override fun refusedChanges(): List<VaultItem> = engine.refusedChanges()
     override fun keptRefusedChanges(): List<VaultItem> = engine.keptRefusedChanges()
+    override fun openRefusedChanges(): List<VaultItem> = engine.openRefusedChanges()
+    override fun openKeptRefusedChanges(): List<VaultItem> = engine.openKeptRefusedChanges()
     override fun queueRowsOf(itemId: String): List<io.silencelen.andvari.core.client.items.QueueRow> = engine.queueRowsOf(itemId)
     override fun takeRefusedForGood(): Map<String, io.silencelen.andvari.core.client.items.ItemFailure> = engine.takeRefusedForGood()
     override var beforeDrain: io.silencelen.andvari.core.client.items.BeforeDrain?
@@ -192,6 +224,7 @@ internal class EngineContentSource(private val engine: ItemEngine) : ContentSour
         engine.uploadEncryptedAttachment(attachmentId, itemId, vaultId, sealed)
     override suspend fun downloadAttachment(ref: AttachmentRef): ItemResult<ByteArray> = engine.downloadAttachment(ref)
     override suspend fun itemVersions(itemId: String, vaultId: String): ItemResult<List<DecryptedItemVersion>> = engine.itemVersions(itemId, vaultId)
+    override fun openItemVersion(itemId: String, vaultId: String, rev: Long): ItemDoc? = engine.openItemVersion(itemId, vaultId, rev)
     override fun versionDocForRestore(itemId: String, version: ItemDoc): ItemDoc = engine.versionDocForRestore(itemId, version)
     override suspend fun deletedItems(): ItemResult<List<DeletedItemView>> = engine.deletedItems()
     override suspend fun deletedItemDoc(row: DeletedItemView): ItemResult<ItemDoc?> = engine.deletedItemDoc(row.itemId, row.vaultId, row.deletedAt)
@@ -221,6 +254,7 @@ internal class EngineContentSource(private val engine: ItemEngine) : ContentSour
     ): ItemResult<List<HeldCopied>> = engine.bringHeldInto(fromVaultId, targetVaultId, picks, onMade, onProgress, onDeleted)
     override fun heldVaults(): List<HeldVaultView> = engine.heldVaults()
     override fun heldItems(vaultId: String): List<VaultItem> = engine.heldItems(vaultId)
+    override fun openHeldItem(vaultId: String, itemId: String): VaultItem? = engine.openHeldItem(vaultId, itemId)
     override fun heldDocsToRescue(vaultId: String): List<ItemDoc> = engine.heldDocsToRescue(vaultId)
     override fun vaultDeleted(vaultId: String): Boolean = engine.vaultDeleted(vaultId)
     override fun removeFromDevice(vaultId: String): ItemResult<Unit> = engine.removeFromDevice(vaultId)

@@ -1,7 +1,7 @@
 package io.silencelen.andvari.app.autofill
 
 import android.app.assist.AssistStructure
-import android.view.View
+import android.view.autofill.AutofillId
 import io.silencelen.andvari.core.client.autofill.BrowserCertPins
 import io.silencelen.andvari.core.client.autofill.CardForm
 import io.silencelen.andvari.core.client.autofill.CardNormalize
@@ -77,6 +77,9 @@ data class SavedCredentials(
     fun title(): String = webDomain ?: appPackage.substringAfterLast('.').replaceFirstChar { it.uppercase() }
 }
 
+/** One field a save reads: its classifier signal, its text, and the frame it sits in. */
+internal class SaveField(val signal: FieldSignal, val value: String?, val domain: String?, val scheme: String?, val isNewPassword: Boolean, val html: Boolean = false)
+
 /**
  * Reads the typed values out of a submitted form's AssistStructure — the ONE place the
  * autofill service reads field VALUES (the fill path is value-blind by design). Fields are
@@ -101,28 +104,8 @@ data class SavedCredentials(
 object SaveExtractor {
     private const val MAX_DEPTH = 25
 
-    fun extract(structure: AssistStructure): SavedCredentials {
-        val appPackage = structure.activityComponent?.packageName ?: ""
-
-        class Captured(val signal: FieldSignal, val value: String?, val domain: String?, val scheme: String?, val isNewPassword: Boolean, val html: Boolean = false)
-        val nodes = ArrayList<Captured>()
-
-        fun visit(node: AssistStructure.ViewNode, inheritedDomain: String?, inheritedScheme: String?, depth: Int) {
-            if (depth > MAX_DEPTH) return
-            if (node.importantForAutofill == View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS) return
-            val nodeDomain = node.webDomain?.takeIf { it.isNotEmpty() } ?: inheritedDomain
-            // H124: the scheme rides with the domain, from the same node (API 28 getWebScheme) and
-            // inherited the same way, so the stored uri can keep an http capture http.
-            val nodeScheme = node.webScheme?.takeIf { it.isNotEmpty() } ?: inheritedScheme
-            if (node.autofillId != null && node.importantForAutofill != View.IMPORTANT_FOR_AUTOFILL_NO) {
-                // Value-less fields are collected too: refine() clusters the WHOLE form by
-                // frame, and a CC_NUMBER sibling matters even when this walk sees no text in it.
-                nodes.add(Captured(StructureParser.signalOf(node, nodeDomain), textValue(node), nodeDomain, nodeScheme, StructureParser.isNewPassword(node), node.htmlInfo != null))
-            }
-            for (i in 0 until node.childCount) visit(node.getChildAt(i), nodeDomain, nodeScheme, depth + 1)
-        }
-        for (i in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(i).rootViewNode, null, null, 0)
-
+    /** What a save captures from [nodes], the form's fields in the walk's order. */
+    internal fun extract(nodes: List<SaveField>, appPackage: String): SavedCredentials {
         // ONE form-level classification — the same classifier path as the fill side.
         val kinds = CardForm.refine(nodes.map { it.signal }).kinds
 
@@ -200,6 +183,27 @@ object SaveExtractor {
         val webPage = nodes.any { it.value != null && (it.domain != null || it.html) }
         return SavedCredentials(username, password, domain, appPackage, card, webScheme = scheme, webPage = webPage)
     }
+
+    fun extract(structure: AssistStructure): SavedCredentials {
+        val appPackage = structure.activityComponent?.packageName ?: ""
+        val roots = (0 until structure.windowNodeCount).map { PlatformNode(structure.getWindowNodeAt(it).rootViewNode) }
+        // The same walk as the fill side, so the frame's domain and scheme (H124: the scheme rides with the domain,
+        // from the same node, so the stored uri can keep an http capture http) are inherited the same way.
+        // Value-less fields are collected too: refine() clusters the WHOLE form by frame, and a CC_NUMBER sibling
+        // matters even when this walk sees no text in it.
+        val nodes = readable<PlatformNode, AutofillId>(roots, StructureParser.screenDensity()).map { k ->
+            val node = k.node.node
+            SaveField(StructureParser.signalOf(node, k.domain), textValue(node), k.domain, k.scheme, StructureParser.isNewPassword(node), node.htmlInfo != null)
+        }
+        return extract(nodes, appPackage)
+    }
+
+    /**
+     * The fields a save reads: the nodes of the fill side's walk the person can see ([Kept.shown]), by the same rule
+     * as a fill. A field a page hid, shrank or put out of view is never read, so a page cannot plant a value into a save.
+     */
+    internal fun <N : WalkNode<N, I>, I> readable(roots: List<N>, density: Float): List<Kept<N, I>> =
+        StructureParser.walkTree<N, I>(roots, browser = false, maxDepth = MAX_DEPTH, density = density).kept.filter { it.shown }
 
     /** The field's current text: the typed AutofillValue if present, else the node's own text. */
     private fun textValue(node: AssistStructure.ViewNode): String? {

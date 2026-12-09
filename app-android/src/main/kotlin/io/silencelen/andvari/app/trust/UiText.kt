@@ -951,6 +951,10 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     PASSKEYS_TESTING("passkeys on for testing", words = "Passkeys: on for testing"),
     PASSKEYS_LINE("passkeys on Android 14 and later", words = "andvari can save passkeys in your personal vault and sign you in with them. If you haven't yet, choose andvari for passkeys in Android's settings."),
     PASSKEYS_OPEN("open the passkey setting", words = "Use andvari for passkeys"),
+    PASSKEYS_PROVIDER_OFF("passkeys: andvari is not the phone's passkey provider", words = "andvari isn't turned on for passkeys on this phone, so it won't save or offer passkeys here."),
+    PASSKEYS_PROVIDER_ON("passkeys: andvari is the phone's passkey provider", words = "andvari saves your passkeys in your personal vault and signs you in with them on this phone."),
+    PASSKEYS_DROPPED_TITLE("notice: the phone stopped using andvari for passkeys", words = "andvari is no longer used for passkeys"),
+    PASSKEYS_DROPPED_LINE("the notice's line", words = "Android stopped using andvari for passkeys on this phone. This can happen after an update, or when another app asks to be used instead. Turn it back on to save and use passkeys here."),
     PASSKEYS_NO_SETTING("the passkey setting did not open", words = "Couldn't open the setting. Open Android's settings and choose andvari for passkeys."),
     PASSKEYS_BELOW_14("passkeys on Android 10 to 13", words = "Passkeys you saved on other devices show on their logins here, and you can remove them. To sign in with a passkey from andvari, this phone needs Android 14 or later."),
 

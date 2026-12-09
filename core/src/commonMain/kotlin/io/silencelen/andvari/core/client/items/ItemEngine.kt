@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.client.CoreLog
 import io.silencelen.andvari.core.client.CsvImport
 import io.silencelen.andvari.core.client.DecryptedItemVersion
 import io.silencelen.andvari.core.client.DeletedItemView
+import io.silencelen.andvari.core.client.ItemClosed
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.ItemHome
 import io.silencelen.andvari.core.client.SealProvenance
@@ -111,6 +112,10 @@ class ItemEngine(
     /** What this engine does when a pull shows that the server was restored from a backup ([AfterRestore]). */
     private val afterRestore: AfterRestore = AfterRestore.STOP,
 ) {
+    /**
+     * The working set keeps every item closed ([ItemClosed]): [items] and [item] give closed forms, and the whole
+     * document is opened per use ([open]).
+     */
     private val store = ItemStore(cache)
     private val codec = ItemCodec(crypto)
 
@@ -249,7 +254,11 @@ class ItemEngine(
      */
     private val readable = HashMap<String, String>()
 
-    /** Bulk-copy plans by (source vault | item | target), so a retry after a failure reuses the same ids. */
+    /**
+     * Bulk-copy plans by (source vault | item | target), so a retry after a failure reuses the same ids. A plan holds the
+     * fresh file key of each attachment it copies ([MovedAttachment.newFileKey]) until its copy is confirmed or the engine
+     * is let go: a retry must seal the same keys. They are texts, which cannot be wiped; the plan is dropped once confirmed.
+     */
     private val bulkPlans = mutableMapOf<String, MovePlan>()
 
     /**
@@ -303,6 +312,31 @@ class ItemEngine(
 
     fun item(itemId: String): VaultItem? = overlayPending(listOfNotNull(store.getItem(itemId)), only = itemId).firstOrNull()
 
+    /**
+     * The whole document of [itemId] as the working set shows it ([item]): opened for this one use from its queued
+     * change, or else from its sealed envelope, and kept nowhere here. [items] and [item] hold closed forms only
+     * ([ItemClosed]). Null when the item is not shown or does not open.
+     */
+    fun open(itemId: String): VaultItem? = item(itemId)?.let { opened(it) }
+
+    /**
+     * [shown] opened whole: from the last queued put of it when there is one, else from its envelope; null when that does
+     * not open. A queued put that does not open gives null, never the older envelope: the list shows the queued change,
+     * so an action must not start from content older than what was shown.
+     */
+    private fun opened(shown: VaultItem): VaultItem? {
+        if (!ItemClosed.isClosed(shown.doc)) return shown
+        val last = store.pending().lastOrNull { it.itemId == shown.itemId }
+        if (last != null && last.op == MutationOp.PUT && last.vaultId == shown.vaultId) {
+            return openWaiting(last, shown.rev)?.let { shown.copy(doc = it) }
+        }
+        val w = store.envelopes().firstOrNull { it.itemId == shown.itemId && it.vaultId == shown.vaultId && !it.deleted && it.blob != null } ?: return null
+        return withKey(w.vaultId) { vk -> opened(vk, w) }?.let { shown.copy(doc = it.doc) }
+    }
+
+    /** [item] whole for an operation that seals or sizes it: a closed form that does not open stops the operation. */
+    private fun whole(item: VaultItem): VaultItem = opened(item) ?: refuse(ItemRefusal.ITEM_CHANGED)
+
     /** itemIds with a queued put or delete: the list's "pending sync" mark. */
     fun pendingSyncItemIds(): Set<String> = store.pending().mapTo(LinkedHashSet()) { it.itemId }
     fun hasPendingSync(itemId: String): Boolean = store.pending().any { it.itemId == itemId }
@@ -318,7 +352,13 @@ class ItemEngine(
      * or a deletion) or a later refused put is left out, as [items] already shows the later one. A refused deletion
      * changes nothing here, so it leaves out no earlier put.
      */
-    fun refusedChanges(): List<VaultItem> = refusedAsItems(latestRefusedPuts())
+    fun refusedChanges(): List<VaultItem> = openRefusedChanges().map { it.copy(doc = ItemClosed.close(it.doc)) }
+
+    /**
+     * [refusedChanges] whole, opened for one use (a backup file that takes them, a kept save laid over one): the list
+     * itself holds closed forms ([ItemClosed]), like every list of items. Nothing of it is kept here.
+     */
+    fun openRefusedChanges(): List<VaultItem> = refusedAsItems(latestRefusedPuts())
 
     /**
      * [refusedChanges] less the ones set aside for a later pull's verdict: only the changes the server refused for good
@@ -327,7 +367,10 @@ class ItemEngine(
      * only while the item here is still at the revision it was made on, and never covers a later version the server
      * holds. Sends nothing and changes nothing.
      */
-    fun keptRefusedChanges(): List<VaultItem> {
+    fun keptRefusedChanges(): List<VaultItem> = openKeptRefusedChanges().map { it.copy(doc = ItemClosed.close(it.doc)) }
+
+    /** [keptRefusedChanges] whole, opened for one use, as [openRefusedChanges]. */
+    fun openKeptRefusedChanges(): List<VaultItem> {
         val kept = store.keptRefused()
         return refusedAsItems(latestRefusedPuts().filter { it.mutationId in kept && it.baseItemRev >= (store.getItem(it.itemId)?.rev ?: 0L) })
     }
@@ -380,7 +423,7 @@ class ItemEngine(
                     if (keys.access(m.vaultId) == null) return@getOrPut null
                     val prior = byId[m.itemId] ?: store.getItem(m.itemId)
                     val row = SyncItem(m.itemId, m.vaultId, prior?.rev ?: 0, 0, clock(), false, false, up.formatVersion, up.attachmentIds, up.blob)
-                    withKey(m.vaultId) { vk -> runCatching { VaultItem(m.itemId, m.vaultId, row.rev, row.updatedAt, codec.open(vk, row)) }.getOrNull() }
+                    withKey(m.vaultId) { vk -> runCatching { VaultItem(m.itemId, m.vaultId, row.rev, row.updatedAt, ItemClosed.close(codec.open(vk, row))) }.getOrNull() }
                 }
                 if (decrypted != null) byId[m.itemId] = decrypted
             }
@@ -430,7 +473,8 @@ class ItemEngine(
     /** The import destination's projections for the vault-aware import plan; the same vault must feed [importAll]. */
     fun importProjections(vaultId: String? = null): ItemResult<CsvImport.ImportProjections> = guard {
         val target = vaultId ?: personalOrStop()
-        CsvImport.projections(items().filter { it.vaultId == target }.map { it.doc })
+        // Each item whole: an item that does not open stops the plan as changed, never matched by its closed form.
+        CsvImport.projections(items().filter { it.vaultId == target }.map { whole(it).doc })
     }
 
     fun notices(): List<ItemNotice> = noticeList.toList()
@@ -709,7 +753,9 @@ class ItemEngine(
      * check can say when a "short" rests on them ([QuotaRoom.Short.restsOnDeclaredSizes]).
      */
     fun vaultSize(vaultId: String, newVaultName: String? = null, fileMaxBytes: Long = DEFAULT_FILE_MAX_BYTES): CopySize {
-        val shown = items().filter { it.vaultId == vaultId }
+        // Sized whole; one that does not open is not counted, and the copy itself refuses it as changed.
+        // A closed form is never sealed, so it is never sized either.
+        val shown = items().filter { it.vaultId == vaultId }.mapNotNull { opened(it) }.filterNot { ItemClosed.isClosed(it.doc) }
         val files = HashMap<String, Long>()
         for (item in shown) for (a in item.doc.attachments) files[a.id] = storedAttachmentBytes(minOf(a.size, fileMaxBytes))
         val docs = shown.fold(0L) { sum, it -> QuotaCheck.saturatedSum(sum, codec.sealedLength(it.doc)) }
@@ -1026,6 +1072,8 @@ class ItemEngine(
      */
     private fun sealFor(provenance: SealProvenance, itemId: String, doc: ItemDoc): ItemUpload {
         val vaultId = provenance.vaultId
+        // A closed form is never sealed ([ItemClosed]): it would write over what the item holds.
+        if (ItemClosed.isClosed(doc)) refuse(ItemRefusal.ITEM_CHANGED)
         requireWritable(vaultId)
         val home = store.itemHome(itemId)
         if (ItemHome.seal(home, vaultId) == ItemHome.Seal.REFUSE) refuse(ItemRefusal.ITEM_CHANGED_VAULTS)
@@ -1163,10 +1211,24 @@ class ItemEngine(
         h.parked.distinctBy { it.mutationId }.count { it.mutationId !in queued }
 
     /**
-     * The held items of [vaultId], decrypted for reading and copying out. Empty when the trust engine no longer offers
-     * the vault's key; nothing here is ever written back under that key.
+     * The held items of [vaultId] for the list, each in its closed form ([ItemClosed]); one is opened whole for a use
+     * through [openHeldItem]. Empty when the trust engine no longer offers the vault's key; nothing here is ever written
+     * back under that key.
      */
-    fun heldItems(vaultId: String): List<VaultItem> {
+    fun heldItems(vaultId: String): List<VaultItem> = heldWhole(vaultId).map { it.copy(doc = ItemClosed.close(it.doc)) }
+
+    /**
+     * The held item [itemId] of [vaultId] whole, opened for one use (its detail, a field shown or copied, its earlier
+     * passwords); [heldItems] holds closed forms only. Null when it is not held or does not open.
+     */
+    fun openHeldItem(vaultId: String, itemId: String): VaultItem? {
+        val h = store.getHeld(vaultId) ?: return null
+        val row = h.items.firstOrNull { it.itemId == itemId } ?: return null
+        return withKey(vaultId) { vk -> opened(vk, row) }
+    }
+
+    /** Every held item of [vaultId] whole, for a copy out of the held copy that seals them again; kept nowhere. */
+    private fun heldWhole(vaultId: String): List<VaultItem> {
         val h = store.getHeld(vaultId) ?: return emptyList()
         return withKey(vaultId) { vk -> h.items.mapNotNull { opened(vk, it) } } ?: emptyList()
     }
@@ -2193,14 +2255,37 @@ class ItemEngine(
 
     // ==== item history and trash (spec 03 §4, §5.1) ====
 
-    /** This item's archived versions (the server keeps the last 10), decrypted, newest first; unreadable ones are dropped. */
+    /**
+     * This item's archived versions (the server keeps the last 10), decrypted, newest first; unreadable ones are dropped.
+     * Each version comes back in its closed form ([ItemClosed]); the versions as served (ciphertext)
+     * are kept for [openItemVersion], which opens one of them whole for one use.
+     */
     suspend fun itemVersions(itemId: String, vaultId: String): ItemResult<List<DecryptedItemVersion>> = guard {
         live()
         val versions = transport.versions(itemId).orStop()
         withKey(vaultId) { vk ->
             if (keys.access(vaultId) == null) return@withKey emptyList()
-            versions.mapNotNull { v -> runCatching { DecryptedItemVersion(v.rev, v.archivedAt, codec.openVersion(vk, vaultId, itemId, v)) }.getOrNull() }
+            versionsRead = Triple(itemId, vaultId, versions)
+            versions.mapNotNull { v ->
+                runCatching { DecryptedItemVersion(v.rev, v.archivedAt, ItemClosed.close(codec.openVersion(vk, vaultId, itemId, v))) }.getOrNull()
+            }
         } ?: refuse(ItemRefusal.VAULT_NOT_OPEN)
+    }
+
+    /** The versions as served of the item whose history was read last: its id, its vault and the ciphertexts. */
+    private var versionsRead: Triple<String, String, List<ItemVersion>>? = null
+
+    /**
+     * The archived version [rev] of [itemId] whole, for one use: opened from the versions the last [itemVersions] of
+     * that item kept as served, with no call. Null when that read did not hold it, its vault's key is gone, or it does
+     * not open.
+     */
+    fun openItemVersion(itemId: String, vaultId: String, rev: Long): ItemDoc? {
+        val (readId, readVault, versions) = versionsRead ?: return null
+        if (readId != itemId || readVault != vaultId) return null
+        val v = versions.firstOrNull { it.rev == rev } ?: return null
+        if (keys.access(vaultId) == null) return null
+        return withKey(vaultId) { vk -> runCatching { codec.openVersion(vk, vaultId, itemId, v) }.getOrNull() }
     }
 
     /**
@@ -2219,7 +2304,8 @@ class ItemEngine(
      * [TRASH_FETCH_MAX] not yet read in this session are named from their last archived version (one call each; what
      * was read stays in memory for the session, so each opening reads further); the rest come back with
      * [DeletedItemView.notRead] and no document, and a restore reads one when it needs it ([deletedItemDoc]). A whole
-     * read also prunes the kept envelopes of items no longer in the trash.
+     * read also prunes the kept envelopes of items no longer in the trash. Each document comes back in
+     * its closed form ([ItemClosed]); [deletedItemDoc] opens one whole for a restore.
      */
     suspend fun deletedItems(): ItemResult<List<DeletedItemView>> = guard {
         live()
@@ -2241,7 +2327,7 @@ class ItemEngine(
                 }
                 else -> DeletedItemView(d.itemId, d.vaultId, d.deletedAt, null, notRead = true)
             }
-        }
+        }.map { v -> v.copy(doc = v.doc?.let(ItemClosed::close)) }
     }
 
     /**
@@ -2250,12 +2336,16 @@ class ItemEngine(
      */
     suspend fun deletedItemDoc(itemId: String, vaultId: String, deletedAt: Long): ItemResult<ItemDoc?> = guard {
         live()
-        val d = DeletedItem(itemId, vaultId, deletedAt)
-        store.trashed(itemId)?.takeIf { it.vaultId == vaultId }?.let { row ->
-            withKey(vaultId) { vk -> runCatching { codec.open(vk, row) }.getOrNull() }
-        }?.let { return@guard it }
-        if (itemId !in trashVersions) readTrashVersion(d)
-        openTrashVersion(d)
+        openDeleted(DeletedItem(itemId, vaultId, deletedAt))
+    }
+
+    /** [d]'s document whole: from its kept envelope, else its last archived version (one call when not read yet). */
+    private suspend fun openDeleted(d: DeletedItem): ItemDoc? {
+        store.trashed(d.itemId)?.takeIf { it.vaultId == d.vaultId }?.let { row ->
+            withKey(d.vaultId) { vk -> runCatching { codec.open(vk, row) }.getOrNull() }
+        }?.let { return it }
+        if (d.itemId !in trashVersions) readTrashVersion(d)
+        return openTrashVersion(d)
     }
 
     /**
@@ -2323,11 +2413,14 @@ class ItemEngine(
 
     /**
      * Restore a tombstoned item with [doc], re-sealed under its vault, through the dedicated route (no conflict copy),
-     * then sync. Attachment refs are dropped: a deleted item's blobs went with its tombstone.
+     * then sync. Attachment refs are dropped: a deleted item's blobs went with its tombstone. A closed form ([deletedItems]
+     * gives them) is never sealed: the item is restored as it is whole, opened for this one use the way [deletedItemDoc]
+     * opens it; one that does not open is [ItemRefusal.ITEM_CHANGED] and nothing is sent.
      */
     suspend fun restoreDeleted(itemId: String, vaultId: String, doc: ItemDoc): ItemResult<Unit> = guard {
         live()
-        transport.restore(itemId, sealFor(SealProvenance.Envelope(vaultId), itemId, doc.copy(attachments = emptyList()))).orStop()
+        val whole = if (ItemClosed.isClosed(doc)) openDeleted(DeletedItem(itemId, vaultId, 0)) ?: refuse(ItemRefusal.ITEM_CHANGED) else doc
+        transport.restore(itemId, sealFor(SealProvenance.Envelope(vaultId), itemId, whole.copy(attachments = emptyList()))).orStop()
         // Live again: what was kept for its trash row goes (a later tombstone keeps the envelope then held).
         forgetTrashed(itemId)
         syncMutex.withLock { cycle() }
@@ -2466,7 +2559,9 @@ class ItemEngine(
      * a file the server refuses to hand over is left out of the copy instead of failing it. Answers how many were left
      * out.
      */
-    private suspend fun copyLeg(src: VaultItem, plan: MovePlan, onProgress: ((done: Int, total: Int) -> Unit)?, skipUnreadableFiles: Boolean): Int {
+    private suspend fun copyLeg(shown: VaultItem, plan: MovePlan, onProgress: ((done: Int, total: Int) -> Unit)?, skipUnreadableFiles: Boolean): Int {
+        // The item is copied whole: opened for this copy from what this device holds sealed.
+        val src = whole(shown)
         // Spec 08 §10 once more, for a plan kept from before the rule: nothing is sent for a passkey leaving the personal
         // vault, and a copy into it from another vault is written without the record.
         var newDoc = PasskeyBorder.crossed(src.doc, passkeyBorder(src, plan.targetVaultId)) ?: refuse(PasskeyBorder.refusal(plan.deleteSource))
@@ -2620,7 +2715,7 @@ class ItemEngine(
      * ([copySize]). Empty when nothing is left to copy, or nothing can be read.
      */
     fun heldDocsToRescue(vaultId: String): List<ItemDoc> =
-        (guard { heldToCopy(vaultId) } as? ItemResult.Ok)?.value?.filter { !it.deleted }?.map { it.item.doc } ?: emptyList()
+        (guard { heldToCopy(vaultId) } as? ItemResult.Ok)?.value?.filter { !it.deleted }?.mapNotNull { opened(it.item)?.doc } ?: emptyList()
 
     /**
      * The plan that copies [src] into the personal vault when a whole vault is copied there ([rescueToPersonal],
@@ -2646,7 +2741,7 @@ class ItemEngine(
         val waiting: List<Mutation>
         if (held != null) {
             if (keys.withKey(fromVaultId) { true } == null) refuse(ItemRefusal.VAULT_NOT_OPEN)
-            base = heldItems(fromVaultId)
+            base = heldWhole(fromVaultId)
             waiting = held.parked
         } else {
             base = store.allItems().filter { it.vaultId == fromVaultId }
@@ -2738,7 +2833,7 @@ class ItemEngine(
         return picks.distinctBy { it.itemId }.mapNotNull { p ->
             val src = sources[p.itemId]?.takeIf { !it.deleted } ?: return@mapNotNull null
             val madeId = heldCopyId(fromVaultId, src, targetVaultId)
-            src.item.doc.takeIf { store.getItem(madeId)?.vaultId != targetVaultId && !copyDeletedThere(madeId, targetVaultId) }
+            opened(src.item)?.doc?.takeIf { store.getItem(madeId)?.vaultId != targetVaultId && !copyDeletedThere(madeId, targetVaultId) }
         }
     }
 
@@ -2988,10 +3083,12 @@ class ItemEngine(
         const val DEFAULT_FILE_MAX_BYTES = 25L * 1024 * 1024
 
         /**
-         * [copySize]'s count, for any [docs] and with [codec]'s lengths (the pretend item plane counts with it too): with
+         * [copySize]'s count, for any [all] and with [codec]'s lengths (the pretend item plane counts with it too): with
          * [newVaultName], into a new shared vault of that name, whose `metaBlob` is [CopySize.metaBytes].
          */
-        internal fun sizeOf(codec: ItemCodec, docs: List<ItemDoc>, fileMaxBytes: Long, newVaultName: String?): CopySize {
+        internal fun sizeOf(codec: ItemCodec, all: List<ItemDoc>, fileMaxBytes: Long, newVaultName: String?): CopySize {
+            // A closed form is never sealed, so it is not counted: the copy of it refuses it as changed.
+            val docs = all.filterNot { ItemClosed.isClosed(it) }
             val files = HashMap<String, Long>()
             for (doc in docs) for (a in doc.attachments) {
                 val plain = minOf(a.size, fileMaxBytes)

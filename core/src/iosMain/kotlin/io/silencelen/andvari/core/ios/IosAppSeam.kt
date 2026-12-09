@@ -16,6 +16,7 @@ import io.silencelen.andvari.core.app.engine.AppEngine
 import io.silencelen.andvari.core.app.engine.EngineAppApi
 import io.silencelen.andvari.core.app.engine.SqliteVaultCacheFiles
 import io.silencelen.andvari.core.app.engine.dialingTransport
+import io.silencelen.andvari.core.app.engine.keptKitState
 import io.silencelen.andvari.core.client.JsonDeviceState
 import io.silencelen.andvari.core.client.fileDeviceState
 import io.silencelen.andvari.core.client.net.Dialer
@@ -223,6 +224,8 @@ class IosAppSeam internal constructor(
          *
          * The server the app uses is published into [IosAppLayout.groupSuite] as the snapshots change
          * ([GroupServerShare.follow]), on [shareContext] (the main thread in the app).
+         *
+         * [rootOutOfBackups] marks the device state's folder out of backups and answers whether the mark reads back.
          */
         fun build(
             layout: IosAppLayout,
@@ -232,12 +235,15 @@ class IosAppSeam internal constructor(
             protectedDataAvailable: () -> Boolean = ::protectedDataReadableNow,
             deviceName: String = UIDevice.currentDevice.model,
             shareContext: CoroutineContext = Dispatchers.Main.immediate,
+            rootOutOfBackups: (String) -> Boolean = { IosFiles.outOfBackups(it) },
         ): IosAppSeam? {
             IosFiles.dir(layout.root, FileClasses.OPEN_OR_NEW)
             val secureFile = KeychainStateFile(layout.keychainService, IosAppLayout.SECURE_ACCOUNT)
             if (!firstStartSettled(layout, secureFile, protectedDataAvailable = protectedDataAvailable)) return null
             val spec = bakedSpec?.let(PublicInstanceSpec::parse)
-            val state = fileDeviceState(layout.deviceStateDir)
+            // The kept kit's record is kept in this file only while its folder is proven out of backups; else it is kept
+            // in memory only, and every other key still goes to the file.
+            val state = keptKitState(fileDeviceState(layout.deviceStateDir), rootOutOfBackups(layout.deviceStateDir))
             // The only public way to open a client: the Dialer carries the guard that stops all traffic to a server whose
             // identity failed, over the same pin store as the engine's CardTrust (the engine's `state`).
             //

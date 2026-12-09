@@ -453,7 +453,7 @@ describe("a sync answered 'start again from nothing' keeps the removal's notice 
     await alice.store.sync();
     await alice.store.save(null, { type: "login", name: "written-after-the-removal", login: { username: "x", password: "later" } }, [], undefined, old);
     const bank = alice.store.list().find((i) => i.doc.name === "bank")!;
-    await alice.store.save(bank.itemId, { ...bank.doc, name: "bank-changed" }, [], undefined, old);
+    await alice.store.save(bank.itemId, { ...alice.store.openItem(bank.itemId)!.doc, name: "bank-changed" }, [], undefined, old);
     server.serveUngranted.add(old);
     server.forgetHistory();
     await bob.store.sync();
@@ -534,7 +534,7 @@ describe("a sync answered 'start again from nothing' keeps the removal's notice 
     });
     server.pushDown = true;
     const bank = bob.store.list().find((i) => i.vaultId === old)!;
-    await bob.store.save(bank.itemId, { ...bank.doc, name: "bank-edited-offline" }, [], undefined, old);
+    await bob.store.save(bank.itemId, { ...bob.store.openItem(bank.itemId)!.doc, name: "bank-edited-offline" }, [], undefined, old);
     server.pushDown = false;
     await alice.store.removeVaultMember(old, B);
     server.forgetHistory();

@@ -228,6 +228,18 @@ sealed class IphoneRow(val id: String) {
 
         /** Where an echoed input hands its text; null where the row is not echoed. */
         val tap: IphoneTextTap? = if (this.echo) tap else null
+
+        /**
+         * Spoken only, never drawn: the name a screen reader hears on the eye while the value is hidden, with the
+         * label's own words; null without an eye.
+         */
+        val eyeShow: IphoneText? = if (eye) IphoneText.ph(IphonePlaceholder.SHOW_FIELD_NAMED, label.shown()) else null
+
+        /**
+         * Spoken only, never drawn: the name a screen reader hears on the eye while the value is shown, with the
+         * label's own words; null without an eye.
+         */
+        val eyeHide: IphoneText? = if (eye) IphoneText.ph(IphonePlaceholder.HIDE_FIELD_NAMED, label.shown()) else null
     }
 
     /** A box with words; Swift hands a tick or a clear to [tap] and the state lives in the shared code's form. */
@@ -292,8 +304,19 @@ sealed class IphoneRow(val id: String) {
     /**
      * A question with two answers, [body] drawn between the question and the answers. [over] false: drawn in place;
      * true: drawn over the screen as the iPhone's own question.
+     *
+     * [sheet]: an [over] question with [sheet] true is drawn as a sheet over the page that holds its [body]'s rows and
+     * cannot be swiped away; without it, as the system's own question.
      */
-    class Ask internal constructor(id: String, val question: IphoneText, val body: List<IphoneRow>, val yes: Press, val no: Press, val over: Boolean) : IphoneRow(id)
+    class Ask internal constructor(
+        id: String,
+        val question: IphoneText,
+        val body: List<IphoneRow>,
+        val yes: Press,
+        val no: Press,
+        val over: Boolean,
+        val sheet: Boolean = false,
+    ) : IphoneRow(id)
 
     /**
      * One row that holds an ordered list of [entries], however long (a vault's hundreds of logins, say). The tap of an

@@ -40,7 +40,7 @@ function at(hay: string, needle: string, why: string): number {
 test("G14 — the totp SW handler refuses tab senders BEFORE it looks the item up", () => {
   const handler = spanOf(bg, 'case "totp": {', 'case "');
   const gate = at(handler, 'if (sender.tab !== undefined) return { ok: false } satisfies Res<"totp">;', "the popup-only gate");
-  const lookup = at(handler, "session?.items.find((i) => i.itemId === msg.itemId)?.doc.login?.totp", "the item lookup");
+  const lookup = at(handler, "session?.items.find((i) => i.itemId === msg.itemId)", "the item lookup");
   assert.ok(gate < lookup, "the gate must stand ahead of the lookup — a page must never reach the code path at all");
   // The refusal carries no code and no reason: a page probing for itemIds learns nothing from it.
   assert.ok(!handler.slice(gate, lookup).includes("error:"), "the page-sender refusal must be silent");

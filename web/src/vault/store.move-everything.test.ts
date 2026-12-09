@@ -375,7 +375,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
     expect(plan.members.map((m) => [m.userId, m.role, m.label, m.canBeAdded])).toEqual([[B, "writer", "Bob", true]]);
     expect(plan.itemCount).toBe(2);
     const oldIds = alice.store.list().filter((i) => i.vaultId === old).map((i) => i.itemId);
-    const oldAttachment = alice.store.list().find((i) => i.doc.name === "deeds")!.doc.attachments![0]!;
+    const oldAttachment = alice.store.openItem(alice.store.list().find((i) => i.doc.name === "deeds")!.itemId)!.doc.attachments![0]!;
 
     const progress: string[] = [];
     const r = await alice.store.moveEverything(old, { name: "Family 2", add: [B], removing: C }, (d, t) => progress.push(`${d}/${t}`));
@@ -395,7 +395,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
     expect(names(alice.store, r.newVaultId)).toEqual(["bank", "deeds"]);
     const moved = alice.store.list().filter((i) => i.vaultId === r.newVaultId);
     expect(moved.some((i) => oldIds.includes(i.itemId))).toBe(false);
-    const att = moved.find((i) => i.doc.name === "deeds")!.doc.attachments![0]!;
+    const att = alice.store.openItem(moved.find((i) => i.doc.name === "deeds")!.itemId)!.doc.attachments![0]!;
     expect(att.id).not.toBe(oldAttachment.id);
     expect(att.fileKey).not.toBe(oldAttachment.fileKey);
     expect(new TextDecoder().decode(await alice.store.downloadAttachment(moved.find((i) => i.doc.name === "deeds")!, att))).toBe("hello");
@@ -529,7 +529,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
   it("a copy changed in the half-made vault since the move made it keeps the vault too", async () => {
     const { server, alice, bob, old, half } = await bobInHalfMade();
     const copy = bob.store.list().find((i) => i.vaultId === half && i.doc.name === "bank")!;
-    await bob.store.save(copy.itemId, { ...copy.doc, notes: "changed by bob" }, [], undefined, half);
+    await bob.store.save(copy.itemId, { ...bob.store.openItem(copy.itemId)!.doc, notes: "changed by bob" }, [], undefined, half);
     const r = await alice.store.moveEverything(old, { name: "Family 3", add: [C], removing: B });
     expect(r.discarded).toEqual({ vaultId: half, name: "Family 2", deleted: false, kept: true, foreign: 1, holders: ["Bob"], copies: 2 });
     expect(server.appends).not.toContain(`delete:${half}`);
@@ -1106,7 +1106,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
 
   it("an item changed in the old vault after its copy keeps the old vault, \"changed meanwhile\"", async () => {
     const { server, alice, bob, old } = await family();
-    const bank = bob.store.list().find((i) => i.vaultId === old && i.doc.name === "bank")!;
+    const bank = bob.store.openItem(bob.store.list().find((i) => i.vaultId === old && i.doc.name === "bank")!.itemId)!;
     // While alice adds the members (after every item was copied), bob changes the bank login in the old vault.
     let changedOnce = false;
     server.beforeAppend = async (kind, vaultId) => {
@@ -1119,7 +1119,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
     expect(r.oldDeleted).toBeNull();
     expect([r.oldKept, r.changed]).toEqual(["changed_meanwhile", 1]);
     expect(alice.shared.logs.verifiedState(old)?.deleteId).toBeNull();
-    expect(alice.store.list().find((i) => i.vaultId === old && i.doc.name === "bank")!.doc.login?.password).toBe("pw2");
+    expect(alice.store.openItem(alice.store.list().find((i) => i.vaultId === old && i.doc.name === "bank")!.itemId)!.doc.login?.password).toBe("pw2");
   });
 
   it("spec 03 §10.3: a member saves into the old vault between the move's last read and its deletion: the deletion names that read, the server refuses it, nothing is held, the old vault stays \"changed meanwhile\", and moving again carries the late item", async () => {
@@ -1431,7 +1431,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
     const copyIds = new Set(alice.store.list().filter((i) => i.vaultId === target).map((i) => i.itemId));
     await bob.store.sync();
     const bank = bob.store.list().find((i) => i.vaultId === old && i.doc.name === "bank")!;
-    await bob.store.save(bank.itemId, { ...bank.doc, login: { username: "a", password: "pw2" } }, [], undefined, old);
+    await bob.store.save(bank.itemId, { ...bob.store.openItem(bank.itemId)!.doc, login: { username: "a", password: "pw2" } }, [], undefined, old);
     await alice.store.sync();
     await serverStoresHeldDelete(server, alice, old);
     await alice.store.sync();
@@ -1442,7 +1442,7 @@ describe("Move everything to a new vault (design §3.13)", () => {
     expect((await alice.store.copyLateIntoMove(old)).copied).toBe(1);
     const inNew = alice.store.list().filter((i) => i.vaultId === target);
     expect(new Set(inNew.map((i) => i.itemId))).toEqual(copyIds);
-    expect(inNew.find((i) => i.doc.name === "bank")!.doc.login?.password).toBe("pw2");
+    expect(alice.store.openItem(inNew.find((i) => i.doc.name === "bank")!.itemId)!.doc.login?.password).toBe("pw2");
     expect([...server.items.values()].filter((it) => it.vaultId === target && !it.deleted)).toHaveLength(2);
   });
 
@@ -1607,13 +1607,13 @@ describe("Move everything to a new vault (design §3.13)", () => {
     const copyIds = new Set(alice.store.list().filter((i) => i.vaultId === target).map((i) => i.itemId));
     await bob.store.sync();
     const bank = bob.store.list().find((i) => i.vaultId === old && i.doc.name === "bank")!;
-    await bob.store.save(bank.itemId, { ...bank.doc, login: { username: "a", password: "pw2" } }, [], undefined, old);
+    await bob.store.save(bank.itemId, { ...bob.store.openItem(bank.itemId)!.doc, login: { username: "a", password: "pw2" } }, [], undefined, old);
     const r = await alice.store.moveEverything(old, { name: "ignored", add: [B, C] });
     expect([r.oldKept, r.changed]).toEqual([null, 0]);
     expect(r.oldDeleted).not.toBeNull();
     const inNew = alice.store.list().filter((i) => i.vaultId === target);
     expect(inNew.map((i) => i.doc.name).sort()).toEqual(["bank", "deeds"]);
-    expect(inNew.find((i) => i.doc.name === "bank")!.doc.login?.password).toBe("pw2");
+    expect(alice.store.openItem(inNew.find((i) => i.doc.name === "bank")!.itemId)!.doc.login?.password).toBe("pw2");
     // The same two copies, by id: the changed one replaced its own copy.
     expect(new Set(inNew.map((i) => i.itemId))).toEqual(copyIds);
     // Bob (who accepts the new vault) reads it the same, from the server.
@@ -1736,13 +1736,13 @@ describe("Move everything to a new vault (design §3.13)", () => {
     const { server, alice, bob, old, target } = await stoppedWithDeleteHeld();
     await bob.store.sync();
     const bank = bob.store.list().find((i) => i.vaultId === old && i.doc.name === "bank")!;
-    await bob.store.save(bank.itemId, { ...bank.doc, login: { username: "a", password: "pw3" } }, [], undefined, old);
+    await bob.store.save(bank.itemId, { ...bob.store.openItem(bank.itemId)!.doc, login: { username: "a", password: "pw3" } }, [], undefined, old);
     const again = await browser(server, alice.person, alice.contacts, undefined, alice.profile);
     const r = await again.store.finishMove(again.store.unfinishedMoves()[0]!);
     expect(r.oldDeleted).not.toBeNull();
     const live = [...server.items.values()].filter((it) => it.vaultId === target && !it.deleted);
     expect(live).toHaveLength(2);
-    expect(again.store.list().find((i) => i.vaultId === target && i.doc.name === "bank")!.doc.login?.password).toBe("pw3");
+    expect(again.store.openItem(again.store.list().find((i) => i.vaultId === target && i.doc.name === "bank")!.itemId)!.doc.login?.password).toBe("pw3");
   });
 
   it("every other sharing action a screen shows as made counts only when the server stored it", async () => {
@@ -2330,7 +2330,7 @@ describe("the holding area: copying items out of a vault this account was remove
     const personal = bob.account.personalVaultId!;
     const mine = bob.store.list().filter((i) => i.vaultId === personal);
     expect(mine.map((i) => i.doc.name).sort()).toEqual(["bank", "deeds"]);
-    expect(mine.find((i) => i.doc.name === "bank")!.doc).toMatchObject({ login: { username: "a", password: "pw1" } });
+    expect(bob.store.openItem(mine.find((i) => i.doc.name === "bank")!.itemId)!.doc).toMatchObject({ login: { username: "a", password: "pw1" } });
     expect(mine.find((i) => i.doc.name === "deeds")!.doc.attachments).toEqual([]);
     // The held vault's key stays out of use: nothing is written under it.
     expect(bob.account.hasVault(old)).toBe(false);

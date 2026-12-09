@@ -136,6 +136,13 @@ struct RowListView: View {
         } message: { ask in
             Text(verbatim: RowListView.message(of: ask))
         }
+        // A question over the screen that asks for a sheet: up while its row stands in the newest list, and closed by
+        // that alone (a yes, a cancel, a lock, a sign-out). The person cannot swipe it away.
+        .sheet(isPresented: Binding(get: { shape.sheet != nil }, set: { _ in })) {
+            if let ask = shape.sheet {
+                RowAskSheet(row: ask, ctx: ctx, desk: desk)
+            }
+        }
         .fileExporter(
             isPresented: Binding(get: { desk.fileToSave != nil }, set: { shown in
                 if !shown {
@@ -272,6 +279,48 @@ struct RowListView: View {
     }
 }
 
+/// A question over the screen that asks for a sheet, drawn as a sheet over the page: the question, its body's rows and
+/// its two answers as a question in place draws them, with the list's own context and desk, so its field, its eye and
+/// its presses work as on a page. It sits on the page's background with a section's padding, has no drag bar and no
+/// close mark, and cannot be swiped away: Cancel is the way out. It is only as tall as its content; content taller
+/// than the screen takes the sheet's full height and scrolls. The privacy cover hides it, as it hides the app's other
+/// sheets, which sit above the root's cover. Its field has the sheet's own focus, not the page's; the keyboard opens
+/// when the person taps the field.
+struct RowAskSheet: View {
+    let row: IphoneRow.Ask
+    let ctx: RowContext
+    let desk: RowDesk
+    /// The height of the content as last laid out; nothing until its first layout.
+    @State private var height: CGFloat = 0
+    @FocusState private var focused: String?
+
+    var body: some View {
+        ScrollView {
+            RowAskView(row: row, ctx: RowContext(shape: ctx.shape, screens: ctx.screens, focus: $focused), desk: desk)
+                .padding(.vertical, RowLook.rowPadV)
+                .padding(.horizontal, RowLook.rowPadH)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear
+                            .onAppear {
+                                height = geometry.size.height
+                            }
+                            .onChange(of: geometry.size.height) { _, now in
+                                height = now
+                            }
+                    }
+                }
+        }
+        .background(TreasuryBackground())
+        // The list's own tint: the list sets it inside the modifier that presents this sheet, so the sheet does not take it.
+        .tint(Palette.goldText)
+        .presentationDetents(height > 0 ? [.height(height)] : [.large])
+        .presentationDragIndicator(.hidden)
+        .interactiveDismissDisabled()
+        .privacyShield()
+    }
+}
+
 /// One row, drawn by the view of its kind. A kind this build does not know is drawn as a marked line with its class
 /// name and id. The way back is drawn in the bar and a question over the screen by the list, so neither is drawn here.
 struct RowView: View {
@@ -315,6 +364,8 @@ struct RowView: View {
             RowPictureView(row: r)
         case let r as IphoneRow.Ask:
             if let drawn = ctx.shape.over, drawn === r {
+                EmptyView()
+            } else if let drawn = ctx.shape.sheet, drawn === r {
                 EmptyView()
             } else {
                 RowAskView(row: r, ctx: ctx, desk: desk)

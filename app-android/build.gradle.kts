@@ -333,6 +333,15 @@ android {
     }
     buildFeatures { compose = true }
 
+    // bcprov 1.87 and jspecify both carry META-INF/versions/9/OSGI-INF/MANIFEST.MF, an OSGi bundle manifest that
+    // Android never reads; the release merge of Java resources refuses the duplicate. Dropping that one path keeps
+    // every class and every other resource of both jars.
+    packaging {
+        resources {
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
+
     // The JVM unit tests reach real crypto (the fake app API hands out a FakeVaultContent at every
     // unlock, and it seals with core's CryptoProvider). Core's Android actual binds libsodium
     // through lazysodium-android over JNA, and on the JVM neither JNA's dispatch library nor a

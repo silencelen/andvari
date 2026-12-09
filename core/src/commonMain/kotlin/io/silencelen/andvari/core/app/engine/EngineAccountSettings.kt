@@ -79,6 +79,10 @@ internal class EngineAccountSettings(private val app: EngineAppApi) {
             // and no pending wrap was kept; the password is unchanged everywhere.
             return PasswordChangeResult.STALE
         }
+        // A recovery kit kept on this device is sealed under the account's vault key, which a password change keeps: a
+        // copy of that record would still open with the old password. So it goes at once, with any kit on show, once the
+        // change was taken or may have been.
+        if (r is Reauthed.Done || r == Reauthed.Unknown) app.kitFlow.drop()
         when (r) {
             is Reauthed.Done -> {
                 // The server's password is the new one now, whatever happens next (a lock that came while the answer was
@@ -90,7 +94,7 @@ internal class EngineAccountSettings(private val app: EngineAppApi) {
                 if (!followed) return PasswordChangeResult.CHANGED_PREVIOUS_OPENS_HERE
             }
             // No answer: the change may have landed. The pending wrap stays, and the next opening settles it.
-            Reauthed.Unknown -> Unit
+            Reauthed.Unknown -> app.publish()
             // The server answered that it was not made (or nothing was sent): this request's pending wrap goes, no other.
             else -> sent?.let { app.keeper.passwordChangeNotTaken(est.userId, it) }
         }

@@ -30,6 +30,8 @@ class MailTemplatesTest {
         "new_device" to "A new device was added to your andvari account",
         "password_changed" to "Your andvari master password was changed",
         "two_step_off" to "Two-step sign-in was turned off",
+        "two_step_on" to "Two-step sign-in was turned on",
+        "two_step_replaced" to "Two-step sign-in now uses a new authenticator",
         "recovery_changed" to "Your recovery settings changed",
         "device_removed" to "A device was removed from your account",
         "operator_escrow_read" to "The operator downloaded your recovery copy",
@@ -115,7 +117,7 @@ class MailTemplatesTest {
 
     @Test
     fun notices_sayWhatToDo_andNameTheDevice_asPlainText() {
-        for (t in listOf("new_device", "password_changed", "two_step_off", "recovery_changed", "device_removed", "recovery_request_open", "require_link_cleared")) {
+        for (t in listOf("new_device", "password_changed", "two_step_off", "two_step_on", "two_step_replaced", "recovery_changed", "device_removed", "recovery_request_open", "require_link_cleared")) {
             if (t in setOf("recovery_request_open", "require_link_cleared")) continue
             assertTrue(render(t).text.contains("If this wasn't you"), t)
         }
@@ -144,7 +146,7 @@ class MailTemplatesTest {
         .split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
     /**
-     * For all 18 templates, with and without the account ID and the mailbox value: both parts say the same sentences in the
+     * For all 20 templates, with and without the account ID and the mailbox value: both parts say the same sentences in the
      * same order; the HTML part has no image, no remote content and exactly the one link of its help page, whose shown text
      * is the address without its scheme, while the plain text has the whole address; the HTML is the approved shell.
      */
@@ -238,6 +240,6 @@ class MailTemplatesTest {
 
     private companion object {
         /** The templates that have a row about a device ("Device", "Removed", "By" or the "How" of a link) with these values. */
-        val DEVICE_TEMPLATES = setOf("new_device", "password_changed", "two_step_off", "recovery_changed", "device_removed", "recovery_request_cancelled", "recovery_applied")
+        val DEVICE_TEMPLATES = setOf("new_device", "password_changed", "two_step_off", "two_step_on", "two_step_replaced", "recovery_changed", "device_removed", "recovery_request_cancelled", "recovery_applied")
     }
 }

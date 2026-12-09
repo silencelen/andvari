@@ -108,7 +108,7 @@ class PasskeyMustReachEndsTest {
         val again = b.r.restarted()
         again.hydrate()
         check(again.sync() is ItemResult.Ok)
-        return again.items().map { it.itemId to it.doc.login?.passkey }.sortedBy { it.first }
+        return again.items().map { it.itemId to again.open(it.itemId)?.doc?.login?.passkey }.sortedBy { it.first }
     }
 
     private suspend fun aMustReachSaveWhileTheCopyCloses(sessionEnd: Boolean) {
@@ -158,7 +158,7 @@ class PasskeyMustReachEndsTest {
         assertEquals(emptyList(), b.cache.held, "nothing waits")
         assertEquals(emptyList(), b.cache.heldRefused, "no refused change is kept")
         assertEquals(emptyList(), b.r.engine.refusedChanges())
-        assertEquals(record(), b.r.engine.item(b.id!!)?.doc?.login?.passkey, "the earlier passkey stands")
+        assertEquals(record(), b.r.engine.open(b.id!!)?.doc?.login?.passkey, "the earlier passkey stands")
     }
 
     @Test

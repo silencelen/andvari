@@ -8,6 +8,8 @@ import platform.Foundation.NSDataWritingAtomic
 import platform.Foundation.NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSString
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
 import platform.Foundation.dataUsingEncoding
@@ -36,6 +38,8 @@ private class IosDeviceStateFile(private val dir: String) : DeviceStateFile {
 
     override fun replace(text: String) {
         NSFileManager.defaultManager.createDirectoryAtPath(dir, withIntermediateDirectories = true, attributes = null, error = null)
+        // A folder made again mid-run is marked out of backups like the one made at the app's start.
+        NSURL.fileURLWithPath(dir).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
         val data = NSString.create(string = text).dataUsingEncoding(NSUTF8StringEncoding) ?: error("could not encode ${JsonDeviceState.FILE_NAME}")
         val ok = data.writeToFile(path, options = NSDataWritingAtomic or NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication, error = null)
         check(ok) { "could not write ${JsonDeviceState.FILE_NAME}" }

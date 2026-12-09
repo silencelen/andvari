@@ -15,7 +15,10 @@ declined. A record whose `alg` is not `-7` is kept and never used by a 1.0.0 cli
 - **UV** (user verified) is set only when the person was verified for THIS request: a biometric,
   the device's code, the quick-unlock PIN, or the master password given for this request. An open
   vault alone is presence, not verification.
-- **BE** (backup eligible) and **BS** (backed up) are always set.
+- **BE** (backup eligible) is always set. **BS** (backed up) is set in every assertion, and in
+  every attestation except that of a passkey made where the site is answered before the server
+  holds the passkey: the iPhone's AutoFill extension, which answers once the passkey is sealed
+  into the device's waiting queue, leaves BS out of its attestation.
 - **AT** (attested credential data) is set at creation only.
 - The signature counter is always 0. Using a passkey never writes the item (spec 02 §3.3).
 

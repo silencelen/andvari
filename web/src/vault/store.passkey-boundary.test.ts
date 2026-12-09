@@ -36,8 +36,10 @@ const ODD: [string, unknown][] = [
 
 const withPasskey = (name: string, passkey: unknown): ItemDoc =>
   ({ type: "login", name, login: { username: "sam", password: "pw-a1", uris: ["https://example.com/"], "x-login": true, passkey } }) as unknown as ItemDoc;
-const loginOf = (who: Browser, vaultId: string, name: string): Record<string, unknown> | undefined =>
-  who.store.list().find((i) => i.vaultId === vaultId && i.doc.name === name)?.doc.login as Record<string, unknown> | undefined;
+const loginOf = (who: Browser, vaultId: string, name: string): Record<string, unknown> | undefined => {
+  const listed = who.store.list().find((i) => i.vaultId === vaultId && i.doc.name === name);
+  return listed === undefined ? undefined : (who.store.openItem(listed.itemId)?.doc.login as Record<string, unknown> | undefined);
+};
 const outcome = (p: Promise<unknown>): Promise<string> => p.then(() => "done", (e: unknown) => (e instanceof Error ? `${e.constructor.name}:${(e as { move?: unknown }).move}` : "refused"));
 
 async function setUp() {
@@ -166,7 +168,7 @@ describe("from a shared vault into the personal vault: written without the recor
     await bob.store.copySetAsideToPersonal(pv);
     const copies = bob.store.list().filter((i) => i.vaultId === pv && i.doc.name === "mine");
     expect(copies.length).toBeGreaterThan(0);
-    for (const c of copies) expect((c.doc.login as Record<string, unknown>).passkey).toEqual(PASSKEY);
+    for (const c of copies) expect((bob.store.openItem(c.itemId)!.doc.login as Record<string, unknown>).passkey).toEqual(PASSKEY);
   });
 });
 
@@ -198,7 +200,8 @@ describe("a note holding a well-typed record is a passkey for the border", () =>
     await bob.store.sync();
     const theirs = bob.store.list().find((i) => i.doc.name === "theirs")!;
     expect(await outcome(bob.store.runGesture(bob.store.newMoveGesture(theirs.itemId, pv, false)))).toBe("done");
-    const doc = bob.store.list().find((i) => i.vaultId === pv && i.doc.name === "theirs")?.doc as Record<string, unknown> | undefined;
+    const listed = bob.store.list().find((i) => i.vaultId === pv && i.doc.name === "theirs");
+    const doc = (listed === undefined ? undefined : bob.store.openItem(listed.itemId)?.doc) as Record<string, unknown> | undefined;
     expect(doc).toBeDefined();
     expect({ type: doc!.type, notes: doc!.notes, login: doc!.login }).toEqual({ type: "note", notes: "n-a1", login: { "x-login": true } });
   });

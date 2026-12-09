@@ -3442,7 +3442,10 @@ class AndvariViewModel(
     fun healthClipboardSeconds(): Int =
         (_ui.value.policy?.clipboardClearSeconds ?: 30).coerceIn(1, ClientPolicyClamps.CLIPBOARD_CLEAR_MAX_SECONDS)
 
-    fun healthRows(): List<VaultHealth.HealthRow> = VaultHealth.healthRows(_ui.value.items)
+    /** The shown items whole, each opened through the engine's opening point, for health's checks and plans. */
+    private fun openedItems(): List<VaultItem> = engine?.let { e -> _ui.value.items.mapNotNull { e.open(it.itemId) } } ?: _ui.value.items
+
+    fun healthRows(): List<VaultHealth.HealthRow> = VaultHealth.healthRows(openedItems())
 
     /** H26: the breach map the SCREEN renders — only verdicts whose item is unchanged since the
      *  scan. null keeps its "never scanned" meaning; a scanned-then-edited item is simply absent. */
@@ -3453,7 +3456,7 @@ class AndvariViewModel(
     }
 
     fun duplicateClusters(): List<Duplicates.DuplicateCluster> =
-        Duplicates.duplicateClusters(_ui.value.items, ::roleFor)
+        Duplicates.duplicateClusters(openedItems(), ::roleFor)
 
     /** [includeSnoozed] defaults to the Show-snoozed toggle (the LIST's semantics); the tiles
      *  pass false explicitly — they pin to snoozed-excluded rows (web Health.tsx's twin), so
@@ -3580,7 +3583,7 @@ class AndvariViewModel(
     /** Record one verdict. [snoozeMs] is non-null only for "couldn't complete". */
     fun recordCheck(itemId: String, result: String, snoozeMs: Long? = null, onDone: () -> Unit = {}) {
         val plan = Staleness.planCheck(
-            _ui.value.items, itemId, result, System.currentTimeMillis(), ::roleFor, snoozeMs,
+            openedItems(), itemId, result, System.currentTimeMillis(), ::roleFor, snoozeMs,
         )
         val write = plan.write ?: run {
             // A refusal does NOT advance the run (web Staleness.tsx twin): calling onDone()
@@ -3646,7 +3649,7 @@ class AndvariViewModel(
     fun keepBadOffer() { _ui.value = _ui.value.copy(healthOfferBad = null) }
 
     fun unsnooze(itemId: String) {
-        val plan = Staleness.planUnsnooze(_ui.value.items, itemId, ::roleFor)
+        val plan = Staleness.planUnsnooze(openedItems(), itemId, ::roleFor)
         val write = plan.write ?: run {
             plan.refusal?.let { _ui.value = _ui.value.copy(healthMessage = it) }
             return
@@ -3761,7 +3764,7 @@ class AndvariViewModel(
      *  passwordHistory (planKeep is that field's first and only writer) BEFORE the losers go to
      *  the Trash, so even a wrong pick outlives the 30-day purge. */
     fun keepDuplicate(memberIds: List<String>, keepId: String) {
-        val plan = Duplicates.planKeep(_ui.value.items, memberIds, keepId, ::roleFor, System.currentTimeMillis())
+        val plan = Duplicates.planKeep(openedItems(), memberIds, keepId, ::roleFor, System.currentTimeMillis())
         val keep = plan.keep ?: run {
             _ui.value = _ui.value.copy(healthMessage = plan.keepRefusal)
             return
@@ -3782,11 +3785,11 @@ class AndvariViewModel(
     /** Refusal PREVIEW at first tap (retiredAt 0 — the probe never writes), so a cluster that
      *  cannot be cleaned up says why immediately instead of after a confirm. Web's idiom. */
     fun keepRefusalFor(memberIds: List<String>, keepId: String): String? =
-        Duplicates.planKeep(_ui.value.items, memberIds, keepId, ::roleFor, 0).keepRefusal
+        Duplicates.planKeep(openedItems(), memberIds, keepId, ::roleFor, 0).keepRefusal
 
     /** "Not duplicates — keep both" (and its undo: an empty signature clears the key). */
     fun dismissDuplicates(memberIds: List<String>, signature: String) {
-        val plan = Duplicates.planDismiss(_ui.value.items, memberIds, signature, ::roleFor)
+        val plan = Duplicates.planDismiss(openedItems(), memberIds, signature, ::roleFor)
         val writes = plan.writes ?: run {
             _ui.value = _ui.value.copy(healthMessage = plan.dismissRefusal)
             return

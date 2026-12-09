@@ -1,5 +1,6 @@
 import { fromUtf8, utf8 } from "../crypto/bytes";
 import type { Account } from "./account";
+import { holdKeys } from "./lockwipe";
 
 /**
  * The usage ledger (spec 02 §8.2, design 2026-08-22-login-health) — "when did I last use this
@@ -235,6 +236,11 @@ export class UsageTracker {
     const mine = this.pending;
     if (Object.keys(mine).length === 0 && !liveItemIds) return;
     this.pending = {};
+    // A use of the account's keys a lock's wipe waits for: the ledger is opened and sealed after the GET's await.
+    await holdKeys(this.account, () => this.flushHeld(mine, liveItemIds));
+  }
+
+  private async flushHeld(mine: UsageMap, liveItemIds: ReadonlySet<string> | undefined): Promise<void> {
     try {
       let server: ServerLedger;
       try {

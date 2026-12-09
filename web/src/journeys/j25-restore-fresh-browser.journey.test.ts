@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { initSodium } from "../crypto/sodium";
+import { isClosedDoc } from "../vault/itemclosed";
 import { Browser } from "./browser";
 import { journeysUnavailable, TestInstance } from "./harness";
 import { HOOK } from "./wait";
@@ -81,6 +82,9 @@ describe.skipIf(skip !== null)("journey 25: a deleted shared vault restored from
     await store.sync();
     expect(store.list().filter((i) => i.vaultId === vault).map((i) => i.doc.name).sort()).toEqual(["first", "second", "third"]);
     const third = store.list().find((i) => i.vaultId === vault && i.doc.name === "third");
-    expect((third?.doc as { notes?: string } | undefined)?.notes).toBe("from the desk");
+    // The list holds the note closed; its text opens through the opening point a page uses.
+    expect(isClosedDoc(third!.doc)).toBe(true);
+    expect(JSON.stringify({ ...third!.doc, name: "" })).not.toContain("from the desk");
+    expect(store.openItem(third!.itemId)?.doc.notes).toBe("from the desk");
   }, 400_000);
 });

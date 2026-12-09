@@ -36,8 +36,8 @@ import io.silencelen.andvari.core.client.ItemDoc
  *    the CC_EXP capacity table (MMYY/MM\/YY/MMYYYY/MM\/YYYY keyed on declared maxLength) and
  *    the 4-digit→2-digit year shrink; nothing else reshapes a value to fit.
  *
- * Presentations may show brand + last4 + expiry ONLY — [presentationLine] never emits a full
- * PAN or any CVV (test-pinned by substring-absence).
+ * Presentations may show brand + last4 ONLY — [presentationLine] never emits the expiry, a
+ * full PAN or any CVV (test-pinned by substring-absence).
  */
 object CardFill {
     // Mirrors android.view.View autofill type constants (pure ints so core stays platform-free).
@@ -309,14 +309,10 @@ object CardFill {
     private fun normalizeTypeOption(s: String): String = s.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
 
     /**
-     * Dataset presentation line: "Visa ••4242 · 12/27" — [CardDisplay.subtitle] plus the
-     * composed MM/YY when BOTH expiry halves parse; subtitle alone otherwise. Never contains
-     * a full PAN or any CVV (the presentation is rendered by the platform outside our
-     * process, so this string is the entire leak surface — test-pinned).
+     * Dataset presentation line: "Visa ••4242" — [CardDisplay.subtitle], the brand and the
+     * last four digits only. Never the expiry, the holder, a full PAN or any CVV: one pick in
+     * the platform's list fills the card, and the row is rendered (and spoken) by the platform
+     * outside our process, so this string is the entire leak surface — test-pinned.
      */
-    fun presentationLine(doc: ItemDoc): String {
-        val subtitle = CardDisplay.subtitle(doc)
-        val exp = CardNormalize.composeShortExpiry(doc.card?.expMonth ?: "", doc.card?.expYear ?: "")
-        return if (exp != null) "$subtitle · $exp" else subtitle
-    }
+    fun presentationLine(doc: ItemDoc): String = CardDisplay.subtitle(doc)
 }

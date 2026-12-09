@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { initSodium } from "../crypto/sodium";
 import { cachedAccountKeys, enterVault, knownIdentity } from "../ui/opensession";
 import { openVaultCache } from "../vault/idbcache";
+import { isClosedDoc } from "../vault/itemclosed";
 import { openFromCopy, unlockSession } from "../vault/onboardflow";
 import { cachedPendingWraps } from "../ui/session";
 import { changePassword, type SettingsSession } from "../vault/settingsflow";
@@ -93,8 +94,10 @@ describe.skipIf(skip !== null)("journey 4: the offline unlock", () => {
     const offline = await enterVault(reloaded.ctx, { opened: copy.opened, keys: copy.keys, wrap: copy.wrap, email: EMAIL, pin: copy.pin, cardNotice: null, mode: "offline" }, openCache);
     expect(offline.store.isReadOnlyCopy()).toBe(false); // offline is not a fork: writes are allowed and queue
 
-    // The item reads from the copy.
-    expect(offline.store.get(bank.itemId)?.doc.login).toEqual({ username: "dana", password: "s3cret" });
+    // The item reads from the copy: held closed, its password opened through the opening point a page uses.
+    expect(isClosedDoc(offline.store.get(bank.itemId)!.doc)).toBe(true);
+    expect(JSON.stringify({ ...offline.store.get(bank.itemId)!.doc, name: "" })).not.toContain("s3cret");
+    expect(offline.store.openItem(bank.itemId)?.doc.login).toEqual({ username: "dana", password: "s3cret" });
     expect(offline.store.vaults().map((v) => v.vaultId)).toEqual([personal]);
 
     // A write made offline (design 2026-07-13-web-offline-cache §D.2a, §D.3): refused while the browser has not granted

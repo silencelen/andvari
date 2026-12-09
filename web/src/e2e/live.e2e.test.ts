@@ -4,7 +4,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory as FakeIDBFactory } from "fake-indexeddb";
 import { readFileSync, writeFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ApiClient } from "../api/client";
+import { ApiClient, CLIENT_VERSION } from "../api/client";
 import type { ItemDoc, Mutation, WireItem } from "../api/types";
 import { fromB64, toB64 } from "../crypto/bytes";
 import { assertServerKdfParams } from "../crypto/keys";
@@ -13,6 +13,7 @@ import { initSodium } from "../crypto/sodium";
 import { Account, deviceName } from "../vault/account";
 import { shortIdentityFingerprint } from "../crypto/fingerprint";
 import { NullCache, openVaultCache, vaultDbName } from "../vault/idbcache";
+import { isClosedDoc } from "../vault/itemclosed";
 import { VaultStore } from "../vault/store";
 import { memoryClientState } from "../vault/accountstatesync";
 
@@ -41,6 +42,8 @@ function newPut(account: Account, itemId: string, doc: ItemDoc): Mutation {
  * Skipped entirely unless ANDVARI_E2E (base URL) is set.
  */
 const BASE = process.env.ANDVARI_E2E;
+/** The header the web client sends with every call; a server with a version floor refuses a call without it. */
+const CLIENT = { "X-Andvari-Client": `web/${CLIENT_VERSION}` };
 const PHASE = process.env.ANDVARI_E2E_PHASE ?? "a";
 /**
  * Phase selection used to be an early `return` inside each test body, so
@@ -182,9 +185,9 @@ describe.skipIf(!BASE)("live server e2e", () => {
   });
 
   it.runIf(PHASE === "a")("phase A: enroll, push, second client sees it over WebSocket < 2s", async () => {
-    const policyResp = await fetch(`${BASE}/api/v1/client-policy`);
+    const policyResp = await fetch(`${BASE}/api/v1/client-policy`, { headers: CLIENT });
     const policy = await policyResp.json();
-    const recoveryPub = fromB64((await (await fetch(`${BASE}/api/v1/recovery-pubkey`)).text()).trim());
+    const recoveryPub = fromB64((await (await fetch(`${BASE}/api/v1/recovery-pubkey`, { headers: CLIENT })).text()).trim());
 
     const email = "e2e-admin@monahanhosting.com";
     const password = "correct horse battery staple e2e";
@@ -238,7 +241,10 @@ describe.skipIf(!BASE)("live server e2e", () => {
     await storeB.sync();
     const seen = storeB.list().find((i) => i.itemId === item1Id);
     expect(seen, "client B decrypted A's item").toBeDefined();
-    expect(seen!.doc.login?.password).toBe("s3cret-e2e");
+    // Held closed in the list; the password opens through the opening point a page uses.
+    expect(isClosedDoc(seen!.doc)).toBe(true);
+    expect(JSON.stringify({ ...seen!.doc, name: "" })).not.toContain("s3cret-e2e");
+    expect(storeB.openItem(item1Id)?.doc.login?.password).toBe("s3cret-e2e");
     closeWs();
 
     // Attachment E2E (P4): A saves an item with an encrypted attachment; B syncs,
@@ -367,7 +373,9 @@ describe.skipIf(!BASE)("live server e2e", () => {
 
     await storeA.sync();
     const cardAfter = storeA.get(cardItem!.itemId);
-    expect(cardAfter?.doc.card?.number, "the card still decrypts with its number intact").toBe("4242424242424242");
+    expect(isClosedDoc(cardAfter!.doc), "the store holds the card closed").toBe(true);
+    expect(JSON.stringify({ ...cardAfter!.doc, name: "" }), "no card number in the closed form").not.toContain("4242424242424242");
+    expect(storeA.openItem(cardItem!.itemId)?.doc.card?.number, "the card still decrypts with its number intact").toBe("4242424242424242");
     const rowAfter = (await clientA.sync(0)).items.find((i) => i.itemId === cardItem!.itemId);
     expect(rowAfter?.formatVersion, "the row is still fv2 after the refused write").toBe(2);
     expect(rowAfter?.rev, "the refused write did not bump the item rev").toBe(cardRow!.rev);
@@ -461,13 +469,16 @@ describe.skipIf(!BASE)("live server e2e", () => {
     const decrypted = scanStore.list().find((i) => i.doc.name.includes(A2_SENTINEL));
     expect(decrypted, "A2: the sentinel item decrypts in memory after the pull").toBeDefined();
     const sentinelItemId = decrypted!.itemId;
-    // NON-VACUOUS: the sentinel really is present in the DECRYPTED in-memory item (name + password),
-    // so the ABSENT-at-rest assertion below is proving something real round-tripped the cache.
+    // NON-VACUOUS: the sentinel really is present in the DECRYPTED in-memory item (its name in the listed form,
+    // its password in the item opened whole), so the ABSENT-at-rest assertion below is proving something real
+    // round-tripped the cache.
     expect(
       JSON.stringify(decrypted!.doc).includes(A2_SENTINEL),
       "A2 PRESENT: sentinel IS in the decrypted in-memory item",
     ).toBe(true);
-    expect(decrypted!.doc.login?.password, "A2 PRESENT: the decrypted password is the sentinel").toBe(A2_SENTINEL);
+    expect(isClosedDoc(decrypted!.doc), "the listed item is held closed").toBe(true);
+    expect(decrypted!.doc.login?.password, "the listed item holds no password").toBeUndefined();
+    expect(scanStore.openItem(sentinelItemId)?.doc.login?.password, "A2 PRESENT: the decrypted password is the sentinel").toBe(A2_SENTINEL);
     // ABSENT: no stored value in ANY object store carries the sentinel in cleartext (raw or base64).
     const atRestHit = await scanCacheForSentinel(vaultDbName(userId), A2_SENTINEL);
     expect(
@@ -490,7 +501,9 @@ describe.skipIf(!BASE)("live server e2e", () => {
     await offlineStore.hydrate(); // rebuilds the working set from the cache; makes NO server call
     const offlineItem = offlineStore.list().find((i) => i.itemId === sentinelItemId);
     expect(offlineItem, "offline: the item is listable from the cache with the server unreachable").toBeDefined();
-    expect(offlineItem!.doc.login?.password, "offline: it decrypts via the cached grant + envelope alone").toBe(A2_SENTINEL);
+    expect(isClosedDoc(offlineItem!.doc), "offline: the listed item is held closed").toBe(true);
+    expect(offlineItem!.doc.login?.password, "offline: the listed item holds no password").toBeUndefined();
+    expect(offlineStore.openItem(sentinelItemId)?.doc.login?.password, "offline: it decrypts via the cached grant + envelope alone").toBe(A2_SENTINEL);
     // Prove the server is genuinely unreachable — the cache ALONE served the unlock.
     let offlineSyncThrew = false;
     try {

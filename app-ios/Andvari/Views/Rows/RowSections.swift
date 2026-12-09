@@ -81,6 +81,10 @@ enum RowSections {
             if let drawn = shape.over, drawn === r {
                 return .elsewhere
             }
+            // A question that asks for a sheet is drawn only in its sheet.
+            if let drawn = shape.sheet, drawn === r {
+                return .elsewhere
+            }
             return .ownSection
         default:
             return .alone

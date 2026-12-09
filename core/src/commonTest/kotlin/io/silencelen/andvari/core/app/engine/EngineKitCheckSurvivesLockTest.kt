@@ -146,18 +146,22 @@ class EngineKitCheckSurvivesLockTest {
         assertNull(a.kitFlow.heldSealed)
     }
 
-    @Test fun aSettingsKitStillAtItsRevealIsWipedAtALock() = runBlocking<Unit> {
+    @Test fun aSettingsKitStillAtItsRevealIsHeldSealedAtALockAndComesBackOnItsReveal() = runBlocking<Unit> {
         val server = FakeInstance(crypto)
         val a = signUp(server)
         val groups = makeSettingsKit(a)
         a.lock()
-        assertNull(a.kitFlow.heldSealed)
+        assertNull(a.kitFlow.accountKit())
+        assertFalse(a.kitFlow.holdsKitInTheClear)
+        val sealed = assertNotNull(a.kitFlow.heldSealed)
+        for (g in groups) assertFalse(contains(sealed, g.encodeToByteArray()), "a group of the kit in the held bytes")
         assertEquals(VaultUnlockResult.DONE, a.unlock(a.snapshot.locked!!, strong))
         val kit = a.at<EntryScreen.Kit>().kit
-        assertEquals(KitReason.NEVER_SAVED, kit.reason)
+        assertEquals(KitReason.MADE_IN_SETTINGS, kit.reason)
         assertEquals(KitStep.REVEAL, kit.step)
-        assertNull(kit.resumedLine)
-        assertNotEquals(groups, assertNotNull(a.kit.kitDocument(kit)).groups)
+        assertEquals(CopyKey.KIT_REVEAL_RESUMED, kit.resumedLine)
+        assertNull(kit.earlierKitVoidLine)
+        assertEquals(groups, assertNotNull(a.kit.kitDocument(kit)).groups)
     }
 
     @Test fun whileLockedTheEngineHoldsTheKitOnlySealedAndNothingOfItInTheClear() = runBlocking<Unit> {

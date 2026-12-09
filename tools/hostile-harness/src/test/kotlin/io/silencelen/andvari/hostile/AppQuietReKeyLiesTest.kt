@@ -24,7 +24,13 @@ import io.silencelen.andvari.hostile.proxy.obj
 import io.silencelen.andvari.hostile.proxy.set
 import io.silencelen.andvari.hostile.proxy.str
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import io.silencelen.andvari.core.client.net.WireResult
+import java.util.concurrent.Executors
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -50,11 +56,31 @@ class AppQuietReKeyLiesTest {
     private val newer = "a whole New master password 7 here"
     private val mib = 1024L * 1024
 
+    /** The desktop app's one main thread, as the app has it; set by [deskWorld]. */
+    private lateinit var main: ExecutorCoroutineDispatcher
+
+    /**
+     * A scenario whose every step runs on the desktop app's one main thread, as the app runs its engine: the engine's
+     * own work after an opening (its read of the policy, its sync, each ending in a new snapshot) then
+     * runs between the steps, never beside one. With no main thread of its own, such a snapshot built just before a lock
+     * could be set just after it, and the lock screen read at once was gone.
+     */
+    private fun deskWorld(block: suspend World.() -> Unit) = world {
+        main = Executors.newSingleThreadExecutor { r -> Thread(r, "desk-main").apply { isDaemon = true } }.asCoroutineDispatcher()
+        val ours = main
+        onClose { ours.close() }
+        withContext(ours) { block() }
+    }
+
     private fun World.desktop(tag: String): EngineDesktopAppApi {
         val state = MemoryDeviceState()
         val engine = AppEngine(AppPlatform.LINUX, "Desk", dialingTransport(state, server.httpFor(proxy.dial(tag)), AppPlatform.LINUX), state, MemoryDeviceState(),
-            crypto, server::now, baked = null, storeBuild = false, stores = null, main = Dispatchers.Unconfined, work = Dispatchers.IO)
-        return kept(EngineDesktopAppApi(engine)).also { it.start() }
+            crypto, server::now, baked = null, storeBuild = false, stores = null, main = main, work = Dispatchers.IO)
+        val app = EngineDesktopAppApi(engine)
+        // Closed with the world, on its main thread, before that thread ends.
+        val ours = main
+        onClose { runBlocking(ours) { app.close() } }
+        return app.also { it.start() }
     }
 
     private inline fun <reified T : EntryScreen> EngineDesktopAppApi.at(): T = assertIs<T>(snapshot.entry, "on ${snapshot.entry}")
@@ -80,8 +106,18 @@ class AppQuietReKeyLiesTest {
     private fun World.policyAsks(ops: Long, memBytes: Long) =
         proxy.on(WireRoute.CLIENT_POLICY, name = "policy $ops/$memBytes", handler = editAnswer { it.edit("kdfParams") { p -> p.set("ops", ops).set("memBytes", memBytes) } })
 
-    /** The account's keys as the real server answered the device's last read of them. */
-    private fun World.servedKeys(tag: String): JsonObject = assertNotNull(proxy.last(WireRoute.ACCOUNT_KEYS, tag)?.upstream?.json, "$tag read the account's keys")
+    /**
+     * The account's keys as the real server answered the device's last read of them. The opening's own read of them in
+     * the background may still be on its way: its answer is waited for (at most 10 s) before it is read.
+     */
+    private suspend fun World.servedKeys(tag: String): JsonObject {
+        for (i in 0 until 200) {
+            val last = proxy.last(WireRoute.ACCOUNT_KEYS, tag)
+            if (last == null || last.upstream != null) break
+            delay(50)
+        }
+        return assertNotNull(proxy.last(WireRoute.ACCOUNT_KEYS, tag)?.upstream?.json, "$tag read the account's keys")
+    }
 
     private fun JsonObject.cost(): Pair<Long, Long> = obj("kdfParams")!!.let { it.long("ops")!! to it.long("memBytes")!! }
 
@@ -101,7 +137,7 @@ class AppQuietReKeyLiesTest {
 
     private fun World.sent(tag: String, route: WireRoute, mark: Int) = proxy.requests(route, tag, mark)
 
-    @Test fun aReKeyAnsweredDoneThatTheServerNeverStoredIsSettledByTheNextOpening() = world {
+    @Test fun aReKeyAnsweredDoneThatTheServerNeverStoredIsSettledByTheNextOpening() = deskWorld {
         operator()
         member("alice")
         val app = signedInDesktop("desk")
@@ -116,7 +152,7 @@ class AppQuietReKeyLiesTest {
         settles(app, "desk", 4L to 64 * mib)
     }
 
-    @Test fun aReKeyTheServerStoredAndAnsweredWithARefusalIsSettledByTheNextOpening() = world {
+    @Test fun aReKeyTheServerStoredAndAnsweredWithARefusalIsSettledByTheNextOpening() = deskWorld {
         operator()
         member("alice")
         val app = signedInDesktop("desk")
@@ -137,7 +173,7 @@ class AppQuietReKeyLiesTest {
      * device tries them, they do not open as this account's, and nothing changes. The device keeps opening from its own
      * wrap and a proof on the session is still accepted.
      */
-    @Test fun anotherAccountsWrapServedAtAnOpeningChangesNothing() = world {
+    @Test fun anotherAccountsWrapServedAtAnOpeningChangesNothing() = deskWorld {
         operator()
         member("alice")
         val bob = member("bob")

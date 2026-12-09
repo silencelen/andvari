@@ -662,6 +662,7 @@ All new labels live in the `andvari/v2|` namespace. Every HKDF is HKDF-SHA-256 w
 | Device-link MAC key | `HKDF(ikm = s, info = "andvari/v2\|device-link\|mac", L = 32)`; MAC inputs in spec 03 §16.1 |
 | Device-link comparison code | `u32be(SHA-256("andvari/v2\|device-link\|code\|" + linkId + "\|" + nPub + "\|" + b64url(nonceN) + "\|" + b64url(nonceE))[0..4]) mod 10^6` |
 | Device-link bundle key | `HKDF(ikm = UVK, info = "andvari/v2\|device-link\|bundle\|" + linkId, L = 32)`; envelope AD `andvari/v2\|device-link-bundle\|{linkId}` |
+| Notes word index key | `HKDF(ikm = UVK, info = "andvari/v2\|note-words", L = 32)`, used as an HMAC-SHA-256 key and held in memory only; a word's mark is `hexLower(HMAC-SHA-256(key, word))` over the word's UTF-8 bytes, the words cut as `note-words.json` describes (NFKC, then lower case with no locale, then cut at every character outside Unicode L, M and N) |
 | Sign-up code check | `HMAC-SHA-256(signupSecret, "andvari/v2\|signup-code\|" + emailNorm + "\|" + code)` |
 | Sign-up proof of work | `SHA-256("andvari/v2\|signup-pow\|" + emailNorm + "\|" + utcDate + "\|" + nonce)` |
 | Recovery-key signing key | `crypto_sign_seed_keypair(recovery seed)`: the seed that yields the instance recovery X25519 key (spec 04 §1), held only offline in `recovery-cli` |
@@ -692,7 +693,7 @@ All new labels live in the `andvari/v2|` namespace. Every HKDF is HKDF-SHA-256 w
   of the `origin` type. Anything else has no `emailNorm`.
 
 The AEAD envelope format is spec 02 §2. Vectors: `spec/test-vectors/encodings.json`, `links.json`,
-`devicelink.json`.
+`devicelink.json`, `note-words.json`.
 
 ### 5.6 The account's ML-KEM key and the fingerprint F3
 

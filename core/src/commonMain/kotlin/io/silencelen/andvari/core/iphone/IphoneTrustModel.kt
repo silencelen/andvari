@@ -8,6 +8,9 @@ import io.silencelen.andvari.core.app.ItemVersionView
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.AskAgainApi
+import io.silencelen.andvari.core.app.AskMethod
+import io.silencelen.andvari.core.app.AskState
 import io.silencelen.andvari.core.app.AttachmentContent
 import io.silencelen.andvari.core.client.CsvImport
 import io.silencelen.andvari.core.app.AttachmentRules
@@ -525,8 +528,8 @@ class IphoneTrustModel(
 
     /**
      * A number, never a code: the model's clock in whole seconds at the last [tick] that found a page with a one-time
-     * code on show, the engine giving a code for it. Each change asks the page to be built again, and the build reads
-     * the engine's code of that moment; no tick moves it while no such page is on show.
+     * code on show, the engine giving a code for it, or while the ask carries a wait. Each change asks the page to be built
+     * again, and the build reads the engine's code of that moment; no tick moves it while neither stands.
      */
     val codeBeat: StateFlow<Long> get() = codeBeatFlow
 
@@ -719,8 +722,15 @@ class IphoneTrustModel(
      * drawn with a set-up under way ([twoStepSetUpDrawn]), so that its key is read again and leaves the page as soon as
      * the engine drops it; or while an item is on show in the content handed now, its detail says it has a code and the
      * engine gives one for it now. Otherwise nothing is asked and the beat is left as it is.
+     *
+     * Also while the ask in [s] carries a wait, on an engine that asks: its seconds are read again at each tick, and once
+     * more after it has passed, so the answer can be given again. With no wait on the ask, or no ask, nothing moves here.
      */
-    private fun beatCode(now: Long) {
+    private fun beatCode(s: AppSnapshot, now: Long) {
+        if (askAgain != null && (s.ask as? AskState.Asking)?.waitUntilMs != null) {
+            codeBeatFlow.value = now / 1000
+            return
+        }
         if (twoStepSetUpDrawn()) {
             codeBeatFlow.value = now / 1000
             return
@@ -11654,7 +11664,7 @@ class IphoneTrustModel(
     private fun followItemOnShow(s: AppSnapshot) {
         if (idleLockDueInMs(s) == 0L) return
         val now = clockNow()
-        beatCode(now)
+        beatCode(s, now)
         endCopySign(now)
         endHealthCopySign(now)
     }
@@ -11976,15 +11986,16 @@ class IphoneTrustModel(
      * Confirm [kit] with the groups typed into [kitHold]: they are made into the engine's text at this call and handed
      * straight to it. Nothing is sent unless every field of [kit] holds something. The work under way keeps nothing of
      * that text: it is handed over and the work's own hold on it dropped in the same step, so a lock while the server is
-     * asked leaves no typed group in the model's memory.
+     * asked leaves no typed group in the model's memory. Its answer is said by the check itself ([SaidSection.KIT_CHECK]),
+     * under the check's tries line, not under the screen's top.
      */
     fun confirmTypedKit(kit: KitScreen, after: (KitConfirmResult) -> Unit = {}) {
         var typed: List<String>? = kitHold.typedGroups(kit) ?: return
-        run({
-            val handed = typed ?: return@run KitConfirmResult.STALE
+        runIn(SaidSection.KIT_CHECK, {
+            val handed = typed ?: return@runIn KitConfirmResult.STALE
             typed = null
             this.kit.confirmKit(kit, handed)
-        }, after)
+        }, after = after)
     }
 
     /** The retry of a kit that is awaited: a second one is not asked meanwhile. */
@@ -13546,6 +13557,59 @@ class IphoneTrustModel(
         }
     }
 
+    // ---- the ask before a secret is shown or copied ----
+
+    /** The ask's calls where the engine has them; null where it does not, and then nothing of the ask is drawn anywhere. */
+    val askAgain: AskAgainApi? get() = api as? AskAgainApi
+
+    /** The count of wrong answers the ask on show had when the last answer was given to it; null before any answer. */
+    private var askTriesAtAnswer: Int? = null
+
+    /**
+     * The phone's wall clock in unix milliseconds, handed in by the app, on which the seconds of the ask's wait are counted
+     * ([AskState.Asking.waitUntilMs] is given on it); the model reads no clock of the system itself. Only for showing:
+     * the engine enforces the wait on its own clock. Null until the app hands it in: a wait then counts as standing, so
+     * Confirm stays off, and the sheet says the wrong-answer line in place of the seconds it cannot count.
+     */
+    var askWallClock: (() -> Long)? = null
+
+    /**
+     * The master password typed into the ask: it becomes characters at this call, the engine is asked with them, and they
+     * are filled with zeros as soon as that call returns, whatever it answered, so no text of it stays in this model. An
+     * ask by Face ID is answered by the master password here, as on the Android app: the phone's own key for that answer
+     * is not built yet.
+     */
+    fun answerAsk(typed: String) {
+        val chars = typed.toCharArray()
+        try {
+            val gate = askAgain ?: return
+            val ask = api.snapshot.ask as? AskState.Asking ?: return
+            askTriesAtAnswer = ask.wrongTries
+            if (ask.method == AskMethod.BIOMETRIC) gate.useMasterPasswordForAsk()
+            gate.answerAskWithPassword(chars)
+        } finally {
+            chars.fill(Char(0))
+        }
+    }
+
+    /** Cancel on the ask: it goes, nothing is opened, and nothing is said. */
+    fun cancelAsk() {
+        askTriesAtAnswer = null
+        askAgain?.cancelAsk()
+    }
+
+    /** The Settings switch: turning it off is asked first by the shared code; turning it on takes effect at once. */
+    fun setAskAgain(on: Boolean) {
+        askAgain?.setAskAgain(on)
+    }
+
+    /** Whether the ask on show in [s] follows a wrong answer to it: its wrong-answer line stands then. */
+    fun askWrongShown(s: AppSnapshot): Boolean {
+        val ask = s.ask as? AskState.Asking ?: return false
+        val at = askTriesAtAnswer ?: return false
+        return ask.wrongTries > at
+    }
+
     // ---- app links ----
 
     private var pendingLink: String? = null
@@ -13617,6 +13681,8 @@ class IphoneTrustModel(
         contained { tryPendingLink(s) }
         // A lock screen that offers quick unlock drawn in front: asked once without a press.
         contained { quickUnlockByItself(s) }
+        // An ask that is gone takes its wrong-answer line with it; the next ask starts without one.
+        if (s.ask == null) askTriesAtAnswer = null
     }
 
     private var linkRunning = false

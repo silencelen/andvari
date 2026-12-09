@@ -406,7 +406,13 @@ class FakeGate : OriginGate {
  * With [trust], the engine reads every key from the key source it builds instead ([TrustBed]: the real trust engine);
  * [keys] is then not the engine's.
  */
-class ItemRig(val cache: VaultCache = InMemoryVaultCache(), firstPull: Boolean = true, trust: ((ItemRig) -> VaultKeySource)? = null) {
+class ItemRig(
+    val cache: VaultCache = InMemoryVaultCache(),
+    firstPull: Boolean = true,
+    trust: ((ItemRig) -> VaultKeySource)? = null,
+    /** Read by nothing: every engine keeps its items closed. Kept so that callers that name it still compile. */
+    @Suppress("UNUSED_PARAMETER") keepClosed: Boolean = false,
+) {
     val crypto: CryptoProvider = createCryptoProvider()
     val codec = ItemCodec(crypto)
     val userId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"

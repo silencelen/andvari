@@ -147,7 +147,7 @@ describe("a shared vault after its server is put back from a backup, as the web 
     expect(fresh.store.mayWrite(s.old)).toBe(true);
     const bank = fresh.store.list().find((i) => i.vaultId === s.old && i.doc.name === "bank")!;
     const writes = s.server.writes.length;
-    await fresh.store.save(bank.itemId, { ...bank.doc, name: "bank-after" }, [], undefined, s.old);
+    await fresh.store.save(bank.itemId, { ...fresh.store.openItem(bank.itemId)!.doc, name: "bank-after" }, [], undefined, s.old);
     await fresh.store.sync();
     expect(s.server.writes.slice(writes)).toEqual([`push:${s.old}`]);
     // The next read of the log that moves on, once the batched record write is due (it last wrote long ago).

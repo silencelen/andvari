@@ -53,7 +53,7 @@ describe("the line after Save, when the item went with a removal", () => {
     await f.screen.bell().catch(() => {});
     expect(listed(f.bob.store, f.old)).toBe(false);
     await f.alice.store.sync();
-    expect({ lines: linesShown(f), vaultHolds: f.alice.store.get(f.gate.itemId)?.doc.notes }).toEqual({
+    expect({ lines: linesShown(f), vaultHolds: f.alice.store.openItem(f.gate.itemId)?.doc.notes }).toEqual({
       lines: [ITEM_CLOSED],
       vaultHolds: TYPED,
     });

@@ -251,7 +251,7 @@ describe("duplicateClusters — the vault boundary", () => {
 
   it("the signature carries no default that could reinstate the fail-open", () => {
     const dupes = readFileSync(fileURLToPath(new URL("./duplicates.ts", import.meta.url)), "utf8");
-    expect(dupes).toContain("export function duplicateClusters(items: VaultItem[], roleFor: RoleFor): DuplicateCluster[]");
+    expect(dupes).toContain("export function duplicateClusters(given: VaultItem[], roleFor: RoleFor, marks?: ReadonlyMap<string, ItemMarks>): DuplicateCluster[]");
     expect(dupes, "roleFor grew a default again").not.toMatch(/roleFor: RoleFor\s*=/);
   });
 });

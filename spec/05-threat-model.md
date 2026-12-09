@@ -1869,6 +1869,11 @@ not trusted. Settings lists trusted browsers and remembered apps, each with a re
 for which the browser reports no scheme is matched as before. Browsers that run in the platform's compatibility mode
 report one domain for the whole page, so a third-party frame on a sign-in page is filled with the page's login.
 
+(f) **Only a field the person can see** receives a value or is read into a save (decided on 8 December 2026): it and
+every node above it are visible and not fully see-through, it is at least 4 by 4 dp, and some of it lies inside its
+page's visible area, scrolling taken into account. Residual, accepted: a field a page makes see-through with CSS
+`opacity: 0` can still receive a fill in a browser that reports no opacity in its structure, as Chrome does.
+
 ## Passkeys
 
 The record and the signer's rules are spec 02 §3.3 and spec 08.

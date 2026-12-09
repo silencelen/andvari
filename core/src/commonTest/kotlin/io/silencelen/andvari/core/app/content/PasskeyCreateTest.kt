@@ -123,7 +123,7 @@ class PasskeyCreateTest {
         assertEquals(listOf("https://login.example.com/signup"), pushed.login?.uris)
         assertEquals(null, pushed.login?.password)
         assertEquals(given, pushed.login?.passkey, "the record read back through the reader is the one given")
-        assertEquals(given, r.engine.item(m.itemId)?.doc?.login?.passkey)
+        assertEquals(given, r.engine.open(m.itemId)?.doc?.login?.passkey)
         assertEquals(listOf(m.itemId), c.offerablePasskeys("example.com").map { it.itemId })
         assertEquals(listOf(newCred), c.passkeyExcludes("example.com"))
         assertTrue(r.engine.pendingSyncItemIds().isEmpty())
@@ -150,7 +150,7 @@ class PasskeyCreateTest {
         assertEquals(id, m.itemId)
         assertEquals(original.copy(login = original.login!!.copy(passkey = given)), r.pushedDoc(m))
         assertEquals(setOf(id, other), c.state.items.map { it.itemId }.toSet(), "no new login")
-        assertEquals(record(id = otherCred, user = "b3RoZXI"), r.engine.item(other)?.doc?.login?.passkey)
+        assertEquals(record(id = otherCred, user = "b3RoZXI"), r.engine.open(other)?.doc?.login?.passkey)
         assertEquals(setOf(newCred, otherCred), c.passkeyExcludes("example.com").toSet())
     }
 
@@ -178,8 +178,8 @@ class PasskeyCreateTest {
         assertEquals(ActionResult.Ok, c.savePasskey(given, null, mustReachServer = false))
         assertEquals(before + 1, r.server.pushes.size)
         assertEquals(fresh, r.server.pushes.last().single().itemId, "record created last, then the item changed last")
-        assertEquals(given, r.engine.item(fresh)?.doc?.login?.passkey)
-        for (id in listOf(older, stale)) assertEquals(docs.getValue(id).login?.passkey, r.engine.item(id)?.doc?.login?.passkey)
+        assertEquals(given, r.engine.open(fresh)?.doc?.login?.passkey)
+        for (id in listOf(older, stale)) assertEquals(docs.getValue(id).login?.passkey, r.engine.open(id)?.doc?.login?.passkey)
         assertEquals(3, c.state.items.size)
 
         // Two of one record time and one change time: the smaller item id is the one.
@@ -204,13 +204,13 @@ class PasskeyCreateTest {
         val c = content(r, listOf(personalRow(r, id, login("My bank", record()), rev = 20)))
         val given = record(id = newCred, at = 9_000L)
         assertEquals(ActionResult.Ok, c.savePasskey(given, null, mustReachServer = false))
-        assertEquals(given, r.engine.item(id)?.doc?.login?.passkey)
+        assertEquals(given, r.engine.open(id)?.doc?.login?.passkey)
 
         assertEquals(ActionResult.Ok, c.openItemHistory(id))
         val earlier = assertNotNull(r.server.versions[id]).first()
         assertEquals(record(), r.codec.openVersion(r.personalKey, r.personal, id, earlier).login?.passkey)
         assertEquals(ActionResult.Ok, c.restoreItemVersion(id, earlier.rev))
-        assertEquals(record(), r.engine.item(id)?.doc?.login?.passkey)
+        assertEquals(record(), r.engine.open(id)?.doc?.login?.passkey)
         assertEquals(listOf(cred), c.passkeyExcludes("example.com"))
     }
 
@@ -235,7 +235,7 @@ class PasskeyCreateTest {
             assertTrue(r.engine.pendingSyncItemIds().isEmpty())
         }
         assertEquals(listOf(id), c.state.items.map { it.itemId })
-        assertEquals(record(), r.engine.item(id)?.doc?.login?.passkey)
+        assertEquals(record(), r.engine.open(id)?.doc?.login?.passkey)
     }
 
     @Test
@@ -439,11 +439,11 @@ class PasskeyCreateTest {
         val given = record(id = newCred, at = 9_000L)
         assertEquals(ActionResult.Ok, c.savePasskey(given, null, mustReachServer = false))
         assertEquals(rowBefore, r.server.itemRows[ours])
-        assertEquals(sharedDoc, r.engine.item(ours)?.doc)
+        assertEquals(sharedDoc, r.engine.open(ours)?.doc)
         val m = r.server.pushes.last().single()
         assertEquals(r.personal, m.vaultId)
         assertNotEquals(ours, m.itemId)
-        assertEquals(given, r.engine.item(m.itemId)?.doc?.login?.passkey)
+        assertEquals(given, r.engine.open(m.itemId)?.doc?.login?.passkey)
     }
 
     @Test
@@ -456,10 +456,10 @@ class PasskeyCreateTest {
         val given = record(id = newCred, at = 9_000L)
         assertEquals(ActionResult.Ok, c.savePasskey(given, null, mustReachServer = false))
         assertEquals(rowBefore, r.server.itemRows[elsewhere])
-        assertEquals(otherSite, r.engine.item(elsewhere)?.doc)
+        assertEquals(otherSite, r.engine.open(elsewhere)?.doc)
         val m = r.server.pushes.last().single()
         assertNotEquals(elsewhere, m.itemId)
-        assertEquals(given, r.engine.item(m.itemId)?.doc?.login?.passkey)
+        assertEquals(given, r.engine.open(m.itemId)?.doc?.login?.passkey)
         assertEquals(2, c.state.items.size)
     }
 

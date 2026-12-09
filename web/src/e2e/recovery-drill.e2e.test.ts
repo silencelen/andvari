@@ -2,10 +2,11 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ApiClient } from "../api/client";
+import { ApiClient, CLIENT_VERSION } from "../api/client";
 import { fromB64 } from "../crypto/bytes";
 import { initSodium } from "../crypto/sodium";
 import { Account } from "../vault/account";
+import { isClosedDoc } from "../vault/itemclosed";
 import { VaultStore } from "../vault/store";
 
 /**
@@ -17,6 +18,8 @@ import { VaultStore } from "../vault/store";
  * scripts/recovery-drill.sh; skipped unless ANDVARI_DRILL (base URL) is set.
  */
 const BASE = process.env.ANDVARI_DRILL;
+/** The header the web client sends with every call; a server with a version floor refuses a call without it. */
+const CLIENT = { "X-Andvari-Client": `web/${CLIENT_VERSION}` };
 const BOOTSTRAP = process.env.ANDVARI_DRILL_BOOTSTRAP ?? "";
 const SEED = process.env.ANDVARI_DRILL_SEED ?? "";
 const RECOVERY_JAR = process.env.ANDVARI_DRILL_RECOVERY_JAR ?? "";
@@ -28,8 +31,8 @@ describe.skipIf(!BASE)("account recovery drill", () => {
   });
 
   it("escrow → recover → apply → temp login → forced change → data intact", async () => {
-    const policy = await (await fetch(`${BASE}/api/v1/client-policy`)).json();
-    const recoveryPub = fromB64((await (await fetch(`${BASE}/api/v1/recovery-pubkey`)).text()).trim());
+    const policy = await (await fetch(`${BASE}/api/v1/client-policy`, { headers: CLIENT })).json();
+    const recoveryPub = fromB64((await (await fetch(`${BASE}/api/v1/recovery-pubkey`, { headers: CLIENT })).text()).trim());
 
     // --- Admin (bootstrap invite makes the first registrant an admin) ---
     const admin = new ApiClient(BASE!);
@@ -102,7 +105,7 @@ describe.skipIf(!BASE)("account recovery drill", () => {
     // --- Step 4: admin applies the bundle AS-IS (no hand-editing) ---
     const applyResp = await fetch(`${BASE}/api/v1/admin/recovery`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${adminSession.accessToken}`, "Content-Type": "application/json" },
+      headers: { ...CLIENT, Authorization: `Bearer ${adminSession.accessToken}`, "Content-Type": "application/json" },
       body: bundleText,
     });
     expect(applyResp.status, `admin/recovery accepted the bundle as-is: ${await applyResp.clone().text()}`).toBe(200);
@@ -130,7 +133,9 @@ describe.skipIf(!BASE)("account recovery drill", () => {
     await finalStore.sync();
     const canary = finalStore.list().find((i) => i.doc.name === "drill-canary");
     expect(canary, "the known item survived recovery (UVK unchanged)").toBeDefined();
-    expect(canary!.doc.login?.password, "its secret decrypts to the SAME value").toBe(CANARY_PW);
+    expect(isClosedDoc(canary!.doc), "the listed item is held closed").toBe(true);
+    expect(canary!.doc.login?.password, "the listed item holds no password").toBeUndefined();
+    expect(finalStore.openItem(canary!.itemId)?.doc.login?.password, "its secret decrypts to the SAME value").toBe(CANARY_PW);
 
     // The OLD password must no longer work (recovery rewrote the verifier).
     const cOld = new ApiClient(BASE!);

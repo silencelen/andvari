@@ -1,0 +1,73 @@
+{
+  "description": "Notes word index. A note's text is cut into whole words: Unicode NFKC, then lower case, then cut at every character that is not a letter, a combining mark or a digit (Unicode classes L, M, N); each distinct word once, in first-seen order. The index key is HKDF-SHA-256 of the account's UVK, empty salt, info below, 32 bytes, used as an HMAC-SHA-256 key. A word's mark is HMAC-SHA-256 of the word's UTF-8 bytes under that key, in lower-case hex.",
+  "uvkHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+  "info": "andvari/v2|note-words",
+  "keyHex": "bc33897527bb8ff68c1087d2999597886bd9fc03fe2670693b78c760bb5a79f9",
+  "cases": [
+    {
+      "text": "The gate code is 4471",
+      "words": ["the", "gate", "code", "is", "4471"],
+      "marks": [
+        "c959638f017abdf5cb669519fa61e69db7345ea0ef86d0f62b9e55af2327f269",
+        "b79d7a2deeb5165c9a419645b605c305db18f5a5b2f34951ac978895ef3efa05",
+        "d1a1d610718b43d3fb63cc0ad589c4c44693c5fbab866fb4ca727013b3d34083",
+        "b2345c4f7d000f192bd097d81792e3694e5b01f7471111127c925a680d8f2f14",
+        "d91c45070289f3fca2c951a0e351211f069fb846af1c8fa9d5fbc170cdd4880c"
+      ]
+    },
+    {
+      "text": "\uff26\uff55\uff4c\uff4c-width \uff37\uff2f\uff32\uff24\uff33, caf\u00e9 and CAF\u00c9",
+      "words": ["full", "width", "words", "caf\u00e9", "and"],
+      "marks": [
+        "813c0e7f7a6493ff46a6bc899bc2cab0996d8d686507811b36e41f1549236bdc",
+        "e63ba543040a449ef18e39cd8439aee95542423b6cc0bc153c6ce0cbdd391cbc",
+        "2659472b7bf1449884e4ef517a8bb84c6b9724349f34c555ab3328d86d449cda",
+        "a8b4448baa826a12c48999cdcb5b04e47bc95af7b394f00cc0602413d3af63fa",
+        "2b70d93e9caeaef7646b47239fbf6684f3aebbee468c39755f3fe5e484e57f65"
+      ]
+    },
+    {
+      "text": "Stra\u00dfe  \u00fcber\tna\u00efve\u2014line\nbreak",
+      "words": ["stra\u00dfe", "\u00fcber", "na\u00efve", "line", "break"],
+      "marks": [
+        "5e0dc2a07c20666fe395a1c953beb6ea5222df9a30e1ea969a17f8452290ebad",
+        "b188a2e263fdcdf22e152b48bf8e428da64c1db2f757650c838b2e7f3a0b8be1",
+        "275e7f09ad2a4bdbc1050bbeb9f690771124219161849cb81f14f4895e01b9aa",
+        "21f038c06175e99465fe5e5682f94f484045d50168551d3b0e7c5e900970c916",
+        "d248b9513a469c1728f95a55cb8c6f57002c65c9d8af291e4e2bf9d49b3ed91c"
+      ]
+    },
+    {
+      "text": "\ufb01le \u00bd x\u00b2",
+      "words": ["file", "1", "2", "x2"],
+      "marks": [
+        "3c8a67e19c0a29d5638987af82574e81124bb7a1cdf33155f40f9e19b180324f",
+        "7cc57f440b7f41d01072a1f8a00ebf2427c78f712f74b9bdae05b4dc6ad3b9a8",
+        "17e4af2dc5d0f720c6b5f9f3c89b826dd21f96abf81d2847068649493b34ae73",
+        "1dffdd209ac8d9b57ff0eab760df47300579df1169c12e074df7b27e7f3cc38a"
+      ]
+    },
+    {
+      "text": "\u039f\u0394\u039f\u03a3 \u03a3\u0391\u03a3 \u03a3 \u039f\u0394\u038c\u03a3.",
+      "words": ["\u03bf\u03b4\u03bf\u03c2", "\u03c3\u03b1\u03c2", "\u03c3", "\u03bf\u03b4\u03cc\u03c2"],
+      "marks": [
+        "37d0e6e03ef9b0e43b6b652c7fe449602f19135cbe2997be77a68c71fa6af76b",
+        "a63516e70c5e324b8228403fc2dcdbdbc66409cdd40fe33882ab4292940c89aa",
+        "a13c54197a6e44aeff2327e487a0950be4287422b9630a0a2855fcc5d0b2d731",
+        "55619811e5d839bdeddf6a586d09f6bd8d064fd38d33b955a5ea3c162a794438"
+      ]
+    },
+    {
+      "text": "\u0130STANBUL \u0130zmir \u0131l\u0131k I",
+      "words": ["i\u0307stanbul", "i\u0307zmir", "\u0131l\u0131k", "i"],
+      "marks": [
+        "b11607ee3acd5faca548cde34a7219698c183b9b0fb06fc5c8b6489a27e66d70",
+        "c7da57fd90a326a7813b3edf401a4217c93ef239ed27e74af335efce4f422a6d",
+        "7a1bbfcccd1fbd6c745b8b309f4ed73b7d2d894e0a17c04730ae1a9cdced45e3",
+        "8bcc4f2acf7a4c4a18886b03ebe84004531495984e0592b349c54e45eb4e4c51"
+      ]
+    },
+    { "text": "", "words": [], "marks": [] },
+    { "text": "  ...  ", "words": [], "marks": [] }
+  ]
+}

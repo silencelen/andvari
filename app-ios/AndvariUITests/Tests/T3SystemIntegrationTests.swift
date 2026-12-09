@@ -398,7 +398,7 @@ final class T3SystemIntegrationTests: UITestCase {
             XCTAssertTrue(popupHeading("Cards").exists, "the popup has no Cards heading")
             for _ in 0..<3 where !(self.safelyHittable(card)) { popupWebView.swipeUp() }
             XCTAssertTrue(card.exists, "the popup does not list the seeded card")
-            XCTAssertTrue(safari.webViews.staticTexts["Visa ••1111"].exists, "the card's row does not show its masked number")
+            XCTAssertTrue(safari.webViews.staticTexts["Visa ending in 1111"].exists, "the card's row does not say its network and last four")
         }
         step("centred") {
             let window = safari.windows.firstMatch.frame

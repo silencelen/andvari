@@ -1694,6 +1694,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         PinStore.carryWithMoves(EngineAccountSettings.OUTCOME_UNKNOWN_KEY)
         PinStore.carryWithMoves(io.silencelen.andvari.core.client.session.KeptPolicies.KEY_PREFIX)
         PinStore.carryWithMoves(EngineKit.SHOWN_KEY)
+        PinStore.carryWithMoves(EngineKit.HELD_KEY)
         PinStore.carryWithMoves(KIT_ON_SHOW_PREFIX)
         PinStore.carryWithMoves(KIT_NAMED_KEPT_PREFIX)
         PinStore.carryWithMoves(KEPT_MARK_PREFIX)
@@ -1802,6 +1803,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             entryPart.reset(null)
         }
         publish()
+        // A Settings kit's check kept on the device past its day goes now, before any unlock; one within it waits for its end.
+        kitPart.started()
         if (phase == AppPhase.ENTRY) entryPart.refreshPublicSignup()
         // Each unfinished move is tried once by itself before anything can open there; failing, its card offers it again.
         if (unfinished.isNotEmpty()) scope.launch {
@@ -1813,7 +1816,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         closed = true
         scope.cancel()
         listeners.clear()
-        kitPart.drop()
+        // A Settings kit's check stays kept on the device, sealed, for the next start's unlock; any other kit is wiped.
+        kitPart.dropAtLock()
         entryPart.drop()
         endAccountFlows()
         // The keeper locks whatever the vault's close threw; that throw is thrown on after it.
@@ -2374,8 +2378,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                     phase = AppPhase.ENTRY
                     entryPart.leave()
                     openedWithoutKit = false
-                    // The check of a Settings kit held across the lock comes back for the same kit; otherwise a fresh kit.
-                    if (kitPart.resumeHeld { opened() }) forKit.fill('\u0000')
+                    // A Settings kit held across the lock comes back, the same kit, on its reveal or its check; otherwise a fresh kit.
+                    if (kitPart.resumeHeld(accountEmail ?: kept.emailNorm, label) { opened() }) forKit.fill('\u0000')
                     else kitPart.make(forKit, KitReason.NEVER_SAVED, accountEmail ?: kept.emailNorm, label, kept.origin, inEntry = true) { opened() }
                 }
                 VaultUnlockResult.DONE
@@ -2483,7 +2487,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             return
         }
         if (phase != AppPhase.UNLOCKED) return
-        // A Settings kit that reached its check is held, sealed under the account's key, for the next unlock.
+        // A Settings kit at its reveal or its check is held, sealed under the account's key, for the next unlock.
         kitPart.dropAtLock()
         // A vault opened for filling without its kit: the next unlock is with the password and makes the kit.
         openedWithoutKit = false
@@ -3616,6 +3620,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         st.set(EngineKit.shownKey(origin, emailNorm), null)
         for (o in at) {
             st.set(HELD_UNSENT_KEY + o + "|" + userId, null)
+            // A Settings kit's waiting check of the account, where one is kept (no write where there is none).
+            if (st.get(EngineKit.heldKey(o, userId)) != null) st.set(EngineKit.heldKey(o, userId), null)
             st.set(HELD_NO_COPY_KEY + o + "|" + userId, null)
             st.set("$NAME_KEY$o|$userId", null)
             accountSettingsPart.setDeletionOutcomeUnknown(o, userId, false)
@@ -3933,6 +3939,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             inviteNotUsed = linksPart.inviteNotUsed(),
             liveUpdates = vault?.liveUpdates() ?: io.silencelen.andvari.core.app.LiveUpdates.NOT_RUNNING,
             restoredStop = if (openCopyStopped(open.origin, open.userId)) restoredStopLines else emptyList(),
+            heldKitWaiting = kitPart.heldWaiting(),
+            heldKitAtReveal = kitPart.heldAtReveal(),
         )
     }
 
@@ -3996,6 +4004,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             KeptPolicies.KEY_PREFIX to false,
             // Kept by address (`<origin>|<address>`): the forgetting deletes the one of its own address by name.
             EngineKit.SHOWN_KEY to false,
+            // A Settings kit's waiting check (`<origin>|<userId>`): the account's own.
+            EngineKit.HELD_KEY to true,
             // The record of the earlier account's key that the forgetting itself keeps (the keeper's; it goes with the server).
             SessionKeeper.EARLIER_IDENTITY_PREFIX to false,
             // Kept by the origin alone: a server's forgetting takes them.

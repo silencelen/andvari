@@ -105,7 +105,7 @@ class WaitingPasskeyDrainTest {
 
     /** Whether a login of the personal vault, as the server took it, shows exactly [pk] (its id and its key). */
     private fun shownAsTaken(r: ItemRig, pk: PasskeyRecord): Boolean = r.engine.items().any {
-        it.vaultId == r.personal && it.itemId !in r.engine.pendingSyncItemIds() && it.doc.login?.passkey == pk
+        it.vaultId == r.personal && it.itemId !in r.engine.pendingSyncItemIds() && r.engine.open(it.itemId)?.doc?.login?.passkey == pk
     }
 
     /** A personal vault as the drain itself sees it: what each save answers, and which passkeys the server has taken. */
@@ -135,7 +135,7 @@ class WaitingPasskeyDrainTest {
         assertEquals(listOf(pk.credentialId), offered(c))
         val item = c.state.items.single()
         assertEquals(r.personal, c.itemDetail(item.itemId)!!.vaultId)
-        assertEquals(pk, r.engine.item(item.itemId)?.doc?.login?.passkey)
+        assertEquals(pk, r.engine.open(item.itemId)?.doc?.login?.passkey)
         // The entry went only once the server held the write.
         val (_, pushesAtRemoval) = w.removals.single()
         assertTrue(pushesAtRemoval > before, "removed at $pushesAtRemoval pushes, $before before")
@@ -286,7 +286,7 @@ class WaitingPasskeyDrainTest {
         assertEquals(ActionResult.Ok, c.refresh())
         assertTrue(w.map.isEmpty())
         val itemId = c.state.items.single().itemId
-        assertEquals(newer, r.engine.item(itemId)?.doc?.login?.passkey)
+        assertEquals(newer, r.engine.open(itemId)?.doc?.login?.passkey)
         assertEquals(listOf(newer.credentialId), offered(c))
         assertEquals(ActionResult.Ok, c.openItemHistory(itemId))
         val earlier = assertNotNull(r.server.versions[itemId]).first()
@@ -327,7 +327,7 @@ class WaitingPasskeyDrainTest {
         w.onRemove = { shownAtRemoval += shownAsTaken(r, pk) }
         assertEquals(ActionResult.Ok, c.refresh())
         assertTrue(w.map.isEmpty())
-        assertEquals(pk, r.engine.item(itemId)?.doc?.login?.passkey)
+        assertEquals(pk, r.engine.open(itemId)?.doc?.login?.passkey)
         assertEquals(listOf(true), shownAtRemoval)
         val (_, pushesAtRemoval) = w.removals.single()
         assertTrue(pushesAtRemoval > pushes, "removed at $pushesAtRemoval pushes, $pushes before")
@@ -348,7 +348,7 @@ class WaitingPasskeyDrainTest {
         assertEquals(ActionResult.Ok, c.refresh())
         assertTrue(shownAtRemoval.all { it.second }, "removed while no login showed the entry's own key: $shownAtRemoval")
         assertTrue(w.map.isEmpty())
-        assertEquals(second, r.engine.item(c.state.items.single().itemId)?.doc?.login?.passkey)
+        assertEquals(second, r.engine.open(c.state.items.single().itemId)?.doc?.login?.passkey)
     }
 
     @Test
@@ -399,7 +399,7 @@ class WaitingPasskeyDrainTest {
         assertEquals(listOf(SECOND, FIRST), w.removals.map { it.first })
         assertTrue(w.map.isEmpty())
         val itemId = c.state.items.single().itemId
-        assertEquals(newer, r.engine.item(itemId)?.doc?.login?.passkey)
+        assertEquals(newer, r.engine.open(itemId)?.doc?.login?.passkey)
         assertEquals(ActionResult.Ok, c.openItemHistory(itemId))
         val earlier = assertNotNull(r.server.versions[itemId]).first()
         assertEquals(older, r.codec.openVersion(r.personalKey, r.personal, itemId, earlier).login?.passkey)

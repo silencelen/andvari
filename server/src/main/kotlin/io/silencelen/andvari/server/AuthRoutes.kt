@@ -577,19 +577,28 @@ fun Route.authRoutes(s: Services) {
         respond(TotpSetupResponse(secret, "otpauth://totp/andvari:${row.third}?secret=$secret&issuer=andvari&algorithm=SHA1&digits=6&period=30"))
     }
 
-    /** `POST /account/totp/confirm` (spec 03 §2): the pending secret becomes the factor; the confirming step is consumed. */
+    /**
+     * `POST /account/totp/confirm` (spec 03 §2): the pending secret becomes the factor; the confirming step is consumed.
+     * In the same transaction the account is mailed `two_step_on` (it was off) or `two_step_replaced` (a new
+     * authenticator replaced the one it had), so the mail is queued only with the stored factor; a setup's start, a wrong
+     * code and a setup never confirmed send nothing. Neither the mail nor the audit holds the secret, a code or its link.
+     * The secret is stored only if it is still the waiting one inside that transaction ([storeConfirmedTotp]), so of
+     * two confirms of one setup sent at once only the first stores it and mails; the other ends `400 no_pending_totp`.
+     */
     api(WireRoute.TOTP_CONFIRM, s, Bucket.devicePerMinute("totp_confirm", 5)) {
         val req = body<TotpCodeRequest>()
         val principal = p
-        val (pending, enrolled) = s.db.read { c ->
-            c.queryOne("SELECT totpPendingSecret,totpSecret FROM users WHERE userId=?", principal.userId) { it.getString(1) to (it.getString(2) != null) }
+        val row = s.db.read { c ->
+            c.queryOne("SELECT totpPendingSecret FROM users WHERE userId=?", principal.userId) { listOf(it.getString(1)) }
         } ?: unauthorized()
-        if (pending == null) badRequest(WireErrors.NO_PENDING_TOTP)
+        val pending = row.single() ?: badRequest(WireErrors.NO_PENDING_TOTP)
         val step = checkSessionCode("confirm") { TotpCheck.verify(pending, req.code, 0, now) }
         s.db.tx { c ->
-            c.exec("UPDATE users SET totpSecret=?, totpPendingSecret=NULL, totpEnrolledAt=?, totpLastStep=? WHERE userId=?", pending, now, step, principal.userId)
-            s.audit.on(c, if (enrolled) "totp_rotate" else "totp_enroll", principal.userId, principal.deviceId, ip)
-        }
+            val wasOn = storeConfirmedTotp(c, principal.userId, pending, now, step) ?: return@tx null
+            s.audit.on(c, if (wasOn) "totp_rotate" else "totp_enroll", principal.userId, principal.deviceId, ip)
+            notify(s, c, principal.userId, if (wasOn) "two_step_replaced" else "two_step_on", MailDevices.of(c, principal.deviceId))
+            wasOn
+        } ?: badRequest(WireErrors.NO_PENDING_TOTP)
         ok()
     }
 
@@ -627,6 +636,25 @@ fun Route.authRoutes(s: Services) {
  */
 @kotlinx.serialization.Serializable
 internal data class TotpDisableBody(val code: String, val currentAuthKey: String? = null)
+
+/**
+ * Inside a confirm's transaction: stores [verified], the waiting secret whose code the confirm checked, as the
+ * account's two-step factor, only while it is still the waiting one. The write is guarded on that secret and its row
+ * count is checked, so a second confirm of the same setup, or one checked against a setup a newer one replaced, writes
+ * nothing. Returns whether two-step sign-in was already on, read in the same transaction, or null when nothing was
+ * stored (the caller then mails nothing and audits nothing).
+ */
+internal fun storeConfirmedTotp(c: Connection, userId: String, verified: String, now: Long, step: Long): Boolean? {
+    val (waiting, wasOn) = c.queryOne("SELECT totpPendingSecret,totpSecret FROM users WHERE userId=?", userId) {
+        it.getString(1) to (it.getString(2) != null)
+    } ?: return null
+    if (waiting != verified) return null
+    val stored = c.exec(
+        "UPDATE users SET totpSecret=?, totpPendingSecret=NULL, totpEnrolledAt=?, totpLastStep=? WHERE userId=? AND totpPendingSecret=?",
+        verified, now, step, userId, verified,
+    )
+    return if (stored == 1) wasOn else null
+}
 
 /** Queue notice [template] to [userId]'s address with its account ID and, when given, the device's words ([MailDevices.of]). */
 fun notify(s: Services, c: Connection, userId: String, template: String, device: String? = null, vars: Map<String, String> = emptyMap()) {

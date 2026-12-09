@@ -153,7 +153,7 @@ class RestoreResumeTest {
 
     /** [name]'s one attachment in [vaultId] after the restore: a fresh id and key, and the file's bytes when downloaded. */
     private suspend fun AccountSession.assertCarried(vaultId: String, name: String, n: Int) {
-        val item = items.items().single { it.vaultId == vaultId && it.doc.name == name }
+        val item = items.open(items.items().single { it.vaultId == vaultId && it.doc.name == name }.itemId)!!
         val ref = item.doc.attachments.single()
         assertNotEquals(OLD_ATT[n], ref.id, "a fresh attachment id")
         val got = when (val r = items.downloadAttachment(ref)) {

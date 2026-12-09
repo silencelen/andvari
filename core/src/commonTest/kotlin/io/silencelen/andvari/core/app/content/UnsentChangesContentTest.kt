@@ -154,7 +154,7 @@ class UnsentChangesContentTest {
         assertEquals(ContentCopy.MOVE_RETRY_MOVE, (acts["move"] as ActionResult.Failed).message)
         // What the person has: the list as it was (the editor still holds what they typed), and nothing to count.
         assertEquals(setOf("Bank", "Old", "Mail"), c.state.items.map { it.name }.toSet())
-        assertEquals("pw-Bank", r.engine.item(c.idOf("Bank"))?.doc?.login?.password)
+        assertEquals("pw-Bank", r.engine.open(c.idOf("Bank"))?.doc?.login?.password)
         assertEquals(0, unsent(cache))
 
         r.server.offline = false
@@ -252,7 +252,7 @@ class UnsentChangesContentTest {
             assertEquals(3, unsent(cache), "$status")
             assertEquals(3, c.state.queued, "$status: as many items have a change waiting as for any queued change")
             assertTrue(c.state.items.single { it.name == "Train" }.pendingSync, "$status")
-            assertEquals("changed", r.engine.item(bank)?.doc?.login?.password, "$status")
+            assertEquals("changed", r.engine.open(bank)?.doc?.login?.password, "$status")
 
             r.server.refuseWith = null
             assertEquals(ActionResult.Ok, c.syncQuietly(), "$status")

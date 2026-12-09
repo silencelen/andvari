@@ -76,6 +76,8 @@ object IphoneApp {
             SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, t -> if (Contained.isFault(t)) model?.fault(null) },
         )
         val m = IphoneTrustModel(api, scope, joinBase, IosClocks::monotonicMs, sessionFileUnreadable, sessionReplaced, keptAppearance, keepAppearance)
+        // The engine gives the ask's wait in wall time, so its seconds are counted on the phone's wall clock.
+        m.askWallClock = IosClocks::wallMs
         model = m
         val screens = IphoneScreens(m, scope, onChange)
         built = screens

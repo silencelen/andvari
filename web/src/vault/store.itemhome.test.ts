@@ -194,7 +194,7 @@ function assertAcceptance(w: World, server: Server, device: Account, store: Vaul
     expect(openS(w, m)?.login?.password, "P's plaintext was sealed under S and pushed").not.toBe(w.docP.login!.password);
   }
   expect(store.get(w.x)?.vaultId).toBe(w.p);
-  expect(store.get(w.x)?.doc).toEqual(w.docP);
+  expect(store.openItem(w.x)?.doc).toEqual(w.docP);
   expect(store.list().filter((i) => i.itemId === w.x)).toHaveLength(1);
   expect(store.notices().filter((n) => n.kind === "wrong-vault")).toHaveLength(1);
   if (!w.writable) {

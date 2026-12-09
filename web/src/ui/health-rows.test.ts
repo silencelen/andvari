@@ -63,7 +63,7 @@ const vaultTsx = readFileSync(here("./Vault.tsx"), "utf8");
 
 describe("Health rows — keyed on the live items array, not the identity-stable store", () => {
   it("the rows memo recomputes on a new items identity", () => {
-    expect(healthTsx).toContain("useMemo<Row[]>(() => healthRows(items), [items])");
+    expect(healthTsx).toContain("useMemo<Row[]>(() => healthRows(items, marks), [items, marks])");
   });
 
   it("every derivation memo keys on `items` — never the identity-stable store", () => {
@@ -75,11 +75,11 @@ describe("Health rows — keyed on the live items array, not the identity-stable
     // the file lists `store` as a dependency.
     const props = healthTsx.slice(healthTsx.indexOf("interface Props {"), healthTsx.indexOf("interface Row {"));
     expect(props, "Health's Props moved — update the pin").toContain("items: VaultItem[];");
-    expect(healthTsx).toContain("useMemo<Row[]>(() => healthRows(items), [items])");
+    expect(healthTsx).toContain("useMemo<Row[]>(() => healthRows(items, marks), [items, marks])");
     // Evolved 2026-08-13 (audit F03): the checker now also takes a vault-role lookup, so the
     // clusters memo keys on [items, roleFor] — roleFor itself is a useCallback over the
     // items-keyed vaultsInfo memo, so the whole chain still re-derives on a new items identity.
-    expect(healthTsx).toContain("useMemo<DuplicateCluster[]>(() => duplicateClusters(items, roleFor), [items, roleFor])");
+    expect(healthTsx).toContain("useMemo<DuplicateCluster[]>(() => duplicateClusters(items, roleFor, marks), [items, roleFor, marks])");
     expect(healthTsx).toContain("const vaultsInfo = useMemo(() => store.vaults(), [items])");
     for (const deps of healthTsx.matchAll(/useMemo[^;]*?\[([^\]]*)\]\s*\)/g)) {
       expect(deps[1], "a useMemo grew an identity-stable store dependency").not.toMatch(/\bstore\b/);

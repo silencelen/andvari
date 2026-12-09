@@ -105,7 +105,7 @@ class RestoreRealPartsTest {
             val shared = a.vaultIds().filter { it != a.personalVaultId }
             assertEquals(setOf("Family", "Work"), shared.map { names[it] }.toSet())
             assertTrue(shared.none { it == family || it == work }, "new vaults, under new ids")
-            val restored = a.items.items()
+            val restored = a.items.items().mapNotNull { a.items.open(it.itemId) }
             assertEquals(7, restored.size)
             for (item in file.opened.payload.items) {
                 val vaultName = file.opened.payload.vaults.single { it.vaultId == item.vaultId }.name

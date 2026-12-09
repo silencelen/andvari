@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.HorizontalDivider
@@ -586,9 +587,9 @@ internal class PasskeysCardView(val title: UiText, val testing: UiText?, val lin
  * The passkeys card on Android [sdk], or null for no card: none while the build's passkey switch is off, since its
  * lines speak of a passkey provider that such a build does not have. The switch is on only in a build given the
  * passkeys testing property, so from Android 14 on the card says under its title that passkeys are on for testing,
- * then the line and the press that opens Android's own setting (the app can't read whether andvari is chosen there, so
- * the press is always offered); below 14 no provider can run, so the line for those versions, no press and no line on
- * testing.
+ * then the line and the press that opens Android's own setting, always offered (the line follows the phone's answer on
+ * whether andvari is chosen there: [withProvider]); below 14 no provider can run, so the line for those versions, no
+ * press and no line on testing.
  */
 internal fun passkeysCard(sdk: Int, switchOn: Boolean, openFailed: Boolean): PasskeysCardView? = when {
     !switchOn -> null
@@ -597,6 +598,22 @@ internal fun passkeysCard(sdk: Int, switchOn: Boolean, openFailed: Boolean): Pas
         UiText.ph(Placeholder.PASSKEYS_OPEN), UiText.ph(Placeholder.PASSKEYS_NO_SETTING).takeIf { openFailed },
     )
     else -> PasskeysCardView(UiText.ph(Placeholder.PASSKEYS_TITLE), null, UiText.ph(Placeholder.PASSKEYS_BELOW_14), null, null)
+}
+
+/** [passkeysCard] with the phone's answer on whether it uses andvari for passkeys ([withProvider]). */
+internal fun passkeysCard(sdk: Int, switchOn: Boolean, openFailed: Boolean, provider: io.silencelen.andvari.app.passkey.ProviderState): PasskeysCardView? =
+    passkeysCard(sdk, switchOn, openFailed)?.withProvider(sdk, provider)
+
+/**
+ * From Android 14 the phone says whether it uses andvari for passkeys: the card's line says that it does, or that it
+ * does not, and the press that opens Android's setting stays in both. Where the phone gave no answer, or below 14,
+ * the card is as before.
+ */
+internal fun PasskeysCardView.withProvider(sdk: Int, provider: io.silencelen.andvari.app.passkey.ProviderState): PasskeysCardView = when {
+    sdk < 34 -> this
+    provider == io.silencelen.andvari.app.passkey.ProviderState.ON -> PasskeysCardView(title, testing, UiText.ph(Placeholder.PASSKEYS_PROVIDER_ON), press, noSetting)
+    provider == io.silencelen.andvari.app.passkey.ProviderState.OFF -> PasskeysCardView(title, testing, UiText.ph(Placeholder.PASSKEYS_PROVIDER_OFF), press, noSetting)
+    else -> this
 }
 
 /**
@@ -629,7 +646,20 @@ internal const val PASSKEY_SETTING_ACTION = "android.settings.CREDENTIAL_PROVIDE
 internal fun PasskeysCard() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var failed by remember { mutableStateOf(false) }
-    val card = passkeysCard(android.os.Build.VERSION.SDK_INT, passkeysSwitchOn(context), failed) ?: return
+    // Asked again each time the window comes back (the person may have just changed it in Android's setting).
+    var provider by remember { mutableStateOf(io.silencelen.andvari.app.passkey.ProviderState.UNKNOWN) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                provider = io.silencelen.andvari.app.passkey.ProviderWatch.state(context, android.os.Build.VERSION.SDK_INT, passkeysSwitchOn(context))
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val base = passkeysCard(android.os.Build.VERSION.SDK_INT, passkeysSwitchOn(context), failed) ?: return
+    val card = base.withProvider(android.os.Build.VERSION.SDK_INT, provider)
     SettingsCard {
         SectionDivider()
         Say(card.title, style = sectionTitleStyle())
@@ -637,6 +667,41 @@ internal fun PasskeysCard() {
         Say(card.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         card.press?.let { Quieter(it) { failed = !openPasskeySetting(context) } }
         card.noSetting?.let { Say(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+/**
+ * The phone stopped using andvari for passkeys after it did ([io.silencelen.andvari.app.passkey.ProviderWatch]): a
+ * notice above whatever is on show, looked for each time the window comes on show, until the person answers it. Its
+ * press opens Android's setting; the other only closes it. The passkeys card keeps saying the state either way.
+ */
+@Composable
+internal fun PasskeysDroppedNotice() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var due by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                due = io.silencelen.andvari.app.passkey.ProviderWatch.look(context.applicationContext, android.os.Build.VERSION.SDK_INT, passkeysSwitchOn(context))
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    if (!due) return
+    fun answered() {
+        io.silencelen.andvari.app.passkey.ProviderWatch.dismiss(context.applicationContext)
+        due = false
+        failed = false
+    }
+    androidx.compose.foundation.layout.Column(Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets(16, 8, 16, 8))) {
+        Say(UiText.ph(Placeholder.PASSKEYS_DROPPED_TITLE), style = MaterialTheme.typography.titleSmall)
+        Say(UiText.ph(Placeholder.PASSKEYS_DROPPED_LINE))
+        Quieter(UiText.ph(Placeholder.PASSKEYS_OPEN)) { if (openPasskeySetting(context)) answered() else failed = true }
+        Quieter(UiText.ph(Placeholder.NOT_NOW)) { answered() }
+        if (failed) Say(UiText.ph(Placeholder.PASSKEYS_NO_SETTING), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
 }
 

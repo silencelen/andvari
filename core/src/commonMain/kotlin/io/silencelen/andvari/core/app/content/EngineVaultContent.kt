@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.app.content
 
 import io.silencelen.andvari.core.app.AttachmentLimitsView
+import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.items.ItemEngine
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.KdfParams
@@ -22,6 +23,18 @@ class EngineVaultContent private constructor(private val controller: ContentCont
      */
     constructor(engine: ItemEngine, crypto: CryptoProvider, host: ContentHost, keeping: ContentKeeping) :
         this(ContentController(EngineContentSource(engine), crypto, host, keeping))
+
+    /** Whether the key of health's keyed hashes of passwords is held; [close] wipes it. */
+    internal val healthKeyHeld: Boolean get() = controller.healthKeyHeld
+
+    /** Every document the open history and the open trash hold between two uses. */
+    internal val heldHistoryAndTrashDocs: List<ItemDoc> get() = controller.heldHistoryAndTrashDocs
+
+    /** Whether the key of the notes word index is held: from the first list after the unlock until the lock. */
+    internal val noteWordsHeld: Boolean get() = controller.noteWordsHeld
+
+    /** The keyed marks the notes word index holds, item by item: no word of a note in the clear. */
+    internal val heldNoteMarks: List<Set<String>> get() = controller.heldNoteMarks
 
     /**
      * Show what changed outside this object's own intents (the host ran a vault-log action and synced the engine
@@ -101,6 +114,13 @@ interface ContentHost {
      * Read for a held copy that does not open because its person was added again and has not answered.
      */
     fun openInvitationName(vaultId: String): String? = null
+
+    /**
+     * The key of this unlock's notes word index ([io.silencelen.andvari.core.client.NoteWords.key] of the account's
+     * UVK), a fresh copy the content wipes at the lock; null when the host has none, and search then finds nothing
+     * inside notes.
+     */
+    fun noteWordKey(): ByteArray? = null
 
     /**
      * This copy is being removed for the server's policy (its wipe is owed): nothing new is taken into it, and a change

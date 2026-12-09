@@ -2,8 +2,9 @@ import XCTest
 
 /// Pictures of the new engine's screens drawn over the made-up demo vault, for the app's product page. Each test starts
 /// a new process of a Debug build with the new screens' argument and one of the demo arguments, in English, and takes
-/// its pictures through `step`. No server is used: nothing is signed in to and no address is typed; the one password
-/// typed is the made-up engine's own, on the recovery kit's page, where the made-up kit asks for it.
+/// its pictures through `step`. No server is used: nothing is signed in to and no address is typed; the passwords
+/// typed are the made-up engine's own: on the recovery kit's page, where the made-up kit asks for one, and a wrong
+/// one in the panel that asks before Settings' switch goes off.
 ///
 /// The first check of every launch is hostile to its own setup: it proves the made-up vault is on show before any
 /// picture is taken. A build that links the release framework hands out no demo and starts as it always does, so these
@@ -40,6 +41,8 @@ final class DemoPicturesTests: UITestCase {
     private static let quickFrontNoId = "vault.quickFront.no"
     /// The system's own switch for the text size, at its largest.
     private static let largestTextArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+    /// The app's own choice of look, set to light for this process whatever the system's look is.
+    private static let lightArguments = ["-appearance", "light"]
     /// A member's Remove press on the members page, followed by the model's number of the member; once pressed, its
     /// question stands under the same id, with its yes and its cancel at that id and ".yes" or ".cancel".
     private static let memberRemovePrefix = "vault.sharing.members.remove."
@@ -67,6 +70,14 @@ final class DemoPicturesTests: UITestCase {
     private static let kitWrongGroups = ["0000", "1111", "0101"]
     /// The press that shows a card's hidden number, followed by the item's id: it stands while the number is hidden.
     private static let cardNumberShowPrefix = "vault.item.cardNumber.show."
+    /// The parts of the question before Settings' ask switch goes off: the switch that asks for the master password
+    /// before a secret is shown; the field of the panel that asks for it, the panel's confirm press and its line after a
+    /// wrong answer; after five wrong answers, the lock screen's line that says why it locked.
+    private static let askSwitchId = "vault.settings.ask.switch"
+    private static let askFieldId = "ask.password"
+    private static let askConfirmId = "ask.confirm"
+    private static let askSaidId = "ask.said"
+    private static let lockAskLockedId = "lock.askLocked"
 
     /// A new process of the app, on the new screens, over the demo that [demoArgument] names, in English, with the
     /// arguments [extra] after the others.
@@ -143,18 +154,7 @@ final class DemoPicturesTests: UITestCase {
 
     /// The page of the login with a one-time code, its code on show.
     func test03_LoginOneTimeCode() {
-        guard launchOverDemoVault() else { return }
-        step("3-github-one-time-code") {
-            guard openNewEntry(named: Self.demoCodeLogin) != nil else {
-                XCTFail("the page of the demo's login with a one-time code did not open; on show: \(newScreenOnShow())")
-                return
-            }
-            let code = element(Self.codeValueId)
-            if !waitUntil(30, { code.exists }) {
-                dumpTree(app, as: "demo-no-code")
-                XCTFail("the login's page shows no one-time code within 30 s of its opening; on show: \(newScreenOnShow())")
-            }
-        }
+        pictureDemoCodePage(adding: [], as: "3-github-one-time-code")
     }
 
     /// The health page.
@@ -306,7 +306,8 @@ final class DemoPicturesTests: UITestCase {
         step(asked ? "12-quick-unlock-question-largest-text" : "12-quick-unlock-question-largest-text-not-there") {}
     }
 
-    /// The account's deletion opened inside Settings, its address field empty. Nothing is typed and nothing is deleted.
+    /// The account's deletion opened inside Settings, its address field empty. The page is then filled with made-up
+    /// values and pictured again; the deleting press is never pressed. Nothing is deleted.
     func test13_AccountDeletionPage() {
         guard launchOverDemoVault() else { return }
         XCTContext.runActivity(named: "13-open-settings") { _ in
@@ -326,6 +327,11 @@ final class DemoPicturesTests: UITestCase {
             dumpTree(app, as: "demo-no-deletion")
         }
         step(opened ? "13-account-deletion-empty" : "13-account-deletion-empty-not-there") {}
+        if opened {
+            step("13-account-deletion-filled") {
+                fillNewDeletion(email: Fixture.throwawayEmail, password: Fixture.throwawayPassword)
+            }
+        }
     }
 
     /// The page of a recovery kit just made in Settings, over the open vault, as the made-up scene starts it.
@@ -381,6 +387,100 @@ final class DemoPicturesTests: UITestCase {
     /// shown.
     func test22_CardPageLargestText() {
         pictureDemoCardPage(adding: Self.largestTextArguments, as: "22-everyday-visa-card-largest-text")
+    }
+
+    /// The vault list of the personal vault, as the second picture shows it, in light.
+    func test23_VaultListLight() {
+        guard launchOverDemoVault(adding: Self.lightArguments) else { return }
+        XCTContext.runActivity(named: "23-choose-the-personal-vault") { _ in
+            chooseNewListVault(id: Self.demoPersonalVaultId, "the personal vault")
+        }
+        let listed = waitUntil(30, { self.newVaultEntry(named: Self.demoCodeLogin).exists })
+        if !listed {
+            dumpTree(app, as: "demo-personal-list-light")
+        }
+        step(listed ? "23-vault-list-light" : "23-vault-list-light-not-there") {}
+    }
+
+    /// The question before a member's removal, as the ninth picture shows it, in light. Nothing is removed: the yes is
+    /// never pressed.
+    func test24_MemberRemovalQuestionLight() {
+        pictureMemberRemovalQuestion(adding: Self.lightArguments, as: "24-member-removal-question-light")
+    }
+
+    /// The kit's check before anything is typed, as the fifteenth picture shows it, in light.
+    func test25_KitCheckEmptyLight() {
+        let picture = "25-kit-check-empty-light"
+        guard walkKit(adding: Self.lightArguments, wrong: 0, for: picture) else { return }
+        step(picture) {
+            _ = reachNewRow(element(Self.kitTitleId))
+        }
+    }
+
+    /// The new kit after three wrong entries, as the eighteenth picture shows it, in light.
+    func test26_NewKitAfterThreeWrongEntriesLight() {
+        pictureNewKitAfterThreeWrongEntries(adding: Self.lightArguments, as: "26-kit-new-after-three-wrong-light")
+    }
+
+    /// The page of the demo's card, as the nineteenth picture shows it, in light. The number is never shown.
+    func test27_CardPageLight() {
+        pictureDemoCardPage(adding: Self.lightArguments, as: "27-everyday-visa-card-light")
+    }
+
+    /// Settings' switch that asks for the master password, then the panel that asks for it before the switch goes off,
+    /// empty, with a wrong answer typed, after that answer, and the lock screen after five wrong answers.
+    func test28_AskBeforeTurningTheSwitchOff() {
+        pictureAskPanel(adding: [], number: "28", suffix: "", all: true)
+    }
+
+    /// The panel that asks for the master password before the switch goes off, empty and after a wrong answer, and the
+    /// lock screen after five wrong answers, at the largest text size.
+    func test29_AskBeforeTurningTheSwitchOffLargestText() {
+        pictureAskPanel(adding: Self.largestTextArguments, number: "29", suffix: "-largest-text", all: false)
+    }
+
+    /// The panel that asks for the master password before the switch goes off, empty and after a wrong answer, and the
+    /// lock screen after five wrong answers, in light.
+    func test30_AskBeforeTurningTheSwitchOffLight() {
+        pictureAskPanel(adding: Self.lightArguments, number: "30", suffix: "-light", all: false)
+    }
+
+    /// The sign-in page reached from the first screen with the choice of a password, its password field empty with its
+    /// eye beside it.
+    func test31_SignInPasswordField() {
+        guard launchOverDemoVault() else { return }
+        launchDemo(Self.demoFirstRunArgument)
+        if !waitUntil(60, { self.currentNewScreen() == .firstRun }) {
+            dumpTree(app, as: "demo-no-first-run-for-sign-in")
+            XCTFail("the made-up first run is not on show: its first screen did not come within 60 s of a launch with \(Self.demoFirstRunArgument); on show: \(newScreenOnShow())")
+            return
+        }
+        pressNew(newFirstRunSignIn, "the first screen's sign-in press")
+        pressNew(newSignInChoicePasswordPress, "the choice to sign in with a password")
+        let field = newSignInPasswordField
+        let shown = waitUntil(30, { field.exists })
+        if !shown {
+            dumpTree(app, as: "demo-no-sign-in-field")
+        }
+        step(shown ? "31-sign-in-password-field" : "31-sign-in-password-field-not-there") {}
+    }
+
+    /// The page of a recovery kit just made in Settings, as the fourteenth picture shows it, at the largest text size.
+    func test32_KitShownLargestText() {
+        guard launchOverKit(adding: Self.largestTextArguments, for: "32-kit-shown-largest-text") else { return }
+        step("32-kit-shown-largest-text") {}
+    }
+
+    /// The page of a recovery kit just made in Settings, as the fourteenth picture shows it, at the largest text size
+    /// and in light.
+    func test33_KitShownLargestTextLight() {
+        guard launchOverKit(adding: Self.largestTextArguments + Self.lightArguments, for: "33-kit-shown-largest-text-light") else { return }
+        step("33-kit-shown-largest-text-light") {}
+    }
+
+    /// The page of the login with a one-time code, as the third picture shows it, at the largest text size.
+    func test34_LoginOneTimeCodeLargestText() {
+        pictureDemoCodePage(adding: Self.largestTextArguments, as: "34-login-one-time-code-largest-text")
     }
 
     /// Over the demo vault with the arguments [extra] added: the members page of the shared vault, as the fifth picture
@@ -528,6 +628,23 @@ final class DemoPicturesTests: UITestCase {
         }
     }
 
+    /// Over the demo vault with the arguments [extra] added: the page of the demo's login with a one-time code opened
+    /// from the vault list, and pictured as [picture] with its code on show.
+    private func pictureDemoCodePage(adding extra: [String], as picture: String) {
+        guard launchOverDemoVault(adding: extra) else { return }
+        step(picture) {
+            guard openNewEntry(named: Self.demoCodeLogin) != nil else {
+                XCTFail("the page of the demo's login with a one-time code did not open; on show: \(newScreenOnShow())")
+                return
+            }
+            let code = element(Self.codeValueId)
+            if !waitUntil(30, { code.exists }) {
+                dumpTree(app, as: "demo-no-code")
+                XCTFail("the login's page shows no one-time code within 30 s of its opening; on show: \(newScreenOnShow())")
+            }
+        }
+    }
+
     /// Over the demo vault with the arguments [extra] added: the demo's card opened from the vault list as
     /// `openNewEntry(named:)` opens an item (the list searched for its name, its entry pressed, the item's page waited
     /// for), and the page pictured as [picture] as it opens, its number hidden: the press that shows the number stands.
@@ -550,5 +667,75 @@ final class DemoPicturesTests: UITestCase {
                 XCTFail("\(picture): the card's page drew no hidden number with its press to show it within 30 s of its opening; on show: \(newScreenOnShow())")
             }
         }
+    }
+
+    /// Over the demo vault with the arguments [extra] added: Settings opened, its switch that asks for the master
+    /// password pressed to turn it off, and the panel that asks for the password first pictured empty; then the made-up
+    /// engine's entry word, which is not the demo's master password, typed and confirmed, and the panel pictured with
+    /// its line after a wrong answer; then four more wrong answers, and the lock screen pictured with its line that says
+    /// why it locked. Where [all] is true, the switch is pictured before its press and the panel once more with the
+    /// wrong answer typed in. Each picture's name is [number], its own words and [suffix]. Where a part does not come,
+    /// the picture is taken of what stands under that name with "-not-there" at its end, and the case ends there. The
+    /// switch is never turned off: no right answer is typed.
+    private func pictureAskPanel(adding extra: [String], number: String, suffix: String, all: Bool) {
+        guard launchOverDemoVault(adding: extra) else { return }
+        XCTContext.runActivity(named: number + "-open-settings") { _ in
+            openNewSettingsPage()
+        }
+        let askSwitch = element(Self.askSwitchId)
+        if !waitUntil(10, { askSwitch.exists }) {
+            reachNewRow(askSwitch)
+        }
+        let switchPicture = number + "-settings-ask-switch" + suffix
+        if !askSwitch.exists {
+            dumpTree(app, as: "demo-no-ask-switch")
+            step(switchPicture + "-not-there") {}
+            return
+        }
+        if all {
+            step(switchPicture) {
+                _ = reachNewRow(askSwitch)
+            }
+        }
+        let field = element(Self.askFieldId)
+        let confirm = element(Self.askConfirmId)
+        pressNew(askSwitch, "\(number): the switch of Settings that asks for the master password")
+        let asked = waitUntil(30, { field.exists && confirm.exists })
+        if !asked {
+            dumpTree(app, as: "demo-no-ask-panel")
+        }
+        let emptyPicture = number + "-ask-panel-empty" + suffix
+        step(asked ? emptyPicture : emptyPicture + "-not-there") {}
+        if !asked { return }
+        enter(Self.sceneEntryWord, into: field, what: "\(number): the field of the panel that asks for the master password")
+        if all {
+            step(number + "-ask-panel-typed" + suffix) {}
+        }
+        pressNew(confirm, "\(number): the confirm press of the panel that asks for the master password")
+        let said = element(Self.askSaidId)
+        let answered = waitUntil(30, { said.exists })
+        if !answered {
+            dumpTree(app, as: "demo-no-ask-wrong-answer")
+        }
+        let wrongPicture = number + "-ask-panel-wrong" + suffix
+        step(answered ? wrongPicture : wrongPicture + "-not-there") {}
+        if !answered { return }
+        var made = 1
+        while made < 5 {
+            made += 1
+            let wrong = made
+            XCTContext.runActivity(named: number + "-wrong-answer-\(wrong)") { _ in
+                enter(Self.sceneEntryWord, into: field, what: "\(number): the field of the panel that asks for the master password at wrong answer \(wrong)")
+                pressNew(confirm, "\(number): the confirm press of the panel that asks for the master password at wrong answer \(wrong)")
+            }
+        }
+        let locked = element(Self.lockAskLockedId)
+        let lockField = newLockPasswordField
+        let shut = waitUntil(30, { locked.exists && lockField.exists })
+        if !shut {
+            dumpTree(app, as: "demo-no-lock-after-wrong-answers")
+        }
+        let lockPicture = number + "-locked-after-wrong-answers" + suffix
+        step(shut ? lockPicture : lockPicture + "-not-there") {}
     }
 }

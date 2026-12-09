@@ -60,7 +60,10 @@ test("the worker carries the destination vault, re-checks it at resolve, and the
   assert.doesNotMatch(pub, /updatesVaultId:/, "the vault id stays SW-side (only its kind rides the answer)");
   const cap = bg.slice(bg.indexOf("async function capturedCredential("), bg.indexOf("\nasync function ", bg.indexOf("async function capturedCredential(") + 10));
   // F4: matched as the page it was captured on, scheme included (bound.uri), never by its bare host.
-  assert.match(cap, /saveTargetFor\(matchesFor\(bound\.uri\), username, msg\.password, session\?\.personalVaultId\)/);
+  assert.match(cap, /captureTarget\(matchesFor\(bound\.uri\), username, msg\.password\)/);
+  // The capture's target is chosen with the personal vault id passed, through captureTarget's one call.
+  const target = bg.slice(bg.indexOf("function captureTarget("), bg.indexOf("\n}\n", bg.indexOf("function captureTarget(")));
+  assert.match(target, /saveTargetFor\(openedForUse\(matches\), username, password, session\?\.personalVaultId\)/);
   assert.match(cap, /updatesVaultId: updatable\?\.vaultId/);
   const commit = bg.slice(bg.indexOf("async function commitPendingSave("), bg.indexOf("\nasync function ", bg.indexOf("async function commitPendingSave(") + 10));
   assert.match(commit, /frozenTarget/, "the frozen target must still be in the vault the banner named");

@@ -81,18 +81,22 @@ struct RowInputView: View {
             RowWords(text: row.label, font: .subheadline, color: Palette.inkDim)
             HStack(spacing: 8) {
                 field(id: id, hidden: hidden)
+                    .padding(.vertical, 11)
                 if row.eye && !row.lines {
                     Button {
                         desk.toggleRevealed(id)
                     } label: {
                         Image(systemName: desk.isRevealed(id) ? "eye.slash" : "eye")
                             .foregroundStyle(Palette.inkDim)
+                            .frame(minWidth: RowLook.fieldSymbol, minHeight: RowLook.fieldSymbol)
+                            .frame(minWidth: RowLook.fieldTap, minHeight: RowLook.fieldTap)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .modifier(SpokenLabel(words: (desk.isRevealed(id) ? row.eyeHide : row.eyeShow).map { RowNames.words($0) }))
                     .accessibilityIdentifier(id + ".eye")
                 }
             }
-            .padding(.vertical, 11)
             .padding(.horizontal, 12)
             .background(Palette.input, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
