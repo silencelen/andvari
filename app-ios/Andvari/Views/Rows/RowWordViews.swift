@@ -34,6 +34,9 @@ struct RowTitleView: View {
         if row.small {
             header
                 .accessibilityLabel(RowNames.words(row.text))
+        } else if IdRows.isAccountLine(row) {
+            // The lock screen's title names the account and its server: the ids in it never break with an added hyphen.
+            RowIdWords(text: row.text, face: IdFace(style: .title3, serif: true), font: .system(.title3, design: .serif).weight(.semibold))
         } else {
             RowWords(text: row.text, font: .system(.title3, design: .serif).weight(.semibold))
         }
@@ -54,14 +57,34 @@ struct RowTitleView: View {
     }
 }
 
-/// Words in one of four looks.
+/// Words in one of four looks. A line in the fixed-width look is an address or an id as a whole, and an account line
+/// ([IdRows]) names one: neither ever breaks an id with an added hyphen. Every other line is plain words.
 struct RowLineView: View {
     let row: IphoneRow.Line
 
     var body: some View {
-        RowWords(text: row.text, font: font, color: color)
+        words
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier(RowNames.id(row))
+    }
+
+    @ViewBuilder private var words: some View {
+        if row.look == RowNames.lookMono || IdRows.isAccountLine(row) {
+            RowIdWords(text: row.text, face: face, font: font, color: color, whole: row.look == RowNames.lookMono)
+        } else {
+            RowWords(text: row.text, font: font, color: color)
+        }
+    }
+
+    /// How the line's words are set, for measuring the parts of an id in them.
+    private var face: IdFace {
+        if row.look == RowNames.lookQuiet || row.look == RowNames.lookError {
+            return IdFace(style: .footnote)
+        }
+        if row.look == RowNames.lookMono {
+            return IdFace(style: .callout, mono: true)
+        }
+        return IdFace(style: .body)
     }
 
     private var font: Font {

@@ -78,6 +78,25 @@ final class DemoPicturesTests: UITestCase {
     private static let askConfirmId = "ask.confirm"
     private static let askSaidId = "ask.said"
     private static let lockAskLockedId = "lock.askLocked"
+    /// The lock screen's title, which names the account and its server.
+    private static let lockTitleId = "lock.title"
+    /// The account of the demo vault and the address of its server, the made-up engine's own.
+    private static let demoEmail = "jordan@example.com"
+    private static let demoOrigin = "https://vault.andvaripass.com"
+    /// The account of the made-up kit's scene.
+    private static let demoKitEmail = "ada@example.com"
+    /// The kit page's line of its account and line of its server's address.
+    private static let kitEmailId = "vault.kit.email"
+    private static let kitOriginId = "vault.kit.server.origin"
+    /// The username of the demo's login with a one-time code, and that login's username and hidden password on its page:
+    /// the password's label and its value, which is the mask while hidden.
+    private static let demoCodeLoginUsername = "jordan-example"
+    private static let usernameValueId = "vault.item.username.value"
+    private static let passwordLabelId = "vault.item.password"
+    private static let passwordValueId = "vault.item.password.value"
+    /// The hidden password's eye and copy presses, each followed by the item's id.
+    private static let passwordShowPrefix = "vault.item.password.show."
+    private static let passwordCopyPrefix = "vault.item.password.copy."
 
     /// A new process of the app, on the new screens, over the demo that [demoArgument] names, in English, with the
     /// arguments [extra] after the others.
@@ -435,8 +454,11 @@ final class DemoPicturesTests: UITestCase {
 
     /// The panel that asks for the master password before the switch goes off, empty and after a wrong answer, and the
     /// lock screen after five wrong answers, at the largest text size.
+    /// After the last picture, the lock screen's title is heard with the account and the address whole.
     func test29_AskBeforeTurningTheSwitchOffLargestText() {
-        pictureAskPanel(adding: Self.largestTextArguments, number: "29", suffix: "-largest-text", all: false)
+        pictureAskPanel(adding: Self.largestTextArguments, number: "29", suffix: "-largest-text", all: false) {
+            self.expectLockTitleIdsWhole()
+        }
     }
 
     /// The panel that asks for the master password before the switch goes off, empty and after a wrong answer, and the
@@ -481,6 +503,101 @@ final class DemoPicturesTests: UITestCase {
     /// The page of the login with a one-time code, as the third picture shows it, at the largest text size.
     func test34_LoginOneTimeCodeLargestText() {
         pictureDemoCodePage(adding: Self.largestTextArguments, as: "34-login-one-time-code-largest-text")
+    }
+
+    /// The page of a recovery kit at the largest text size, where its account and its server's address wrap over lines:
+    /// each is heard exactly as it is, with no mark that lets the drawn line break and no character added. No picture.
+    func test35_KitIdsWholeLargestText() {
+        guard launchOverKit(adding: Self.largestTextArguments, for: "35-kit-ids-whole-largest-text") else { return }
+        expectIdHeardWhole(element(Self.kitEmailId), Self.demoKitEmail, "the kit's account")
+        expectIdHeardWhole(element(Self.kitOriginId), Self.demoOrigin, "the address of the kit's server")
+    }
+
+    /// The page of the login with a one-time code at the largest text size: its username is heard exactly as it is, and
+    /// its hidden password's mask stands on one line, heard as the words for a hidden value, never as dots or marks. One
+    /// line is told by height: the mask's value is less than 1.6 times as tall as its label, which is one line in a
+    /// smaller style, where two lines of the mask would be about 2.4 times as tall. Its eye and copy presses stay
+    /// pressable. No picture.
+    func test36_ItemIdsAndMaskLargestText() {
+        guard launchOverDemoVault(adding: Self.largestTextArguments) else { return }
+        guard let itemId = openNewEntry(named: Self.demoCodeLogin) else {
+            XCTFail("the page of the demo's login with a one-time code did not open; on show: \(newScreenOnShow())")
+            return
+        }
+        expectIdHeardWhole(element(Self.usernameValueId), Self.demoCodeLoginUsername, "the login's username")
+        let label = element(Self.passwordLabelId)
+        let mask = element(Self.passwordValueId)
+        if !waitUntil(10, { mask.exists && label.exists }) {
+            reachNewRow(mask)
+        }
+        if !waitUntil(20, { mask.exists && label.exists }) {
+            dumpTree(app, as: "demo-no-hidden-password")
+            XCTFail("the login's page shows no hidden password with its label; on show: \(newScreenOnShow())")
+            return
+        }
+        let heard = mask.label
+        XCTAssertFalse(Self.holdsInvisibleMark(heard), "the hidden password is heard with a mark that is drawn as nothing: \(Self.scalars(heard))")
+        XCTAssertFalse(heard.contains("•"), "the hidden password is heard as dots, not as the words for a hidden value: \(heard)")
+        let maskHeight = mask.frame.height
+        let labelHeight = label.frame.height
+        XCTAssertGreaterThan(labelHeight, 0, "the hidden password's label has no height")
+        XCTAssertLessThan(maskHeight, labelHeight * 1.6, "the hidden password's mask stands on more than one line: \(maskHeight) points tall beside its one-line label of \(labelHeight)")
+        // Beside the mask or on their own line under it, the eye and the copy stay where a finger can press them.
+        let eye = element(Self.passwordShowPrefix + itemId)
+        let copy = element(Self.passwordCopyPrefix + itemId)
+        reachNewRow(copy)
+        if !waitUntil(20, { eye.exists && copy.exists }) {
+            dumpTree(app, as: "demo-no-password-presses")
+            XCTFail("the hidden password's eye and copy presses do not stand; on show: \(newScreenOnShow())")
+            return
+        }
+        XCTAssertTrue(eye.isHittable, "the hidden password's eye cannot be pressed at the largest text size")
+        XCTAssertTrue(copy.isHittable, "the hidden password's copy press cannot be pressed at the largest text size")
+    }
+
+    /// [shown], reached on its page, is heard exactly as [id]: with no mark that lets the drawn line break or keeps a
+    /// mask whole, and no hyphen or other character added.
+    private func expectIdHeardWhole(_ shown: XCUIElement, _ id: String, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        if !waitUntil(10, { shown.exists }) {
+            reachNewRow(shown)
+        }
+        if !waitUntil(20, { shown.exists }) {
+            dumpTree(app, as: "demo-no-id-line")
+            XCTFail("\(what) does not stand on its page; on show: \(newScreenOnShow())", file: file, line: line)
+            return
+        }
+        let heard = shown.label
+        XCTAssertFalse(Self.holdsInvisibleMark(heard), "\(what) is heard with a mark that is drawn as nothing: \(Self.scalars(heard))", file: file, line: line)
+        XCTAssertEqual(heard, id, "\(what) is heard exactly as it is, with no character added", file: file, line: line)
+    }
+
+    /// On the lock screen after five wrong answers at the largest text size: its title names the demo's account and its
+    /// server's address, each whole, and holds no mark that is drawn as nothing. The title's other words are not read.
+    private func expectLockTitleIdsWhole() {
+        let title = element(Self.lockTitleId)
+        if !waitUntil(10, { title.exists }) {
+            reachNewRow(title)
+        }
+        if !title.exists {
+            dumpTree(app, as: "demo-no-lock-title")
+            XCTFail("the lock screen shows no title; on show: \(newScreenOnShow())")
+            return
+        }
+        let heard = title.label
+        XCTAssertFalse(Self.holdsInvisibleMark(heard), "the lock screen's title is heard with a mark that is drawn as nothing: \(Self.scalars(heard))")
+        XCTAssertTrue(heard.contains(Self.demoEmail), "the lock screen's title does not hold the account whole: \(heard)")
+        XCTAssertTrue(heard.contains(Self.demoOrigin), "the lock screen's title does not hold the server's address whole: \(heard)")
+    }
+
+    /// Whether [text] holds a zero-width space or a word joiner: the marks that let an id's drawn line break, or keep a
+    /// mask whole, which only the drawing may hold.
+    private static func holdsInvisibleMark(_ text: String) -> Bool {
+        text.unicodeScalars.contains { $0.value == 0x200B || $0.value == 0x2060 }
+    }
+
+    /// [text]'s characters as their code points, so a mark drawn as nothing shows in a failure.
+    private static func scalars(_ text: String) -> String {
+        text.unicodeScalars.map { String(format: "U+%04X", $0.value) }.joined(separator: " ")
     }
 
     /// Over the demo vault with the arguments [extra] added: the members page of the shared vault, as the fifth picture
@@ -676,8 +793,9 @@ final class DemoPicturesTests: UITestCase {
     /// why it locked. Where [all] is true, the switch is pictured before its press and the panel once more with the
     /// wrong answer typed in. Each picture's name is [number], its own words and [suffix]. Where a part does not come,
     /// the picture is taken of what stands under that name with "-not-there" at its end, and the case ends there. The
-    /// switch is never turned off: no right answer is typed.
-    private func pictureAskPanel(adding extra: [String], number: String, suffix: String, all: Bool) {
+    /// switch is never turned off: no right answer is typed. Where the lock screen came, [afterLock] runs after its
+    /// picture.
+    private func pictureAskPanel(adding extra: [String], number: String, suffix: String, all: Bool, afterLock: (() -> Void)? = nil) {
         guard launchOverDemoVault(adding: extra) else { return }
         XCTContext.runActivity(named: number + "-open-settings") { _ in
             openNewSettingsPage()
@@ -737,5 +855,8 @@ final class DemoPicturesTests: UITestCase {
         }
         let lockPicture = number + "-locked-after-wrong-answers" + suffix
         step(shut ? lockPicture : lockPicture + "-not-there") {}
+        if shut {
+            afterLock?()
+        }
     }
 }

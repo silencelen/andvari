@@ -96,7 +96,7 @@ import androidx.compose.material3.TextButton
  * copy (cleared after the policy's window) and one-time codes. The editors are not here yet.
  */
 @Composable
-internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit, go: (SignedInPage) -> Unit) {
+internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit, endLineStands: Boolean = false, go: (SignedInPage) -> Unit) {
     val content by model.content.collectAsState()
     val c = content
     if (c == null) {
@@ -159,7 +159,7 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
             }
             val listState = androidx.compose.runtime.remember(opening) { androidx.compose.foundation.lazy.LazyListState() }
             if (onList) {
-                VaultList(c, state, controls, { controls = it }, header = { above(!listState.canScrollBackward); VaultListLines(c, state) }, listState = listState, footer = {
+                VaultList(c, state, controls, { controls = it }, header = { above(!listState.canScrollBackward); VaultListLines(c, state, endLineStands) }, listState = listState, footer = {
                     RecentlyRemovedSection(c, state)
                     AutofillSavesSection(c, state)
                 }) { open = it }
@@ -907,13 +907,21 @@ internal fun syncLine(state: ContentState): UiText? = when {
 }
 
 /**
+ * The list's sync line as drawn: [syncLine], except its line that the server is no longer used here while the session's
+ * end is said above the copy left open to read ([endLineStands], [EndLine]), which says already that the copy is only
+ * read and nothing is changed: that end's line is the one notice.
+ */
+internal fun listSyncLine(state: ContentState, endLineStands: Boolean): UiText? =
+    syncLine(state)?.takeUnless { endLineStands && it is UiText.Ph && it.placeholder == Placeholder.SYNC_STOPPED }
+
+/**
  * The lines above the vault's search field: how the last sync went, the content's error, and its notices about
  * vaults. The actions that stood here as a row of buttons are in the top bar, its menu and the Add button now, as in
  * the current app.
  */
 @Composable
-private fun VaultListLines(c: VaultContent, state: ContentState) {
-    syncLine(state)?.let { Say(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+private fun VaultListLines(c: VaultContent, state: ContentState, endLineStands: Boolean) {
+    listSyncLine(state, endLineStands)?.let { Say(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     state.error?.let {
         Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error)
         Quieter(UiText.ph(Placeholder.CLOSE)) { c.dismissError() }

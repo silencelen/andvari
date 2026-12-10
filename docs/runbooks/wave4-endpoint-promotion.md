@@ -56,7 +56,7 @@ supersedes the deprecated `ANDVARI_INVITE_BASE_URL` alias.)
 ## 2. Release gate — the live probe (BLOCKING, §6.3)
 
 ```
-curl -s https://andvari.monahanhosting.com/api/v1/client-policy | jq
+curl -s -H 'X-Andvari-Client: cli/<your andvari-cli version>' https://andvari.monahanhosting.com/api/v1/client-policy | jq
 ```
 
 Must show the new fields with **`"signupMode": "landing"`** (not `closed`), a `canonicalOrigin` of

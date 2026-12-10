@@ -72,7 +72,7 @@ class ServerEndedScreensTest {
 
         val lock = src("trust/AccountScreens.kt").substringAfter("internal fun LockScreen(").substringBefore("internal fun lockTitle(")
         // The server's end is said through lockEndLine, which says this phone's own end in its place where it is that.
-        assertTrue(lock.contains("lockEndLine(locked, signOutWayOutStands(s))?.let { Say(it, color = MaterialTheme.colorScheme.error) }"))
+        assertTrue(lock.contains("lockEndLine(locked, signOutWayOutStands(s))?.let { EndLine(it) }"))
         assertEquals(UiText.ph(Placeholder.SIGNED_OUT_BY_SERVER).shown(), assertNotNull(lockEndLine(again)).shown())
         assertTrue(lock.contains("model.act { signInAgain(locked) }"))
         assertTrue(lock.contains("SignOutButton(model, s)"))

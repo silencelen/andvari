@@ -6,8 +6,9 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      // libsodium-wrappers-sumo 0.7.16 ships a broken ESM entry (imports a file the
-      // npm package excludes). Point at the CJS build. See web/vitest.config.ts.
+      // libsodium-wrappers-sumo 0.7.16 shipped a broken ESM entry (it imported a file the
+      // npm package excluded), so the app has always loaded the CJS build; 0.8.4 keeps it,
+      // so the bundle loads the build the tests ran. See web/vitest.config.ts.
       "libsodium-wrappers-sumo": fileURLToPath(
         new URL("./node_modules/libsodium-wrappers-sumo/dist/modules-sumo/libsodium-wrappers.js", import.meta.url),
       ),

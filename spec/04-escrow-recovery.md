@@ -519,7 +519,7 @@ and an answer the outgoing sheet signs is refused by every device (`signer_not_p
   operator knows have operator recovery on. Only then is the outgoing sheet destroyed. An account the fleet check still shows on the outgoing key needs that sheet to be
   recovered.
 - **The two-sheet `assist`.** The operator saves the server's `GET /api/v1/instance` answer
-  (`{cards, rotations}`, spec 03 §17.1; unauthenticated) to a file, carries it to the offline machine,
+  (`{cards, rotations}`, spec 03 §17.1; unauthenticated, but like every `/api` route it needs the `X-Andvari-Client` header, or the server answers 426: `curl -H 'X-Andvari-Client: cli/<your server's version>' https://<your server>/api/v1/instance > instance.json`) to a file, carries it to the offline machine,
   and adds `--instance-file <that file>` to `assist`, with **`--card0-hash <64 hex>`**, the hash of the
   server's first card, which the operator holds. Without that option `assist` is the one-sheet
   command it always was; its `unopenable` sentence then says that a copy sealed before a rotation needs

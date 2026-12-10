@@ -6,7 +6,8 @@ import { CryptoError } from "./sodium";
  * `crypto/Sealed`.
  *
  * - `0x01`: `crypto_box_seal` (X25519, XSalsa20-Poly1305), the only algorithm this build writes or opens.
- * - `0x02`: reserved for a hybrid post-quantum seal (X-Wing). This build does not open it.
+ * - `0x02`: the hybrid seal, X25519 + ML-KEM-768 (spec 01 §6.8), not X-Wing. This reader does not open it: the hybrid
+ *   seal's own module (`hybridseal.ts`) writes and opens it, and this reader refuses it as an id it does not know.
  *
  * A reader reads the first byte before anything else and opens only an id it knows. Any other first byte, and a blob
  * with no byte at all, is {@link SealedAlgorithmUnknownError}: a form that needs a newer andvari. Such a blob is never
@@ -16,7 +17,7 @@ import { CryptoError } from "./sodium";
 
 /** `crypto_box_seal`. */
 const X25519_SEALED_BOX = 0x01;
-/** Reserved for a hybrid post-quantum seal; not written or opened by this build. */
+/** The hybrid seal X25519 + ML-KEM-768 (spec 01 §6.8); written and opened only by `hybridseal.ts`, never here. */
 const RESERVED_HYBRID = 0x02;
 
 /**

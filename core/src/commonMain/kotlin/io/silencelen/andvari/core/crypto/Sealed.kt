@@ -4,7 +4,7 @@ package io.silencelen.andvari.core.crypto
  * A blob sealed to a public key names its algorithm in its first byte (spec 01 §6.7): `id ‖ seal`.
  *
  * - `0x01`: `crypto_box_seal` (X25519, XSalsa20-Poly1305), the only algorithm this build writes or opens.
- * - `0x02`: reserved for a hybrid post-quantum seal (X-Wing). This build does not open it.
+ * - `0x02`: reserved for the hybrid seal, X25519 + ML-KEM-768 (spec 01 §6.8). This build does not open it yet.
  *
  * A reader reads the first byte before anything else and opens only an id it knows. Any other first byte, and a
  * blob with no byte at all, is [SealedAlgorithmUnknownException]: a form that needs a newer andvari. Such a blob is

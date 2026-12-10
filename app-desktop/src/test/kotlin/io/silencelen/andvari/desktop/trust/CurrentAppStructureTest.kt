@@ -67,7 +67,7 @@ class CurrentAppStructureTest {
         val shell = src("AccountScreens.kt")
         val vault = shell.substringAfter("SignedInPage.VAULT -> {").substringBefore("else -> Box(Modifier.fillMaxSize()) {")
         assertTrue(vault.indexOf("SignedInTopBar(") in 0 until vault.indexOf("HorizontalDivider()"))
-        assertTrue(vault.indexOf("HorizontalDivider()") < vault.indexOf("VaultItemsSection(model)"))
+        assertTrue(vault.indexOf("HorizontalDivider()") < vault.indexOf("VaultItemsSection(model, endLineStands = account.signedOutByServer)"))
         val page = shell.substringAfter("else -> Box(Modifier.fillMaxSize()) {").substringAfter("PageColumn {").substringBefore("/** The room left under")
         assertTrue(page.indexOf("PageHeader(") in 0 until page.indexOf("AttentionArea("))
         for (p in SignedInPage.entries) assertTrue(pageTitle(p).gloss.isNotEmpty())

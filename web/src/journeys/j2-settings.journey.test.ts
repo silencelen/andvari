@@ -230,7 +230,7 @@ describe.skipIf(skip !== null)("journey 2: settings, recovery and deletion on a 
     // Someone who can read the mailbox asks the operator for a reset (a native app's request, sent here as plain HTTP).
     const r = boxKeypairFromSeed(randomBytes(32));
     const pollSecret = toB64(randomBytes(32));
-    const headers = { "Content-Type": "application/json", "X-Andvari-Client": "cli/0.29.1" };
+    const headers = { "Content-Type": "application/json", "X-Andvari-Client": "cli/1.0.0" };
     const seen = inst.mailCount(EMAIL, "recovery_request_code");
     const made = await fetch(`${inst.origin}/api/v1/recovery/requests`, {
       method: "POST", headers,

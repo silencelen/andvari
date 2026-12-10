@@ -36,7 +36,7 @@ function load(name: string): any | null {
 function sealWithEphemeral(ephemeralSecret: Uint8Array, recipient: Uint8Array, message: Uint8Array): Uint8Array {
   const s = sodium();
   const epk = s.crypto_scalarmult_base(ephemeralSecret);
-  const nonce = s.crypto_generichash(24, concat(epk, recipient));
+  const nonce = s.crypto_generichash(24, concat(epk, recipient), null);
   return concat(epk, s.crypto_box_easy(message, nonce, recipient, ephemeralSecret));
 }
 

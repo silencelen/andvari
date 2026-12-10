@@ -405,6 +405,9 @@ fun Route.vaultDataRoutes(s: Services) {
     /**
      * `GET /events` (spec 03 §6): `?ticket=` or a bearer (never a raw token in the query). The socket is
      * registered first and revocation re-checked after, so a concurrent revoke always tears it down.
+     *
+     * The one API path without the client-version floor: a browser cannot set `X-Andvari-Client` on a WebSocket.
+     * It sends nothing before a ticket or bearer checks out, and both come only from routes that apply the floor.
      */
     webSocket(EVENTS_PATH) {
         val ticketAuth = call.request.queryParameters["ticket"]?.let { s.tickets.redeem(it) }

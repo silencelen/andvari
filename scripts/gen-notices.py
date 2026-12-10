@@ -118,7 +118,12 @@ POM_LICENCES = {
     "eclipse public license v2.0": "EPL-2.0",
     "eclipse public license 2.0": "EPL-2.0",
     "mozilla public license, version 2.0": "MPL-2.0",
+    "bouncy castle licence": "Bouncy Castle Licence",
 }
+# Licences that have no SPDX id: the notices name them as the package's POM does. Bouncy Castle's
+# text (META-INF/LICENSE.md in the jar of bcprov-jdk18on 1.87, read on 9 December 2026) has the
+# words of the MIT licence, but the notices keep its own name and its own text, never "MIT".
+NAMED_LICENCES = ["Bouncy Castle Licence"]
 POM_LICENCE_URLS = {
     "https://www.apache.org/licenses/license-2.0.txt": "Apache-2.0",
     "http://www.apache.org/licenses/license-2.0.txt": "Apache-2.0",
@@ -197,6 +202,7 @@ TEXT_MARKERS = {
     "GPL-2.0-only": ["GNU General Public License", "Version 2, June 1991", "END OF TERMS AND CONDITIONS"],
     "Classpath-exception-2.0": ["Linking this library statically or dynamically with other modules is making a combined work"],
     "Unicode-3.0": ["UNICODE LICENSE V3", "Permission is hereby granted, free of charge, to any person obtaining a copy of data files"],
+    "Bouncy Castle Licence": ["The Legion of the Bouncy Castle Inc.", "Permission is hereby granted, free of charge", "THE SOFTWARE IS PROVIDED \"AS IS\""],
 }
 # BSD-2-Clause is told from BSD-3-Clause by the clause it lacks; MIT from ISC by its opening words.
 TEXT_EXCLUDES = {"BSD-2-Clause": ["Neither the name"]}
@@ -730,8 +736,12 @@ def npm_entries(folder: str) -> list[dict]:
 
 
 def spdx_ids(expression: str) -> list[str]:
+    # A licence named in words holds spaces: it is taken whole before the rest is split.
+    named = [name for name in NAMED_LICENCES if name in expression]
+    for name in named:
+        expression = expression.replace(name, " ")
     tokens = re.split(r"[\s()]+", expression)
-    return [t for t in tokens if t and t.upper() not in ("OR", "AND", "WITH")]
+    return named + [t for t in tokens if t and t.upper() not in ("OR", "AND", "WITH")]
 
 
 # ---------------------------------------------------------------- PSL

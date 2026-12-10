@@ -403,6 +403,7 @@ struct ItemDetailView: View {
                 .font(.body.monospaced())
                 .foregroundStyle(hidden ? Palette.inkFaint : Palette.ink)
                 .lineLimit(hidden ? 1 : nil)
+                .minimumScaleFactor(hidden ? 0.85 : 1)
                 .truncationMode(.middle)
         }
         .accessibilityElement(children: .ignore)

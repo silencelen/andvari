@@ -590,7 +590,8 @@ internal fun wrongSheet(got: String, which: String, want: String): String =
 /** What `unopenable` adds when `assist` was run without `--instance-file` (spec 04 §5). */
 internal const val UNOPENABLE_HINT =
     "If the server's recovery key was replaced since this account sealed its copy, the copy is sealed to the outgoing key: save the server's " +
-        "GET /api/v1/instance answer to a file, run again with --instance-file <that file> and --card0-hash <the server's card 0 hash, 64 hex digits, " +
+        "GET /api/v1/instance answer to a file (send the header X-Andvari-Client: cli/<your andvari-cli version>, or the server answers 426), " +
+        "run again with --instance-file <that file> and --card0-hash <the server's card 0 hash, 64 hex digits, " +
         "as `andvari-cli card show` prints it>, and have both the current and the outgoing sheet at hand."
 
 /** Where `assist` was after the seed was read, for the one line an unexpected fault ends in. */

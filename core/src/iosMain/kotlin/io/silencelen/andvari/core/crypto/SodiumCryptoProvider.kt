@@ -250,6 +250,20 @@ internal class SodiumCryptoProvider : CryptoProvider {
         return out
     }
 
+    /** Raw X25519 through libsodium's crypto_scalarmult (RFC 7748), as the JVM and Android provider does it. */
+    override fun x25519(secretKey: ByteArray, publicKey: ByteArray): ByteArray {
+        if (secretKey.size != BOX_SEC) throw CryptoException("X25519 secret key must be $BOX_SEC bytes")
+        if (publicKey.size != BOX_PUB) throw CryptoException("X25519 public key must be $BOX_PUB bytes")
+        val out = ByteArray(BOX_PUB)
+        // libsodium's crypto_scalarmult answers -1 for an all-zero result (a point of small order).
+        val rc = out.u { o -> secretKey.u { n -> publicKey.u { p -> crypto_scalarmult(o, n, p) } } }
+        if (rc != 0) {
+            out.fill(0)
+            throw CryptoException("X25519 refused the point")
+        }
+        return out
+    }
+
     // The ML-KEM-768 engine over libsodium: keys only from the 64-byte seed, encapsulation with a given 32-byte
     // message, decapsulation with implicit rejection. The C functions read and write fixed sizes, so every size is
     // checked here before any array reaches the native call.
@@ -296,5 +310,7 @@ internal class SodiumCryptoProvider : CryptoProvider {
         }
     }
 
-    override fun mlKem768(): MlKemEngine = mlKemEngine
+    private val mlKemAccess = MlKemEngineAccess(mlKemEngine)
+
+    override fun mlKem768(): MlKemEngineAccess = mlKemAccess
 }

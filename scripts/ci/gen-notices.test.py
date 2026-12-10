@@ -153,6 +153,38 @@ class ModuleRows(CacheCase):
         self.assertNotIn("QOS.ch", texts["MIT"][1])
         self.assertTrue(any("QOS.ch" in t for _, t in n.files["org.example:logapi:2.0"]))
 
+    BOUNCY_CASTLE_TEXT = (
+        "MIT License (https://opensource.org/licenses/MIT)\n\n"
+        "Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).\n"
+        + MIT_BODY
+    )
+
+    def test_the_bouncy_castle_pom_name_is_a_licence_of_its_own(self):
+        sid = gn.spdx_of(("Bouncy Castle Licence", "https://www.bouncycastle.org/licence.html"))
+        self.assertEqual(sid, "Bouncy Castle Licence")
+        self.assertEqual(gn.spdx_ids(sid), ["Bouncy Castle Licence"])
+
+    def test_a_bouncy_castle_notice_names_its_own_licence_and_not_mit(self):
+        self.put("org.bouncycastle", "bcprov-jdk18on", "1.87",
+                 pom("org.bouncycastle", "bcprov-jdk18on", "1.87",
+                     [("Bouncy Castle Licence", "https://www.bouncycastle.org/licence.html")]),
+                 jar({"META-INF/LICENSE.md": self.BOUNCY_CASTLE_TEXT.encode(), "a/B.class": b"x"}))
+        n = gn.Notices()
+        gn.add_module(n, self.cache, "Section", "org.bouncycastle", "bcprov-jdk18on", "1.87")
+        self.assertEqual(n.problems, {})
+        row = self.rows(n)["org.bouncycastle:bcprov-jdk18on:1.87"]
+        self.assertEqual(f"{row[0]}  {row[1]}", "org.bouncycastle:bcprov-jdk18on:1.87  Bouncy Castle Licence")
+        self.assertNotIn("MIT", row[1])
+        texts, no_marker, missing = gn.licence_texts(n)
+        self.assertNotIn("Bouncy Castle Licence", no_marker + missing)
+        self.assertNotIn("MIT", texts)
+        groups = gn.text_groups(texts, n.files)
+        own = [g for g in groups if "Bouncy Castle Licence" in g[0]]
+        self.assertEqual([(g[0], g[1]) for g in own],
+                         [(["Bouncy Castle Licence"], ["org.bouncycastle:bcprov-jdk18on:1.87 (META-INF/LICENSE.md)"])])
+        self.assertEqual(own[0][2], gn.clean_text(self.BOUNCY_CASTLE_TEXT))
+        self.assertFalse(any("MIT" in g[0] for g in groups))
+
     def test_no_native_component_is_named_for_a_jar_that_does_not_hold_it(self):
         self.put("com.goterl", "lazysodium-java", "9.0",
                  pom("com.goterl", "lazysodium-java", "9.0", [("Mozilla Public License, Version 2.0", "")],

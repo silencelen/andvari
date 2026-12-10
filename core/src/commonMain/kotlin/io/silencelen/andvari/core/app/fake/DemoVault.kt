@@ -33,8 +33,14 @@ object DemoVault {
         fun itemId(name: String): String = content.state.items.first { it.name == name }.itemId
     }
 
-    /** [samShares]: Sam is a reader of Home, compared; false: Sam is a contact whose codes are ready to compare. */
-    fun build(api: FakeAppApi, samShares: Boolean = true): Built {
+    /**
+     * [samShares]: Sam is a reader of Home, compared; false: Sam is a contact whose codes are ready to compare. [now]: the
+     * demo's clock (unix milliseconds), set on [api] and on its vault content, so every date the demo draws (an item's
+     * changed and checked days, a kit's made-on day, a device's last seen) stands on that one instant; the default is the
+     * fixed instant the tests use.
+     */
+    fun build(api: FakeAppApi, samShares: Boolean = true, now: Long = 1_800_000_000_000L): Built {
+        api.nowMs = now
         val me = api.script.publicInstance.addAccount(EMAIL, MASTER_WORD)
         me.nameHere = "Jordan"
         val alex = me.addContact("Alex", compared = true)
@@ -49,9 +55,10 @@ object DemoVault {
         home.itemCount = 3
         api.script.signedInAs(me)
         val c = requireNotNull(api.fakeContent) { "the vault did not open" }
+        // The vault content keeps a clock of its own (health's ages and one-time codes read it): the demo's instant too.
+        c.nowMs = now
         c.addSharedVault(home.vaultId, HOME, VaultAccess.ROLE_OWNER, VaultStanding.VERIFIED)
         val personal = FakeVaultContent.PERSONAL_VAULT_ID
-        val now = 1_800_000_000_000L
 
         fun login(vault: String, name: String, user: String, password: String, uri: String, changedDaysAgo: Int, checkedDaysAgo: Int?, totp: String? = null, favorite: Boolean = false, passkey: PasskeyRecord? = null) {
             val check = checkedDaysAgo?.let { ItemCheck(at = now - it * DAY, result = "ok", okAt = now - it * DAY) }

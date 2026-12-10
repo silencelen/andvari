@@ -252,6 +252,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     // ---- lock, account, wall ----
     UNLOCK_BUTTON("unlock", words = "Unlock"),
     UNLOCKING("unlocking", words = "Unlocking…"),
+    UNLOCK_WRONG_PASSWORD("the master password is wrong", words = "That master password isn't right."),
     SIGN_OUT("sign out", words = "Sign out"),
     SIGN_OUT_CONFIRM("sign out of this computer?", words = "Sign out of this device?"),
     STAY_SIGNED_IN("stay signed in", words = "Stay signed in"),

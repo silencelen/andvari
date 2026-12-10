@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import io.silencelen.andvari.app.AuthColumn
 import io.silencelen.andvari.app.SecretField
 import io.silencelen.andvari.app.Sigil
@@ -71,12 +72,17 @@ internal fun LockScreen(model: TrustModel, s: AppSnapshot, locked: LockedScreen)
         // A session the server ended (design §4.4): the copy stays, the password opens it read-only, and the ways on
         // are signing in again (which takes the copy back for this account) and signing out (which deletes it).
         // A session this phone could not confirm with its server ended here, not by its server: its own line in place.
-        lockEndLine(locked, signOutWayOutStands(s))?.let { Say(it, color = MaterialTheme.colorScheme.error) }
+        lockEndLine(locked, signOutWayOutStands(s))?.let { EndLine(it) }
+        // The session's end is the most specific notice: the policy's keys line is not drawn beside it.
+        val ownLines = lockOwnLinesStand(locked)
         // Under a server policy that forbids keeping data here, this phone keeps no key that opens the account: every
         // unlock asks the server, and the shared code's line says so while it holds.
-        lockKeysAtServerLine(locked)?.let { Say(it) }
+        if (ownLines) lockKeysAtServerLine(locked)?.let { Say(it) }
         // The ask before a secret locked the vault after its fifth wrong answer: why, until the next full unlock.
-        askNoticeLine(s.askNotice)?.let { Say(it) }
+        if (ownLines) askNoticeLine(s.askNotice)?.let { Say(it) }
+        // Someone tried the master password five times: a security notice is never hidden behind the session's end, so
+        // it stands directly under the end's line, aligned like it, in the plain colour.
+        if (!ownLines) askNoticeLine(s.askNotice)?.let { AskNoticeBesideEndLine(it) }
         // A password change this phone's copy could not follow: the previous password opens the copy here.
         if (locked.previousPasswordOpensCopy) Say(UiText.ph(Placeholder.LOCK_PREVIOUS_PASSWORD_OPENS), color = MaterialTheme.colorScheme.error)
         // A deletion whose outcome is still unknown: never "deleted", and never a sign-out that reads as one.
@@ -131,6 +137,33 @@ internal fun lockEndLine(locked: LockedScreen, besideSignOut: Boolean = false): 
     !locked.signedOutByServer -> null
     else -> UiText.ph(Placeholder.SIGNED_OUT_BY_SERVER)
 }
+
+/**
+ * Whether the lock screen draws its own notices in their usual places (the policy's line that the keys are kept at the
+ * server, the ask's lock after wrong answers): not where the session has ended ([lockEndLine]), the most specific
+ * notice. There the keys line is not drawn, and the ask's lock stands under the end's line ([AskNoticeBesideEndLine]).
+ */
+internal fun lockOwnLinesStand(locked: LockedScreen): Boolean = lockEndLine(locked) == null
+
+/**
+ * The ask's lock after five wrong answers ([askNoticeLine]) where the session's end stands: directly under the end's
+ * line ([EndLine]), after the usual gap between two lines so the two do not read as one paragraph, start-aligned across
+ * the column like it, in the plain colour (a notice, neither quiet nor red).
+ */
+@Composable
+internal fun AskNoticeBesideEndLine(text: UiText) {
+    Gap(8)
+    Say(text, Modifier.fillMaxWidth(), MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Start), MaterialTheme.colorScheme.onSurface)
+}
+
+/**
+ * A line that says the session ended: on the lock screen ([lockEndLine]) and above the copy that end leaves open to read
+ * ([stoppedLine]). It is a state, not the answer to anything the person did, so it is drawn in the quiet colour, and
+ * start-aligned across the column, like the lock screen's title and the list it stands over.
+ */
+@Composable
+internal fun EndLine(text: UiText) =
+    Say(text, Modifier.fillMaxWidth(), MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Start), MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** The shared code's line that the account's keys are kept at the server ([LockedScreen.keysAtServerLine]), as handed. */
 internal fun lockKeysAtServerLine(locked: LockedScreen): UiText? = locked.keysAtServerLine?.let { UiText.of(it) }
@@ -227,7 +260,7 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
     // with the way back), and what needs the person wherever they are stands at the top of every page's body.
     val header: @Composable () -> Unit = { AccountLines(model, s, account) }
     when (page) {
-        SignedInPage.VAULT -> VaultItemsSection(model, header = {
+        SignedInPage.VAULT -> VaultItemsSection(model, endLineStands = model.openedSignedOutByServer(s), header = {
             header()
             liveUpdatesLine(account)?.let { Quiet(it) }
             // A vault read-only on this device while its deletion by "Move everything" waits: the line above the items too.
@@ -259,7 +292,7 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
 private fun AccountLines(model: TrustModel, s: AppSnapshot, account: AccountSnapshot) {
     run {
         s.instance?.let { InstanceCard(model, s, it) }
-        stoppedLine(model, s, account)?.let { Say(it, color = MaterialTheme.colorScheme.error) }
+        stoppedLine(model, s, account)?.let { if (model.openedSignedOutByServer(s)) EndLine(it) else Say(it, color = MaterialTheme.colorScheme.error) }
         // A copy stopped at a jump of the server's counter: the shared code's three lines, where neither line above holds.
         for (line in restoredStopLines(s, account)) Say(line, color = MaterialTheme.colorScheme.error)
         SaidHere(model, s)

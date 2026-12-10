@@ -1,0 +1,157 @@
+{
+  "about": "spec 01 §6.8 (Overhead) and §6.9: the hybrid seal's sizes and the maxima derived from them. Written from the spec text. Integers are bytes unless the name says chars (unpadded base64url characters, ceil(4n/3)). E = ceil(4n/3) for an address of n octets.",
+  "spec": "spec 01 §6.8, §6.9",
+  "seal": {
+    "id": 2,
+    "idBytes": 1,
+    "ephBytes": 32,
+    "ctBytes": 1088,
+    "tagBytes": 16,
+    "overhead": 1137,
+    "oldOverhead": 49,
+    "minBlobBytes": 1137,
+    "okmBytes": 56,
+    "keyBytes": 32,
+    "nonceBytes": 24,
+    "label": "andvari/v2|seal|x25519mlkem768",
+    "infoFixedBytes": 1215
+  },
+  "mlkem": {
+    "ekBytes": 1184,
+    "dkBytes": 2400,
+    "ctBytes": 1088,
+    "ssBytes": 32,
+    "seedBytes": 64,
+    "messageBytes": 32,
+    "q": 3329
+  },
+  "purposes": [
+    {
+      "purpose": "grant",
+      "ad": "026772616e74",
+      "infoBytes": 1220,
+      "form": "capped",
+      "capName": "GRANT_MAX",
+      "oldMaxBlobBytes": 1575,
+      "maxBlobBytes": 2663,
+      "oldMaxChars": 2100,
+      "maxChars": 3551,
+      "maxPlaintextBytes": 1526
+    },
+    {
+      "purpose": "recovery-copy",
+      "ad": "027265636f766572792d636f7079",
+      "infoBytes": 1228,
+      "form": "exact",
+      "idInStoredForm": true,
+      "oldBytesWithoutAddress": 456,
+      "bytesWithoutAddress": 1544,
+      "plaintextBytesWithoutAddress": 407,
+      "byAddress": [
+        {
+          "addressOctets": 5,
+          "e": 7,
+          "plaintextBytes": 414,
+          "storedBytes": 1551,
+          "oldStoredBytes": 463
+        },
+        {
+          "addressOctets": 17,
+          "e": 23,
+          "plaintextBytes": 430,
+          "storedBytes": 1567,
+          "oldStoredBytes": 479
+        },
+        {
+          "addressOctets": 254,
+          "e": 339,
+          "plaintextBytes": 746,
+          "storedBytes": 1883,
+          "oldStoredBytes": 795
+        }
+      ]
+    },
+    {
+      "purpose": "recovery-answer",
+      "ad": "027265636f766572792d616e73776572",
+      "infoBytes": 1230,
+      "form": "exact",
+      "idInStoredForm": false,
+      "oldBytesWithoutAddress": 525,
+      "bytesWithoutAddress": 1613,
+      "plaintextBytesWithoutAddress": 477,
+      "byAddress": [
+        {
+          "addressOctets": 5,
+          "e": 7,
+          "plaintextBytes": 484,
+          "storedBytes": 1620,
+          "oldStoredBytes": 532
+        },
+        {
+          "addressOctets": 17,
+          "e": 23,
+          "plaintextBytes": 500,
+          "storedBytes": 1636,
+          "oldStoredBytes": 548
+        },
+        {
+          "addressOctets": 254,
+          "e": 339,
+          "plaintextBytes": 816,
+          "storedBytes": 1952,
+          "oldStoredBytes": 864
+        }
+      ]
+    },
+    {
+      "purpose": "device-link-outer",
+      "ad": "026465766963652d6c696e6b2d6f75746572",
+      "infoBytes": 1232,
+      "form": "capped",
+      "capName": "OUTER_MAX",
+      "oldMaxBlobBytes": 1050,
+      "maxBlobBytes": 2138,
+      "oldMaxChars": 1400,
+      "maxChars": 2851,
+      "maxPlaintextBytes": 1001
+    }
+  ],
+  "caps": [
+    {
+      "name": "GRANT_MAX",
+      "unit": "chars",
+      "old": 2100,
+      "new": 3551,
+      "atLimit": 3551,
+      "onePast": 3552,
+      "bytes": 2663
+    },
+    {
+      "name": "OUTER_MAX",
+      "unit": "chars",
+      "old": 1400,
+      "new": 2851,
+      "atLimit": 2851,
+      "onePast": 2852,
+      "bytes": 2138
+    },
+    {
+      "name": "LINK_ENVELOPE_MAX",
+      "unit": "chars",
+      "old": 2732,
+      "new": 4311,
+      "atLimit": 4311,
+      "onePast": 4312,
+      "bytes": 3233
+    },
+    {
+      "name": "ACCOUNT_STATE_SEALED_MAX",
+      "unit": "chars",
+      "old": 1048576,
+      "new": 4194304,
+      "atLimit": 4194304,
+      "onePast": 4194305
+    }
+  ]
+}

@@ -396,8 +396,10 @@ starts without that setting, and a blank setting takes its default; the two line
 
 ## The policy variables — what your instance declares
 
-Clients fetch `GET /api/v1/client-policy` before login and render/behave
-accordingly. These are **operator** settings in `andvari.env`, not in the operator
+The apps read `GET /api/v1/client-policy` before they sign in, and follow it. To read it
+yourself, send the header the apps send, or the server answers 426:
+`curl -H 'X-Andvari-Client: cli/<your andvari-cli version>' https://<your server>/api/v1/client-policy`.
+These are **operator** settings in `andvari.env`, not in the operator
 account's app: what the operator account sets there can only make the server stricter,
 so a compromised operator session cannot open your front door. `andvari.env.template`
 lists every variable the server reads, apart from the three of its test mode. The host

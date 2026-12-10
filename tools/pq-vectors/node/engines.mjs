@@ -3,7 +3,7 @@
 // installed in, through an environment variable, so nothing is fetched and no lock file changes.
 //
 //   PQV_LIBSODIUM          libsodium-wrappers-sumo 0.8.x (ML-KEM-768 and X25519)
-//   PQV_LIBSODIUM_SHIPPED  libsodium-wrappers-sumo 0.7.x as the web app ships it (X25519 only)
+//   PQV_LIBSODIUM_SHIPPED  libsodium-wrappers-sumo 0.7.x as the web app shipped it before 0.8.4 (X25519 only)
 //   PQV_NOBLE_PQ           @noble/post-quantum (ML-KEM-768)
 //   PQV_NOBLE_CURVES       @noble/curves (X25519), the extension's pair for @noble/post-quantum
 //

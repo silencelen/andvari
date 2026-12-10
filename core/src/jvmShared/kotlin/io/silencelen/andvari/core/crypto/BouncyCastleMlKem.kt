@@ -12,13 +12,33 @@ import java.security.SecureRandom
  * only from the seed-form private key `d ‖ z`, never from a key pair generator fed a random source. Every input has
  * passed [MlKem768]'s checks before it gets here.
  */
-internal object BouncyCastleMlKem : MlKemEngine {
+internal object BouncyCastleMlKem : MlKemEngine by BouncyCastleMlKemEngine({ key ->
+    MLKEMPrivateKeyParameters(MLKEMParameters.ml_kem_768, key)
+})
+
+/**
+ * The engine itself, with every Bouncy Castle private key made by [privateKey] from a seed-form or expanded key: the
+ * one place such a key object comes from. Each key object holds its own copies of the seed and the expanded key, and
+ * is destroyed as soon as the operation that made it ends, whether it succeeded or threw; destroy() wipes the key
+ * object's own fields. Bouncy Castle also makes working copies of its own inside key making and decapsulation (among
+ * them an encoded copy of the whole decapsulation key, copies of the two seed halves, and the decoded secret vector of
+ * decapsulation): this code cannot reach them to wipe, so they are left to garbage collection.
+ *
+ * A key whose constructor throws after it has copied its input (Bouncy Castle's check of the hash stored in an
+ * expanded key) is never handed back, so its copies are not destroyed either and are left to garbage collection.
+ * Through [MlKem768] that path is not reached: [MlKem768.dkPasses] makes the same check before the engine is called.
+ */
+internal class BouncyCastleMlKemEngine(private val privateKey: (ByteArray) -> MLKEMPrivateKeyParameters) : MlKemEngine {
     private val params = MLKEMParameters.ml_kem_768
 
     override fun keypairFromSeed(seed: ByteArray): KeyPairBytes {
-        val key = MLKEMPrivateKeyParameters(params, seed)
-        // The expanded 2,400-byte encoding (FIPS 203's dk), which the seed-form key gives as its encoding.
-        return KeyPairBytes(key.publicKey, key.encoded)
+        val key = privateKey(seed)
+        try {
+            // The expanded 2,400-byte encoding (FIPS 203's dk), which the seed-form key gives as its encoding.
+            return KeyPairBytes(key.publicKey, key.encoded)
+        } finally {
+            key.destroy()
+        }
     }
 
     override fun encaps(ek: ByteArray, m: ByteArray): KemEncapsulation {
@@ -42,6 +62,12 @@ internal object BouncyCastleMlKem : MlKemEngine {
         }
     }
 
-    override fun decaps(dk: ByteArray, ct: ByteArray): ByteArray =
-        MLKEMExtractor(MLKEMPrivateKeyParameters(params, dk)).extractSecret(ct)
+    override fun decaps(dk: ByteArray, ct: ByteArray): ByteArray {
+        val key = privateKey(dk)
+        try {
+            return MLKEMExtractor(key).extractSecret(ct)
+        } finally {
+            key.destroy()
+        }
+    }
 }

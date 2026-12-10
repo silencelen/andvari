@@ -1004,6 +1004,40 @@ internal object Shots {
         s(locked, "locked-session-not-confirmed", "A session this phone could not confirm with its server in time: said as that end, never \"signed out by the server\".", at(FakeScene.LOCKED) { api, _ ->
             api.script.sessionNotConfirmed()
         })
+        /**
+         * A login open (as item-login draws it), then the server ends the session; [after] then runs on the lock screen.
+         * With [listAfter], the vault's list is what opens next, not the login.
+         */
+        fun serverEnded(listAfter: Boolean = false, after: (FakeAppApi, TrustModel) -> Unit = { _, _ -> }): () -> Drawn = {
+            val api = api(FakeScene.VAULTS)
+            val m = model(api)
+            fill(content(m))
+            val open = itemNamed(m, "Bank of the North")
+            api.script.sessionEndedByServer()
+            m.onSnapshot(api.snapshot)
+            after(api, m)
+            m.onSnapshot(api.snapshot)
+            Drawn(m, SignedInPage.VAULT, if (listAfter) null else FirstVaultView(open = open))
+        }
+        s(locked, "locked-server-ended", "A login was open when the server ended the session: the lock screen with the end's line in the quiet colour, and nothing of the vault.", serverEnded())
+        s(locked, "locked-server-ended-wrong-password", "The same lock screen after a wrong master password: the end's line stays quiet, the wrong password's line is red.", serverEnded { _, m ->
+            m.runSaying({ unlock(requireNotNull(snapshot.locked), "not the password") }, { unlockWords(it, 0) })
+        })
+        s(locked, "locked-server-ended-ask-lock", "Five wrong master passwords at the ask locked the vault, then the server ended the session: the end's line, and the ask's lock directly under it.", {
+            val api = api(FakeScene.VAULTS)
+            val m = model(api)
+            fill(content(m))
+            api.useSecret(itemNamed(m, "Bank of the North"), io.silencelen.andvari.core.app.SecretUse.SHOW) { }
+            api.useMasterPasswordForAsk()
+            repeat(5) { api.answerAskWithPassword("pw-bad".toCharArray()) }
+            api.script.sessionEndedByServer()
+            m.onSnapshot(api.snapshot)
+            check(api.snapshot.askNotice != null && api.snapshot.locked?.signedOutByServer == true) { "the ask's lock and the server's end both stand" }
+            Drawn(m, SignedInPage.VAULT)
+        })
+        s(locked, "server-ended-copy-to-read", "The master password opened the copy to read: the line above it in the quiet colour.", serverEnded(listAfter = true) { _, m ->
+            m.runSaying({ unlock(requireNotNull(snapshot.locked), FakeScenes.PASSWORD) }, { unlockWords(it, 0) })
+        })
 
         val vault = "6 The vault"
         s(vault, "vault-empty", "The open vault with no items yet.", at(FakeScene.VAULTS, SignedInPage.VAULT))

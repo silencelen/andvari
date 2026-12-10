@@ -1007,9 +1007,10 @@ describe("a reload between two steps of a stopped copy", () => {
     await vi.waitFor(() => expect(askOn(card.page)).not.toBe(""), { timeout: 10_000, interval: 10 });
     expect(askOn(card.page).startsWith(RESTORED_KEEP_SAVES)).toBe(true);
     expect(forgot()).toBe(0);
-    // The second click is the one that hands App the sign-out (which deletes the copy and ends the stop).
+    // The second click is the one that hands App the sign-out (which deletes the copy and ends the stop). It is handed
+    // over once the click's read of the copy has answered, which may outlast the click's settle.
     await click(buttonsNamed(card.page, SIGN_OUT_ARMED_LABEL)[0]!);
-    expect(forgot()).toBe(1);
+    await vi.waitFor(() => expect(forgot()).toBe(1), { timeout: 10_000, interval: 10 });
     expect(server.traffic).toEqual([]);
   }, 120_000);
 

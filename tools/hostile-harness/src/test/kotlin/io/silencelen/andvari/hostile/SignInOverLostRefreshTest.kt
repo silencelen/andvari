@@ -87,7 +87,10 @@ class SignInOverLostRefreshTest {
 
     /** What the server answers a bearer call made with [accessToken], straight to it. */
     private suspend fun World.statusWith(accessToken: String): Int =
-        server.httpFor(proxy.dial("raw")).get(origin + WireRoute.ACCOUNT_KEYS.path) { header("Authorization", "Bearer $accessToken") }.status.value
+        server.httpFor(proxy.dial("raw")).get(origin + WireRoute.ACCOUNT_KEYS.path) {
+            header("Authorization", "Bearer $accessToken")
+            header("X-Andvari-Client", "linux/${io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERSION}")
+        }.status.value
 
     private fun World.endsSentWith(tag: String, mark: Int, refreshToken: String) =
         proxy.requests(tag = tag, since = mark).filter { (it.route == WireRoute.END_SESSION || it.route == WireRoute.REFRESH) && String(it.body).contains(refreshToken) }

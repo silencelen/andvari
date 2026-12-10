@@ -184,7 +184,7 @@ class SignedInShellTest {
         val shell = src("AccountScreens.kt")
         assertTrue(shell.contains("remember(account.accountId, unlocks) { mutableStateOf(SignedInPage.VAULT) }"), "every unlock starts at home")
         // The vault page also carries the live-updates line above the items.
-        assertTrue(shell.substringAfter("SignedInPage.VAULT -> {").substringBefore("SignedInPage.SHARING ->").contains("VaultItemsSection(model)"))
+        assertTrue(shell.substringAfter("SignedInPage.VAULT -> {").substringBefore("SignedInPage.SHARING ->").contains("VaultItemsSection(model, endLineStands = account.signedOutByServer)"))
         val sharing = shell.substringAfter("SignedInPage.SHARING -> {").substringBefore("SignedInPage.SETTINGS ->")
         assertTrue(sharing.indexOf("SharedVaultsSection(") in 0 until sharing.indexOf("PeopleSection("))
         assertTrue(sharing.indexOf("PeopleSection(") < sharing.indexOf("LinksSection("))

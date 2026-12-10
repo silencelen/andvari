@@ -8,6 +8,7 @@ import com.goterl.lazysodium.interfaces.SecretStream
 import com.goterl.lazysodium.interfaces.Sign
 import com.sun.jna.NativeLong
 import java.security.MessageDigest
+import kotlin.coroutines.cancellation.CancellationException
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -16,7 +17,10 @@ import javax.crypto.spec.SecretKeySpec
  * BOTH the jvm and android targets (srcDir-shared, see core/build.gradle.kts) against
  * their respective lazysodium artifacts — the com.goterl.lazysodium API is identical.
  */
-internal class LazySodiumCryptoProvider(private val ls: LazySodium) : CryptoProvider {
+internal class LazySodiumCryptoProvider(
+    private val ls: LazySodium,
+    makeMlKem: () -> MlKemEngineAccess = { MlKemEngineAccess(BouncyCastleMlKem) },
+) : CryptoProvider {
 
     override fun randomBytes(n: Int): ByteArray = ls.randomBytesBuf(n)
 
@@ -221,6 +225,41 @@ internal class LazySodiumCryptoProvider(private val ls: LazySodium) : CryptoProv
         return out
     }
 
-    /** Bouncy Castle's ML-KEM-768, the same on the JVM and Android; [MlKem768] checks every input first. */
-    override fun mlKem768(): MlKemEngine = BouncyCastleMlKem
+    /** Raw X25519 through libsodium's crypto_scalarmult (RFC 7748). */
+    override fun x25519(secretKey: ByteArray, publicKey: ByteArray): ByteArray {
+        if (secretKey.size != Box.SECRETKEYBYTES) throw CryptoException("X25519 secret key must be ${Box.SECRETKEYBYTES} bytes")
+        if (publicKey.size != Box.PUBLICKEYBYTES) throw CryptoException("X25519 public key must be ${Box.PUBLICKEYBYTES} bytes")
+        val out = ByteArray(Box.PUBLICKEYBYTES)
+        // libsodium's crypto_scalarmult answers -1 for an all-zero result (a point of small order).
+        if (ls.sodium.crypto_scalarmult(out, secretKey, publicKey) != 0) {
+            out.fill(0)
+            throw CryptoException("X25519 refused the point")
+        }
+        return out
+    }
+
+    /**
+     * Bouncy Castle's ML-KEM-768, the same on the JVM and Android; [MlKem768] checks every input first. Whatever the
+     * holder's making throws (a Bouncy Castle that is missing or fails to load gives an error, not an exception, and
+     * on later calls the virtual machine's plain error for a class whose loading failed) becomes the same
+     * not-available [CryptoException] a provider with no engine throws, on every call; only a coroutine's
+     * cancellation passes through as it is.
+     */
+    override fun mlKem768(): MlKemEngineAccess = try {
+        bouncyCastleMlKem.value
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        throw CryptoException(ML_KEM_NOT_AVAILABLE, e)
+    }
+
+    /**
+     * Made on the first [mlKem768] call, not with the provider: a Bouncy Castle that is missing or fails to load then
+     * fails only that call and the ML-KEM work that asked for it, never the provider's other crypto. A making that
+     * throws is tried again on the next call.
+     */
+    private val bouncyCastleMlKem = lazy(makeMlKem)
+
+    /** Whether this provider has made its ML-KEM engine holder yet (and so touched Bouncy Castle's engine). */
+    internal val mlKemMade: Boolean get() = bouncyCastleMlKem.isInitialized()
 }

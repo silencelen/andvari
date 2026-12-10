@@ -127,12 +127,27 @@ interface CryptoProvider {
     fun ed25519PkToCurve25519(ed25519PublicKey: ByteArray): ByteArray
 
     /**
+     * Raw X25519 (RFC 7748 scalar multiplication, `crypto_scalarmult`): the 32-byte result of [secretKey] (32 bytes,
+     * clamped by X25519 itself) times the point [publicKey] (32 bytes). A wrong length or a result the library refuses
+     * (all zero, from a point of small order) throws [CryptoException] and never returns. Its one caller is
+     * [HybridSeal], which also tests the result for all zero itself. A platform without it throws here, so no hybrid
+     * seal can be made or opened on it.
+     */
+    fun x25519(secretKey: ByteArray, publicKey: ByteArray): ByteArray =
+        throw CryptoException("X25519 is not available on this platform")
+
+    /**
      * This platform's ML-KEM-768 engine (FIPS 203). Never called directly: [MlKem768] is the one way in, and it makes
      * every FIPS 203 input check before the engine is reached. A platform without an engine throws
-     * [CryptoException] here, so no key of the account can be made or used on it.
+     * [CryptoException] here, so no key of the account can be made or used on it. A Kotlin interface cannot hold an
+     * internal member, so this one is public but hands out an [MlKemEngineAccess], whose engine only core can read and
+     * which only core can make; a source test of core holds every call of it inside core's crypto code.
      */
-    fun mlKem768(): MlKemEngine = throw CryptoException("ML-KEM-768 is not available on this platform")
+    fun mlKem768(): MlKemEngineAccess = throw CryptoException(ML_KEM_NOT_AVAILABLE)
 }
+
+/** The message of the [CryptoException] a provider throws when it has no working ML-KEM-768 engine. */
+internal const val ML_KEM_NOT_AVAILABLE = "ML-KEM-768 is not available on this platform"
 
 /** Platform factory; each target wires its libsodium binding here. */
 expect fun createCryptoProvider(): CryptoProvider

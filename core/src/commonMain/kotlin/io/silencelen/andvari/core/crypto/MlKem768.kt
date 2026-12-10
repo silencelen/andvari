@@ -1,13 +1,16 @@
 package io.silencelen.andvari.core.crypto
 
+import kotlin.coroutines.cancellation.CancellationException
+
 /** One ML-KEM encapsulation: the 1,088-byte ciphertext and the 32-byte shared secret. */
 class KemEncapsulation(val ciphertext: ByteArray, val sharedSecret: ByteArray)
 
 /**
  * A platform's raw ML-KEM-768 engine. It is reached only through [MlKem768], which has checked every input against
- * FIPS 203 before any call here, so an engine is never trusted to make those checks itself.
+ * FIPS 203 before any call here, so an engine is never trusted to make those checks itself. It is internal to core,
+ * and a source test of core holds every reference to it inside core's crypto code.
  */
-interface MlKemEngine {
+internal interface MlKemEngine {
     /** The key pair of the seed-form private key `d ‖ z` (64 bytes): `ek` 1,184 bytes, the expanded `dk` 2,400. */
     fun keypairFromSeed(seed: ByteArray): KeyPairBytes
 
@@ -17,6 +20,13 @@ interface MlKemEngine {
     /** Decapsulation of [ct] with [dk]; a damaged [ct] gives the implicit-rejection secret, never an error. */
     fun decaps(dk: ByteArray, ct: ByteArray): ByteArray
 }
+
+/**
+ * What [CryptoProvider.mlKem768] hands out: the platform's engine, which only core can read, in a holder only core
+ * can make. Code outside core can hold one but can neither reach the engine in it nor make one of its own, so the
+ * checked [MlKem768] stays the one way to the engine.
+ */
+class MlKemEngineAccess internal constructor(internal val engine: MlKemEngine)
 
 /**
  * The single refusal of the ML-KEM wrapper: an input FIPS 203 refuses (a wrong length, an `ek` that fails the modulus
@@ -81,12 +91,17 @@ object MlKem768 {
         return pair
     }
 
-    /** A fresh encapsulation to [ek]; its 32-byte message comes from the platform's random source and is wiped. */
+    /**
+     * A fresh encapsulation to [ek]; its 32-byte message comes from the platform's random source and is wiped. The
+     * key is copied once on entry, and only the copy is checked and handed to the engine, so a caller that changes its
+     * array afterwards cannot slip a key past the check.
+     */
     fun encaps(crypto: CryptoProvider, ek: ByteArray): KemEncapsulation {
-        if (!ekPasses(ek)) throw MlKemRefusedException()
+        val key = ek.copyOf()
+        if (!ekPasses(key)) throw MlKemRefusedException()
         val m = crypto.randomBytes(MESSAGE_BYTES)
         try {
-            return encapsChecked(crypto, ek, m)
+            return encapsChecked(crypto, key, m)
         } finally {
             m.fill(0)
         }
@@ -97,8 +112,9 @@ object MlKem768 {
      * same secret twice. No product path calls it; [encaps] is the one that ships.
      */
     internal fun encapsWithMessage(crypto: CryptoProvider, ek: ByteArray, m: ByteArray): KemEncapsulation {
-        if (!ekPasses(ek)) throw MlKemRefusedException()
-        return encapsChecked(crypto, ek, m)
+        val key = ek.copyOf()
+        if (!ekPasses(key)) throw MlKemRefusedException()
+        return encapsChecked(crypto, key, m)
     }
 
     private fun encapsChecked(crypto: CryptoProvider, ek: ByteArray, m: ByteArray): KemEncapsulation {
@@ -111,26 +127,43 @@ object MlKem768 {
         return e
     }
 
-    /** The shared secret of [ct] under [dk]. */
+    /**
+     * The shared secret of [ct] under [dk]. Both are copied once on entry, and only the copies are checked and handed
+     * to the engine; the copy of [dk] is wiped when the engine has answered, and [dk] itself stays the caller's to wipe.
+     */
     fun decaps(crypto: CryptoProvider, dk: ByteArray, ct: ByteArray): ByteArray {
-        if (ct.size != CT_BYTES || !dkPasses(dk)) throw MlKemRefusedException()
-        val ss = engineCall(crypto) { decaps(dk, ct) }
-        if (ss.size != SS_BYTES) {
-            ss.fill(0)
-            throw MlKemRefusedException()
+        val key = dk.copyOf()
+        val text = ct.copyOf()
+        try {
+            if (text.size != CT_BYTES || !dkPasses(key)) throw MlKemRefusedException()
+            val ss = engineCall(crypto) { decaps(key, text) }
+            if (ss.size != SS_BYTES) {
+                ss.fill(0)
+                throw MlKemRefusedException()
+            }
+            return ss
+        } finally {
+            key.fill(0)
         }
-        return ss
     }
 
     /**
-     * Whatever an engine throws becomes the one refusal. A platform with no engine at all says so as it is: its
-     * [CryptoProvider.mlKem768] throws before the engine is called.
+     * Whatever an engine throws while it runs becomes the one refusal: an exception, an assertion, a class that fails
+     * to load only then, or any other error alike. Only a coroutine's cancellation passes through as it is. Common
+     * Kotlin has no type for the virtual machine's own faults (out of memory, stack overflow), so those cannot be told
+     * apart here and become the refusal too. Getting the engine is outside that: [CryptoProvider.mlKem768] throws
+     * its not-available [CryptoException] before the engine is called, both on a platform with no engine at all and
+     * on the JVM and Android when Bouncy Castle is missing or fails to load as the engine is first made.
      */
     private inline fun <T> engineCall(crypto: CryptoProvider, call: MlKemEngine.() -> T): T {
-        val engine = crypto.mlKem768()
+        val engine = crypto.mlKem768().engine
         return try {
             engine.call()
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            // A coroutine that is cancelled must stop as cancelled: turned into a refusal, the cancellation would be
+            // lost and the caller would go on as if the input had been bad.
+            throw e
+        } catch (e: Throwable) {
             throw MlKemRefusedException()
         }
     }

@@ -97,6 +97,8 @@ class Services(
     val db: Db,
     val trust: TrustVerifiers,
     val notifier: Notifier = Notifier(),
+    /** This server's release version; [builtInFloor] of it is the lowest client version any API route serves. */
+    val serverVersion: String = SERVER_VERSION,
 ) {
     val audit = Audit(clock)
     val policy = PolicyStore(config, db)

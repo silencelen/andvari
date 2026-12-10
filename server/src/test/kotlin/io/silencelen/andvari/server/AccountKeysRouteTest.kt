@@ -30,7 +30,7 @@ class AccountKeysRouteTest {
     private fun auditRows(s: Services): Long = s.db.read { it.count("SELECT COUNT(*) FROM audit") }
 
     /**
-     * The session's access token is all the route asks for: no `X-Andvari-Client` header (and so no version check), no
+     * The session's access token is all the route asks for besides a client version at or above the floor: no
      * client address of the session's, nothing of the device (no device secret, no proof of holding one). The keys served
      * are always those of the token's own account. Without a bearer it is `401 missing_token`; a refresh token in its
      * place, or an unknown token, is `401 invalid_credentials`.
@@ -42,12 +42,15 @@ class AccountKeysRouteTest {
         val c = client
         Flow.finishSetup(c, s)
         val me = Flow.member(c, s, "me@example.com")
-        // No client header, no forwarded address: only the bearer.
-        val bare = c.request(path) { method = get; header("Authorization", "Bearer ${me.token}") }
+        // No client header at all: refused at the version floor, as on every API route.
+        val noHeader = c.request(path) { method = get; header("Authorization", "Bearer ${me.token}") }
+        assertEquals(426, noHeader.status.value, noHeader.bodyAsText())
+        // A client version, no forwarded address: only the bearer and the version.
+        val bare = c.request(path) { method = get; header("Authorization", "Bearer ${me.token}"); header("X-Andvari-Client", "linux/1.0.0") }
         assertEquals(200, bare.status.value, bare.bodyAsText())
         assertEquals(me.identity.identityPubB64, keysOf(bare.bodyAsText()).identityPub)
-        // Any address, any client name and version, the oldest too: the same answer.
-        for (name in listOf("linux/1.0.0", "android/0.0.1", "web/0.0.1", "ios/0.0.1")) {
+        // Any address, any client name: the same answer.
+        for (name in listOf("linux/1.0.0", "android/1.0.0", "web/1.0.0", "ios/1.0.0")) {
             val r = c.call(get, path, token = me.token, client = name, ip = randomIp())
             assertEquals(200, r.status.value, "$name: ${r.bodyAsText()}")
             assertEquals(bare.bodyAsText(), r.bodyAsText(), name)

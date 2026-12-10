@@ -116,6 +116,29 @@ export function concat(...parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
+const typedArrayBuffer = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype) as object, "buffer")!.get!;
+const typedArrayTag = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype) as object, Symbol.toStringTag)!.get!;
+
+/**
+ * A fresh copy of `x` when it is a real `Uint8Array`, or null: a Proxy, a lookalike (a string, a number array, another
+ * typed array) and a view over a detached buffer give null. Only built-ins read the input (`new Uint8Array(x)` copies
+ * through the array's own internal slots), never its own `length`, `slice` or `subarray`, which a subclass can
+ * override. A caller that checks, hashes or hands on its input uses only the copy from then on, so a change to the
+ * caller's array during an await changes nothing.
+ */
+export function copyOfBytes(x: unknown): Uint8Array | null {
+  try {
+    // All inside the try: `instanceof` walks the prototype chain, which a Proxy in that chain can make throw.
+    // The built-in tag getter reads the array's internal kind, so another typed array dressed as a Uint8Array fails.
+    if (!ArrayBuffer.isView(x) || !(x instanceof Uint8Array) || typedArrayTag.call(x) !== "Uint8Array") return null;
+    const buffer = typedArrayBuffer.call(x) as ArrayBufferLike & { detached?: boolean };
+    if (buffer.detached === true) return null;
+    return new Uint8Array(x);
+  } catch {
+    return null;
+  }
+}
+
 /** Constant-time comparison for MAC-like values. */
 export function ctEquals(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;

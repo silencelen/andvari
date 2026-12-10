@@ -307,7 +307,7 @@ class VaultContentWiringTest {
     fun theShellRendersTheItemsAndTheEngineGetsACacheDirectory() {
         val shell = src("AccountScreens.kt")
         // The vault page: the live-updates line, then the items.
-        assertTrue(shell.contains("SignedInPage.VAULT -> VaultItemsSection(model, header = {"))
+        assertTrue(shell.contains("SignedInPage.VAULT -> VaultItemsSection(model, endLineStands = model.openedSignedOutByServer(s), header = {"))
         // The vault is home: a session starts there and Back from any other page returns to it.
         assertEquals(SignedInPage.VAULT, SignedInPage.entries.first())
         // ...unless a two-step set-up waits on its confirm step (AppInterfaceGainsOnScreensTest): then Settings.

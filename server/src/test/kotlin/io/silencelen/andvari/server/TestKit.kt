@@ -79,8 +79,11 @@ object TestKit {
      * stored yet), so that the test accounts' fast cost meets the cost the server serves: a new wrap is held to that cost
      * on each figure ([PolicyStore.requireWrapKdf]). The server never runs the hash, so the figures only label the wrap.
      */
-    fun services(config: Config = config(), clock: Clock = MutableClock(), trust: TrustVerifiers = CoreTrust(), policyKdf: KdfParams? = FAST_KDF): Services =
-        Services(config, clock, Db(config.dbPath, durable = false), trust).also { s ->
+    fun services(
+        config: Config = config(), clock: Clock = MutableClock(), trust: TrustVerifiers = CoreTrust(), policyKdf: KdfParams? = FAST_KDF,
+        serverVersion: String = SERVER_VERSION,
+    ): Services =
+        Services(config, clock, Db(config.dbPath, durable = false), trust, serverVersion = serverVersion).also { s ->
             s.backgroundWorkers = false
             if (policyKdf != null) s.db.tx { c ->
                 if (c.queryOne("SELECT 1 FROM policies WHERE id=1") { 1 } == null) s.policy.storeOn(c, s.policy.defaults().copy(kdfParams = policyKdf))

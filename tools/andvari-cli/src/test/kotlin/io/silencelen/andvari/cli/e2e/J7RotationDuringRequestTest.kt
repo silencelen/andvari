@@ -102,7 +102,8 @@ class J7RotationDuringRequestTest {
             assertEquals(AssistedStep.Stopped("signer_not_pinned_key"), refused, "the device refuses an answer the outgoing key signed")
 
             // 3. With the server's GET /instance answer and both sheets: the outgoing one opens, the current one signs.
-            val served = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI("${s.listenAddress}/api/v1/instance")).build(), HttpResponse.BodyHandlers.ofString())
+            val served = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI("${s.listenAddress}/api/v1/instance"))
+                .header("X-Andvari-Client", "cli/${io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERSION}").build(), HttpResponse.BodyHandlers.ofString())
             assertEquals(200, served.statusCode())
             val instanceFile = File(s.dir, "instance.json").also { f -> f.writeText(served.body()) }
             // The file is the server's word: the tool checks it from the hash of the first card, which the operator's own

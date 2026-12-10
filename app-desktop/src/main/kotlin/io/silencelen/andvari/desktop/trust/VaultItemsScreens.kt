@@ -117,7 +117,7 @@ import kotlinx.coroutines.delay
  * trash; CSV import, backup and CSV export ([TransferButtons]); vault health ([HealthPanel]).
  */
 @Composable
-internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit = {}) {
+internal fun VaultItemsSection(model: TrustModel, endLineStands: Boolean = false, header: @Composable () -> Unit = {}) {
     val content by model.content.collectAsState()
     val unlocks by model.unlocks.collectAsState()
     // Keyed by the unlock, and held above the content: a new unlock starts on the list, and nothing opened under the last
@@ -142,7 +142,7 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
     // The list is the only one that scrolls by itself (a lazy list, as the current app's); every other view is a
     // column that scrolls under the toolbar, with what needs the person at its top.
     if (health == null && importing == null && exporting == null && trash == null && history == null && e == null && detail == null) {
-        return VaultItemsList(model, c, state, header, onNew = { editing = Editing(it, null) }) { open = it }
+        return VaultItemsList(model, c, state, header, onNew = { editing = Editing(it, null) }, endLineStands = endLineStands) { open = it }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
         header()
@@ -300,6 +300,14 @@ internal fun syncLine(state: ContentState): UiText? = when {
     else -> null
 }
 
+/**
+ * The list's sync line as drawn: [syncLine], except its line that the server is no longer used here while the session's
+ * end is said above the open copy ([endLineStands], [SignedOutByServerCard]), which says already that the copy is only
+ * read and nothing is changed: that end's line is the one notice.
+ */
+internal fun listSyncLine(state: ContentState, endLineStands: Boolean): UiText? =
+    syncLine(state)?.takeUnless { endLineStands && it is UiText.Ph && it.placeholder == Placeholder.SYNC_STOPPED }
+
 /** ux-error--6: what a stored one-time-code key that will not parse says instead of a code (the old desktop's words,
  *  moved here from `Ui.kt`). Pinned by [io.silencelen.andvari.desktop.TotpRowTest]. */
 internal const val TOTP_URI_UNREADABLE = "This one-time code isn't set up right — edit the item and add it again."
@@ -326,7 +334,7 @@ internal val SEARCH_ROW_MIN_WIDTH = 600.dp
 @Composable
 internal fun VaultItemsList(
     model: TrustModel, c: VaultContent, state: ContentState, header: @Composable () -> Unit, onNew: (String) -> Unit,
-    listState: LazyListState = rememberLazyListState(), onOpen: (String) -> Unit,
+    listState: LazyListState = rememberLazyListState(), endLineStands: Boolean = false, onOpen: (String) -> Unit,
 ) {
     // As the current app's: fresh at each unlock (a filter that outlived a session would read as missing items).
     var typeFilter by remember(c) { mutableStateOf<String?>(null) }
@@ -352,7 +360,7 @@ internal fun VaultItemsList(
         item(key = "lines") {
             Column(Modifier.fillMaxWidth()) {
                 ImportRequests(model, c, state)
-                syncLine(state)?.let { Say(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                listSyncLine(state, endLineStands)?.let { Say(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 // A vault this computer holds closed for writing says why, above its items (the shared code's line).
                 for (line in closedVaultLines(state, vaultFilter)) Say(UiText.Plain(line), color = MaterialTheme.colorScheme.error)
                 // The content's error and its notice, in the current app's error bar and notice bar; core's notice, among

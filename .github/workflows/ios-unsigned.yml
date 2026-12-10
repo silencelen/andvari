@@ -31,8 +31,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The account runs at most five macOS jobs at once, and a push starts more than five. The three parts of the UI
+  # tests are the longest jobs, so this short Linux job lets them take their runners first: it waits until the same
+  # commit's run of "iOS UI tests" has all three parts started or done, at most 30 minutes, and then the device builds
+  # go on. It never fails: with no UI test run for the commit, or a slow queue, the builds go on when the wait ends.
+  ui-first:
+    name: let the UI test parts start first
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for the UI test parts to start (at most 30 minutes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          # the UI test run of this commit, and how many of its three parts have started or ended
+          RUN_OF: '[.workflow_runs[] | select(.name == "iOS UI tests")][0].id // empty'
+          PARTS: '[.jobs[] | select(.name | startswith("UI tests on the iOS simulator"))
+            | select(.status == "in_progress" or .status == "completed")] | length'
+        run: |
+          end=$(( $(date +%s) + 1800 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            run=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=30" --jq "$RUN_OF" 2>/dev/null || true)
+            if [ -n "$run" ]; then
+              started=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=30" --jq "$PARTS" 2>/dev/null || echo 0)
+              echo "UI test parts started: ${started:-0} of 3"
+              if [ "${started:-0}" -ge 3 ]; then exit 0; fi
+            fi
+            sleep 30
+          done
+          echo "the wait ended after 30 minutes; the device builds go on"
+
   unsigned:
     name: unsigned device build (${{ matrix.variant }})
+    needs: ui-first
+    # the builds go on whatever became of the wait (skipped, failed or timed out), unless the run was cancelled
+    if: ${{ !cancelled() }}
     runs-on: macos-26
     timeout-minutes: 60
     strategy:

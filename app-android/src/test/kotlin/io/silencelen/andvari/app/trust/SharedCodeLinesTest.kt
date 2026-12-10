@@ -54,7 +54,7 @@ class SharedCodeLinesTest {
 
         // On the vault page (the home screen), as a quiet line above the items: never a dialog, an error or a badge.
         val shell = src("AccountScreens.kt").substringAfter("fun AccountShell(").substringBefore("\n}\n")
-        assertTrue(shell.contains("SignedInPage.VAULT -> VaultItemsSection(model, header = {\n            header()\n            liveUpdatesLine(account)?.let { Quiet(it) }"))
+        assertTrue(shell.contains("SignedInPage.VAULT -> VaultItemsSection(model, endLineStands = model.openedSignedOutByServer(s), header = {\n            header()\n            liveUpdatesLine(account)?.let { Quiet(it) }"))
     }
 
     @Test

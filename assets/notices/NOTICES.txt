@@ -269,6 +269,7 @@ io.ktor:ktor-websockets-jvm:3.0.3  Apache-2.0
 io.ktor:ktor-websockets:3.0.3  Apache-2.0
   Copyright holders as named by the package: Jetbrains Team, JetBrains
 net.java.dev.jna:jna:5.14.0  Apache-2.0 OR LGPL-2.1-or-later
+org.bouncycastle:bcprov-jdk18on:1.87  Bouncy Castle Licence
 org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21  Apache-2.0
   Copyright holders as named by the package: Kotlin Team, JetBrains
 org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.21  Apache-2.0
@@ -407,6 +408,7 @@ io.ktor:ktor-websockets:3.0.3  Apache-2.0
   Copyright holders as named by the package: Jetbrains Team, JetBrains
 net.java.dev.jna:jna-platform:5.14.0  Apache-2.0 OR LGPL-2.1-or-later
 net.java.dev.jna:jna:5.14.0  Apache-2.0 OR LGPL-2.1-or-later
+org.bouncycastle:bcprov-jdk18on:1.87  Bouncy Castle Licence
 org.jetbrains.androidx.lifecycle:lifecycle-common:2.8.4  Apache-2.0
   Copyright holders as named by the package: Compose Multiplatform Team, JetBrains
 org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-desktop:2.8.4  Apache-2.0
@@ -645,6 +647,7 @@ io.ktor:ktor-websockets:3.0.3  Apache-2.0
   Copyright holders as named by the package: Jetbrains Team, JetBrains
 net.java.dev.jna:jna-platform:5.14.0  Apache-2.0 OR LGPL-2.1-or-later
 net.java.dev.jna:jna:5.14.0  Apache-2.0 OR LGPL-2.1-or-later
+org.bouncycastle:bcprov-jdk18on:1.87  Bouncy Castle Licence
 org.jetbrains.androidx.lifecycle:lifecycle-common:2.8.4  Apache-2.0
   Copyright holders as named by the package: Compose Multiplatform Team, JetBrains
 org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-desktop:2.8.4  Apache-2.0
@@ -887,22 +890,26 @@ org.jetbrains.kotlinx:kotlinx-serialization-json-iosarm64:1.7.3  Apache-2.0
 org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3  Apache-2.0
   Copyright holders as named by the package: JetBrains Team, JetBrains
 libsodium 1.0.22, linked into the iPhone framework  ISC
-@noble/ciphers@2.3.0  MIT
-@noble/hashes@2.3.0  MIT
+@noble/ciphers@2.4.0  MIT
+@noble/curves@2.4.0  MIT
+@noble/hashes@2.4.0  MIT
+@noble/post-quantum@0.7.1  MIT
 tweetnacl@1.0.3  Unlicense
 
 == Web vault ==
 js-tokens@4.0.0  MIT
-libsodium-sumo@0.7.16  ISC
-libsodium-wrappers-sumo@0.7.16  ISC
+libsodium-sumo@0.8.4  ISC
+libsodium-wrappers-sumo@0.8.4  ISC
 loose-envify@1.4.0  MIT
 react-dom@18.3.1  MIT
 react@18.3.1  MIT
 scheduler@0.23.2  MIT
 
 == Browser extension ==
-@noble/ciphers@2.3.0  MIT
-@noble/hashes@2.3.0  MIT
+@noble/ciphers@2.4.0  MIT
+@noble/curves@2.4.0  MIT
+@noble/hashes@2.4.0  MIT
+@noble/post-quantum@0.7.1  MIT
 tweetnacl@1.0.3  Unlicense
 
 == Public Suffix List ==
@@ -1123,6 +1130,24 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--- Bouncy Castle Licence ---
+Licence file of: org.bouncycastle:bcprov-jdk18on:1.87 (META-INF/LICENSE.md)
+MIT License (https://opensource.org/licenses/MIT)
+
+Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sub license, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions: The above copyright notice and this
+permission notice shall be included in all copies or substantial portions of the Software.
+
+**THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.**
 
 --- Classpath-exception-2.0, GPL-2.0-only ---
 Licence file of: Java runtime (OpenJDK), made by jlink and built into the installer (LICENSE)
@@ -2781,7 +2806,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org>
 
 == Licence files of the packages ==
---- @noble/ciphers@2.3.0 (LICENSE) ---
+--- @noble/ciphers@2.4.0 (LICENSE) ---
 The MIT License (MIT)
 
 Copyright (c) 2022 Paul Miller (https://paulmillr.com)
@@ -2805,10 +2830,33 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
---- @noble/hashes@2.3.0 (LICENSE) ---
+--- @noble/curves@2.4.0 (LICENSE); @noble/hashes@2.4.0 (LICENSE) ---
 The MIT License (MIT)
 
 Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the “Software”), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+--- @noble/post-quantum@0.7.1 (LICENSE) ---
+The MIT License (MIT)
+
+Copyright (c) 2024 Paul Miller (https://paulmillr.com)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the “Software”), to deal
@@ -2979,7 +3027,7 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
---- libsodium-sumo@0.7.16 (LICENSE); libsodium-wrappers-sumo@0.7.16 (LICENSE) ---
+--- libsodium-sumo@0.8.4 (LICENSE); libsodium-wrappers-sumo@0.8.4 (LICENSE) ---
 Copyright (c) 2015-2026
 Ahmad Ben Mrad <batikhsouri at gmail dot org>
 Frank Denis <j at pureftpd dot org>

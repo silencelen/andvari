@@ -11,8 +11,9 @@
     "package": "node package.mjs"
   },
   "dependencies": {
-    "@noble/ciphers": "^2.3.0",
-    "@noble/hashes": "^2.3.0",
+    "@noble/ciphers": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
     "tweetnacl": "^1.0.3"
   },
   "devDependencies": {

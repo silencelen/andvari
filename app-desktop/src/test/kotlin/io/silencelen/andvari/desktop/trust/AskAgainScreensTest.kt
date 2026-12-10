@@ -160,7 +160,7 @@ class AskAgainScreensTest {
         )
         assertNull(askNoticeLine(null))
         val lock = src("AccountScreens.kt").substringAfter("internal fun LockScreen(").substringBefore("\n}\n")
-        assertTrue(lock.contains("askNoticeLine(s.askNotice)?.let { Say(it) }"), "the lock screen draws the notice")
+        assertTrue(lock.contains("askNoticeLine(s.askNotice)?.let { Say(it, "), "the lock screen draws the notice")
     }
 
     @Test

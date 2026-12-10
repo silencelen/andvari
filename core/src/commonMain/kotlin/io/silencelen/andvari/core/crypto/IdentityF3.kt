@@ -32,7 +32,10 @@ sealed interface F3Verdict {
     /** The place names a post-quantum signature key: a later version reads it; this one never hashes it as empty. */
     data object NeedsNewerAndvari : F3Verdict
 
-    /** A key of the wrong length, or a place whose bytes do not match its own length or that is `alg 0` with a value. */
+    /**
+     * A key of the wrong length, an ML-KEM key that FIPS 203 refuses (a coefficient not below q), or a place whose
+     * bytes do not match its own length or that is `alg 0` with a value.
+     */
     data object Malformed : F3Verdict
 }
 
@@ -48,10 +51,15 @@ object IdentityF3 {
     /** The empty place: alg 0, length 0, no value. */
     val EMPTY_PLACE: ByteArray get() = byteArrayOf(0, 0, 0)
 
-    /** F3 of [identityPub] and [ek] with the post-quantum signature place [place] as its bytes stand. */
+    /**
+     * F3 of [identityPub] and [ek] with the post-quantum signature place [place] as its bytes stand. An [ek] that fails
+     * [MlKem768.ekPasses] (its length, or a coefficient not below q) is [F3Verdict.Malformed]: no F3 is ever made of
+     * a key no engine may encapsulate to. The key is copied first, and the copy is checked and hashed.
+     */
     fun compute(crypto: CryptoProvider, identityPub: ByteArray, ek: ByteArray, place: ByteArray): F3Verdict {
-        if (identityPub.size != IDENTITY_PUB_BYTES || ek.size != MlKem768.EK_BYTES) return F3Verdict.Malformed
-        return fromEkHash(crypto, identityPub, crypto.sha256(ek), place)
+        val key = ek.copyOf()
+        if (identityPub.size != IDENTITY_PUB_BYTES || !MlKem768.ekPasses(key)) return F3Verdict.Malformed
+        return fromEkHash(crypto, identityPub, crypto.sha256(key), place)
     }
 
     /** F3 from the hash of the ML-KEM key, as a signed statement names it (`kemKey`). */

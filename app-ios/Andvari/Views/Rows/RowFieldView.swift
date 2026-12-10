@@ -10,9 +10,10 @@ extension RowLook {
 }
 
 /// One field as a row of its section: the label in small dim words over the value, which wraps over as many lines as it
-/// needs and is never cut. A value that the row marks fixed-width is drawn in the fixed-width face, and while it is
-/// hidden its dots stand in that same face. While a value is hidden, a screen reader hears the row's spoken word in its
-/// place, never the dots. At the right stand the row's own presses, each where the row has one: the eye,
+/// needs and is never cut, never with a hyphen added inside an id. A value that the row marks fixed-width is drawn in the
+/// fixed-width face, and while it is hidden its dots stand in that same face, on one line. While a value is hidden, a
+/// screen reader hears the row's spoken word in its place, never the dots. At the right stand the row's own presses,
+/// each where the row has one (under a hidden value instead, where its dots would not fit beside them): the eye,
 /// which shows or hides the value, then the copy, which turns to a check while the value is on the clipboard. Each is a
 /// symbol with a tap area of at least 44 points square, heard as the press's own words, and drawn at half strength
 /// while it may not be pressed. The presses sit at the top of the row: level with a one-line field's words, beside the
@@ -27,26 +28,24 @@ struct RowFieldView: View {
     @State private var copies = 0
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 3) {
-                RowWords(text: row.label, font: .footnote, color: Palette.inkDim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(RowNames.id(row))
-                RowWords(text: row.value, font: valueFont, color: Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .modifier(SpokenLabel(words: row.spoken.map { RowNames.words($0) }))
-                    .accessibilityIdentifier(row.valueId)
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if row.eyePress != nil || row.clipPress != nil {
-                HStack(spacing: 0) {
-                    if let eye = row.eyePress {
-                        symbolPress(eye, symbol: row.masked ? "eye" : "eye.slash", color: Palette.goldText)
+        Group {
+            if row.masked {
+                // The mask is one mark and is never cut: where it does not fit on one line beside the presses at its full
+                // size, the presses go to their own line under it, and the mask has the whole width.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 8) {
+                        words
+                        presses
                     }
-                    if let clip = row.clipPress {
-                        symbolPress(clip, symbol: row.clipDone ? "checkmark" : "doc.on.doc", color: row.clipDone ? Palette.ok : Palette.goldText)
+                    VStack(alignment: .leading, spacing: 3) {
+                        words
+                        presses
                     }
+                }
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    words
+                    presses
                 }
             }
         }
@@ -56,6 +55,53 @@ struct RowFieldView: View {
             if now {
                 copies += 1
             }
+        }
+    }
+
+    /// The label over the value, taking the width the presses leave.
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            RowWords(text: row.label, font: .footnote, color: Palette.inkDim)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(RowNames.id(row))
+            value
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(row.valueId)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The row's own presses side by side, the eye then the copy, each where the row has one.
+    @ViewBuilder private var presses: some View {
+        if row.eyePress != nil || row.clipPress != nil {
+            HStack(spacing: 0) {
+                if let eye = row.eyePress {
+                    symbolPress(eye, symbol: row.masked ? "eye" : "eye.slash", color: Palette.goldText)
+                }
+                if let clip = row.clipPress {
+                    symbolPress(clip, symbol: row.clipDone ? "checkmark" : "doc.on.doc", color: row.clipDone ? Palette.ok : Palette.goldText)
+                }
+            }
+        }
+    }
+
+    /// The value. While hidden, its mask is one mark: it stays on one line at every text size and shrinks to fit where it
+    /// must, to no less than 85 percent, and the row moves the presses under it before it would be cut. While shown, a
+    /// value in the fixed-width face is an id as a whole (a username, a password, an address, a card's number) and breaks
+    /// over lines only where no character is added; any other value (a cardholder, notes) is plain words.
+    @ViewBuilder private var value: some View {
+        let spoken = row.spoken.map { RowNames.words($0) }
+        if row.masked {
+            RowWords(text: row.value, font: valueFont, color: Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .modifier(SpokenLabel(words: spoken))
+        } else if row.mono {
+            RowIdWords(text: row.value, face: IdFace(style: .body, mono: true), font: valueFont, color: Palette.ink, whole: true, spoken: spoken)
+        } else {
+            RowWords(text: row.value, font: valueFont, color: Palette.ink)
+                .modifier(SpokenLabel(words: spoken))
         }
     }
 

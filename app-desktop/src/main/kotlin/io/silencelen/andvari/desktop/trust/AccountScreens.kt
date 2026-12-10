@@ -56,6 +56,7 @@ import io.silencelen.andvari.core.app.InstanceCardState
 import io.silencelen.andvari.core.app.InstanceDetails
 import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.LockedScreen
+import io.silencelen.andvari.core.app.VaultUnlockResult
 import io.silencelen.andvari.desktop.Wordmark
 
 /**
@@ -70,7 +71,7 @@ internal fun LockScreen(model: TrustModel, s: AppSnapshot, locked: LockedScreen)
     val submit = {
         if (password.isNotEmpty() && !s.busy) {
             val typed = password
-            model.run({ unlock(locked, typed) }) { password = "" }
+            model.runSaying({ unlock(locked, typed) }, { unlockWords(it, model.api.retryAfterSeconds()) }) { password = "" }
         }
     }
     AuthColumn(verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -82,9 +83,13 @@ internal fun LockScreen(model: TrustModel, s: AppSnapshot, locked: LockedScreen)
         UpdateNotice(model, s)
         // Under a server policy that keeps the account's keys at the server, every unlock asks it (none while it cannot be
         // reached, and nothing is removed then): the shared code's line, as handed.
-        locked.keysAtServerLine?.let { Say(it) }
+        // Neither is drawn here beside the session's end, the most specific notice ([lockOwnLinesStand]); the ask's lock
+        // then stands under the end's line, on its card ([SignedOutByServerCard]).
+        val ownLines = lockOwnLinesStand(locked)
+        if (ownLines) locked.keysAtServerLine?.let { Say(it) }
         // The ask before a secret locked the vault after its fifth wrong answer: why, until the next full unlock.
-        askNoticeLine(s.askNotice)?.let { Say(it) }
+        // Centred, like the card's other lines.
+        if (ownLines) askNoticeLine(s.askNotice)?.let { Say(it, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center)) }
         // The server ended this session (design §4.4): the password still opens the copy here, read-only, except under a
         // policy that keeps the keys at the server, where nothing opens until the person signs in again; the shared code's
         // line for that end says so ([serverEndText]).
@@ -120,6 +125,8 @@ internal fun LockScreen(model: TrustModel, s: AppSnapshot, locked: LockedScreen)
             if (s.busy) Quiet(UiText.ph(Placeholder.UNLOCKING))
             SaidHere(model, s)
         }
+        // After the server's end the presses go top to bottom: Unlock (it opens the copy to read), Sign in again, Sign out.
+        if (locked.signedOutByServer) Second(UiText.ph(Placeholder.SIGN_IN_AGAIN), enabled = !s.busy) { model.signInAgain() }
         Gap()
         // Under a fork Sign out is not offered (design point 7): the card's "Forget this server" is the way on.
         if (instance?.card !is InstanceCardState.Stopped) SignOutButton(model, s)
@@ -127,16 +134,35 @@ internal fun LockScreen(model: TrustModel, s: AppSnapshot, locked: LockedScreen)
 }
 
 /**
+ * What the lock screen says for an unlock's answer: a wrong master password in the lock screen's own words, the same on
+ * the ordinary lock and after the server's end; every other answer keeps its own line ([UiText.forResult]).
+ */
+internal fun unlockWords(r: VaultUnlockResult, retryAfterSeconds: Int): UiText? =
+    when (r) {
+        VaultUnlockResult.WRONG_PASSWORD -> UiText.ph(Placeholder.UNLOCK_WRONG_PASSWORD)
+        else -> UiText.forResult(r, retryAfterSeconds)
+    }
+
+/**
  * The server ended this session ([LockedScreen.signedOutByServer], [AccountSnapshot.signedOutByServer]; design §4.4):
  * said by [serverEndText] (the copy here opens read-only, except where the shared code's line for the end says otherwise),
  * and "Sign in again" ([TrustModel.signInAgain]) takes it back for the same account and
- * sends what waited. Above an open vault, "Sign out" is offered beside it (on the lock screen it is there already).
+ * sends what waited. Above an open vault it and "Sign out" are offered under the line; on the lock screen they stand under Unlock.
  */
 @Composable
 internal fun SignedOutByServerCard(model: TrustModel, s: AppSnapshot, offerSignOut: Boolean) {
     Column(Modifier.padding(vertical = 8.dp)) {
-        Say(serverEndText(s), color = MaterialTheme.colorScheme.error)
-        Second(UiText.ph(Placeholder.SIGN_IN_AGAIN), enabled = !s.busy) { model.signInAgain() }
+        // A state, not the answer to anything the person did: in the quiet colour, and in the alignment of the column it
+        // stands in: centred on the lock card, start-aligned above the open vault's list.
+        val align = if (offerSignOut) TextAlign.Start else TextAlign.Center
+        Say(serverEndText(s), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium.copy(textAlign = align), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // On the lock card, someone tried the master password five times: a security notice is never hidden behind the
+        // session's end, so it stands directly under the end's line, aligned like it, in the plain colour.
+        if (!offerSignOut) askNoticeLine(s.askNotice)?.let {
+            Say(it, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium.copy(textAlign = align), color = MaterialTheme.colorScheme.onSurface)
+        }
+        // On the lock screen "Sign in again" stands under Unlock, the second press ([LockScreen]).
+        if (offerSignOut) Second(UiText.ph(Placeholder.SIGN_IN_AGAIN), enabled = !s.busy) { model.signInAgain() }
         if (offerSignOut) SignOutButton(model, s)
     }
 }
@@ -152,6 +178,14 @@ internal fun SignedOutByServerCard(model: TrustModel, s: AppSnapshot, offerSignO
 internal fun serverEndText(s: AppSnapshot): UiText =
     (s.locked?.let { lockEndLine(it, s) } ?: s.account?.endLine)?.let { UiText.of(it) }
         ?: UiText.ph(if (s.locked != null) Placeholder.SIGNED_OUT_BY_SERVER else Placeholder.SIGNED_OUT_BY_SERVER_OPEN)
+
+/**
+ * Whether the lock screen draws its own notices (the policy's line that the keys are kept at the server, the ask's lock
+ * after wrong answers) in their usual places: not where the server ended the session, whose line
+ * ([SignedOutByServerCard]) is the most specific notice. There the keys line is not drawn, and the ask's lock stands
+ * under the end's line on that card.
+ */
+internal fun lockOwnLinesStand(locked: LockedScreen): Boolean = !locked.signedOutByServer
 
 /** The lock screen's line for the session's end: [LockedScreen.endLineBesideSignOut] where [lockSignOutNamed], else [LockedScreen.endLine]. */
 internal fun lockEndLine(locked: LockedScreen, s: AppSnapshot): CopyKey? =
@@ -260,7 +294,7 @@ private fun SignedInPages(model: TrustModel, s: AppSnapshot, account: AccountSna
             SignedInPage.VAULT -> {
                 SignedInTopBar(model, fork, operator, go)
                 HorizontalDivider()
-                VaultItemsSection(model) {
+                VaultItemsSection(model, endLineStands = account.signedOutByServer) {
                     AttentionArea(model, s, account, page, fork, go)
                     // Live updates not connected: one quiet line, nothing to do (core's line; null while connected or not running).
                     account.liveUpdates.line?.let { Quiet(UiText.of(it)) }

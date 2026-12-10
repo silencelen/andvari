@@ -37,6 +37,9 @@ object AndvariBridge {
     @OptIn(ExperimentalNativeApi::class)
     fun fakeApp(scene: FakeScene): FakeAppApi? = if (Platform.isDebugBinary) FakeScenes.at(scene) else null
 
+    /** The day the store pictures show, 5 May 2026 at 08:00 UTC (unix milliseconds): the clock of [demoApp]'s vault. */
+    private const val DEMO_DAY_MS = 1_777_968_000_000L
+
     /**
      * A fresh fake app on this phone's platform holding [DemoVault], signed in and open; [samShares] as in
      * [DemoVault.build]. With [quickAskInFront], quick unlock is off and the engine asks in front of the vault, as after
@@ -48,7 +51,7 @@ object AndvariBridge {
     fun demoApp(samShares: Boolean = true, quickAskInFront: Boolean = false): FakeAppApi? =
         if (Platform.isDebugBinary) {
             FakeAppApi(AppPlatform.IOS, null).also {
-                DemoVault.build(it, samShares)
+                DemoVault.build(it, samShares, now = DEMO_DAY_MS)
                 if (quickAskInFront) {
                     it.script.quickUnlock = false
                     it.script.quickAskInFront = true

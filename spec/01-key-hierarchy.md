@@ -76,6 +76,14 @@ a guarantee: a managed runtime may have copied a buffer during GC and immutable 
 types (passphrases) are explicitly out of scope, exactly as spec 07 §2.3 says. It is
 still normative, because "we tried" is the difference between one derivation buffer left
 in memory and every derivation buffer left in memory (audit H80).
+On the JVM and Android, Bouncy Castle's private-key object holds its own copies of the
+64-byte ML-KEM seed and the expanded key, which the code wipes with destroy() as soon as
+the operation ends; destroy() wipes only the key object's own fields, so the working
+copies Bouncy Castle makes inside key making and decapsulation (among them an encoded
+copy of the whole decapsulation key, copies of the two seed halves, and the decoded
+secret vector of decapsulation), which the code cannot reach
+to wipe, are left to garbage collection, as are copies the JVM may have made before, as
+this section says of every key on the JVM.
 ### 2.1 Per-member recovery secret split (spec 04 §6)
 
 Per-member self-service recovery (full flow + trust model: spec 04 §6; endpoints: spec

@@ -6,10 +6,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -112,7 +114,7 @@ class MlKem768VectorTest {
     fun theChecksStandBeforeAnEngineThatChecksNothing() {
         val engine = AcceptingEngine()
         val over = object : CryptoProvider by crypto {
-            override fun mlKem768(): MlKemEngine = engine
+            override fun mlKem768() = MlKemEngineAccess(engine)
         }
         assertEquals(13, walkRefusals(over))
         assertEquals(0, engine.calls, "an input the checks refuse never reached the engine")
@@ -121,11 +123,11 @@ class MlKem768VectorTest {
     @Test
     fun anEngineFaultIsTheSameOneRefusal() {
         val throwing = object : CryptoProvider by crypto {
-            override fun mlKem768(): MlKemEngine = object : MlKemEngine {
+            override fun mlKem768() = MlKemEngineAccess(object : MlKemEngine {
                 override fun keypairFromSeed(seed: ByteArray): KeyPairBytes = throw IllegalStateException("engine")
                 override fun encaps(ek: ByteArray, m: ByteArray): KemEncapsulation = throw IllegalArgumentException("engine")
                 override fun decaps(dk: ByteArray, ct: ByteArray): ByteArray = throw IllegalStateException("engine")
-            }
+            })
         }
         val c = cases.first()
         assertFailsWith<MlKemRefusedException> { MlKem768.keypairFromSeed(throwing, c.hex("seed")) }
@@ -133,10 +135,84 @@ class MlKem768VectorTest {
         assertFailsWith<MlKemRefusedException> { MlKem768.decaps(throwing, c.hex("dk"), c.hex("ct")) }
     }
 
+    private class EngineBroke : Error("engine")
+
+    private fun failingWith(fault: () -> Throwable): CryptoProvider = object : CryptoProvider by crypto {
+        override fun mlKem768() = MlKemEngineAccess(object : MlKemEngine {
+            override fun keypairFromSeed(seed: ByteArray): KeyPairBytes = throw fault()
+            override fun encaps(ek: ByteArray, m: ByteArray): KemEncapsulation = throw fault()
+            override fun decaps(dk: ByteArray, ct: ByteArray): ByteArray = throw fault()
+        })
+    }
+
+    @Test
+    fun anEngineErrorIsTheSameOneRefusalAsAnEngineException() {
+        val c = cases.first()
+        for (fault in listOf<() -> Throwable>({ AssertionError("engine") }, { EngineBroke() }, { IllegalStateException("engine") })) {
+            val over = failingWith(fault)
+            val kinds = listOf(
+                assertFailsWith<MlKemRefusedException> { MlKem768.keypairFromSeed(over, c.hex("seed")) },
+                assertFailsWith<MlKemRefusedException> { MlKem768.encaps(over, c.hex("ek")) },
+                assertFailsWith<MlKemRefusedException> { MlKem768.decaps(over, c.hex("dk"), c.hex("ct")) },
+            )
+            for (k in kinds) assertEquals("ML-KEM-768 input refused", k.message)
+        }
+    }
+
+    /** A coroutine's cancellation is not a refusal: it leaves every call as the very exception the engine threw. */
+    @Test
+    fun anEnginesCancellationPassesThroughAsItIs() {
+        val c = cases.first()
+        val stop = CancellationException("cancelled")
+        val over = failingWith { stop }
+        assertSame(stop, assertFailsWith<CancellationException> { MlKem768.keypairFromSeed(over, c.hex("seed")) })
+        assertSame(stop, assertFailsWith<CancellationException> { MlKem768.encaps(over, c.hex("ek")) })
+        assertSame(stop, assertFailsWith<CancellationException> { MlKem768.decaps(over, c.hex("dk"), c.hex("ct")) })
+    }
+
+    /** An engine that keeps the arrays it was handed, and answers in form. */
+    private class RecordingEngine : MlKemEngine {
+        val got = mutableListOf<ByteArray>()
+        override fun keypairFromSeed(seed: ByteArray): KeyPairBytes = error("not used")
+        override fun encaps(ek: ByteArray, m: ByteArray): KemEncapsulation {
+            got += ek
+            return KemEncapsulation(ByteArray(MlKem768.CT_BYTES), ByteArray(MlKem768.SS_BYTES))
+        }
+        override fun decaps(dk: ByteArray, ct: ByteArray): ByteArray {
+            got += dk
+            got += ct
+            return ByteArray(MlKem768.SS_BYTES)
+        }
+    }
+
+    @Test
+    fun theEngineGetsTheWrappersOwnCopyOfWhatWasChecked() {
+        val engine = RecordingEngine()
+        val over = object : CryptoProvider by crypto {
+            override fun mlKem768() = MlKemEngineAccess(engine)
+        }
+        val c = cases.first()
+        val ek = c.hex("ek")
+        val dk = c.hex("dk")
+        val ct = c.hex("ct")
+        MlKem768.encaps(over, ek)
+        MlKem768.encapsWithMessage(over, ek, c.hex("m"))
+        MlKem768.decaps(over, dk, ct)
+        assertEquals(4, engine.got.size)
+        assertTrue(engine.got[0] !== ek, "encaps got the caller's ek itself")
+        assertTrue(engine.got[1] !== ek, "encaps with a message got the caller's ek itself")
+        assertTrue(engine.got[2] !== dk, "decaps got the caller's dk itself")
+        assertTrue(engine.got[3] !== ct, "decaps got the caller's ct itself")
+        assertContentEquals(c.hex("ek"), engine.got[0])
+        assertContentEquals(c.hex("ct"), engine.got[3])
+        assertContentEquals(c.hex("dk"), dk, "the caller's dk is the caller's to wipe, untouched here")
+        assertTrue(engine.got[2].all { it == 0.toByte() }, "the wrapper's copy of dk is wiped once the engine answered")
+    }
+
     @Test
     fun anEngineThatReturnsKeysOfTheWrongFormIsRefused() {
         val wrong = object : CryptoProvider by crypto {
-            override fun mlKem768(): MlKemEngine = AcceptingEngine()
+            override fun mlKem768() = MlKemEngineAccess(AcceptingEngine())
         }
         // The accepting engine's all-zero dk does not hold SHA3-256 of its ek: the wrapper refuses the pair.
         assertFailsWith<MlKemRefusedException> { MlKem768.keypairFromSeed(wrong, cases.first().hex("seed")) }

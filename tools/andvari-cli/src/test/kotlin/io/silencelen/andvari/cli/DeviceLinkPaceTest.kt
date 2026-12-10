@@ -141,7 +141,8 @@ class DeviceLinkPaceTest {
                     val linkId = synchronized(p.seen) { p.seen.firstNotNullOf { Regex("/device-links/([^/?]+)/poll").find(it)?.groupValues?.get(1) } }
                     for (i in 1..80) {
                         val r = http.send(HttpRequest.newBuilder(URI.create("${s.origin}/api/v1/device-links/$linkId/poll"))
-                            .POST(HttpRequest.BodyPublishers.ofString("{}")).header("Content-Type", "application/json").build(),
+                            .POST(HttpRequest.BodyPublishers.ofString("{}")).header("Content-Type", "application/json")
+                            .header("X-Andvari-Client", "cli/${io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERSION}").build(),
                             HttpResponse.BodyHandlers.ofString())
                         if (r.statusCode() == 429) { waits = r.headers().firstValue("Retry-After").orElse("?"); break }
                     }
@@ -189,7 +190,8 @@ class DeviceLinkPaceTest {
                     val linkId = synchronized(p.seen) { p.seen.firstNotNullOf { Regex("/device-links/([^/?]+)/poll").find(it)?.groupValues?.get(1) } }
                     for (i in 1..80) {
                         val r = http.send(HttpRequest.newBuilder(URI.create("${s.origin}/api/v1/device-links/$linkId/poll"))
-                            .POST(HttpRequest.BodyPublishers.ofString("{}")).header("Content-Type", "application/json").build(),
+                            .POST(HttpRequest.BodyPublishers.ofString("{}")).header("Content-Type", "application/json")
+                            .header("X-Andvari-Client", "cli/${io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERSION}").build(),
                             HttpResponse.BodyHandlers.ofString())
                         if (r.statusCode() == 429) break
                     }

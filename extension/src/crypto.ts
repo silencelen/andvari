@@ -1,7 +1,9 @@
 import { argon2id } from "@noble/hashes/argon2.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
+import { sha3_256 } from "@noble/hashes/sha3.js";
 import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
+import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import nacl from "tweetnacl";
 
 /**
@@ -213,4 +215,179 @@ export function fromB64(s: string): Uint8Array {
   const u = new Uint8Array(b.length);
   for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
   return u;
+}
+
+// ------------------------------------------------------------------ the account's ML-KEM-768 key and F3 (spec 01 §5.6)
+//
+// The extension derives the account's ML-KEM-768 encapsulation key from the identity seed and computes F3 with it. It
+// never holds the decapsulation key: the key generation's private half is wiped before the public half is handed on,
+// and nothing here opens a hybrid seal (spec 01 §6.5). X25519 stays on tweetnacl. Every FIPS 203 input check is made
+// here, whatever the library checks, with one refusal for all of them. Wiping here covers the JavaScript arrays this
+// code holds; the copies inside noble's own functions are out of its reach.
+
+const MLKEM_SEED_BYTES = 64;
+const MLKEM_EK_BYTES = 1184;
+const MLKEM_DK_BYTES = 2400;
+const MLKEM_Q = 3329;
+const MLKEM_T_HAT_BYTES = 1152;
+const MLKEM_DK_EK_AT = 1152;
+const MLKEM_DK_HASH_AT = MLKEM_DK_EK_AT + MLKEM_EK_BYTES;
+const IDENTITY_SEED_BYTES = 32;
+const INFO_ACCOUNT_MLKEM = utf8("andvari/v2|account-mlkem768");
+const F3_LABEL = utf8("andvari/v2|identity-f3");
+
+/** The one refusal of the checked ML-KEM-768 key generation: an input FIPS 203 refuses, or a key generator that failed. */
+export class MlKemRefusedError extends Error {
+  constructor() {
+    super("ML-KEM-768 input refused");
+    this.name = "MlKemRefusedError";
+  }
+}
+
+/** An ML-KEM-768 key generator from a 64-byte seed `d ‖ z`, in the shape of @noble/post-quantum's. */
+export interface MlKemKeyGenerator {
+  keygen(seed: Uint8Array): { publicKey: Uint8Array; secretKey: Uint8Array };
+}
+
+const NOBLE_KEY_GENERATOR: MlKemKeyGenerator = { keygen: (seed: Uint8Array) => ml_kem768.keygen(seed) };
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a[i]! ^ b[i]!;
+  return d === 0;
+}
+
+const typedArrayBuffer = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype) as object, "buffer")!.get!;
+const typedArrayTag = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype) as object, Symbol.toStringTag)!.get!;
+
+/**
+ * A fresh copy of `x` when it is a real `Uint8Array`, or null: a Proxy, a lookalike and a view over a detached buffer
+ * give null. Only built-ins read the input (`new Uint8Array(x)`), never its own `length`, `slice` or `subarray`. Each
+ * function below copies its byte inputs once, on entry, and reads only the copies from then on, so the bytes that are
+ * checked are the bytes that are hashed or handed to the key generator.
+ */
+function copyOfBytes(x: unknown): Uint8Array | null {
+  try {
+    // All inside the try: `instanceof` walks the prototype chain, which a Proxy in that chain can make throw.
+    // The built-in tag getter reads the array's internal kind, so another typed array dressed as a Uint8Array fails.
+    if (!ArrayBuffer.isView(x) || !(x instanceof Uint8Array) || typedArrayTag.call(x) !== "Uint8Array") return null;
+    const buffer = typedArrayBuffer.call(x) as ArrayBufferLike & { detached?: boolean };
+    if (buffer.detached === true) return null;
+    return new Uint8Array(x);
+  } catch {
+    return null;
+  }
+}
+
+/** The FIPS 203 §7.2 check of an encapsulation key: a real `Uint8Array`, exactly 1,184 bytes, every coefficient below q. */
+export function ekPasses(ek: Uint8Array): boolean {
+  const own = copyOfBytes(ek);
+  return own !== null && ekPassesOwn(own);
+}
+
+/** §7.2 on a copy this module owns. */
+function ekPassesOwn(ek: Uint8Array): boolean {
+  if (ek.length !== MLKEM_EK_BYTES) return false;
+  for (let i = 0; i < MLKEM_T_HAT_BYTES; i += 3) {
+    const b0 = ek[i]!;
+    const b1 = ek[i + 1]!;
+    const b2 = ek[i + 2]!;
+    if ((b0 | ((b1 & 0x0f) << 8)) >= MLKEM_Q) return false;
+    if (((b1 >> 4) | (b2 << 4)) >= MLKEM_Q) return false;
+  }
+  return true;
+}
+
+/** The FIPS 203 §7.3 check of a private key, and that it carries `ek`: its length, its ek, and that ek's SHA3-256. */
+function privateKeyCarries(dk: Uint8Array, ek: Uint8Array): boolean {
+  if (dk.length !== MLKEM_DK_BYTES) return false;
+  const inner = dk.subarray(MLKEM_DK_EK_AT, MLKEM_DK_HASH_AT);
+  return bytesEqual(sha3_256(inner), dk.subarray(MLKEM_DK_HASH_AT, MLKEM_DK_HASH_AT + 32)) && bytesEqual(inner, ek);
+}
+
+/**
+ * The encapsulation key of the 64-byte seed `d ‖ z`. The caller's seed stays the caller's; this function's copy of it is
+ * wiped. The generator's answer is held to the same checks, and its private key array is wiped before this returns,
+ * whatever the outcome: the extension never keeps one. Those are JavaScript arrays only: noble's own working arrays
+ * are out of reach. `engine` is for tests only; every product call uses the default.
+ */
+export function ekFromKemSeed(seed: Uint8Array, engine: MlKemKeyGenerator = NOBLE_KEY_GENERATOR): Uint8Array {
+  const own = copyOfBytes(seed);
+  try {
+    if (own === null || own.length !== MLKEM_SEED_BYTES) throw new MlKemRefusedError();
+    let pair: { publicKey: Uint8Array; secretKey: Uint8Array };
+    try {
+      pair = engine.keygen(own);
+    } catch {
+      throw new MlKemRefusedError();
+    }
+    const ek: unknown = pair?.publicKey;
+    const dk: unknown = pair?.secretKey;
+    try {
+      const key = copyOfBytes(ek);
+      const priv = copyOfBytes(dk);
+      try {
+        if (key === null || priv === null || !ekPassesOwn(key) || !privateKeyCarries(priv, key)) {
+          throw new MlKemRefusedError();
+        }
+        return key;
+      } finally {
+        priv?.fill(0);
+      }
+    } finally {
+      if (dk instanceof Uint8Array) dk.fill(0);
+    }
+  } finally {
+    own?.fill(0);
+  }
+}
+
+/**
+ * The account's encapsulation key from its 32-byte identity seed: HKDF-SHA-256 (empty salt, its own info) to the
+ * 64-byte seed `d ‖ z`, then {@link ekFromKemSeed}. This function's copy of the identity seed and the 64-byte seed are
+ * wiped as soon as the key is made; the caller's identity seed stays the caller's. `engine` is for tests only.
+ */
+export function accountEkFromIdentitySeed(identitySeed: Uint8Array, engine: MlKemKeyGenerator = NOBLE_KEY_GENERATOR): Uint8Array {
+  const own = copyOfBytes(identitySeed);
+  let kemSeed: Uint8Array | null = null;
+  try {
+    if (own === null || own.length !== IDENTITY_SEED_BYTES) throw new MlKemRefusedError();
+    kemSeed = hkdfSha256(own, new Uint8Array(0), INFO_ACCOUNT_MLKEM, MLKEM_SEED_BYTES);
+    return ekFromKemSeed(kemSeed, engine);
+  } finally {
+    own?.fill(0);
+    kemSeed?.fill(0);
+  }
+}
+
+/** What F3 is for a given set of keys and post-quantum signature place. */
+export type F3Verdict = { kind: "value"; f3: Uint8Array } | { kind: "needs_newer_andvari" } | { kind: "malformed" };
+
+/**
+ * F3 of `identityPub` and `ek` with the post-quantum signature place `place` as its bytes stand:
+ * `SHA-256("andvari/v2|identity-f3" ‖ 0x00 ‖ identityPub (32) ‖ SHA-256(ek) (32) ‖ place)`, where the place is
+ * `alg (1) ‖ len (2, big-endian) ‖ value (len)`, `00 00 00` for every account today. A key of the wrong length, an `ek`
+ * failing {@link ekPasses}, a place that does not match its own length, or alg 0 with a value is malformed; any other
+ * alg needs a newer andvari.
+ */
+export function identityF3(identityPub: Uint8Array, ek: Uint8Array, place: Uint8Array): F3Verdict {
+  const pub = copyOfBytes(identityPub);
+  const key = copyOfBytes(ek);
+  const placeBytes = copyOfBytes(place);
+  if (pub === null || pub.length !== 32) return { kind: "malformed" };
+  if (key === null || !ekPassesOwn(key)) return { kind: "malformed" };
+  if (placeBytes === null || placeBytes.length < 3) return { kind: "malformed" };
+  const alg = placeBytes[0]!;
+  const len = (placeBytes[1]! << 8) | placeBytes[2]!;
+  if (placeBytes.length !== 3 + len) return { kind: "malformed" };
+  if (alg === 0 && len !== 0) return { kind: "malformed" };
+  if (alg !== 0) return { kind: "needs_newer_andvari" };
+  const input = new Uint8Array(F3_LABEL.length + 1 + 32 + 32 + placeBytes.length);
+  let at = 0;
+  for (const part of [F3_LABEL, new Uint8Array(1), pub, sha256(key), placeBytes]) {
+    input.set(part, at);
+    at += part.length;
+  }
+  return { kind: "value", f3: sha256(input) };
 }

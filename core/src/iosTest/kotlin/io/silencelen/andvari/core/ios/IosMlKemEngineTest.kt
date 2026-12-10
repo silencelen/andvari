@@ -13,7 +13,7 @@ import kotlin.test.assertSame
 /** The iOS ML-KEM-768 engine over libsodium, reached as the product reaches it, below the shared wrapper's checks. */
 class IosMlKemEngineTest {
 
-    private fun engine(): MlKemEngine = createCryptoProvider().mlKem768()
+    private fun engine(): MlKemEngine = createCryptoProvider().mlKem768().engine
 
     private fun counting(size: Int): ByteArray = ByteArray(size) { it.toByte() }
 
@@ -52,7 +52,7 @@ class IosMlKemEngineTest {
     @Test
     fun theProviderHoldsOneEngine() {
         val provider = createCryptoProvider()
-        assertSame(provider.mlKem768(), provider.mlKem768())
+        assertSame(provider.mlKem768().engine, provider.mlKem768().engine)
     }
 
     @Test

@@ -95,12 +95,13 @@ internal val END_SESSION_BUCKET = Bucket.ipPerMinute("end_session", 30)
  * cases apart costs one indexed read by the token's hash, before the bucket.
  *
  * Registered outside [api] only because core's [io.silencelen.andvari.core.model.wire.WireRoute] table does not
- * hold row 93 yet (the spec wins over that table, §0.2). The generic rules of a `none` route are all here: no
- * version check, not refused on a public instance, the per-IP bucket as above.
+ * hold row 93 yet (the spec wins over that table, §0.2). The generic rules of a `none` route are all here: the
+ * client-version floor first (no policy pin), not refused on a public instance, the per-IP bucket as above.
  */
 internal fun Route.endSessionRoute(s: Services) {
     route(END_SESSION_PATH, HttpMethod.Post) {
         handle {
+            enforceMinVersion(s, call, policyPin = false)
             val ip = call.clientIp(s.config)
             val b = END_SESSION_BUCKET
             fun limit() = s.limiter.retryAfterMs("${b.name}:${rateKeyOf(ip)}", b.limit, b.windowMs)?.let { rateLimited(it) }

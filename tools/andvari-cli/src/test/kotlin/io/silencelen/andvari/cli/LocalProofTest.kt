@@ -96,7 +96,8 @@ class LocalProofTest {
     private fun honestPrelogin(s: TestServer, email: String): PreloginResponse {
         val r = HttpClient.newHttpClient().send(
             HttpRequest.newBuilder(URI.create(s.origin + WireRoute.PRELOGIN.path)).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("""{"email":"$email"}""")).build(),
+                .POST(HttpRequest.BodyPublishers.ofString("""{"email":"$email"}"""))
+                .header("X-Andvari-Client", "cli/${io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERSION}").build(),
             HttpResponse.BodyHandlers.ofString(),
         )
         return WireJson.json.decodeFromString(PreloginResponse.serializer(), r.body())

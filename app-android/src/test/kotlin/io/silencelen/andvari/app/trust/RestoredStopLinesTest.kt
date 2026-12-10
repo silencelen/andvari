@@ -219,7 +219,7 @@ class RestoredStopLinesTest {
     @Test
     fun theAccountsLinesDrawTheStopsRightAfterTheStoppedLine() {
         val lines = src("AccountScreens.kt").substringAfter("private fun AccountLines(").substringBefore("\n}\n")
-        val stopped = lines.indexOf("stoppedLine(model, s, account)?.let { Say(it, color = MaterialTheme.colorScheme.error) }")
+        val stopped = lines.indexOf("stoppedLine(model, s, account)?.let {")
         val restored = lines.indexOf("for (line in restoredStopLines(s, account)) Say(line, color = MaterialTheme.colorScheme.error)")
         assertTrue(stopped > 0 && restored > stopped, "after the line of a fork or an ended session")
         assertTrue(restored < lines.indexOf("SaidHere(model, s)"), "and before what an intent answered")

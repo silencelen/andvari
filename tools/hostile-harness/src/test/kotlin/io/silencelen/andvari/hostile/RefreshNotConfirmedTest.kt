@@ -81,7 +81,10 @@ class RefreshNotConfirmedTest {
 
     /** What the server answers a bearer call made with [accessToken], straight to it. */
     private suspend fun World.statusWith(accessToken: String): Int =
-        server.httpFor(proxy.dial("raw")).get(origin + WireRoute.ACCOUNT_KEYS.path) { header("Authorization", "Bearer $accessToken") }.status.value
+        server.httpFor(proxy.dial("raw")).get(origin + WireRoute.ACCOUNT_KEYS.path) {
+            header("Authorization", "Bearer $accessToken")
+            header("X-Andvari-Client", "linux/${io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERSION}")
+        }.status.value
 
     private fun World.audits(type: String, meta: String? = null): Long = server.services.db.read { c ->
         if (meta == null) c.queryOne("SELECT COUNT(*) FROM audit WHERE type=?", type) { it.getLong(1) }

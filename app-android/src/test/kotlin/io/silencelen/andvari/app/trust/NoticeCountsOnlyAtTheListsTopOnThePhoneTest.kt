@@ -21,7 +21,7 @@ class NoticeCountsOnlyAtTheListsTopOnThePhoneTest {
 
     @Test
     fun theListTellsTheModelOnlyWhileItStandsAtItsTop() = bounded {
-        assertTrue(section.contains("header = { above(!listState.canScrollBackward); VaultListLines(c, state) }"))
+        assertTrue(section.contains("header = { above(!listState.canScrollBackward); VaultListLines(c, state, endLineStands) }"))
         assertTrue(section.contains("listState = listState"), "the list's own state is the one the screen asks")
         assertTrue(File(dir, "VaultHome.kt").readText().contains("LazyColumn(Modifier.fillMaxSize(), state = listState,"))
         assertTrue(section.contains("remember(opening) { androidx.compose.foundation.lazy.LazyListState() }"), "a new opening starts at the top")

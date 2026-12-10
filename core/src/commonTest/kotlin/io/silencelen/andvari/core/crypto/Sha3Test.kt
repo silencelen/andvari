@@ -16,13 +16,26 @@ class Sha3Test {
             "41c0dba2a9d6240849100376a8235e2c82e1b9998a999e21db32dd97496d3376",
             hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".encodeToByteArray()),
         )
-        // 896 bits: crosses the 136-byte rate.
+        // 896 bits (112 bytes): still inside the first 136-byte block.
         assertEquals(
             "916f6061fe879741ca6469b43971dfdb28b1a32dc36cb3254e812be27aad1d18",
             hex(
                 ("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrs" +
                     "mnopqrstnopqrstu").encodeToByteArray(),
             ),
+        )
+    }
+
+    @Test
+    fun knownAnswersAcrossTwoAndThreeBlocks() {
+        // Byte i of the input is i mod 256; the answers are Python hashlib.sha3_256 of the same bytes.
+        assertEquals(
+            "5f728f63bf5ee48c77f453c0490398fa645b8d4c4e56be9a41cfec344d6ca899",
+            hex(ByteArray(200) { it.toByte() }),
+        )
+        assertEquals(
+            "815c06bbeb8520ce61add33a5f47bc558bf00e6361a5640c972d5d4634c58101",
+            hex(ByteArray(300) { it.toByte() }),
         )
     }
 

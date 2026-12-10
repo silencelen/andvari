@@ -107,7 +107,8 @@ class AccountCommandsTest {
             for (i in 1..10) w.run(nobody, "sign-in", "--email", "nobody$i@example.org", "--trust-card", w.card0)
             val prelogin = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create(s.origin + WireRoute.PRELOGIN.path)).header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString("""{"email":"nobody11@example.org"}""")).build(),
+                    .POST(HttpRequest.BodyPublishers.ofString("""{"email":"nobody11@example.org"}"""))
+                    .header("X-Andvari-Client", "cli/${io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERSION}").build(),
                 HttpResponse.BodyHandlers.ofString(),
             )
             assertEquals(429, prelogin.statusCode(), "the minute's prelogins are used up: ${prelogin.body()}")

@@ -130,7 +130,8 @@ val NO_BUCKET: Bucket? = null
  * §0.1 that the index marks for the route, in this order:
  *
  *  1. **R** (§18.6): on a public instance the route answers `404 not_found` before anything else.
- *  2. **V** (§1): a caller below `minVersion[platform]` gets `426 upgrade_required`.
+ *  2. **V** (§1): a caller that declares no version, or one below [builtInFloor] or the policy's
+ *     `minVersion[platform]`, gets `426 upgrade_required`.
  *  3. **Who may call** (§0.1): `401 missing_token` / `401 invalid_credentials`; a restricted session
  *     gets `403 totp_enrollment_required` except on TOTP setup, confirm and logout; an operator route
  *     answers `403 not_operator` to any other account and `403 operator_web_refused` to a web session.
@@ -308,7 +309,7 @@ fun Route.api(r: WireRoute, s: Services, bucket: Bucket? = if (r.caller == Calle
         handle {
             val req = Req(call, s, r)
             if (r.refusedOnPublic && s.config.isPublic) notFound(WireErrors.NOT_FOUND)
-            if (r.versionChecked) enforceMinVersion(s, call)
+            enforceMinVersion(s, call, r.versionChecked)
             when (r.caller) {
                 Caller.SESSION, Caller.SESSION_REAUTH, Caller.OPERATOR, Caller.OPERATOR_REAUTH -> {
                     val token = call.request.header(HttpHeaders.Authorization)?.takeIf { it.startsWith("Bearer ") }?.removePrefix("Bearer ")?.trim()
@@ -330,9 +331,25 @@ fun Route.api(r: WireRoute, s: Services, bucket: Bucket? = if (r.caller == Calle
     }
 }
 
-/** spec 03 §1: `426 upgrade_required` with `message = "min <platform> <minVersion>"`. */
-private fun enforceMinVersion(s: Services, call: ApplicationCall) {
+/**
+ * The lowest client version this server serves on any API route, whatever the policy says: its own major version
+ * with `.0.0` ("1.0.0" for every 1.x server). [serverVersion] is [SERVER_VERSION], the release's own version, so a
+ * release moves the floor with it. A 2.0 server must revisit this rule: as written it would refuse every 1.x client.
+ */
+fun builtInFloor(serverVersion: String): String = "${serverVersion.substringBefore('.').toIntOrNull() ?: 0}.0.0"
+
+/**
+ * spec 03 §1: `426 upgrade_required` with `message = "min <platform> <minVersion>"`, before the body is read.
+ * Every API route refuses a request that declares no plausible version, and one below [builtInFloor]; a route marked
+ * [WireRoute.versionChecked] also applies the policy's `minVersion`, which can only raise that floor.
+ */
+internal fun enforceMinVersion(s: Services, call: ApplicationCall, policyPin: Boolean) {
     val client = call.clientId()
+    val floor = builtInFloor(s.serverVersion)
+    if (call.declaredClientVersion() == null || compareVersions(client.version, floor) < 0) {
+        throw ApiException(426, WireErrors.UPGRADE_REQUIRED, "min ${client.platform} $floor")
+    }
+    if (!policyPin) return
     val min = s.policy.get().minVersion[client.platform] ?: return
     if (compareVersions(client.version, min) < 0) {
         throw ApiException(426, WireErrors.UPGRADE_REQUIRED, "min ${client.platform} $min")

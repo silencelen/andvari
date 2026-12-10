@@ -62,7 +62,10 @@ class IdentityF3VectorTest {
             val place = Bytes.fromHexLower(row.text("place"))!!
             val verdict = IdentityF3.compute(crypto, c.hex("identityPub"), c.hex("ek"), place)
             when (row.text("expect")) {
-                "empty" -> assertIs<F3Verdict.Value>(verdict, row.text("name"))
+                "empty" -> {
+                    assertIs<F3Verdict.Value>(verdict, row.text("name"))
+                    assertContentEquals(c.hex("f3"), verdict.f3, row.text("name"))
+                }
                 "needs_newer_andvari" -> assertIs<F3Verdict.NeedsNewerAndvari>(verdict, row.text("name"))
                 "malformed" -> assertIs<F3Verdict.Malformed>(verdict, row.text("name"))
                 else -> error("unknown expectation in ${row.text("name")}")
@@ -79,6 +82,24 @@ class IdentityF3VectorTest {
         assertIs<F3Verdict.Malformed>(IdentityF3.compute(crypto, pub.copyOf(31), ek, empty))
         assertIs<F3Verdict.Malformed>(IdentityF3.compute(crypto, pub, ek.copyOf(1183), empty))
         assertIs<F3Verdict.Malformed>(IdentityF3.compute(crypto, pub, ek.copyOf(1185), empty))
+    }
+
+    /** F3 is never computed over an ML-KEM key that FIPS 203 refuses: the ek refusal rows of ml-kem-768.json. */
+    @Test
+    fun anEkTheModulusCheckRefusesIsMalformed() {
+        val kem = Json.parseToJsonElement(readVector("ml-kem-768.json")).jsonObject
+        val ekRows = kem["refusals"]!!.jsonObject["mlkem"]!!.jsonArray.map { it.jsonObject }.filter { it.containsKey("ek") }
+        val names = ekRows.map { it.text("name") }
+        assertEquals(
+            listOf("ek coefficient 0 equals q (3329)", "ek last coefficient equals 4095", "ek of 1183 bytes", "ek of 1185 bytes"),
+            names,
+        )
+        val c = cases.first()
+        for (row in ekRows) {
+            val ek = row.hex("ek")
+            assertEquals(false, MlKem768.ekPasses(ek), row.text("name"))
+            assertIs<F3Verdict.Malformed>(IdentityF3.compute(crypto, c.hex("identityPub"), ek, IdentityF3.EMPTY_PLACE), row.text("name"))
+        }
     }
 
     @Test
