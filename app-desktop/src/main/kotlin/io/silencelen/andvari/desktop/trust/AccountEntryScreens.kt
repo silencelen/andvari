@@ -175,13 +175,13 @@ internal fun RecoveryWarningScreen(model: TrustModel, s: AppSnapshot, screen: En
 
 // ---- §12.1, §4.4: password sign-in ----
 
-/** "Email and master password": the server choice first, the public instance only where this build bakes one. */
+/** The sign-in's server step, under its own title: the server choice, the public instance only where this build bakes one. */
 @Composable
 internal fun SignInServerScreen(model: TrustModel, s: AppSnapshot, screen: EntryScreen.SignInServer) {
     var address by remember { mutableStateOf("") }
     val submit = { if (address.isNotBlank() && !s.busy) model.run({ entry.chooseOwnServer(screen, address.trim()) }) }
     AuthColumn {
-        WindowHead(UiText.of(CopyKey.SIGN_IN_PASSWORD))
+        WindowHead(UiText.of(CopyKey.SIGN_IN_SERVER_TITLE))
         if (screen.offersPublicInstance) {
             Second(UiText.ph(Placeholder.PUBLIC_INSTANCE_CHOICE), enabled = !s.busy) { model.run({ entry.choosePublicInstance(screen) }) }
             Gap()

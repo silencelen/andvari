@@ -62,6 +62,12 @@ object TrustSeam {
 
     @Volatile private var cryptoBuilt: io.silencelen.andvari.core.crypto.CryptoProvider? = null
 
+    /**
+     * The engine's main check ([AppEngine.mainCheck]): true on the app's main thread, the one `Dispatchers.Main`
+     * runs on (its main looper).
+     */
+    internal val mainCheck: () -> Boolean = { android.os.Looper.getMainLooper().isCurrentThread }
+
     /** Quick unlock's platform key; the activity attaches itself so the prompt can be shown over it. */
     internal fun keyWrap(context: Context): AndroidKeyWrap {
         model(context)
@@ -100,6 +106,9 @@ object TrustSeam {
                 // that escapes there would end the process. The app hands it one with its main thread: a fault is
                 // contained and said above the screen; nothing of it is kept.
                 main = Dispatchers.Main.immediate + AppFaults.handler(),
+                // The main thread is the engine's main: a change of what the screens show that starts on another thread
+                // is made again on the main thread, and the technical log names the call by its code.
+                mainCheck = mainCheck,
                 keyWrap = keyWrap,
                 // Quick unlock exists in core only with the platform's clocks (its freshness rule reads the monotonic
                 // clock and the boot identity); without them it is never offered.

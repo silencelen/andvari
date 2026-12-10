@@ -23,6 +23,9 @@ internal object IphoneAskAgainRows {
     const val SWITCH = "vault.settings.ask.switch"
     const val SWITCH_LINE = "vault.settings.ask.line"
 
+    /** The announce key of the lock screen's line after five wrong answers: it has one appearance. */
+    const val LOCKED_ANNOUNCED = "askLocked"
+
     /**
      * The ask on show in [s], as one question over the page, drawn as a sheet that cannot be swiped away; null unless the
      * engine asks, the vault is open and [s] holds an asking. A fill is asked for by the AutoFill window in its own words
@@ -32,7 +35,8 @@ internal object IphoneAskAgainRows {
      * password field, with the lock screen's settings (its eye, never echoed, no strength); then one line in the error
      * look where there is something to say: during a wait the wait's line with its whole seconds left, counted on
      * [IphoneTrustModel.askWallClock] (the wrong-answer line where the app has not handed that clock in), else after a
-     * wrong answer the wrong-answer line. The yes hands the typed text to [IphoneTrustModel.answerAsk] and lets the field go at
+     * wrong answer the wrong-answer line. That line is a status line ([IphoneRow.Line.announceKey]) keyed by the count of
+     * wrong answers: a screen reader says it once when a wrong answer brings it, not at each second of a wait. The yes hands the typed text to [IphoneTrustModel.answerAsk] and lets the field go at
      * the tap, whatever follows; an empty field asks nothing. Like the lock screen's unlock press it is enabled whatever
      * the field holds, but never during a wait nor while the engine is busy. The no calls [IphoneTrustModel.cancelAsk].
      */
@@ -54,7 +58,9 @@ internal object IphoneAskAgainRows {
             waiting || model.askWrongShown(s) -> IphoneSentences.placeholder(IphonePlaceholder.ASK_WRONG_ANSWER)
             else -> null
         }
-        said?.let { body += IphoneRow.Line(SAID, it, IphoneLineLook.ERROR) }
+        // A status line: said once per wrong answer, in the words it has when it appears. Its key is the count of wrong
+        // answers, so the seconds of a wait and the wait's end, which change its words, are not said again.
+        said?.let { body += IphoneRow.Line(SAID, it, IphoneLineLook.ERROR, announceKey = wrongAnnounced(ask.wrongTries)) }
         val yes = form.press(CONFIRM, IphoneSentences.placeholder(IphonePlaceholder.ASK_CONFIRM), null, IphonePressStyle.MAIN, !s.busy && !waiting, s.busy, listOf(FIELD)) { texts, run ->
             val typed = texts[FIELD].orEmpty()
             run.answered(listOf(FIELD))
@@ -95,6 +101,9 @@ internal object IphoneAskAgainRows {
         if (until <= nowMs) return null
         return (until - nowMs + 999L) / 1000L
     }
+
+    /** The announce key of the line after a wrong answer: one appearance per count of wrong answers. */
+    internal fun wrongAnnounced(wrongTries: Int): String = "wrong." + wrongTries
 
     /** The wait's line, which stands in place of the wrong-answer line while it lasts. */
     private fun waitLine(seconds: Long): IphoneText =

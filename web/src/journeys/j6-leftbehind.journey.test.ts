@@ -200,8 +200,10 @@ async function signedIn(inst: TestInstance, name: string, offlineCopy: boolean) 
 
 /** The server ends the session behind the browser's back (every refusal looks alike to it), and the browser's next request finds out. */
 async function refusedByServer(inst: TestInstance, b: Browser, store: { sync(): Promise<void> }): Promise<void> {
+  // The route is called through the transport rather than through the app's own `logout()`, whose 5 second deadline is
+  // for a person waiting at a screen, not for a loaded test host; any answer but 200 throws.
   const elsewhere = new ApiClient(inst.origin, b.client.getTokens());
-  expect((await elsewhere.logout()).ok).toBe(true);
+  expect((await elsewhere.sendRequest("POST", "/api/v1/auth/logout")).status).toBe(200);
   await store.sync().catch(() => {});
   expect(b.client.getTokens()).toBeNull(); // the refused refresh dropped the pair (App's hook wrote `tokens: null`)
 }

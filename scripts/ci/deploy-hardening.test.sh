@@ -44,6 +44,15 @@
 #      plan pushes the image under that one tag: no `latest`, no shorter or second tag. Before it
 #      locks, logs in, looks at the registry or builds, it runs the build's checkReleaseWording, a dry
 #      run too, and a refusal of that check stops it there (a stand-in Gradle answers for the check).
+#      Before any push it checks the version floor on the image it built: a throwaway server from that image (a
+#      stand-in docker plays the container, a stand-in curl its answers) must answer the table, 426 upgrade_required
+#      for clients of the major before and for no client, 200 for this version's clients and the open paths (the server
+#      is given a downloads folder, and the stand-ins answer /downloads/<file> as the server does: the file's bytes only
+#      when it was given one). A digest not found after the push ends the run non-zero, loudly. Any miss,
+#      a setup that refuses or a health check that never answers ends the run non-zero with nothing pushed; the
+#      container, the temp folder and the image built for the check are removed on every path; the setup link never
+#      reaches the run's output; the port is bound to 127.0.0.1 only. --probe-only runs the same table against an
+#      image already on the host, building and pushing nothing and leaving that image where it was.
 #   7. The Dockerfile's licence label names the licences of what the image holds, as LICENSING.md
 #      splits them: AGPL-3.0-or-later AND GPL-3.0-or-later.
 #
@@ -501,6 +510,12 @@ for v in latest --latest 1.0 1.0.0-rc1 1.0.0.1 'v1.0.0 ' 01.0.0 v01.0.0 1.00.0 1
   grep -q 'is not a version' "$W/pub.err" || fail "publish-image.sh did not say why it refused '$v': $(tr '\n' ' ' < "$W/pub.err")"
   [ -s "$W/pub.out" ] && fail "publish-image.sh went on after refusing '$v': $(tr '\n' ' ' < "$W/pub.out")"
 done
+for v in 0.30.0 0.31.0 v0.1.0; do
+  prc=0; bash "$PUB" "$v" --dry-run > "$W/pub.out" 2> "$W/pub.err" || prc=$?
+  [ "$prc" != 0 ] || fail "publish-image.sh took '$v', below 1.0.0, which has no version floor to check"
+  grep -q 'is below 1.0.0' "$W/pub.err" || fail "publish-image.sh did not say why it refused '$v': $(tr '\n' ' ' < "$W/pub.err")"
+  [ -s "$W/pub.out" ] && fail "publish-image.sh went on after refusing '$v': $(tr '\n' ' ' < "$W/pub.out")"
+done
 for v in v1.0.0 1.10.0 10.0.0; do
   prc=0; bash "$PUB" "$v" --dry-run > "$W/pub.out" 2> "$W/pub.err" || prc=$?
   { [ "$prc" = 0 ] && grep -q "andvari-server:${v#v}" "$W/pub.out"; } || fail "publish-image.sh $v --dry-run did not plan the push of andvari-server:${v#v} (status $prc): $(tr '\n' ' ' < "$W/pub.err")"
@@ -539,9 +554,29 @@ for path in buildx single-arch; do
   set -- 1.0.0 --dry-run; [ "$path" = single-arch ] && set -- 1.0.0 --dry-run --single-arch
   prc=0; PATH="$FD:$PATH" FAKE_DOCKER_LOG="$W/docker.log" bash "$PUB" "$@" > "$W/pub.out" 2> "$W/pub.err" || prc=$?
   [ "$prc" = 0 ] || fail "publish-image.sh 1.0.0 --dry-run ($path) ended with status $prc: $(tr '\n' ' ' < "$W/pub.err")"
-  builds="$(grep -cE '^DRY-RUN: docker (buildx )?build ' "$W/pub.out")"
-  [ "$builds" = 1 ] || fail "publish-image.sh ($path) planned $builds builds, want 1: $(tr '\n' ' ' < "$W/pub.out")"
-  tags="$(grep -E '^DRY-RUN: docker (buildx )?build ' "$W/pub.out" | grep -oE -- '(^|[[:space:]])(-t|--tag)(=|[[:space:]]+)[^[:space:]]+' | sed -E 's/^[[:space:]]*(-t|--tag)(=|[[:space:]]+)//' | tr '\n' ' ')"
+  # The build for the version floor check loads a local image (--load) and pushes nothing; the one other build is the
+  # build that is pushed.
+  builds="$(grep -E '^DRY-RUN: docker (buildx )?build ' "$W/pub.out" | grep -cv -- ' --load ')"
+  [ "$builds" = 1 ] || fail "publish-image.sh ($path) planned $builds builds to push, want 1: $(tr '\n' ' ' < "$W/pub.out")"
+  local_builds="$(grep -E '^DRY-RUN: docker (buildx )?build .* --load ' "$W/pub.out")"
+  if [ "$path" = buildx ]; then
+    { [ "$(printf '%s\n' "$local_builds" | grep -c -- '-t andvari-server-probe:1\.0\.0 \.$')" = 1 ] \
+      && ! printf '%s\n' "$local_builds" | grep -q -- '--push'; } \
+      || fail "publish-image.sh (buildx) did not plan one local build of andvari-server-probe:1.0.0 for the check: ${local_builds:-none}"
+  else
+    [ -z "$local_builds" ] || fail "publish-image.sh (single-arch) planned a second build: $local_builds"
+  fi
+  floor_at="$(grep -n '^==> the version floor on ' "$W/pub.out" | head -n 1 | cut -d: -f1)"
+  push_at="$(grep -nE '^DRY-RUN: docker (buildx build .*--push|push )' "$W/pub.out" | head -n 1 | cut -d: -f1)"
+  { [ -n "$floor_at" ] && [ -n "$push_at" ] && [ "$floor_at" -lt "$push_at" ]; } \
+    || fail "publish-image.sh ($path) dry run does not plan the version floor check before the push: $(tr '\n' ' ' < "$W/pub.out")"
+  rows="$(grep -c '^DRY-RUN: POST http://127\.0\.0\.1:18090/api/v1/auth/prelogin with X-Andvari-Client: ' "$W/pub.out")"
+  [ "$rows" = 7 ] || fail "publish-image.sh ($path) dry run plans $rows rows of the table, want 7"
+  for row in 'android/0.30.0 must answer 426' 'web/0.30.0 must answer 426' 'extension/0.30.0 must answer 426' 'NONE must answer 426' \
+             'android/1.0.0 must answer 200' 'web/1.0.0 must answer 200' 'cli/1.0.0 must answer 200'; do
+    grep -qF "X-Andvari-Client: $row" "$W/pub.out" || fail "publish-image.sh ($path) dry run does not plan the row: $row"
+  done
+  tags="$(grep -E '^DRY-RUN: docker (buildx )?build ' "$W/pub.out" | grep -v -- ' --load ' | grep -oE -- '(^|[[:space:]])(-t|--tag)(=|[[:space:]]+)[^[:space:]]+' | sed -E 's/^[[:space:]]*(-t|--tag)(=|[[:space:]]+)//' | tr '\n' ' ')"
   [ "$tags" = "ghcr.io/silencelen/andvari-server:1.0.0 " ] || fail "publish-image.sh ($path) tags the image as: ${tags:-nothing}(want ghcr.io/silencelen/andvari-server:1.0.0 alone)"
   others="$(grep -oE 'andvari-server:[^[:space:]@)]+' "$W/pub.out" | sort -u | grep -vxF 'andvari-server:1.0.0' | tr '\n' ' ')"
   [ -z "$others" ] || fail "publish-image.sh ($path) names another tag of the image: $others"
@@ -564,7 +599,7 @@ case "$*" in
   "buildx inspect andvari-builder") exit 0 ;;
   "version -f "*) echo amd64; exit 0 ;;
   "login "*) cat > /dev/null; exit 0 ;;
-  *"imagetools inspect"*"--format"*) exit 1 ;;
+  *"imagetools inspect"*"--format"*) [ -n "${PUSHED_DIGEST:-}" ] && { echo "$PUSHED_DIGEST"; exit 0; }; exit 1 ;;
   "buildx imagetools inspect "*)
     case "$LOOK" in
       exists) echo "Name:      $4"; echo "MediaType: application/vnd.oci.image.index.v1+json"; exit 0 ;;
@@ -576,21 +611,107 @@ case "$*" in
         echo "ERROR: $4: not found" >&2; exit 1 ;;
       *) echo "ERROR: failed to authorize: failed to fetch anonymous token: 403 Forbidden" >&2; exit 1 ;;
     esac ;;
-  "buildx build "* | "build "* | "push "*)
+  "buildx build "*"--push"* | "push "*)
     # A push into the file registry takes a while, as a real build does: long enough for a second run to meet it.
     if [ "$LOOK" = registry ]; then sleep 2; touch "$REGISTRY_FILE"; fi
     exit 0 ;;
+  "buildx build "* | "build "*) exit 0 ;;
+  # The version floor check's throwaway server: setup prints a link that must never reach the run's output, the
+  # server's answers come from the stand-in curl, and the jar's sha256 is CHECKED_JAR (PUSHED_JAR for the pushed one).
+  "run --rm "*"--entrypoint cat "*) echo "ANDVARI_CANONICAL_ORIGIN=http://127.0.0.1:18090"; exit 0 ;;
+  "run --rm "*"--entrypoint find "*) exit 0 ;;
+  "run --rm "*"@sha256:"*" sha256sum "*) echo "${PUSHED_JAR:-${CHECKED_JAR:-$(printf '%064d' 7)}}  /opt/andvari/andvari-server.jar"; exit 0 ;;
+  "run --rm "*" sha256sum "*) echo "${CHECKED_JAR:-$(printf '%064d' 7)}  /opt/andvari/andvari-server.jar"; exit 0 ;;
+  "run --rm "*" setup "*)
+    echo "Setup link (works once, expires in 24 hours):"; echo "  http://127.0.0.1:18090/setup#NEVER-SHOWN-LINK"
+    exit "${SETUP_STATUS:-0}" ;;
+  "run -d "*)
+    # The server as it starts: the downloads folder it is given (-e ANDVARI_DOWNLOADS_DIR=<dir>) and the host folder
+    # mounted there go to FAKE_SERVER_DL for the stand-in curl ("unset", or "set <host folder>"). NO_DL_DIR=1 plays a
+    # server started without the setting.
+    dl="" src="" prev=""
+    for a in "$@"; do
+      case "$prev" in -e | --env) case "$a" in ANDVARI_DOWNLOADS_DIR=*) dl="${a#ANDVARI_DOWNLOADS_DIR=}" ;; esac ;; esac
+      prev="$a"
+    done
+    [ "${NO_DL_DIR:-0}" = 1 ] && dl=""
+    if [ -n "$dl" ]; then
+      prev=""
+      for a in "$@"; do
+        if [ "$prev" = -v ]; then
+          m="${a#*:}"; m="${m%:ro}"
+          [ "$m" = "$dl" ] && src="${a%%:*}"
+        fi
+        prev="$a"
+      done
+      echo "set $src" > "$FAKE_SERVER_DL"
+    else
+      echo unset > "$FAKE_SERVER_DL"
+    fi
+    echo 0123abcd; exit 0 ;;
+  "rm -f "* | "rmi "* | "logs "*) exit 0 ;;
   *) echo "stand-in docker: not expected: $*" >&2; exit 3 ;;
 esac
 EOF
 printf '#!/bin/sh\nexit 1\n' > "$LD/gh"
-chmod 755 "$LD/docker" "$LD/gh"
+# The stand-in curl answers as the server in the image should; under /downloads/ as the server does (spec 03 §0.2,
+# row 91; StaticHeadTest): with no downloads folder every path there is 404, with one a file in it is 200 with its bytes,
+# a missing file 404 and a deeper path the web app's page. PROBE_WRONG="<path> <client>" (client NONE for no
+# header) makes that one request answer wrong: its status (the default) or, with PROBE_WRONG_KIND=error, a 426 that
+# names another error.
+cat > "$LD/curl" <<'EOF'
+#!/bin/sh
+out=/dev/null client=NONE url=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift ;;
+    -H) case "$2" in "X-Andvari-Client: "*) client="${2#X-Andvari-Client: }" ;; esac; shift ;;
+    -w | -X | --max-time | --data) shift ;;
+    -*) ;;
+    *) url="$1" ;;
+  esac
+  shift
+done
+path="/${url#http://127.0.0.1:18090/}"
+echo "$path $client" >> "${FAKE_CURL_LOG:-/dev/null}"
+refused='{"error":"upgrade_required","message":"min 1.0.0"}'
+code=200 body=ok
+case "$path" in
+  /api/v1/auth/prelogin) case "$client" in NONE | */0.30.0) code=426 body="$refused" ;; *) body='{"kdf":"x"}' ;; esac ;;
+  /healthz) ;;
+  /) body='<html></html>' ;;
+  /downloads/*)
+    code=404 body='{"error":"not_found"}' file="${path#/downloads/}" server="$(cat "$FAKE_SERVER_DL" 2> /dev/null)"
+    case "$server" in
+      "set "*)
+        case "$file" in
+          */*) code=200 body='<html></html>' ;;
+          ?*) if [ -f "${server#set }/$file" ]; then code=200 body="$(cat "${server#set }/$file")"; fi ;;
+        esac ;;
+    esac ;;
+  *) code=404 body='{"error":"not_found"}' ;;
+esac
+if [ "${PROBE_WRONG:-}" = "$path $client" ]; then
+  if [ "${PROBE_WRONG_KIND:-status}" = error ]; then body='{"error":"rate_limited","message":"slow down"}'
+  elif [ "$code" = 426 ]; then code=200 body='{"kdf":"x"}'
+  elif [ "$path" = /healthz ]; then code=503 body=starting
+  elif [ "$path" = /api/v1/auth/prelogin ]; then code=426 body="$refused"
+  else code=404 body='{"error":"not_found"}'
+  fi
+fi
+printf '%s' "$body" > "$out"
+printf '%s' "$code"
+EOF
+chmod 755 "$LD/docker" "$LD/gh" "$LD/curl"
+export FAKE_SERVER_DL="$W/server-dl"
 REF=ghcr.io/silencelen/andvari-server:1.0.0
+# The pushed index's digest the registry names after a push (a run that finds none ends non-zero, tested below).
+DIGEST_9="sha256:$(printf '%064d' 9)"
 for look in exists absent denied ranout nobuildx; do
   for dry in real dry; do
     : > "$W/docker.log"
     set -- 1.0.0; [ "$dry" = dry ] && set -- 1.0.0 --dry-run
-    prc=0; PATH="$LD:$PATH" TMPDIR="$W" FAKE_DOCKER_LOG="$W/docker.log" LOOK="$look" GHCR_TOKEN='' bash "$PUB" "$@" > "$W/pub.out" 2> "$W/pub.err" || prc=$?
+    prc=0; PATH="$LD:$PATH" TMPDIR="$W" FAKE_DOCKER_LOG="$W/docker.log" LOOK="$look" PUSHED_DIGEST="$DIGEST_9" GHCR_TOKEN='' bash "$PUB" "$@" > "$W/pub.out" 2> "$W/pub.err" || prc=$?
     pushed="$(grep -E '^(buildx build |build |push )' "$W/docker.log" | tr '\n' ' ')"
     looked="$(grep -cE '^buildx imagetools inspect [^ ]+$' "$W/docker.log")"
     if [ "$dry" = dry ]; then
@@ -631,6 +752,153 @@ for look in exists absent denied ranout nobuildx; do
   done
 done
 
+# The version floor on the built image, before any push. The runs below use a copy of the script in a tree of this
+# test's own (it writes build/image-digest-<version>.txt beside its Dockerfile when the push names a digest), the
+# stand-in docker and curl above, and a stand-in sleep, so a health check that never answers ends at once.
+FT="$W/floortree"; mkdir -p "$FT/scripts" "$W/floortmp" "$W/nosleep"
+cp "$PUB" "$FT/scripts/publish-image.sh"; : > "$FT/Dockerfile"
+printf '#!/bin/sh\nexit 0\n' > "$W/nosleep/sleep"; chmod 755 "$W/nosleep/sleep"
+PROBE_REF=andvari-server-probe:1.0.0
+floor_run() {  # floor_run <args...>: a real run (the look answers that the tag is not there) with the environment's answers
+  : > "$W/docker.log"; : > "$W/curl.log"; : > "$W/gradle.log"
+  prc=0; PATH="$W/nosleep:$LD:$PATH" TMPDIR="$W/floortmp" FAKE_DOCKER_LOG="$W/docker.log" FAKE_CURL_LOG="$W/curl.log" \
+    LOOK=absent GHCR_TOKEN='' bash "$FT/scripts/publish-image.sh" "$@" > "$W/pub.out" 2> "$W/pub.err" || prc=$?
+  pushed="$(grep -E '^(buildx build .*--push|push )' "$W/docker.log" | tr '\n' ' ')"
+}
+# floor_cleaned <case>: the container removed, the data folder emptied through the image and then removed, and the
+# setup link nowhere in the run's output; setup ran without a log driver, the server's port on 127.0.0.1 only.
+floor_cleaned() {
+  grep -qE '^rm -f andvari-probe-[0-9]+$' "$W/docker.log" || fail "the floor check ($1) did not remove its container: $(tr '\n' ' ' < "$W/docker.log")"
+  grep -qE '^run --rm --network none --log-driver none -v [^ ]*/data:/data --entrypoint find ' "$W/docker.log" \
+    || fail "the floor check ($1) did not empty its data folder through the image"
+  left="$(find "$W/floortmp" -mindepth 1 -maxdepth 1 -name 'andvari-probe.*' | tr '\n' ' ')"
+  [ -z "$left" ] || fail "the floor check ($1) left its temp folder: $left"
+  rm -rf "$W/floortmp"/andvari-probe.*
+  if grep -q 'NEVER-SHOWN-LINK' "$W/pub.out" "$W/pub.err"; then fail "the floor check ($1) let the setup link into the run's output"; fi
+  if grep -q ' setup ' "$W/docker.log"; then
+    grep -E ' setup ' "$W/docker.log" | grep -vqE '^run --rm --network none --log-driver none ' \
+      && fail "the floor check ($1) ran setup without --network none --log-driver none: $(grep ' setup ' "$W/docker.log")"
+  fi
+  servers="$(grep -E '^run -d ' "$W/docker.log")"
+  if [ -n "$servers" ]; then
+    # The server is given its downloads folder, mounted read-only where the setting points.
+    dl="$(printf '%s\n' "$servers" | grep -oE -- ' -e ANDVARI_DOWNLOADS_DIR=[^ ]+' | head -n 1 | sed 's/.*=//')"
+    { [ -n "$dl" ] && printf '%s\n' "$servers" | grep -qE -- " -v [^ ]*/downloads:$dl:ro "; } \
+      || fail "the floor check ($1) did not give its server a read-only downloads folder: $servers"
+    printf '%s\n' "$servers" | grep -qE -- ' -p 127\.0\.0\.1:18090:8080 ' || fail "the floor check ($1) did not bind its port to 127.0.0.1: $servers"
+    [ "$(printf '%s\n' "$servers" | grep -oE -- ' -p [^ ]+' | grep -cvF ' -p 127.0.0.1:')" = 0 ] || fail "the floor check ($1) published a port off the loopback address: $servers"
+  fi
+}
+echo "==> deploy: publish-image.sh checks the version floor on the image it built before any push, and pushes nothing on a miss"
+# Each row of the table answered wrong in turn, the wrong error on a 426, a health check that never says ok, and a
+# setup that refuses: the run ends non-zero, pushes nothing, says so, and cleans up, the image built for the check too.
+for wrong in '/api/v1/auth/prelogin android/0.30.0' '/api/v1/auth/prelogin web/0.30.0' '/api/v1/auth/prelogin extension/0.30.0' \
+             '/api/v1/auth/prelogin NONE' '/api/v1/auth/prelogin android/1.0.0' '/api/v1/auth/prelogin web/1.0.0' \
+             '/api/v1/auth/prelogin cli/1.0.0' '/downloads/andvari-probe.txt NONE' '/ NONE' 'error:/api/v1/auth/prelogin android/0.30.0' \
+             'error:/downloads/andvari-probe.txt NONE' 'nodl:/downloads/andvari-probe.txt NONE' '/healthz NONE' 'setup'; do
+  export PROBE_WRONG="${wrong#*:}" PROBE_WRONG_KIND=status SETUP_STATUS=0 NO_DL_DIR=0
+  case "$wrong" in error:*) PROBE_WRONG_KIND=error ;; nodl:*) PROBE_WRONG="" NO_DL_DIR=1 ;; setup) PROBE_WRONG="" SETUP_STATUS=1 ;; esac
+  floor_run 1.0.0
+  [ "$prc" != 0 ] || fail "the floor check (wrong: $wrong) let the run end with status 0"
+  [ -z "$pushed" ] || fail "the floor check (wrong: $wrong) pushed: $pushed"
+  grep -q 'the version floor check failed on the built image: nothing was pushed' "$W/pub.err" \
+    || fail "the floor check (wrong: $wrong) did not say that nothing was pushed: $(tr '\n' ' ' < "$W/pub.err")"
+  grep -q '^==> published:' "$W/pub.out" && fail "the floor check (wrong: $wrong) says it published"
+  grep -qxF "rmi $PROBE_REF" "$W/docker.log" || fail "the floor check (wrong: $wrong) left the image built for it"
+  case "$wrong" in
+    setup) grep -q '^run -d ' "$W/docker.log" && fail "the floor check started a server after setup refused" ;;
+    /healthz*)
+      grep -q 'did not answer GET /healthz with ok in 60 tries' "$W/pub.err" || fail "the floor check (no health) did not say so: $(tr '\n' ' ' < "$W/pub.err")"
+      [ "$(grep -c '^/healthz NONE$' "$W/curl.log")" = 60 ] || fail "the floor check (no health) asked /healthz $(grep -c '^/healthz NONE$' "$W/curl.log") times, want 60" ;;
+    nodl:*)
+      # A server with no downloads folder answers 404 there, which is a miss and never a 426.
+      grep -qE '^ +MISS GET +/downloads/andvari-probe\.txt .*want 200, got 404$' "$W/pub.out" \
+        || fail "the floor check (server without a downloads folder) printed no MISS row for /downloads/: $(tr '\n' ' ' < "$W/pub.out")" ;;
+    *)
+      named="${PROBE_WRONG#* }"; [ "${PROBE_WRONG%% *}" = /api/v1/auth/prelogin ] || named="GET +${PROBE_WRONG%% *} "
+      grep -qE "^ +MISS .*$named" "$W/pub.out" || fail "the floor check (wrong: $wrong) printed no MISS row for it: $(tr '\n' ' ' < "$W/pub.out")"
+      [ "$(grep -cE '^ +(ok|MISS) ' "$W/pub.out")" = 10 ] || fail "the floor check (wrong: $wrong) did not print the whole table" ;;
+  esac
+  floor_cleaned "wrong: $wrong"
+done
+export PROBE_WRONG="" PROBE_WRONG_KIND=status SETUP_STATUS=0 NO_DL_DIR=0
+# Every row right: the table is printed, the push is reached after the check, and the check cleaned up first.
+export PUSHED_DIGEST="$DIGEST_9"
+floor_run 1.0.0
+[ "$prc" = 0 ] || fail "the floor check (all right) ended the run with status $prc: $(tr '\n' ' ' < "$W/pub.err")"
+grep -qE "^buildx build .*-t $REF .*--push" "$W/docker.log" || fail "the floor check (all right) did not reach the push"
+[ "$(grep -cE '^ +ok ' "$W/pub.out")" = 10 ] || fail "the floor check (all right) did not print ten ok rows: $(tr '\n' ' ' < "$W/pub.out")"
+grep -q ' MISS ' "$W/pub.out" && fail "the floor check (all right) printed a MISS row"
+checked="$(grep -nE '^rm -f andvari-probe-' "$W/docker.log" | head -n 1 | cut -d: -f1)"
+pushed_at="$(grep -nE '^buildx build .*--push' "$W/docker.log" | head -n 1 | cut -d: -f1)"
+{ [ -n "$checked" ] && [ -n "$pushed_at" ] && [ "$checked" -lt "$pushed_at" ]; } || fail "the floor check (all right) did not end before the push: $(tr '\n' ' ' < "$W/docker.log")"
+grep -qxF "rmi $PROBE_REF" "$W/docker.log" || fail "the floor check (all right) left the image built for it"
+grep -qE '^ +ok +GET +/downloads/andvari-probe\.txt .*want 200, got 200$' "$W/pub.out" \
+  || fail "the floor check (all right) did not pass the /downloads/ row on the server's own file: $(tr '\n' ' ' < "$W/pub.out")"
+floor_cleaned "all right"
+# No digest found after the push: the pushed jar cannot be compared, so the run ends non-zero, loudly, saying the image
+# is pushed already.
+unset PUSHED_DIGEST
+floor_run 1.0.0
+[ "$prc" = 1 ] || fail "the run (no digest after the push) ended with status $prc, want 1"
+{ grep -q 'no digest was found for the pushed' "$W/pub.err" && grep -q 'IS PUSHED already' "$W/pub.err" && grep -q '^ERROR: \*\*\*\*' "$W/pub.err"; } \
+  || fail "the run (no digest after the push) did not say loudly that the pushed jar cannot be compared: $(tr '\n' ' ' < "$W/pub.err")"
+floor_cleaned "no digest"
+# After the push, the pushed amd64 jar against the checked one: the same bytes pass; other bytes end the run non-zero
+# with the words that the image is pushed already.
+export PUSHED_DIGEST="$DIGEST_9"
+floor_run 1.0.0
+[ "$prc" = 0 ] || fail "the run (pushed jar = checked jar) ended with status $prc: $(tr '\n' ' ' < "$W/pub.err")"
+grep -qE "^run --rm --network none --platform linux/amd64 $REF@$PUSHED_DIGEST sha256sum /opt/andvari/andvari-server.jar$" "$W/docker.log" \
+  || fail "the run did not read the pushed amd64 jar by its digest: $(tr '\n' ' ' < "$W/docker.log")"
+grep -q 'the pushed amd64 image carries the checked server jar' "$W/pub.out" || fail "the run (same jar) did not say the pushed jar is the checked one"
+floor_cleaned "same jar"
+export PUSHED_JAR; PUSHED_JAR="$(printf '%064d' 8)"
+floor_run 1.0.0
+[ "$prc" != 0 ] || fail "the run (pushed jar is not the checked jar) ended with status 0"
+grep -q 'IS PUSHED already' "$W/pub.err" || fail "the run (other jar) did not say loudly that the image is pushed: $(tr '\n' ' ' < "$W/pub.err")"
+unset PUSHED_JAR PUSHED_DIGEST
+# The single-arch path checks the image it is about to push: a miss removes it and pushes nothing; a pass pushes it.
+export PROBE_WRONG='/api/v1/auth/prelogin android/0.30.0'
+floor_run 1.0.0 --single-arch
+{ [ "$prc" != 0 ] && [ -z "$pushed" ]; } || fail "the floor check (single-arch, wrong row) did not stop the push (status $prc): $pushed"
+grep -qxF "rmi $REF" "$W/docker.log" || fail "the floor check (single-arch, wrong row) left the image that failed it"
+floor_cleaned "single-arch, wrong row"
+export PROBE_WRONG=""
+floor_run 1.0.0 --single-arch
+[ "$prc" = 0 ] || fail "the floor check (single-arch, all right) ended the run with status $prc: $(tr '\n' ' ' < "$W/pub.err")"
+grep -qxF "push $REF" "$W/docker.log" || fail "the floor check (single-arch, all right) did not reach the push"
+grep -q '^rmi ' "$W/docker.log" && fail "the floor check (single-arch, all right) removed the image it is to push"
+floor_cleaned "single-arch, all right"
+# --probe-only: the same table against an image already on the host. No wording check, lock, login, look, build or
+# push; the image stays; a miss ends it non-zero.
+for wrong in none '/api/v1/auth/prelogin android/0.30.0' '/healthz NONE'; do
+  export PROBE_WRONG=""; [ "$wrong" = none ] || PROBE_WRONG="$wrong"
+  floor_run 1.0.0 --probe-only "$REF"
+  others="$(grep -vE '^(run |rm -f andvari-probe-|logs )' "$W/docker.log" | tr '\n' ' ')"
+  [ -z "$others" ] || fail "--probe-only (wrong: $wrong) asked docker for more than the check: $others"
+  [ -s "$W/gradle.log" ] && fail "--probe-only (wrong: $wrong) ran the wording check"
+  grep -q "^run -d .* $REF$" "$W/docker.log" || fail "--probe-only (wrong: $wrong) did not start the server from $REF: $(tr '\n' ' ' < "$W/docker.log")"
+  if [ "$wrong" = none ]; then
+    [ "$prc" = 0 ] || fail "--probe-only (all right) ended with status $prc: $(tr '\n' ' ' < "$W/pub.err")"
+    [ "$(grep -cE '^ +ok ' "$W/pub.out")" = 10 ] || fail "--probe-only (all right) did not print ten ok rows"
+  else
+    [ "$prc" != 0 ] || fail "--probe-only (wrong: $wrong) ended with status 0"
+    grep -q "the version floor check failed on $REF" "$W/pub.err" || fail "--probe-only (wrong: $wrong) did not say the check failed: $(tr '\n' ' ' < "$W/pub.err")"
+  fi
+  floor_cleaned "--probe-only, wrong: $wrong"
+done
+export PROBE_WRONG=""
+: > "$W/docker.log"
+prc=0; PATH="$LD:$PATH" FAKE_DOCKER_LOG="$W/docker.log" bash "$PUB" 1.0.0 --probe-only "$REF" --dry-run > "$W/pub.out" 2> "$W/pub.err" || prc=$?
+{ [ "$prc" = 0 ] && [ ! -s "$W/docker.log" ] && [ "$(grep -c '^DRY-RUN: POST ' "$W/pub.out")" = 7 ]; } \
+  || fail "--probe-only --dry-run (status $prc) called docker or did not plan the table: $(tr '\n' ' ' < "$W/docker.log")"
+for bad in '--probe-only' '--probe-only --dry-run' "--probe-only $REF --single-arch"; do
+  read -ra words <<< "$bad"
+  prc=0; bash "$PUB" 1.0.0 "${words[@]}" > "$W/pub.out" 2> "$W/pub.err" || prc=$?
+  { [ "$prc" != 0 ] && [ ! -s "$W/pub.out" ]; } || fail "publish-image.sh 1.0.0 $bad was not refused at once (status $prc)"
+done
+
 # Two real runs at once on one host, the registry held in a file: one pushes, the other finds the lock held and stops
 # at once, building nothing; a run after them is refused as already published. Their lock file lies in a folder of
 # this test's own (TMPDIR).
@@ -638,13 +906,13 @@ TWO="$W/two"; mkdir -p "$TWO"
 : > "$W/docker.log"
 two_runs() {
   PATH="$LD:$PATH" TMPDIR="$TWO" FAKE_DOCKER_LOG="$W/docker.log" LOOK=registry REGISTRY_FILE="$TWO/registry" GHCR_TOKEN='' \
-    bash "$PUB" 1.0.0 > "$TWO/$1.out" 2> "$TWO/$1.err"
+    PUSHED_DIGEST="$DIGEST_9" bash "$PUB" 1.0.0 > "$TWO/$1.out" 2> "$TWO/$1.err"
   echo "$?" > "$TWO/$1.rc"
 }
 two_runs a &
 two_runs b &
 wait
-pushes="$(grep -c '^buildx build ' "$W/docker.log")"
+pushes="$(grep -c '^buildx build .*--push' "$W/docker.log")"
 [ "$pushes" = 1 ] || fail "two runs of publish-image.sh at once pushed $pushes times, want 1: $(tr '\n' ' ' < "$W/docker.log")"
 statuses="$(cat "$TWO/a.rc") $(cat "$TWO/b.rc")"
 case "$statuses" in

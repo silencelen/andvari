@@ -30,6 +30,9 @@ class StoresLaunchLinkAndScannerTest {
         val save = code("autofill/SaveConfirmActivity.kt")
         assertTrue(save.contains("if (OLD_SAVE_CONFIRM_RETIRED) { finish(); return }"), "a save attempt is refused at once")
         assertFalse(save.contains("SessionStore"), "and the save confirm names no old store at all")
+        assertFalse(save.contains("VaultSession"), "nor the old path's open vault")
+        assertFalse(Regex("""\.engine\b""").containsMatchIn(save), "nor any engine of the old path")
+        assertTrue(Regex("""if \(OLD_SAVE_CONFIRM_RETIRED\) \{ finish\(\); return \}\s*finish\(\)\s*\}""").containsMatchIn(save), "and it finishes whatever the switch says")
     }
 
     @Test

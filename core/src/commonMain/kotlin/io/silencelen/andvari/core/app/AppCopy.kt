@@ -375,6 +375,10 @@ enum class CopyKey(
     FIRST_SIGN_IN("Already have an account? Sign in"),
     SIGN_IN_LINK_DEVICE("Link from your other device"),
     SIGN_IN_PASSWORD("Email and master password"),
+
+    /** [EntryScreen.SignInServer]'s title: the step asks only which server the account is on. [SIGN_IN_PASSWORD] stays the press to it and the next step's title. */
+    SIGN_IN_SERVER_TITLE("Which server is your account on?"),
+
     SIGN_IN_FORGOT("Forgot your master password?"),
     SIGN_IN_SCAN_KIT("Scan your recovery kit"),
 

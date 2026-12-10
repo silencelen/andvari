@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.cutText
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
@@ -198,7 +199,7 @@ private fun KitReveal(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     val doc: KitDocument = hold.documentFor(kit) { model.api.kit.kitDocument(kit) } ?: return
     val context = LocalContext.current
     Title(UiText.of(doc.title))
-    Say(doc.keepPrivate, color = MaterialTheme.colorScheme.error)
+    Say(doc.keepPrivate, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
     Gap(8)
     Text(doc.email, style = MaterialTheme.typography.bodyLarge)
     InstanceName(doc.instance)

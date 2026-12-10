@@ -9,7 +9,8 @@ import UniformTypeIdentifiers
 /// waiting to be saved, and obeys the list's own properties: centred rows on a first screen, a refused way back, and a
 /// screen that does not dim. A new screen key forgets every typed text and tells a screen reader that the screen
 /// changed. A new page mark shows the new page from its top and takes the focus away. A search field that takes the
-/// focus is brought to the top of the shown part; a focused field that the list empties gives the focus up.
+/// focus is brought to the top of the shown part; a focused field that the list empties gives the focus up. A status
+/// line of the list (one with an announce key) is said by a screen reader once per appearance, politely.
 struct RowListView: View {
     let list: IphoneRowList
     let screens: IphoneScreens
@@ -185,6 +186,11 @@ struct RowListView: View {
         }
         .onChange(of: shape.signature) { _, _ in
             desk.keep(shape)
+        }
+        // A status line is said once per appearance, at its first drawing and when its key changes; a drawing that
+        // keeps its key says nothing, and the desk forgets a line the list no longer has.
+        .onChange(of: shape.statuses, initial: true) { _, now in
+            desk.speak(now)
         }
         // The list emptied the focused field (its reset number went up under the same key): the focus is given up, so
         // the keyboard does not stay over the page. A move of the focus to another field changes the id, not this.

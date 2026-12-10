@@ -68,7 +68,7 @@ class BackupCliTest {
     }
 
     /**
-     * H83 at the CLI level. `verify`'s contract is that per-attachment failures are "collected,
+     * A manifest file key that is not base64url, at the CLI level. `verify`'s contract is that per-attachment failures are "collected,
      * never fatal" — the whole point of the command in a recovery is to name EVERY attachment
      * that will not restore, in one pass, before the operator makes a decision. A manifest
      * `fileKey` that is not base64url used to throw a bare CryptoException from `Bytes.fromB64`
@@ -121,10 +121,12 @@ class BackupCliTest {
         for (entry in opened.payload.attachments) {
             assertFalse(entry.fileKey in redacted, "manifest fileKey must be masked")
         }
-        // Non-secrets survive; a null password stays null (not masked into looking present).
-        assertTrue("jacob" in redacted)
-        assertTrue("router-config.txt" in redacted)
-        assertTrue("\"password\": null" in redacted)
+        // Only listed fields print: ids still show, while a user name and an attachment's name
+        // are masked, and an empty password says only that it is empty.
+        assertTrue(TestBackups.GITHUB_ITEM in redacted)
+        assertFalse(sample.payload.items[0].doc.login!!.username!! in redacted)
+        assertFalse("router-config.txt" in redacted)
+        assertFalse("\"password\": null" in redacted)
     }
 
     @Test
@@ -139,21 +141,7 @@ class BackupCliTest {
         assertEquals(Redact.MASK, (obj["number"] as kotlinx.serialization.json.JsonPrimitive).content)
         assertEquals(Redact.MASK, (obj["securityCode"] as kotlinx.serialization.json.JsonPrimitive).content)
         assertEquals(Redact.MASK, (obj["notes"] as kotlinx.serialization.json.JsonPrimitive).content)
-        assertEquals("Visa", (obj["name"] as kotlinx.serialization.json.JsonPrimitive).content) // non-secret preserved
-    }
-
-    @Test
-    fun secretsDescription_enumeratesFullMaskedSet() {
-        // CR-16 / PT-M6 residual: the `--secrets` help text (Main.kt usage) and the runtime
-        // WARNING banner (Main.kt dump) both interpolate Redact.secretsDescription, so this pins
-        // that the operator-facing text names card PAN, CVV and note bodies — not just the old
-        // password/TOTP/fileKey — and is derived from SECRET_KEYS so it can't drift again.
-        val d = Redact.secretsDescription
-        for (term in listOf("password", "TOTP seed", "fileKey", "card number", "security code", "note body")) {
-            assertTrue(term in d, "secrets description must name '$term' — got: $d")
-        }
-        // The description must cover every masked key (the Redact init-block coverage invariant).
-        assertEquals(Redact.SECRET_KEYS.size, 6, "SECRET_KEYS changed — update SECRET_LABELS to match")
+        assertEquals(Redact.MASK, (obj["name"] as kotlinx.serialization.json.JsonPrimitive).content) // not on the list either
     }
 
     @Test
@@ -278,7 +266,7 @@ class BackupCliTest {
 
     // ---- offline guarantee ----
 
-    // ---- A14 (F12): verify prints co-member-authored strings, so it escapes their controls ----
+    // ---- verify prints co-member-authored strings, so it escapes their controls ----
 
     @Test
     fun verify_rendersHostileNamesAsVisibleEscapes() {
@@ -302,10 +290,13 @@ class BackupCliTest {
             },
         )
         val report = BackupInspect.verify(crypto, sample.passphrase, sample.file)
-        val out = BackupInspect.renderVerify("backup.andvari", report)
+        val out = BackupInspect.renderVerify("backup.andvari", report, showNames = true)
+        val byIds = BackupInspect.renderVerify("backup.andvari", report)
 
-        val controls = out.filter { it != '\n' && io.silencelen.andvari.core.client.TerminalText.isControl(it) }
-        assertEquals("", controls, "no control character from the payload reaches the terminal")
+        for (text in listOf(out, byIds)) {
+            val controls = text.filter { it != '\n' && io.silencelen.andvari.core.client.TerminalText.isControl(it) }
+            assertEquals("", controls, "no control character from the payload reaches the terminal")
+        }
         for (visible in listOf(
             "Bank\\u001B[2K\\u001B[1A", "scan\\u001B]52;c;cHduZWQ=\\u0007.pdf", "a\\u0009b\\u000AVERIFY PASS",
             "https://x.example\\u009B2J", "aaaa\\u001Bc", "Family\\u001B[8m (shared, writer)",

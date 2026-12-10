@@ -302,7 +302,7 @@ internal object IphoneEntryRows {
         val enabled = !s.busy
         val address = "signInServer.address"
         val rows = ArrayList<IphoneRow>()
-        rows += IphoneRow.Title("signInServer.title", IphoneText.of(CopyKey.SIGN_IN_PASSWORD), false, false)
+        rows += IphoneRow.Title("signInServer.title", IphoneText.of(CopyKey.SIGN_IN_SERVER_TITLE), false, false)
         if (screen.offersPublicInstance) {
             rows += form.press("signInServer.public", IphoneSentences.placeholder(IphonePlaceholder.PUBLIC_INSTANCE_CHOICE), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
                 actions.choosePublicInstance(screen) { run.done() }

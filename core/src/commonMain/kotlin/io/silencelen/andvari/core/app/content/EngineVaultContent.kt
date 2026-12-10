@@ -150,4 +150,16 @@ interface ContentHost {
      * records nothing (a host with no ledger).
      */
     fun recordUse(itemId: String, atMs: Long) {}
+
+    /**
+     * True once the session that opened this content ended and its account's keys were wiped: the content then builds
+     * and hands out nothing more (not even an empty list) until its host closes it. The default: never.
+     */
+    fun keysWiped(): Boolean = false
+
+    /**
+     * A line for the host's own technical log: [event] is a fixed code and [detail] the name of the call, never
+     * anything of the account or its items. The default writes nothing.
+     */
+    fun diagnose(event: String, detail: String) {}
 }

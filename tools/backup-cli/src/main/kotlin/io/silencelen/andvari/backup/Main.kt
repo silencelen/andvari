@@ -14,13 +14,18 @@ import java.io.File
  * explicitly pointed.
  *
  * Commands:
- *   verify  <file.andvari>              open the container + check EVERY attachment
+ *   verify  <file.andvari> [--show-names]
+ *                                       open the container + check EVERY attachment
  *                                       section's tag; summary table; exit 0 iff all good,
- *                                       1 with the spec error code otherwise
+ *                                       1 with the spec error code otherwise. By default the
+ *                                       table gives counts, ids, sizes and states only;
+ *                                       --show-names adds vault names, the origin and file names
  *   dump    <file.andvari> [--secrets]  authenticated payload as pretty JSON on stdout.
- *                                       every password, TOTP seed, fileKey, card number,
- *                                       CVV and note body is REDACTED ("•••") by default;
- *                                       --secrets prints them IN THE CLEAR
+ *                                       by default only ids, item types, vault kinds and
+ *                                       roles, timestamps, counts, sizes, format versions and
+ *                                       section numbers print; every other value is REDACTED
+ *                                       to a word that says only whether it is set (see Redact);
+ *                                       --secrets prints the whole payload IN THE CLEAR
  *   extract <file.andvari> <outDir>     write each embedded attachment to
  *                                       outDir/<itemName>-<attachmentName> (never overwrites)
  *
@@ -30,26 +35,38 @@ import java.io.File
 
 private val crypto = createCryptoProvider()
 
+/** Help for verify's `--show-names`, printed after the flag in the usage: says the output then holds private names. */
+internal const val SHOW_NAMES_HELP = "makes verify print private names: vault names, the server's address, and item and file names. Without it, verify names vaults and files only by id. Don't share output made with it."
+
+/** A command's file argument (the first argument that is not [flag]) and whether [flag] was given. */
+internal fun fileAndFlag(rest: List<String>, flag: String): Pair<String?, Boolean> =
+    rest.firstOrNull { it != flag } to (flag in rest)
+
 fun main(args: Array<String>) {
     try {
         when (args.getOrNull(0)) {
-            "verify" -> verify(argOrDie(args, 1, "file.andvari"))
+            "verify" -> {
+                val (file, showNames) = fileAndFlag(args.drop(1), "--show-names")
+                verify(file ?: die("missing argument: file.andvari"), showNames)
+            }
             "dump" -> {
-                val rest = args.drop(1)
-                val file = rest.firstOrNull { it != "--secrets" } ?: die("missing argument: file.andvari")
-                dump(file, secrets = rest.contains("--secrets"))
+                val (file, secrets) = fileAndFlag(args.drop(1), "--secrets")
+                dump(file ?: die("missing argument: file.andvari"), secrets)
             }
             "extract" -> extract(argOrDie(args, 1, "file.andvari"), argOrDie(args, 2, "outDir"))
             else -> die(
                 """
                 andvari backup-cli (OFFLINE — reader of record for .andvari backups, spec 07 §3)
-                  verify  <file.andvari>              open + check every section; exit 0 iff all good
-                  dump    <file.andvari> [--secrets]  payload as pretty JSON (secrets redacted as •••)
-                  extract <file.andvari> <outDir>     write embedded attachments out (never overwrites)
+                  verify  <file.andvari> [--show-names]  open + check every section; exit 0 iff all good
+                  dump    <file.andvari> [--secrets]     the backup as JSON: only ids, types, roles, dates, counts, sizes, format versions and section numbers show; everything else shows as ••• or (empty)
+                  extract <file.andvari> <outDir>        write embedded attachments out (never overwrites)
 
-                --secrets prints every ${Redact.secretsDescription} IN THE CLEAR on stdout.
-                Only use it on a trusted machine, only when actually recovering values — the
-                default redacted dump is the one that is safe to scroll, share, or attach.
+                --show-names $SHOW_NAMES_HELP
+
+                --secrets prints every item and vault in full, as plain text on stdout: passwords,
+                passkeys, card details, notes, names and web addresses. Use it only on a trusted
+                machine, and only to recover a value. Without it, dump shows no titles, names,
+                web addresses or secrets.
                 """.trimIndent(),
             )
         }
@@ -60,11 +77,11 @@ fun main(args: Array<String>) {
     }
 }
 
-private fun verify(path: String) {
+private fun verify(path: String, showNames: Boolean) {
     val file = readBackupFile(path)
     val report = BackupInspect.verify(crypto, readPassphrase(), file)
-    // A14 (F12): the renderer escapes every payload-authored string before it reaches the terminal.
-    print(BackupInspect.renderVerify(path, report))
+    // The renderer escapes every payload-authored string before it reaches the terminal.
+    print(BackupInspect.renderVerify(path, report, showNames))
     println()
 
     if (report.pass) {
@@ -79,9 +96,9 @@ private fun dump(path: String, secrets: Boolean) {
     val opened = Backup.open(crypto, readPassphrase(), file)
     // Banner on stderr so stdout stays pure JSON (pipeable to jq/less).
     if (secrets) {
-        System.err.println("WARNING: --secrets — every ${Redact.secretsDescription} follows IN THE CLEAR.")
+        System.err.println("WARNING: what follows is every item and vault in full, as plain text (--secrets).")
     } else {
-        System.err.println("(secrets redacted as ${Redact.MASK}; --secrets prints them raw — recovery only)")
+        System.err.println("(Only ids, types, roles, dates, counts, sizes, format versions and section numbers show; everything else is ${Redact.MASK} or ${Redact.EMPTY}.)")
     }
     println(BackupInspect.dumpJson(opened.payload, secrets))
 }

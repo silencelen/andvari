@@ -602,6 +602,12 @@ The password rule's list of routes that carry a secret (`World.SECRET_ROUTES`) i
   user (`SwappedEnvelopeTest`).
 - `OpenedAccount.uvk` (its `copyOut()`): the account key an operator's offline tool would recover from the escrow, to
   build the answer that only the offline recovery key could have made (`RecoveryTest`).
+- `EngineAppApi.keeper`, `.phase`, `.vault`, `.publish()`, `.sessionGone()`, `.policyWipe`, `.running` and
+  `EngineAppApi.FORMAT_KEY`; `SessionKeeper.established`; the iPhone model's `GuardedContent.inner`: the engine's state and its own publish, read, written and
+  called from the tests of the engine's main thread (`DeskMainWorld.kt`, the `FPub*` tests, `IphoneContentAfterWipeTest`),
+  and the device state's read of the format marker, which holds a publish inside its build (`StallingState`).
+- `ContentState`'s constructor: a state that carries an account's data, to show that the sweep of every field of a
+  state after the keys are wiped finds each kind of it (`IphoneContentAfterWipeTest`).
 
 Every statement is built by the public builders of the trust layer (`InstanceCard.sign`, `VaultLog.sign`,
 `AccountGenesis.sign`, `RecoveryRotation.sign`, `AssistedRecovery.sign` and `seal`).

@@ -49,6 +49,9 @@ object TrustSeam {
                 // handler: the engine's own scope is built over this context, and what
                 // escapes there is said as "something went wrong", never an error nobody handles.
                 main = SwingMain + faults.handler,
+                // The window's thread is the engine's main: a change of what the screens show that starts on another
+                // thread is made again on the window's thread, and the technical log names the call.
+                mainCheck = mainCheck,
                 cacheFiles = home.cacheFiles,
                 contentStores = home.content.stores,
                 // "Keep me signed in on this computer" is the platform's consent to a copy at rest; a switch that could
@@ -64,6 +67,12 @@ object TrustSeam {
         return TrustModel(api, scope, { System.nanoTime() / 1_000_000 }, HomeSignInKeeping(home), wallMs = { System.currentTimeMillis() }, oldQueueKeptNow = { oldStores.kept })
             .also { faults.model = it }
     }
+
+    /**
+     * The engine's main check ([AppEngine.mainCheck]): true on the window's thread, the one [SwingMain] runs on (the same
+     * test as its `isDispatchNeeded`).
+     */
+    internal val mainCheck: () -> Boolean = { java.awt.EventQueue.isDispatchThread() }
 
     /**
      * Where the engine's diagnostics go ([io.silencelen.andvari.core.app.engine.EngineAppApi.diagnostics]): the desktop's

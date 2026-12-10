@@ -1,5 +1,6 @@
 package io.silencelen.andvari.backup
 
+import io.silencelen.andvari.core.app.AttachmentRules
 import io.silencelen.andvari.core.client.Backup
 import io.silencelen.andvari.core.client.BackupAttachmentEntry
 import io.silencelen.andvari.core.client.BackupException
@@ -39,6 +40,8 @@ data class VerifyReport(
     /** Non-null when the file's section count disagrees with the manifest (extra
      *  unlisted sections — a section the manifest can't vouch for). */
     val framingMismatch: String?,
+    /** [itemsPerVault] with each vault given by its id instead of its name (the default report). */
+    val itemsPerVaultById: List<Pair<String, Int>> = itemsPerVault,
 ) {
     val pass: Boolean get() = framingMismatch == null && checks.all { it.pass }
 }
@@ -63,11 +66,15 @@ object BackupInspect {
 
         val byVault = payload.items.groupingBy { it.vaultId }.eachCount()
         val declared = payload.vaults.map { it.vaultId }.toSet()
-        val itemsPerVault = payload.vaults.map { v ->
-            "${v.name} (${v.type}, ${v.role})" to (byVault[v.vaultId] ?: 0)
-        } + byVault.filterKeys { it !in declared }.map { (vaultId, n) ->
+        val undeclared = byVault.filterKeys { it !in declared }.map { (vaultId, n) ->
             "$vaultId (not declared in vaults[])" to n
         }
+        val itemsPerVault = payload.vaults.map { v ->
+            "${v.name} (${v.type}, ${v.role})" to (byVault[v.vaultId] ?: 0)
+        } + undeclared
+        val itemsPerVaultById = payload.vaults.map { v ->
+            "${v.vaultId} (${v.type}, ${v.role})" to (byVault[v.vaultId] ?: 0)
+        } + undeclared
 
         val checks = payload.attachments.map { entry ->
             val itemName = itemName(payload, entry.itemId)
@@ -90,28 +97,35 @@ object BackupInspect {
         } else {
             null
         }
-        return VerifyReport(opened, itemsPerVault, checks, framingMismatch)
+        return VerifyReport(opened, itemsPerVault, checks, framingMismatch, itemsPerVaultById)
     }
 
     /**
-     * `verify`'s printed report (A14, F12). Every string that came out of the payload — vault,
-     * item and attachment names, origin, userId, skipped ids, per-check detail — goes through
-     * [TerminalText.escape] first: co-members author those names, and a terminal would run their
-     * escape sequences (erase-line + cursor-up over the FAIL rows, OSC 52 into the clipboard). The
-     * only line breaks in the result are the renderer's own. [path] is the operator's argument.
+     * `verify`'s printed report. Operators paste it from restore drills, so by default it holds
+     * counts, ids, sizes and states only: vaults by id, attachments by item id and attachment id,
+     * a skipped file by item id and its index in that item's attachments (or, when no item's
+     * attachment carries that name, by its place in the skip list), and no origin. With
+     * [showNames] the vault names, the origin, and the "<title>-<file name>" rows print instead.
+     *
+     * Every string that came out of the payload — names, origin, userId, ids, per-check detail —
+     * goes through [TerminalText.escape] first: co-members author those names, and a terminal would
+     * run their escape sequences (erase-line + cursor-up over the FAIL rows, OSC 52 into the
+     * clipboard). The only line breaks in the result are the renderer's own. [path] is the
+     * operator's argument.
      */
-    fun renderVerify(path: String, report: VerifyReport): String = buildString {
+    fun renderVerify(path: String, report: VerifyReport, showNames: Boolean = false): String = buildString {
         val t = TerminalText::escape
         val payload = report.opened.payload
         appendLine("andvari backup — ${t(path)}")
         appendLine("  fileId        ${t(report.opened.header.fileId)}")
         appendLine("  exportedAt    ${java.time.Instant.ofEpochMilli(payload.exportedAt)} (authenticated)")
-        if (payload.origin.isNotEmpty()) appendLine("  origin        ${t(payload.origin)} (advisory)")
+        if (showNames && payload.origin.isNotEmpty()) appendLine("  origin        ${t(payload.origin)} (advisory)")
         if (payload.userId.isNotEmpty()) appendLine("  userId        ${t(payload.userId)} (advisory)")
         appendLine()
 
         appendLine("Items per vault (${payload.items.size} total):")
-        for ((label, count) in report.itemsPerVault) appendLine("  %-52s %d".format(t(label), count))
+        val vaultRows = if (showNames) report.itemsPerVault else report.itemsPerVaultById
+        for ((label, count) in vaultRows) appendLine("  %-52s %d".format(t(label), count))
         appendLine()
 
         if (report.checks.isEmpty()) {
@@ -120,7 +134,8 @@ object BackupInspect {
             appendLine("Attachments (${report.checks.size} in manifest):")
             appendLine("  %-44s %-6s %s".format("item-attachment", "result", "detail"))
             for (c in report.checks) {
-                appendLine("  %-44s %-6s %s".format(t("${c.itemName}-${c.entry.name}"), if (c.pass) "OK" else "FAIL", t(c.detail)))
+                val label = if (showNames) "${c.itemName}-${c.entry.name}" else "${c.entry.itemId} ${c.entry.attachmentId}"
+                appendLine("  %-44s %-6s %s".format(t(label), if (c.pass) "OK" else "FAIL", t(c.detail)))
             }
         }
         report.framingMismatch?.let { appendLine("  FRAMING FAIL: ${t(it)}") }
@@ -131,10 +146,37 @@ object BackupInspect {
             appendLine("Skips recorded in file: none")
         } else {
             appendLine("Skips recorded in file (by the exporting client — these are NOT in the backup):")
+            val (overCap, fetchFailed) = if (showNames) s.attachmentsOverCap to s.attachmentFetchFailed else skippedFilePlaces(payload)
             if (s.undecryptable.isNotEmpty()) appendLine("  undecryptable items:     ${s.undecryptable.joinToString { t(it.itemId) }}")
-            if (s.attachmentsOverCap.isNotEmpty()) appendLine("  attachments over cap:    ${s.attachmentsOverCap.joinToString { t(it) }}")
-            if (s.attachmentFetchFailed.isNotEmpty()) appendLine("  attachment fetch failed: ${s.attachmentFetchFailed.joinToString { t(it) }}")
+            if (overCap.isNotEmpty()) appendLine("  attachments over cap:    ${overCap.joinToString { t(it) }}")
+            if (fetchFailed.isNotEmpty()) appendLine("  attachment fetch failed: ${fetchFailed.joinToString { t(it) }}")
         }
+    }
+
+    /**
+     * The over-cap and fetch-failed files without their names: each as `<itemId> attachments[<i>]`,
+     * the first not yet given attachment of an item (in payload order) whose shown file name is the
+     * recorded one and that the manifest does not embed; a recorded name no such attachment carries
+     * as its place in the skip list (`attachmentsOverCap[<k>]`, `attachmentFetchFailed[<k>]`).
+     */
+    internal fun skippedFilePlaces(payload: BackupPayload): Pair<List<String>, List<String>> {
+        val embedded = payload.attachments.map { it.attachmentId }.toSet()
+        val taken = HashSet<Pair<Int, Int>>()
+        fun place(name: String, list: String, k: Int): String {
+            payload.items.forEachIndexed { n, item ->
+                item.doc.attachments.forEachIndexed { i, ref ->
+                    if (ref.id !in embedded && (n to i) !in taken && AttachmentRules.safeFileName(ref.name) == name) {
+                        taken.add(n to i)
+                        return "${item.itemId} attachments[$i]"
+                    }
+                }
+            }
+            return "$list[$k]"
+        }
+        val s = payload.skipped
+        val overCap = s.attachmentsOverCap.mapIndexed { k, name -> place(name, "attachmentsOverCap", k) }
+        val fetchFailed = s.attachmentFetchFailed.mapIndexed { k, name -> place(name, "attachmentFetchFailed", k) }
+        return overCap to fetchFailed
     }
 
     /** The CLI's one-line error report: exception detail can quote payload text (a JSON decode
@@ -143,13 +185,20 @@ object BackupInspect {
         if (code == null) "error: ${TerminalText.escape(message.orEmpty())}" else "error [${TerminalText.escape(code)}]: ${TerminalText.escape(message.orEmpty())}"
 
     /**
-     * `dump`: the authenticated payload as pretty JSON. Secrets are REDACTED unless
-     * [secrets] — see [Redact] for exactly what masks (the file's owner may need the raw
-     * values for actual recovery, hence the flag).
+     * `dump`: the authenticated payload as pretty JSON. Unless [secrets], only the fields
+     * on [Redact]'s allowlist print and every other value is masked (the file's owner may
+     * need the raw values for actual recovery, hence the flag).
+     *
+     * Either way the text goes through [TerminalText.escape] line by line, as verify's does. The
+     * JSON encoder escapes only C0 inside a string, so a C1 control, DEL, a line separator or a
+     * bidi control in a shown value or key would otherwise reach the terminal raw. The encoder's
+     * own line breaks are the only raw ones left, and the escape is JSON's own, so the output
+     * still parses to the same values.
      */
     fun dumpJson(payload: BackupPayload, secrets: Boolean): String {
         val tree = json.encodeToJsonElement(BackupPayload.serializer(), payload)
-        return pretty.encodeToString(JsonElement.serializer(), if (secrets) tree else Redact.tree(tree))
+        val text = pretty.encodeToString(JsonElement.serializer(), if (secrets) tree else Redact.tree(tree))
+        return text.split('\n').joinToString("\n") { TerminalText.escape(it) }
     }
 
     // ---- extract ----
@@ -210,7 +259,7 @@ object BackupInspect {
     internal fun foldName(name: String): String =
         java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC).trimEnd('.', ' ').lowercase(java.util.Locale.ROOT)
 
-    /** `/`, `\` and control chars ([TerminalText.isControl]: C0, DEL and, since A14, C1) → `_`;
+    /** `/`, `\` and control chars ([TerminalText.isControl]: C0, DEL and C1) → `_`;
      *  blank or dots-only results get a safe stand-in. Everything else (spaces, unicode, leading
      *  dots within a composite name) is kept — the output must stay recognizable next to the item
      *  it came from. */
@@ -228,62 +277,87 @@ object BackupInspect {
 /**
  * Dump redaction (spec 07 §3 tooling posture: the payload holds every password in
  * plaintext, so the DEFAULT output must be safe to scroll on a shared screen or paste
- * into a ticket). Masking is by KEY NAME over the serialized JSON tree — `password`
- * (items and passwordHistory alike), `totp`, `fileKey` (doc refs AND the section
- * manifest), plus card PAN (`number`) + CVV (`securityCode`) and note bodies (`notes`,
- * where login items also stash 2FA backup codes) — so same-named keys inside preserved
- * unknown-field extras are masked too (fail-safe). JSON `null` stays `null`: "no
- * password" must remain distinguishable from "a password you can't see".
+ * into a ticket). The rule is an ALLOWLIST of field paths over the serialized JSON tree:
+ * a value prints only when its path is in [SHOWN], and an object or array is opened only
+ * when its path is in [OPENED]. Everything else, nested values and unknown-field extras
+ * included, prints as one of two fixed words: [MASK] for a value that is set, [EMPTY] for
+ * JSON `null`, an empty text or an empty list or object. Neither says anything of the value's
+ * length or kind. [ALWAYS_MASKED] fields print [MASK] whether set or not. A field a later
+ * version adds is masked until it is listed here, whatever its key is called. What shows:
+ * ids, the item type, a vault's id, kind and role, timestamps, counts (the length of an
+ * opened list), sizes, an item's format version and an attachment's section number. Titles,
+ * web addresses, vault names, user names, passkeys, card fields and note bodies never show.
+ *
+ * Paths are written from the payload's root: `key.key` for an object's member and `[]` for
+ * any element of an array (`items[].doc.type`).
  */
 object Redact {
-    // number/securityCode/notes were MISSING: the old set silently leaked full card numbers + CVV and
-    // every secure-note body in cleartext from the "safe to share" default, contradicting the CLI's promise.
-    val SECRET_KEYS = setOf("password", "totp", "fileKey", "number", "securityCode", "notes")
     const val MASK = "•••"
 
-    /**
-     * Human phrase for each masked JSON key, in a stable order — the CLI's `--secrets`
-     * help/warning text ([secretsDescription]) derives from THIS so it can never again drift
-     * from what actually masks (PT-M6 residual / CR-16: the strings once enumerated only
-     * password/TOTP/fileKey while the redactor also masks card PAN/CVV and note bodies). The
-     * `init` block below asserts these keys cover [SECRET_KEYS] EXACTLY, so adding a masked
-     * key without a label fails fast (test + first run) instead of silently under-stating.
-     */
-    private val SECRET_LABELS: List<Pair<String, String>> = listOf(
-        "password" to "password",
-        "totp" to "TOTP seed",
-        "fileKey" to "fileKey",
-        "number" to "card number",
-        "securityCode" to "security code",
-        "notes" to "note body",
+    /** Printed in place of a value off the list that is null, an empty text, or an empty list or object. */
+    const val EMPTY = "(empty)"
+
+    /** Flags that help no triage: masked whole, so not even whether they are set shows. */
+    val ALWAYS_MASKED: Set<String> = setOf("items[].doc.favorite", "items[].doc.dupeAck")
+
+    /** Objects and arrays whose members are judged one by one; any other kind of value at these paths is masked. */
+    val OPENED: Set<String> = setOf(
+        "",
+        "vaults", "vaults[]",
+        "items", "items[]", "items[].doc",
+        "items[].doc.login", "items[].doc.login.uris",
+        "items[].doc.login.passwordHistory", "items[].doc.login.passwordHistory[]",
+        "items[].doc.login.passkey",
+        "items[].doc.attachments", "items[].doc.attachments[]",
+        "items[].doc.check",
+        "attachments", "attachments[]",
+        "skipped", "skipped.undecryptable", "skipped.undecryptable[]",
+        "skipped.attachmentsOverCap", "skipped.attachmentFetchFailed",
     )
 
-    /** e.g. "password, TOTP seed, fileKey, card number, security code and note body". */
-    val secretsDescription: String = SECRET_LABELS.map { it.second }.let { labels ->
-        when (labels.size) {
-            0 -> ""
-            1 -> labels[0]
-            else -> labels.dropLast(1).joinToString(", ") + " and " + labels.last()
+    /** Plain values that print as they are; an object or array at one of these paths is masked whole. */
+    val SHOWN: Set<String> = setOf(
+        "exportedAt", "userId",
+        "vaults[].vaultId", "vaults[].type", "vaults[].role",
+        "items[].itemId", "items[].vaultId", "items[].formatVersion", "items[].updatedAt", "items[].doc.type",
+        "items[].doc.login.passwordHistory[].retiredAt",
+        "items[].doc.login.passkey.createdAt",
+        "items[].doc.attachments[].id", "items[].doc.attachments[].size",
+        "items[].doc.check.at", "items[].doc.check.okAt", "items[].doc.check.until",
+        "attachments[].section", "attachments[].attachmentId", "attachments[].itemId", "attachments[].size",
+        "skipped.undecryptable[].itemId", "skipped.undecryptable[].vaultId", "skipped.undecryptable[].formatVersion",
+    )
+
+    /**
+     * A second net behind the allowlist: a key with one of these names is masked even on a
+     * listed path, so a later entry in [SHOWN] cannot print a password, a TOTP seed, a file
+     * key, a card number or security code or a note body by mistake.
+     */
+    val SECRET_KEYS = setOf("password", "totp", "fileKey", "number", "securityCode", "notes")
+
+    /** The payload's JSON tree with every value off the allowlist replaced by [MASK] or [EMPTY]. */
+    fun tree(element: JsonElement): JsonElement = judge(element, "", null)
+
+    private fun judge(element: JsonElement, path: String, key: String?): JsonElement {
+        if (key != null && key in SECRET_KEYS) return hidden(element, path)
+        return when {
+            path in OPENED && element is JsonObject -> JsonObject(
+                element.entries.associate { (k, v) -> k to judge(v, if (path.isEmpty()) k else "$path.$k", k) },
+            )
+            path in OPENED && element is JsonArray -> JsonArray(element.map { judge(it, "$path[]", null) })
+            path in SHOWN && element is JsonPrimitive -> element
+            else -> hidden(element, path)
         }
     }
 
-    init {
-        require(SECRET_LABELS.map { it.first }.toSet() == SECRET_KEYS) {
-            "Redact.SECRET_LABELS must describe exactly SECRET_KEYS — add a label when the masked set changes"
+    /** The fixed word for a value that does not show: whether it is set, and nothing more. */
+    private fun hidden(element: JsonElement, path: String): JsonPrimitive {
+        val empty = when (element) {
+            is JsonNull -> true
+            is JsonPrimitive -> element.isString && element.content.isEmpty()
+            is JsonArray -> element.isEmpty()
+            is JsonObject -> element.isEmpty()
         }
-    }
-
-    fun tree(element: JsonElement): JsonElement = when (element) {
-        is JsonObject -> JsonObject(
-            element.entries.associate { (key, value) ->
-                key to if (key in SECRET_KEYS && value is JsonPrimitive && value !is JsonNull) {
-                    JsonPrimitive(MASK)
-                } else {
-                    tree(value)
-                }
-            },
-        )
-        is JsonArray -> JsonArray(element.map(::tree))
-        is JsonPrimitive -> element
+        return JsonPrimitive(if (empty && path !in ALWAYS_MASKED) EMPTY else MASK)
     }
 }

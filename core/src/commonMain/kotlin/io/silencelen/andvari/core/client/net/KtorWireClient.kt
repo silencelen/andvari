@@ -228,7 +228,10 @@ class KtorWireClient internal constructor(
         if (status in 200..299) {
             return try { WireResult.Ok(decode(text), status) } catch (e: CancellationException) { throw e } catch (_: Throwable) { WireResult.NoAnswer(NoAnswerKind.UNDECODABLE) }
         }
-        val err = runCatching { WireJson.json.decodeFromString(WireError.serializer(), text) }.getOrNull()
+        val decoded = runCatching { WireJson.json.decodeFromString(WireError.serializer(), text) }.getOrNull()
+        // A 429 that something in front of the server answers with its own page (a rate rule at the edge answers in
+        // HTML, not in the envelope) is still a wait: it reads as the server's own 429 rate_limited, with Retry-After.
+        val err = decoded ?: if (status == 429) WireError(WireErrors.RATE_LIMITED, "") else null
         if (err == null) return WireResult.NoAnswer(if (status >= 500) NoAnswerKind.SERVER_ERROR else NoAnswerKind.UNDECODABLE)
         val retryAfter = if (err.error == WireErrors.RATE_LIMITED) RetryAfter.seconds(got.retryAfter) else null
         return WireResult.Refused(status, err, retryAfter)

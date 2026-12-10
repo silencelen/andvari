@@ -57,7 +57,7 @@ struct RowTitleView: View {
     }
 }
 
-/// Words in one of four looks. A line in the fixed-width look is an address or an id as a whole, and an account line
+/// Words in one of five looks. A line in the fixed-width look is an address or an id as a whole, and an account line
 /// ([IdRows]) names one: neither ever breaks an id with an added hyphen. Every other line is plain words.
 struct RowLineView: View {
     let row: IphoneRow.Line
@@ -96,6 +96,10 @@ struct RowLineView: View {
         }
         if row.look == RowNames.lookMono {
             return .callout.monospaced()
+        }
+        // A caution the person must read: the plain line's size and ink, in the semibold weight; never red.
+        if row.look == RowNames.lookCaution {
+            return .body.weight(.semibold)
         }
         return .body
     }
@@ -257,28 +261,28 @@ struct RowWaitingView: View {
     }
 }
 
-/// Groups of characters to read off or compare, in a fixed-width face, wrapped by the width, each in a small cell
-/// with its number above it where the row says so.
+/// Groups of characters to read off or compare, in a fixed-width face, each in a small cell with its number above it
+/// where the row says so. The grid reflows as the text grows: as many whole cells to a row as the width holds, down to
+/// one, so a group keeps its full size and stays whole on one line at every text size. Only where a single group is
+/// wider than the whole row may it shrink: to 85 percent at most, and below that only at the very largest text size,
+/// to 50 percent at most. A group is never broken inside.
 struct RowCodeView: View {
     let row: IphoneRow.Code
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var cellMin: CGFloat = 84
-    @ScaledMetric(relativeTo: .body) private var largeCellMin: CGFloat = 120
 
     init(row: IphoneRow.Code) {
         self.row = row
     }
 
+    /// How far a group that is wider than the whole row may shrink: below 85 percent only at the very largest size.
+    private var groupScaleFloor: CGFloat {
+        typeSize >= .accessibility5 ? 0.5 : 0.85
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             RowWords(text: row.label, font: .subheadline, color: Palette.inkDim)
-            LazyVGrid(
-                columns: [
-                    GridItem(.adaptive(minimum: row.large ? largeCellMin : cellMin), spacing: 10, alignment: .leading)
-                ],
-                alignment: .leading,
-                spacing: 8
-            ) {
+            RowGroupGrid(spacing: 10, rowSpacing: 8) {
                 ForEach(Array(row.groups.enumerated()), id: \.offset) { pair in
                     VStack(alignment: .leading, spacing: 2) {
                         if row.numbered {
@@ -292,7 +296,7 @@ struct RowCodeView: View {
                             .monospacedDigit()
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
-                            .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.5 : 0.85)
+                            .minimumScaleFactor(groupScaleFloor)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, RowLook.codeCellPadV)
@@ -311,6 +315,67 @@ struct RowCodeView: View {
 
     private var groupFont: Font {
         row.large ? .largeTitle.monospaced().weight(.medium) : .title2.monospaced().weight(.medium)
+    }
+}
+
+/// The code row's grid of cells, in reading order: every column as wide as the widest cell's own width at full size,
+/// as many columns as the width holds (one at the least), and the room left over shared out among them. Where the
+/// widest cell alone is wider than the row, there is one column as wide as the row, and the cell's text shrinks within
+/// the floor the cell allows. Each row of the grid is as tall as its tallest cell.
+struct RowGroupGrid: Layout {
+    let spacing: CGFloat
+    let rowSpacing: CGFloat
+
+    /// The number of columns and the width of each, for `count` cells in `width`.
+    private func columns(_ subviews: Subviews, width: CGFloat) -> (count: Int, width: CGFloat) {
+        let widest = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        guard widest > 0, width.isFinite, width > 0 else {
+            return (max(1, subviews.count), widest)
+        }
+        let fit = Int(((width + spacing) / (widest + spacing)).rounded(.down))
+        let count = min(max(1, fit), max(1, subviews.count))
+        let each = (width - spacing * CGFloat(count - 1)) / CGFloat(count)
+        return (count, max(0, each))
+    }
+
+    /// The height of each row of the grid, for cells `width` wide in `count` columns.
+    private func rowHeights(_ subviews: Subviews, count: Int, width: CGFloat) -> [CGFloat] {
+        var heights: [CGFloat] = []
+        for start in stride(from: 0, to: subviews.count, by: count) {
+            let end = min(start + count, subviews.count)
+            let tallest = subviews[start..<end].map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+            heights.append(tallest)
+        }
+        return heights
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let grid = columns(subviews, width: proposal.width ?? .infinity)
+        let heights = rowHeights(subviews, count: grid.count, width: grid.width)
+        let height = heights.reduce(0, +) + rowSpacing * CGFloat(max(0, heights.count - 1))
+        let width = proposal.width ?? (grid.width * CGFloat(grid.count) + spacing * CGFloat(grid.count - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let grid = columns(subviews, width: bounds.width)
+        let heights = rowHeights(subviews, count: grid.count, width: grid.width)
+        var y = bounds.minY
+        for (line, height) in heights.enumerated() {
+            for column in 0..<grid.count {
+                let index = line * grid.count + column
+                guard index < subviews.count else { break }
+                let x = bounds.minX + CGFloat(column) * (grid.width + spacing)
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: grid.width, height: height)
+                )
+            }
+            y += height + rowSpacing
+        }
     }
 }
 

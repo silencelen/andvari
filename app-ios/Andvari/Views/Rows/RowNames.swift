@@ -31,6 +31,7 @@ enum RowNames {
     static var lookQuiet: IphoneLineLook { IphoneLineLook.quiet }
     static var lookMono: IphoneLineLook { IphoneLineLook.mono }
     static var lookError: IphoneLineLook { IphoneLineLook.error }
+    static var lookCaution: IphoneLineLook { IphoneLineLook.caution }
 
     static var toneCaution: IphoneTone { IphoneTone.caution }
     static var toneError: IphoneTone { IphoneTone.error }

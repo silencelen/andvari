@@ -1,3 +1,4 @@
+import Accessibility
 import AndvariCore
 import CoreImage.CIFilterBuiltins
 import SwiftUI
@@ -17,6 +18,12 @@ struct RowTyped {
     let text: String
     let key: String
     let reset: Int32
+}
+
+/// A status line of the list as it stands: the key of its appearance, which the shared code gives, and its words.
+struct RowStatus: Equatable {
+    let key: String
+    let words: String
 }
 
 /// An input whose start text was asked for: under this key, this id and this reset number it is never asked again.
@@ -46,14 +53,21 @@ struct RowShape {
     let barTrailing: [IphoneRow.Press]
     /// The key and every input with its reset number: it changes exactly when a typed text may have to be forgotten.
     let signature: String
+    /// The status lines of the list (those inside a question too), by id: each line that carries an announce key.
+    let statuses: [String: RowStatus]
 
     init(_ list: IphoneRowList) {
         var resets: [String: Int32] = [:]
         var presses: [String: IphoneRow.Press] = [:]
         var starts: [String: IphoneRow.Input] = [:]
+        var statuses: [String: RowStatus] = [:]
         func walk(_ rows: [IphoneRow]) {
             for row in rows {
                 switch row {
+                case let line as IphoneRow.Line:
+                    if let key = line.announceKey {
+                        statuses[RowNames.id(line)] = RowStatus(key: key, words: RowNames.words(line.text))
+                    }
                 case let input as IphoneRow.Input:
                     resets[RowNames.id(input)] = input.reset
                     if input.start != nil {
@@ -110,6 +124,7 @@ struct RowShape {
         self.sheet = sheet
         self.barLeading = barLeading
         self.barTrailing = barTrailing
+        self.statuses = statuses
         signature = list.screenKey + "|" + resets.keys.sorted().map { "\($0)=\(resets[$0] ?? 0)" }.joined(separator: "|")
     }
 
@@ -157,6 +172,9 @@ final class RowDesk: ObservableObject {
     var closedAsker: IphoneTap?
     /// The system's way of opening a web address, handed in by the list's view from its environment; nil until it is.
     var opener: OpenURLAction?
+    /// The status lines said so far, by id: the key of the appearance each was said for. A line the list no longer has
+    /// is forgotten here, so its next appearance is said again.
+    private var spoken: [String: String] = [:]
 
     /// Every list's desk that is alive now, held weakly: a desk goes from here when its list's view lets go of it.
     private static let alive = NSHashTable<RowDesk>.weakObjects()
@@ -213,6 +231,20 @@ final class RowDesk: ObservableObject {
             revealedKey = shape.key
         }
         revealed = revealed.filter { shape.resets[$0] != nil }
+    }
+
+    /// Says each status line of `statuses` that has not been said for its appearance yet: once, when it appears or
+    /// when its key changes (a new wrong answer), and not at a drawing that keeps its key, though its words may change
+    /// (the seconds of a wait). The announcement is polite: it waits for what a screen reader is saying and cuts
+    /// nothing off. A line that is gone from the list is forgotten.
+    func speak(_ statuses: [String: RowStatus]) {
+        for id in statuses.keys.sorted() {
+            guard let status = statuses[id], spoken[id] != status.key else { continue }
+            var words = AttributedString(status.words)
+            words.accessibilitySpeechAnnouncementPriority = .low
+            AccessibilityNotification.Announcement(words).post()
+        }
+        spoken = statuses.mapValues { $0.key }
     }
 
     func isRevealed(_ id: String) -> Bool {

@@ -164,6 +164,22 @@ class AppEngine(
      * keeps nothing: a host with no such extension passes nothing.
      */
     val fillUnlock: io.silencelen.andvari.core.app.FillUnlockStore = io.silencelen.andvari.core.app.FillUnlockStore.None,
+    /**
+     * Answers whether the caller runs on the thread of [main]. The engine asks it when it is about to build and hand
+     * out a snapshot (to the snapshots flow and the listeners), at every change of the app's phase, at a lock, at the
+     * end of a session and when a session goes, so that what the screens show is never changed from another thread.
+     * It is not asked when a snapshot is read. Null asks nothing (a [main] with no thread of its own, such as
+     * `Dispatchers.Unconfined`).
+     */
+    val mainCheck: (() -> Boolean)? = null,
+    /**
+     * What a call off the main thread does when [mainCheck] says so. True (tests): it throws and changes nothing.
+     * False (the apps): nothing of the change is made where it was called; the whole change (the snapshot, a write of
+     * the phase, a lock, the end of a session, a session that goes) is made again on [main], the snapshot built anew
+     * there; the engine's diagnostics name the call, and nothing else. A change posted to [main] that the check still
+     * places off it is made there once, with no second line.
+     */
+    val offMainFails: Boolean = false,
 )
 
 /**
@@ -337,7 +353,67 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
     // ---- where the app is ----
 
+    /**
+     * The app's phase. Every change asks the engine's main check ([onMainOrSaid]): off the main thread the change is not
+     * made there, it is made on the main thread ([onMainAgain]). A change that leaves [AppPhase.UNLOCKED] starts a new
+     * lock generation, under the same lock that [publish] sets a snapshot under, so a snapshot built before it is never
+     * handed out after it.
+     */
     internal var phase: AppPhase = AppPhase.STARTING
+        set(value) {
+            if (!onMainOrSaid("phase")) return onMainAgain { phase = value }
+            kotlinx.atomicfu.locks.synchronized(stampLock) {
+                if (field == AppPhase.UNLOCKED && value != AppPhase.UNLOCKED) lockGeneration++
+                field = value
+            }
+        }
+
+    /** Guards [lockGeneration] and the snapshot set in [publish] against a change of the phase on another thread. */
+    private val stampLock = kotlinx.atomicfu.locks.SynchronizedObject()
+
+    /** Counts the times the phase left [AppPhase.UNLOCKED]; read under [stampLock]. */
+    private var lockGeneration = 0L
+
+    /**
+     * True on the engine's main thread, or where the engine has no check ([AppEngine.mainCheck]). Off it, the test mode
+     * ([AppEngine.offMainFails]) throws before anything changes; otherwise the diagnostics say [caller], and only that,
+     * and the answer is false.
+     */
+    private fun onMainOrSaid(caller: String): Boolean {
+        val check = engine.mainCheck ?: return true
+        if (landingAgain || check()) return true
+        if (engine.offMainFails) throw IllegalStateException("$caller ran off the engine's main thread")
+        diagnostics.warn(OFF_MAIN_EVENT, caller)
+        return false
+    }
+
+    /**
+     * True while a change posted by [onMainAgain] runs although the main check still says it is off the main thread.
+     * Only a broken main check reaches it (one that answers "off main" on the engine's own main thread); a working check
+     * never sets it. The change is then made there once, and the calls inside it are not posted again.
+     */
+    private var landingAgain = false
+
+    /**
+     * Makes [change] on the engine's main thread, posted there whole. Where it lands the check is asked once more; if
+     * it still says "off main" (it answers wrongly: the post ran on [AppEngine.main]), the change is made there anyway,
+     * once and without a second line, so that a wrong check never posts the same change again and again.
+     */
+    private fun onMainAgain(change: () -> Unit) {
+        scope.launch {
+            if (landingAgain || engine.mainCheck?.invoke() != false) {
+                change()
+            } else {
+                landingAgain = true
+                try {
+                    change()
+                } finally {
+                    landingAgain = false
+                }
+            }
+        }
+    }
+
     internal var busy: Int = 0
     private var closed = false
 
@@ -1573,9 +1649,11 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
     internal fun publish() {
         if (closed) return
+        // Off the main thread nothing is built or set here: the snapshot is built anew on main.
+        if (!onMainOrSaid("publish")) return onMainAgain { publish() }
+        // A snapshot built before a lock is never set after it: the lock generation is read before the build.
+        val generation = kotlinx.atomicfu.locks.synchronized(stampLock) { lockGeneration }
         if (this::keeper.isInitialized) keeper.session?.let { lastKept = it }
-        // A take is marked as soon as it is published, so the mark at rest follows the copy kept.
-        keptMark()
         val s = AppSnapshot(
             phase = phase,
             entry = if (phase == AppPhase.ENTRY) entryPart.shown else null,
@@ -1596,7 +1674,13 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             closedForPolicy = if (this::keeper.isInitialized) policyWipe.closedLine() else null,
             policyWipeOwed = this::keeper.isInitialized && keeper.session?.let { policyWipe.marked(it.origin, it.userId) } == true,
         )
-        flow.value = s
+        val current = kotlinx.atomicfu.locks.synchronized(stampLock) {
+            (generation == lockGeneration).also { if (it) flow.value = s }
+        }
+        // The lock that came since has set its own snapshot; this one is dropped whole, and marks nothing.
+        if (!current) return
+        // A take is marked as soon as it is published, so the mark at rest follows the copy kept.
+        keptMark()
         // The extensions' record follows the app's own records at every change the screens see, the start's included.
         shareFillUnlock()
         for (l in listeners.toList()) l(s)
@@ -1772,7 +1856,10 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val wrap = engine.keyWrap
         val clocks = engine.clocks
         if (wrap != null && clocks != null) quick = QuickUnlockKeeper(keeper, wrap, engine.secure, engine.state, DelegatingTrust { trust }, policies, clocks, crypto)
-        keeper.onEnded = { reason -> sessionEnded(reason) }
+        // The keeper learns of a server's end on whichever thread asked the server (a refresh refused inside a read on
+        // the work thread among them). The end of the app's session is posted to the main thread, once, here; the
+        // keeper's thread does not wait for it.
+        keeper.onEnded = { reason -> scope.launch { sessionEnded(reason) } }
         val unfinished = carryUnfinishedMoves()
         kitWipedAtStart()
         // What an end the person made left behind (a stop before its data was deleted) goes; nothing else does.
@@ -2465,6 +2552,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      */
     override fun lock() {
         if (closed) return
+        // Off the main thread the whole lock is made again on main, from its start; nothing of it is made here.
+        if (!onMainOrSaid("lock")) return onMainAgain { lock() }
         signInNotice = null
         if (phase == AppPhase.ENTRY) {
             // A kit of a committed change shown with the keeper's refusal is a secret on the screen of a device nobody may be
@@ -3764,6 +3853,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * the account, or the app's close drops it. Another account cannot sign in here meanwhile.
      */
     private fun sessionEnded(reason: SessionEndReason) {
+        // Off the main thread the whole end is made again on main, from its start.
+        if (!onMainOrSaid("sessionEnded")) return onMainAgain { sessionEnded(reason) }
         val keepKit = dropKitButCommitted()
         endAccountFlows()
         val kept = keeper.session
@@ -3833,6 +3924,12 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         why: CopyDeletion = CopyDeletion.FORGOT_SERVER, deleted: io.silencelen.andvari.core.app.AccountDeletedNotice? = null,
         road: CopyRoad = CopyRoad.Other(why),
     ): Throwable? {
+        // Off the main thread the whole end is made again on main, from its start; what its close throws there is
+        // contained by the engine's scope, as a fault of work started there.
+        if (!onMainOrSaid("sessionGone")) {
+            onMainAgain { sessionGoneCaught(why, deleted, road)?.let { throw it } }
+            return null
+        }
         dropKitButCommitted()
         endAccountFlows()
         // The end completes whatever the vault's close threw; the caller throws it on.
@@ -3960,6 +4057,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
     internal companion object {
         const val FORMAT_KEY = "ovh.format"
+
+        /** The diagnostics' event for a call off the engine's main thread; its detail is the call's name alone. */
+        const val OFF_MAIN_EVENT = "engine.off-main"
 
         /** The old stores a wipe left behind, by name; absent before the first pass and once none is left. */
         const val FORMAT_LEFT_KEY = "ovh.format.left"

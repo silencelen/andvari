@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -210,7 +211,7 @@ private fun KitReveal(model: TrustModel, s: AppSnapshot, kit: KitScreen) {
     val doc: KitDocument = remember(kit) { model.api.kit.kitDocument(kit) } ?: return
     // The current app's reveal: the head, what it is for, then what to write down in its surface card.
     WindowHead(UiText.of(doc.title), doc.instance, UiText.Plain(DateFormat.getDateInstance(DateFormat.LONG).format(Date(doc.madeAtMs))))
-    Say(doc.keepPrivate, color = MaterialTheme.colorScheme.error)
+    Say(doc.keepPrivate, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
     Gap(8)
     Text(doc.email, style = MaterialTheme.typography.bodyLarge)
     Gap()

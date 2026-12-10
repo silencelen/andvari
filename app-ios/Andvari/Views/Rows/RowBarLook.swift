@@ -22,7 +22,8 @@ enum RowBar {
 
 /// The title in the bar's middle: one line, cut at its end, in the serif of the bar's titles. It keeps the title row's
 /// id, its words as its label and its header trait, so it is found and heard as the row was; the row itself is left out
-/// of the page, so a screen reader meets it once.
+/// of the page, so a screen reader meets it once. At the largest text sizes, where the bar keeps its own size and the
+/// title is cut, a long press on it shows the whole title in the system's large content viewer.
 struct RowBarTitleView: View {
     let row: IphoneRow.Title
 
@@ -31,6 +32,9 @@ struct RowBarTitleView: View {
             .lineLimit(1)
             .truncationMode(.tail)
             .accessibilityAddTraits(.isHeader)
+            .accessibilityShowsLargeContentViewer {
+                Text(verbatim: RowNames.words(row.text))
+            }
             .accessibilityIdentifier(RowNames.id(row))
     }
 }

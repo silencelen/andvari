@@ -476,7 +476,15 @@ internal class ContentController(
     /** A new state, to the flow and every listener; nothing once closed. */
     internal fun publish() {
         if (closed) return
-        val s = build()
+        // The server ended the session on this thread and the keeper wiped the account's keys: the app's end of the
+        // session is posted to the main thread and closes this content next. Nothing is built from the wiped keys and
+        // nothing is handed out meanwhile, not even an empty list; each state not built is one line of the host's log.
+        if (host.keysWiped()) return host.diagnose(KEYS_WIPED_EVENT, "publish")
+        val s = try {
+            build()
+        } catch (_: io.silencelen.andvari.core.client.AccountWipedException) {
+            return host.diagnose(KEYS_WIPED_EVENT, "publish")
+        }
         flow.value = s
         for (l in listeners.values.toList()) l(s)
     }
@@ -2850,6 +2858,9 @@ internal class ContentController(
 
     internal companion object {
         val EDITABLE_TYPES = setOf("login", "card", "note")
+
+        /** The host's log code of a state not built because the account's keys were wiped; its detail is the call. */
+        const val KEYS_WIPED_EVENT = "content.keys-wiped"
 
         /** COSE ES256, the only algorithm a passkey is used with (spec 08 §1). */
         const val PASSKEY_ALG_ES256 = -7L

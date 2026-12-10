@@ -16,6 +16,12 @@ enum class IphoneLineLook {
     /** An address or an id, in a fixed-width face; the shared code has already put its break marks into it. */
     MONO,
     ERROR,
+
+    /**
+     * A caution the person must read before going on, such as the recovery kit's line that says to keep it private: in
+     * plain ink and the semibold weight, at the size of a plain line. Never red, for it says nothing went wrong.
+     */
+    CAUTION,
 }
 
 /** What an [IphoneTile]'s count says of the vault: good, bad, neither, or not known yet. */
@@ -132,8 +138,22 @@ sealed class IphoneRow(val id: String) {
     /**
      * Words. A line that is also a count carries its [tile]; a view that draws tiles draws the tile and gives a screen
      * reader the line's [text].
+     *
+     * [announceKey]: null for every line but a status line, one that appears because of what the person just did (the
+     * kit's line above a new kit after three wrong entries, the lock screen's line after five wrong answers, the ask's
+     * line after a wrong answer). A screen reader says a status line once when it appears, at a polite priority that
+     * does not cut off what it is reading, and not again while the list is drawn again with the same key under the same
+     * id: the key names one appearance, so a line whose words change while it stands (the seconds of a wait) is not said
+     * again, and a new appearance (a new wrong answer) gets a new key and is said. A line that goes and comes back is a
+     * new appearance too.
      */
-    class Line internal constructor(id: String, val text: IphoneText, val look: IphoneLineLook, val tile: IphoneTile? = null) : IphoneRow(id)
+    class Line internal constructor(
+        id: String,
+        val text: IphoneText,
+        val look: IphoneLineLook,
+        val tile: IphoneTile? = null,
+        val announceKey: String? = null,
+    ) : IphoneRow(id)
 
     /** A moment in time, written after [label] in the phone's own way of writing dates; [atMs] is since the epoch. */
     class Moment internal constructor(id: String, val label: IphoneText, val atMs: Long) : IphoneRow(id)

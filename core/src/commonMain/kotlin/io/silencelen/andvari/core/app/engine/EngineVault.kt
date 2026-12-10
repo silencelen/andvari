@@ -822,6 +822,8 @@ internal class EngineVault private constructor(
                 override fun openInvitationName(vaultId: String): String? = app.openInvitationName(vaultId)
                 // Derived under the UVK's guard: a lock that wiped the account's keys leaves no key to derive from.
                 override fun noteWordKey(): ByteArray = account.uvk.use { io.silencelen.andvari.core.client.NoteWords.key(crypto, it) }
+                override fun keysWiped(): Boolean = account.isWiped
+                override fun diagnose(event: String, detail: String) = app.diagnostics.warn(event, detail)
             }
             // What a lock cuts short is kept sealed to the account in the process's stores, which outlive the lock. A copy
             // owed to the policy's run keeps its records where they are, for the run to count.

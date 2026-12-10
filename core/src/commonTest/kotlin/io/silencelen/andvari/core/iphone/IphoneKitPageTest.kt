@@ -3,6 +3,7 @@ package io.silencelen.andvari.core.iphone
 import io.silencelen.andvari.core.app.AppApi
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.AskNotice
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.InstanceLabel
@@ -468,7 +469,8 @@ class IphoneKitPageTest {
             assertEquals(IphoneSentences.key(CopyKey.KIT_TITLE).shown(), b.row<IphoneRow.Title>(p + "title").text.shown(), what)
             val keep = b.row<IphoneRow.Line>(p + "keepPrivate")
             assertEquals(IphoneSentences.key(CopyKey.KIT_KEEP_PRIVATE).shown(), keep.text.shown(), what)
-            assertEquals(IphoneLineLook.ERROR, keep.look, what)
+            // A caution the person must read, not a failure: plain ink, semibold, never red.
+            assertEquals(IphoneLineLook.CAUTION, keep.look, what)
             assertEquals(kit.email, b.row<IphoneRow.Line>(p + "email").text.shown(), what)
             val date = b.row<IphoneRow.Moment>(p + "madeOn")
             assertEquals(doc.madeAtMs, date.atMs, what)
@@ -1226,20 +1228,70 @@ class IphoneKitPageTest {
         b.crashes.none()
     }
 
-    /** Attack: the new kit made after three wrong entries is announced as a failure, in red, or with a way to close it. */
+    /**
+     * Attack: the new kit made after three wrong entries is drawn in another form than the lock screen's notice after
+     * five wrong answers (a framed notice with a symbol or a tone's border, a line in red), or loses its words or its gap.
+     */
     @Test
-    fun theNewKitAfterThreeWrongEntriesHasAPlainFramedNotice() {
+    fun theNewKitAfterThreeWrongEntriesTakesTheFormOfTheLockScreensNotice() {
         val b = PageBed(FakeScene.KIT_CONFIRM)
         val now = b.newKitAfterThreeWrong()
         assertEquals(CopyKey.KIT_NEW_AFTER_THREE_WRONG, now.earlierKitVoidLine, "the bed: the engine's key")
-        val notice = b.row<IphoneRow.Notice>(IphoneKitRows.ENTRY + "void")
-        assertEquals(IphoneTone.PLAIN, notice.tone)
-        assertTrue(notice.announce, "announced")
-        assertNull(notice.dismiss, "no close")
-        assertNull(notice.action, "no control")
-        assertEquals(IphoneSentences.key(CopyKey.KIT_NEW_AFTER_THREE_WRONG).shown(), notice.text.shown())
+        val kitNotice = b.all().single { it.id == IphoneKitRows.ENTRY + "void" }
+        val lock = PageBed(FakeScene.VAULTS)
+        lock.faulty.fake.lock()
+        lock.seen()
+        val s = lock.api.snapshot
+        val locked = assertNotNull(s.locked, "the bed: the lock screen")
+        val snap = AppSnapshot(AppPhase.LOCKED, null, locked, null, s.instance, s.oldData, false, askNotice = AskNotice.ASK_LOCKED_AFTER_WRONG_ANSWERS)
+        val lockList = IphoneLockRows.locked(lock.screens.form, lock.m, lock.screens.rows.screenKey, { snap }, lock.screens.actions)
+        val lockNotice = lock.all(lockList).single { it.id == "lock.askLocked" }
+        assertEquals(formOf(lockNotice), formOf(kitNotice), "the lock screen's form")
+        val line = assertIs<IphoneRow.Line>(kitNotice)
+        assertEquals(IphoneLineLook.PLAIN, line.look, "plain ink")
+        assertNull(line.tile, "no tile")
+        assertEquals(IphoneSentences.key(CopyKey.KIT_NEW_AFTER_THREE_WRONG).shown(), line.text.shown())
         val ids = b.ids()
+        assertEquals(IphoneKitRows.ENTRY + "void", ids.firstOrNull(), "first, above the kit: $ids")
         assertEquals(IphoneKitRows.ENTRY + "voidGap", ids.getOrNull(ids.indexOf(IphoneKitRows.ENTRY + "void") + 1), "$ids")
         b.crashes.none()
+        lock.crashes.none()
+    }
+
+    /**
+     * Attack: the line above a new kit made after three wrong entries is not a status line, its key changes when the page
+     * is drawn again (a screen reader would say it again), another line of the page is one, or the line of an earlier
+     * kit that was never confirmed, which follows no entry of the person's, is one.
+     */
+    @Test
+    fun theNewKitLineIsTheOnlyStatusLineOfThePageAndKeepsItsKey() {
+        val b = PageBed(FakeScene.KIT_CONFIRM)
+        b.newKitAfterThreeWrong()
+        val void = IphoneKitRows.ENTRY + "void"
+        val first = assertNotNull(b.row<IphoneRow.Line>(void).announceKey, "a status line")
+        assertEquals(listOf(void), b.all().filter { it is IphoneRow.Line && it.announceKey != null }.map { it.id }, "the only one")
+        b.seen()
+        assertEquals(first, b.row<IphoneRow.Line>(void).announceKey, "the same key at the next drawing")
+
+        val other = PageBed(FakeScene.KIT_CONFIRM)
+        val kit = assertNotNull(other.kit)
+        val stood = assertIs<EntryScreen.Kit>(other.api.snapshot.entry)
+        val earlier = KitScreen(kit.reason, kit.step, kit.email, kit.instance, kit.groupsToType, kit.failedTries, earlierKitVoidLine = CopyKey.KIT_EARLIER_NOT_CONFIRMED_VOID)
+        val s = other.api.snapshot
+        val snap = AppSnapshot(AppPhase.ENTRY, EntryScreen.Kit(assertNotNull(stood.flow), earlier), null, null, s.instance, s.oldData, false)
+        val list = IphoneKitRows.entry(other.screens.form, other.m, other.screens.rows.screenKey, { snap }, other.screens.actions)
+        val line = other.row<IphoneRow.Line>(void, list)
+        assertEquals(IphoneLineLook.ERROR, line.look, "the bed: the earlier kit's line")
+        assertNull(line.announceKey, "the earlier kit's line is no status line")
+        assertTrue(other.all(list).none { it is IphoneRow.Line && it.announceKey != null }, "no status line on its page")
+        b.crashes.none()
+        other.crashes.none()
+    }
+
+    /** How [r] is drawn: its kind, with its look, or its tone and what its frame holds. */
+    private fun formOf(r: IphoneRow): String = when (r) {
+        is IphoneRow.Line -> "line ${r.look} tile=${r.tile != null} status=${r.announceKey != null}"
+        is IphoneRow.Notice -> "notice ${r.tone} announce=${r.announce} close=${r.dismiss != null} control=${r.action != null}"
+        else -> "another kind of row"
     }
 }

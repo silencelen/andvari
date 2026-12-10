@@ -41,6 +41,8 @@ final class DemoPicturesTests: UITestCase {
     private static let quickFrontNoId = "vault.quickFront.no"
     /// The system's own switch for the text size, at its largest.
     private static let largestTextArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+    /// The system's switch for the text size, at the first of the accessibility sizes.
+    private static let firstAccessibilityTextArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
     /// The app's own choice of look, set to light for this process whatever the system's look is.
     private static let lightArguments = ["-appearance", "light"]
     /// A member's Remove press on the members page, followed by the model's number of the member; once pressed, its
@@ -65,6 +67,10 @@ final class DemoPicturesTests: UITestCase {
     private static let kitRetryFieldId = "vault.kit.password"
     private static let kitRetryId = "vault.kit.retry"
     private static let kitVoidId = "vault.kit.void"
+    /// The kit's groups on its page: one row of cells, each a group with its number above it.
+    private static let kitGroupsId = "vault.kit.groups"
+    /// The number of groups of a kit the made-up engine makes.
+    private static let kitGroupCount = 11
     /// Made-up groups typed into the kit's check, one per field. Each holds a 0 or a 1, which no group the made-up
     /// engine makes holds, so no typing of them is right by accident; the kit's own groups are never read off the page.
     private static let kitWrongGroups = ["0000", "1111", "0101"]
@@ -553,6 +559,85 @@ final class DemoPicturesTests: UITestCase {
         }
         XCTAssertTrue(eye.isHittable, "the hidden password's eye cannot be pressed at the largest text size")
         XCTAssertTrue(copy.isHittable, "the hidden password's copy press cannot be pressed at the largest text size")
+    }
+
+    /// The kit's groups at the first accessibility text size: the grid has fewer groups to a row, each whole.
+    func test37_KitGroupsFirstAccessibilityText() {
+        pictureKitGroups(adding: Self.firstAccessibilityTextArguments, as: "37-kit-groups-ax1")
+    }
+
+    /// The kit's groups at the first accessibility text size, in light.
+    func test38_KitGroupsFirstAccessibilityTextLight() {
+        pictureKitGroups(adding: Self.firstAccessibilityTextArguments + Self.lightArguments, as: "38-kit-groups-ax1-light")
+    }
+
+    /// The kit's groups at the largest text size.
+    func test39_KitGroupsLargestText() {
+        pictureKitGroups(adding: Self.largestTextArguments, as: "39-kit-groups-largest-text")
+    }
+
+    /// The kit's groups at the largest text size, in light.
+    func test40_KitGroupsLargestTextLight() {
+        pictureKitGroups(adding: Self.largestTextArguments + Self.lightArguments, as: "40-kit-groups-largest-text-light")
+    }
+
+    /// The kit's groups at the first accessibility text size stand whole, inside the width, in reading order, and none
+    /// shrinks on its own. No picture.
+    func test41_KitGroupsWholeFirstAccessibilityText() {
+        expectKitGroupsWhole(adding: Self.firstAccessibilityTextArguments, for: "41-kit-groups-whole-ax1")
+    }
+
+    /// The kit's groups at the largest text size stand whole, inside the width, in reading order, and none shrinks on
+    /// its own. No picture.
+    func test42_KitGroupsWholeLargestText() {
+        expectKitGroupsWhole(adding: Self.largestTextArguments, for: "42-kit-groups-whole-largest-text")
+    }
+
+    /// Over the made-up kit with the arguments [extra] added: its groups brought to where they show, pictured as
+    /// [picture]. Where they do not come, the picture is taken of what stands under [picture] with "-not-there" at its end.
+    private func pictureKitGroups(adding extra: [String], as picture: String) {
+        guard launchOverKit(adding: extra, for: picture) else { return }
+        let groups = element(Self.kitGroupsId)
+        reachNewRow(groups)
+        let shown = waitUntil(20, { groups.exists })
+        if !shown {
+            dumpTree(app, as: "demo-no-kit-groups")
+        }
+        step(shown ? picture : picture + "-not-there") {}
+    }
+
+    /// Over the made-up kit with the arguments [extra] added: each of its groups stands as one text, the whole group,
+    /// inside the window's width and over no other group; in reading order, each is to the right of the one before on
+    /// the same row or below it; and each is at least 85 percent as tall as the tallest, so no group shrank on its own
+    /// while the others kept their size. A group broken over two lines would be about twice as tall as the others. The
+    /// groups are the row's texts of three characters or more; the numbers above them have one or two.
+    private func expectKitGroupsWhole(adding extra: [String], for what: String) {
+        guard launchOverKit(adding: extra, for: what) else { return }
+        let grid = element(Self.kitGroupsId)
+        reachNewRow(grid)
+        if !waitUntil(20, { grid.exists }) {
+            dumpTree(app, as: "demo-no-kit-groups")
+            XCTFail("\(what): the kit's groups do not stand on its page; on show: \(newScreenOnShow())")
+            return
+        }
+        let frames = grid.staticTexts.allElementsBoundByIndex.filter { $0.label.count >= 3 }.map { $0.frame }
+        XCTAssertEqual(frames.count, Self.kitGroupCount, "\(what): the kit's page does not show each group as one text")
+        let window = app.windows.firstMatch.frame
+        let tallest = frames.map { $0.height }.max() ?? 0
+        for (i, frame) in frames.enumerated() {
+            XCTAssertGreaterThanOrEqual(frame.minX, window.minX - 1, "\(what): group \(i + 1) begins left of the window: \(frame)")
+            XCTAssertLessThanOrEqual(frame.maxX, window.maxX + 1, "\(what): group \(i + 1) ends right of the window: \(frame)")
+            XCTAssertGreaterThanOrEqual(frame.height, tallest * 0.85 - 1, "\(what): group \(i + 1) shrank on its own: \(frame.height) points tall beside \(tallest)")
+            for j in 0..<i {
+                XCTAssertFalse(frame.insetBy(dx: 1, dy: 1).intersects(frames[j].insetBy(dx: 1, dy: 1)), "\(what): group \(i + 1) lies over group \(j + 1)")
+            }
+            if i > 0 {
+                let before = frames[i - 1]
+                let sameRow = abs(frame.minY - before.minY) < 2 && frame.minX > before.maxX - 1
+                let below = frame.minY >= before.maxY - 1
+                XCTAssertTrue(sameRow || below, "\(what): group \(i + 1) is neither right of group \(i) on its row nor below it: \(frame) after \(before)")
+            }
+        }
     }
 
     /// [shown], reached on its page, is heard exactly as [id]: with no mark that lets the drawn line break or keeps a

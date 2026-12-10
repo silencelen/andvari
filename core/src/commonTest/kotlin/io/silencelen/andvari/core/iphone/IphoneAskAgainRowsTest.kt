@@ -397,6 +397,78 @@ class IphoneAskAgainRowsTest {
         b.crashes.none()
     }
 
+    /** The status lines among [rows]: the ids of the lines that carry an announce key. */
+    private fun statusIds(rows: List<IphoneRow>): List<String> = rows.filter { it is IphoneRow.Line && it.announceKey != null }.map { it.id }
+
+    private fun saidKey(b: AskBed): String? = assertIs<IphoneRow.Line>(assertNotNull(b.panel(), "the panel stands").body.single { it.id == SAID }).announceKey
+
+    /**
+     * Attack: the line after a wrong answer is not a status line, keeps no key from one drawing to the next (a screen
+     * reader would say it at every redraw), keeps the same key at the next wrong answer (the new answer would go unsaid),
+     * or another line of the sheet or the page is one.
+     */
+    @Test
+    fun theLineAfterAWrongAnswerIsAStatusLineWithOneKeyPerWrongAnswer() {
+        val b = AskBed()
+        b.request(SecretUse.SHOW)
+        assertEquals(emptyList<String>(), statusIds(b.all()), "no status line before an answer")
+        b.confirm(TYPED_WRONG)
+        val first = assertNotNull(saidKey(b), "a status line after the first wrong answer")
+        assertEquals(listOf(SAID), statusIds(b.all()), "the only one")
+        b.seen()
+        assertEquals(first, saidKey(b), "the same key at the next drawing")
+        b.confirm(TYPED_WRONG)
+        assertEquals(2, (b.fake.snapshot.ask as AskState.Asking).wrongTries, "the bed: a second wrong answer")
+        val second = assertNotNull(saidKey(b), "a status line after the second wrong answer")
+        assertNotEquals(first, second, "a new wrong answer is a new appearance")
+        assertEquals(listOf(SAID), statusIds(b.all()), "still the only one")
+        b.crashes.none()
+    }
+
+    /**
+     * Attack: the line of a wait is said at each of its seconds or again when the wait ends and the wrong-answer line
+     * stands in its place: its key moves with its words.
+     */
+    @Test
+    fun theWaitsSecondsAndItsEndKeepTheKeyOfTheAnswerThatBroughtIt() {
+        var doctored: AskDoctored? = null
+        val b = AskBed(wrap = { f -> AskDoctored(f).also { doctored = it } })
+        val api = assertNotNull(doctored)
+        val start = 1_800_000_000_000L
+        var clock = start
+        api.asking = AskState.Asking(b.itemId, SecretUse.SHOW, AskMethod.PASSWORD, 3, start + 4_200L)
+        api.followed.value = api.snapshot
+        b.seen()
+        val uncounted = assertNotNull(saidKey(b), "a status line before the clock is handed in")
+        b.m.askWallClock = { clock }
+        val words = ArrayList<String>()
+        val keys = ArrayList<String?>()
+        for (at in listOf(0L, 1_500L, 3_500L)) {
+            clock = start + at
+            val line = assertIs<IphoneRow.Line>(assertNotNull(b.panel()).body.single { it.id == SAID })
+            val t = line.text
+            words += if (t is IphoneText.Ph) t.placeholder.name + t.args else t.shown()
+            keys += line.announceKey
+        }
+        assertEquals(3, words.distinct().size, "the bed: the wait's words change with its seconds: $words")
+        assertEquals(listOf<String?>(uncounted, uncounted, uncounted), keys, "one key through the wait")
+        b.crashes.none()
+    }
+
+    /** Attack: the lock screen's line after five wrong answers is not a status line, its key moves, or another line is one. */
+    @Test
+    fun theLockScreensLineAfterFiveWrongAnswersIsItsOnlyStatusLine() {
+        val b = AskBed()
+        b.request(SecretUse.SHOW)
+        repeat(5) { b.confirm(TYPED_WRONG) }
+        assertEquals(AppPhase.LOCKED, b.fake.snapshot.phase, "the bed: the fifth locks")
+        val first = assertNotNull(assertIs<IphoneRow.Line>(b.all().single { it.id == "lock.askLocked" }).announceKey, "a status line")
+        assertEquals(listOf("lock.askLocked"), statusIds(b.all()), "the only one")
+        b.seen()
+        assertEquals(first, assertIs<IphoneRow.Line>(b.all().single { it.id == "lock.askLocked" }).announceKey, "the same key at the next drawing")
+        b.crashes.none()
+    }
+
     @Test
     fun theTypedTextReachesTheEngineAsCharactersThatAreZeroedAfterTheCall() {
         var keeper: AnswerKeeper? = null

@@ -208,6 +208,12 @@ class IosAppSeam internal constructor(
 
     internal companion object {
         /**
+         * The engine's main check ([AppEngine.mainCheck]): true on the app's main thread, the one
+         * `Dispatchers.Main.immediate` runs on, asked of the platform at every call.
+         */
+        internal val mainCheck: () -> Boolean = { platform.Foundation.NSThread.isMainThread }
+
+        /**
          * Build and start the app API over [layout], or null when this is the first start of an install and what an
          * earlier install left in the Keychain could not be deleted yet (Swift asks again once the protected data can
          * be read: `UIApplication.protectedDataDidBecomeAvailableNotification`, or the next foreground).
@@ -296,6 +302,9 @@ class IosAppSeam internal constructor(
                     // Android uses Main.immediate too. MAC DAY: that kotlinx.coroutines' Darwin main dispatcher runs
                     // `immediate` work in place on the main thread (it is documented to).
                     main = Dispatchers.Main.immediate,
+                    // The app's main thread is the engine's main: a change of what the screens show that starts on
+                    // another thread is made again on the main thread, and the engine's diagnostics name the call.
+                    mainCheck = mainCheck,
                     keyWrap = wrap,
                     // Quick unlock's freshness rule reads the monotonic clock and the boot identity; the old path's
                     // clocks, as they have run. Core offers quick unlock only with a key wrap as well.

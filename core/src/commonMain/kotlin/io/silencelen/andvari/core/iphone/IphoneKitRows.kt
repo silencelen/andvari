@@ -14,7 +14,7 @@ import io.silencelen.andvari.core.app.deviceDay
  * ([io.silencelen.andvari.core.app.AccountSnapshot.kit], ids under [VAULT]), in the Android app's order. While the model
  * covers the kit, only the cover: the background's cover on the reveal, its line and the main press that shows the kit
  * again; the fault's cover on the reveal or confirm step, its line alone. Otherwise, above every step: the line that an earlier kit no longer works,
- * in the error look, or, for a new kit made after three wrong entries, a plain framed notice; the refusal's lines and
+ * in the error look, or, for a new kit made after three wrong entries, a plain status line ([IphoneRow.Line.announceKey]); the refusal's lines and
  * the idle warning, each in the error look; then the step. Making: its line with a spinner.
  * Not made: the line by the kit's reason, with the vault open what the recovery section said of it, the line that names
  * the account and the server, the master password and the main press that makes the kit again. The reveal draws the kit from the model's hold and its press on to the confirming
@@ -26,6 +26,9 @@ internal object IphoneKitRows {
 
     /** The prefix of every id of a kit with a vault open. */
     const val VAULT = "vault.kit."
+
+    /** The announce key of the plain line above a new kit made after three wrong entries: it has one appearance. */
+    const val NEW_KIT_ANNOUNCED = "newKit"
 
     /** A kit stands over the open vault at [place]: whatever else the vault has open, the kit is drawn. */
     fun showsInVault(place: Place, snapshot: AppSnapshot): Boolean =
@@ -66,9 +69,12 @@ internal object IphoneKitRows {
             return rows
         }
         kit.earlierKitVoidLine?.let {
-            // A new kit after three wrong entries is no failure: plain ink in its own frame. Any other earlier kit: red.
-            rows += if (it == CopyKey.KIT_NEW_AFTER_THREE_WRONG) IphoneRow.Notice(p + "void", IphoneSentences.key(it), IphoneTone.PLAIN, true, null, null)
-            else IphoneRow.Line(p + "void", IphoneSentences.key(it), IphoneLineLook.ERROR)
+            // A new kit after three wrong entries is no failure: a plain line in its own raised panel, with no symbol and no
+            // tone's border, the form of the lock screen's line after five wrong answers. Any other earlier kit: red.
+            // It follows the person's third wrong entry, so it is a status line that a screen reader says once.
+            val newKit = it == CopyKey.KIT_NEW_AFTER_THREE_WRONG
+            val look = if (newKit) IphoneLineLook.PLAIN else IphoneLineLook.ERROR
+            rows += IphoneRow.Line(p + "void", IphoneSentences.key(it), look, announceKey = if (newKit) NEW_KIT_ANNOUNCED else null)
             rows += IphoneRow.Gap(p + "voidGap")
         }
         val notKept = kit.notKeptLine
@@ -126,7 +132,7 @@ internal object IphoneKitRows {
     /**
      * The reveal of [kit], read from the model's hold ([IphoneTrustModel.kitHold]) and only while the hold says [kit] is
      * the kit under the clock and may be drawn; otherwise nothing. In Android's order: the title; the keep-private line
-     * in the error look; the email and the server, each a value in its own line; the date after its label; the groups
+     * in the caution look; the email and the server, each a value in its own line; the date after its label; the groups
      * as one numbered, large code row, built from the hold's arrays at this drawing and kept by nothing here; the
      * picture to scan, whose read answers the hold's bytes of [kit] only while the hold may still show [kit] and copies
      * nothing; the account's ID line; the how-to-recover line; the quiet line of what printing hands over; the second
@@ -140,7 +146,7 @@ internal object IphoneKitRows {
         val idLine = hold.accountIdLine ?: return emptyList()
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Title(p + "title", IphoneSentences.key(CopyKey.KIT_TITLE), false, false)
-        rows += IphoneRow.Line(p + "keepPrivate", IphoneSentences.key(CopyKey.KIT_KEEP_PRIVATE), IphoneLineLook.ERROR)
+        rows += IphoneRow.Line(p + "keepPrivate", IphoneSentences.key(CopyKey.KIT_KEEP_PRIVATE), IphoneLineLook.CAUTION)
         rows += IphoneRow.Gap(p + "privateGap")
         rows += IphoneRow.Line(p + "email", IphoneText.Plain(kit.email), IphoneLineLook.PLAIN)
         rows += IphoneEntryRows.instanceRows(p + "server", kit.instance)

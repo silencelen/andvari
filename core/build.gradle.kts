@@ -187,6 +187,21 @@ tasks.withType<Test>().configureEach {
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
+// The old-path guard (OldPathGuardTest in jvmTest) reads the shipped sources of every app as text: they are inputs of
+// the JVM tests, so a change in any of them runs the guard again instead of taking an earlier result from the cache.
+tasks.withType<Test>().matching { it.name == "jvmTest" }.configureEach {
+    inputs.files(
+        rootProject.fileTree(rootProject.projectDir) {
+            include(
+                "core/src/*Main/**", "core/src/jvmShared/**", "app-android/src/main/**", "app-android/src/release/**",
+                "app-desktop/src/main/**", "server/src/main/**", "tools/*/src/main/**", "app-ios/project.yml",
+                "app-ios/Andvari/**", "app-ios/AndvariAutoFill/**", "app-ios/AndvariSafari/**",
+            )
+            exclude("**/build/**", "**/node_modules/**")
+        },
+    ).withPropertyName("oldPathGuardSources").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // checkIphoneReleaseWording: the iPhone's release refuses while a line it can draw still waits for its approved words
 // (a key of the shared code that awaits them, or an outcome with no words), and lists each one. It walks the shared
 // code's compiled lines (IphoneReleaseWording in jvmTest). A release check only: neither `check` nor a test task

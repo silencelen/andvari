@@ -87,7 +87,7 @@ class IphoneGalleryPlainWordsTest {
         val EXPECTED: Map<String, List<String>> = linkedMapOf(
             "0" to listOf(
                 "words.mark", "words.title", "words.title.small", "words.title.shrink", "words.line.plain", "words.line.quiet",
-                "words.line.mono", "words.line.error", "words.moment", "words.gap", "words.code.numbered", "words.code.large", "words.back",
+                "words.line.mono", "words.line.error", "words.line.caution", "words.moment", "words.gap", "words.code.numbered", "words.code.large", "words.back",
             ),
             "1" to listOf(
                 "notices.title", "notices.plain", "notices.plain.dismiss", "notices.plain.action", "notices.caution",

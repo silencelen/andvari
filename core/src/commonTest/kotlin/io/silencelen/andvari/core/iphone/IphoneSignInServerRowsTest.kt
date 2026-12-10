@@ -121,7 +121,7 @@ class IphoneSignInServerRowsTest {
         assertEquals(withPublic, b.ids(l), "the phone's rows in its order")
 
         val t = b.row<IphoneRow.Title>(l, title)
-        sameWords(IphoneText.of(CopyKey.SIGN_IN_PASSWORD), t.text, "the title")
+        sameWords(IphoneText.of(CopyKey.SIGN_IN_SERVER_TITLE), t.text, "the title: the step asks only for the server")
         assertFalse(t.small, "the title: the large look")
         val p = b.row<IphoneRow.Press>(l, public)
         assertEquals(IphonePlaceholder.PUBLIC_INSTANCE_CHOICE, placeholderOf(p.label, "the public instance"), "the public instance's words")
