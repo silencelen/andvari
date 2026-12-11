@@ -727,6 +727,7 @@ internal class IphoneForm(
      * [start], the row gets an [IphoneStartTap] and the form keeps [start] for [id] of the list being built: it is called
      * only at an ask of that tap ([start]), never here. With [lines] the input is of many lines ([IphoneRow.Input.lines])
      * and is made with no eye, no strength and no return key, whatever was asked; a hidden kind is always of one line.
+     * [kitText]: a recovery kit's text, or groups of one, typed here ([IphoneRow.Input.kitText]).
      */
     fun input(
         id: String,
@@ -738,6 +739,7 @@ internal class IphoneForm(
         echo: Boolean,
         returnKey: String?,
         lines: Boolean = false,
+        kitText: Boolean = false,
         start: (() -> String?)? = null,
     ): IphoneRow.Input {
         if (start != null) startsMade[id] = start
@@ -756,11 +758,13 @@ internal class IphoneForm(
             IphoneTextTap(this, key, generation, id),
             startTap,
             many,
+            kitText,
         )
     }
 
-    fun scan(id: String, label: IphoneText, enabled: Boolean, reader: (String) -> Unit): IphoneRow.Scan =
-        IphoneRow.Scan(id, label, enabled, IphoneScanRead(this, key, generation, listOf("scan", id), enabled, reader))
+    /** A camera's control; [kitCode]: what it reads is a recovery kit ([IphoneRow.Scan.kitCode]). */
+    fun scan(id: String, label: IphoneText, enabled: Boolean, kitCode: Boolean = false, reader: (String) -> Unit): IphoneRow.Scan =
+        IphoneRow.Scan(id, label, enabled, IphoneScanRead(this, key, generation, listOf("scan", id), enabled, reader), kitCode)
 
     /**
      * A tap that holds the form being built on: this form's key and generation, and what the tap is ([offer]). It is

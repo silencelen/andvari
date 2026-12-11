@@ -7,6 +7,7 @@ import io.silencelen.andvari.core.client.restore.RestoreEvent
 import io.silencelen.andvari.core.client.restore.RefusedItem
 import io.silencelen.andvari.core.client.restore.RestoreFileLeftOut
 import io.silencelen.andvari.core.client.restore.RestoreFileLeftOutReason
+import io.silencelen.andvari.core.client.restore.RestoreFileOwed
 import io.silencelen.andvari.core.client.restore.RestoreHost
 import io.silencelen.andvari.core.client.restore.RestoreLeftOut
 import io.silencelen.andvari.core.client.restore.RestoreOpening
@@ -90,7 +91,7 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
                 "  ${v.type} vault “${v.name}”: ${count(v.items, "item", "items")}" + (if (v.personal) "" else if (v.owned) "; you owned it" else "; you were a member") +
                     when {
                         v.items == 0 -> "; it holds no item, so nothing is made for it"
-                        !v.choosable -> "$earlier; every item of it is in this account already"
+                        v.left == 0 -> "$earlier; every item of it is in this account already"
                         v.left < v.items || v.restoredAt != null || v.started -> "$earlier; ${v.left} of them are not in this account yet, and only those are restored"
                         else -> ""
                     },
@@ -109,7 +110,7 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         // In the desktop's words, with "chosen" where the desktop says "ticked".
         if (preview.refused.isNotEmpty()) line("  Refused by the server in an earlier restore: ${names(preview.refused)}. Where their vault can be chosen, the restore tries them again.")
         leftOutLines(preview.leftOut).forEach(::line)
-        fileLines(preview.filesLeftOut).forEach(::line)
+        fileLines(preview.filesLeftOut, preview.filesOwed).forEach(::line)
 
         val p = opened.payload
         val choice = preview.choose(
@@ -163,7 +164,7 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         }
         if (done.refused.isNotEmpty()) line("  not stored, kept to try again (run the same command again): ${names(done.refused)}")
         leftOutLines(done.leftOut).forEach(::line)
-        fileLines(done.filesLeftOut).forEach(::line)
+        fileLines(done.filesLeftOut, done.filesOwed).forEach(::line)
         // Items the server refused: the run did not do all it was asked, and a script can tell.
         val status = if (done.refused.isEmpty()) 0 else 1
         if (asJson) {
@@ -203,18 +204,44 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
 
     /**
      * Each attached file the restore leaves out, one line each with its item's and its file's name and why (the entries
-     * of one file named twice under one item make one line). An item the file gives no name stands as [UNTITLED_ITEM],
-     * plain words, so the line's quotes around it go.
+     * of one file named twice under one item make one line); then each file [owed] to an item already restored without
+     * it, which the restore does not add. An item the file gives no name stands as [UNTITLED_ITEM], plain words, so the
+     * line's quotes around it go.
      */
-    private fun fileLines(files: List<RestoreFileLeftOut>): List<String> = files.distinctBy { Triple(it.itemId, it.fileName, it.reason) }.map { f ->
+    private fun fileLines(files: List<RestoreFileLeftOut>, owed: List<RestoreFileOwed> = emptyList()): List<String> = files.distinctBy { Triple(it.itemId, it.fileName, it.reason) }.map { f ->
         val words = when (f.reason) {
             RestoreFileLeftOutReason.DUPLICATE -> FILE_LEFT_OUT_DUPLICATE
             RestoreFileLeftOutReason.OTHER_VAULT -> FILE_LEFT_OUT_OTHER_VAULT
             RestoreFileLeftOutReason.NOT_NAMED_BY_ITEM -> FILE_LEFT_OUT_NOT_NAMED_BY_ITEM
-            RestoreFileLeftOutReason.NO_SECTION -> if (f.fileName.isNullOrEmpty()) FILE_LEFT_OUT_NO_SECTION_NO_NAME else FILE_LEFT_OUT_NO_SECTION
+            // A part the file does not hold (no part named, or cut short): the contents are not in the backup to restore.
+            RestoreFileLeftOutReason.NO_SECTION, RestoreFileLeftOutReason.SECTION_MISSING ->
+                if (f.fileName.isNullOrEmpty()) FILE_LEFT_OUT_NO_SECTION_NO_NAME else FILE_LEFT_OUT_NO_SECTION
+            // A part that is in the backup and does not read (damaged, or not the size its entry names).
+            RestoreFileLeftOutReason.UNREADABLE_SECTION ->
+                if (f.fileName.isNullOrEmpty()) FILE_LEFT_OUT_UNREADABLE_SECTION_NO_NAME else FILE_LEFT_OUT_UNREADABLE_SECTION
         }
-        if (f.itemName.isEmpty()) "  " + fill(words.replace("“{0}”", "{0}"), UNTITLED_ITEM, f.fileName.orEmpty())
-        else "  " + fill(words, f.itemName, f.fileName.orEmpty())
+        fileLine(words, f.itemName, f.fileName, noName = f.reason == RestoreFileLeftOutReason.UNREADABLE_SECTION)
+    } + owed.distinctBy { it.itemId to it.fileName }.map { f ->
+        // In this backup, and its item already restored without it: a restore never changes an item it already stored.
+        fileLine(if (f.fileName.isNullOrEmpty()) FILE_LEFT_OUT_ALREADY_RESTORED_NO_NAME else FILE_LEFT_OUT_ALREADY_RESTORED, f.itemName, f.fileName, noName = true)
+    }
+
+    /**
+     * One file line. An item with no name: where [noName], its first quoted slot, quotes and all, is [ITEM_NO_NAME] and
+     * each later one [THAT_ITEM]; otherwise it stands as [UNTITLED_ITEM], unquoted.
+     */
+    private fun fileLine(words: String, itemName: String, fileName: String?, noName: Boolean = false): String = when {
+        itemName.isNotEmpty() -> "  " + fill(words, itemName, fileName.orEmpty())
+        noName -> "  " + fill(withNoName(words), "", fileName.orEmpty())
+        else -> "  " + fill(words.replace("“{0}”", "{0}"), UNTITLED_ITEM, fileName.orEmpty())
+    }
+
+    /** [words] with its first quoted item slot as [ITEM_NO_NAME] and each later one as [THAT_ITEM]. */
+    private fun withNoName(words: String): String {
+        val slot = "“{0}”"
+        val at = words.indexOf(slot)
+        if (at < 0) return words
+        return words.substring(0, at) + ITEM_NO_NAME + words.substring(at + slot.length).replace(slot, THAT_ITEM)
     }
 
     private fun leftOut(n: Int, one: String, more: String): String? = when {
@@ -282,9 +309,17 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         const val FILE_LEFT_OUT_NOT_NAMED_BY_ITEM = "A file stored with “{0}” in the backup isn't listed on that item, so it isn't restored."
         const val FILE_LEFT_OUT_NO_SECTION = "The backup doesn't hold the contents of “{1}” on “{0}”, so it isn't restored."
         const val FILE_LEFT_OUT_NO_SECTION_NO_NAME = "The backup doesn't hold the contents of a file on “{0}”, so it isn't restored."
+        const val FILE_LEFT_OUT_UNREADABLE_SECTION = "“{1}” on “{0}” is damaged in the backup and can't be read, so it isn't restored."
+        const val FILE_LEFT_OUT_UNREADABLE_SECTION_NO_NAME = "A file on “{0}” is damaged in the backup and can't be read, so it isn't restored."
+        const val FILE_LEFT_OUT_ALREADY_RESTORED = "“{1}” on “{0}” is in this backup but isn't restored, because “{0}” was already restored without it. If you still have the file, add it to “{0}” yourself."
+        const val FILE_LEFT_OUT_ALREADY_RESTORED_NO_NAME = "A file on “{0}” is in this backup but isn't restored, because “{0}” was already restored without it. If you still have that file, add it to the item yourself."
 
         /** An item the file gives no name: these words take the whole quoted slot of its name, quotes included. */
         const val UNTITLED_ITEM = "an item with no name"
+
+        /** In a damaged-part or already-restored line, an item the file gives no name: its quoted slot, then each later one. */
+        const val ITEM_NO_NAME = "an item with no name"
+        const val THAT_ITEM = "that item"
         const val LEFT_OUT_SECTIONS_UNNAMED = "Not read, as nothing in the file names them: {0} parts of the file."
         const val LEFT_OUT_VAULTS_TWICE_ONE = "Left out, as the file names its id twice: 1 vault."
         const val LEFT_OUT_ITEMS_TWICE_ONE = "Left out, as the file names its id twice: 1 item."

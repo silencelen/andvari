@@ -1377,7 +1377,8 @@ exists only to re-seal after a **rotation statement signed offline by the outgoi
   replay of the same `mutationId` is re-evaluated against the live attachment rows, so a
   client that re-uploads the file and re-sends the identical put lands). `serverItem`
   carries the server's current row when one exists (within the answer's limits below) — a tombstone when a peer deleted the
-  item and its attachment rows with it — as information for the client's reconcile.
+  item — as information for the client's reconcile. A delete keeps the item's attachment rows and files (spec 02 §6, §7),
+  so a put over the tombstone that names them is stored, not refused `unknown_attachment`.
   **Client duty:** a `rejected` row is a POISON row — drop it durably, tell the user
   (the "write-rejected" notice; the editor error for a direct save), and continue the
   drain and the pull. It MUST NOT stay queued. Before this status these three refusals
@@ -1568,10 +1569,12 @@ MUST NOT materialize (its push would be `denied`); the flag waits for a writer/o
   is spawned). Writer or owner only; an unknown item or one in a vault the caller cannot write is
   `403 no_grant` (hidden-as-403, §8); a live item is `400 item_not_deleted`. The blob and attachment
   list get push's checks, thrown (§5, §9); the item cap and the owner's quota answer
-  `413 item_too_large` / `413 quota_exceeded {quota}`. Version-pinned. Bucket `item_recovery`,
+  `413 item_too_large` / `413 quota_exceeded {quota}`. The item's files stay while it is in the trash
+  (spec 02 §6), so a restore that names them binds them again. Version-pinned. Bucket `item_recovery`,
   400 per hour.
 - `POST /items/{itemId}/purge` → `{ rev }` ("Delete forever"). Hard-deletes a tombstoned item and its
-  archived versions, leaving no tombstone. Writer or owner only (`403 no_grant`); a live item is
+  archived versions, leaving no tombstone. Its files are released: they count against quota until
+  the file sweep removes them, a day later (spec 02 §6). Writer or owner only (`403 no_grant`); a live item is
   `400 item_not_deleted`. Not version-pinned (it writes no ciphertext). Bucket `item_destructive`,
   200 per hour.
 - **A restore or a "delete for good" that did not hold** (rule of 2026-11-17). A device that restored
@@ -2075,8 +2078,10 @@ setup link the same way (§15.1). The operator's runbook is `docs/self-hosting.m
   On `POST /sync/push` a failure is the per-mutation `rejected` status carrying that
   reason (§5, H03) — the rest of the batch proceeds; on `POST /items/{id}/restore` the
   same checks are thrown (`400` / `413`), that route being a single direct request.
-- Tombstoning an item deletes its blobs immediately; uploads never referenced by a
-  live item are GC'd after 24 h (spec 02 §6).
+- A file is kept while anything stored names it: the live item, a kept version, or a
+  tombstone until its cleanup or delete forever. The hourly sweep removes it a day after
+  the last of these stopped naming it, or a day after its upload where nothing ever named
+  it; sending it again while nothing names it starts its day again (spec 02 §6).
 
 
 ## 10. Shared vaults and the vault log
@@ -3335,8 +3340,9 @@ request that lands exactly on the limit is accepted.
   it deleted that is still in its grace (until the purge). It is the sum of two things:
   - each live item's `blob` length in characters, as sent (a tombstone counts 0, and kept versions, §4, count nothing);
   - each stored attachment's `size`: the upload's body less its 24-byte header, the `size` of `AttachmentMeta` (§9).
-    An attachment counts from its upload, whether or not an item refers to it yet. One that no live item refers to
-    is removed after 24 hours (§9), or at once when its item is tombstoned.
+    An attachment counts from its upload, whether or not an item refers to it yet. One that nothing stored names
+    (spec 02 §6) is removed a day after the last thing stopped naming it, or a day after its upload where nothing
+    ever named it; until then it counts.
 
   What a request adds:
   - a new item or a restore: its blob's length;

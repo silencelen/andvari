@@ -29,8 +29,9 @@
 #                             --dry-run never publishes, and it writes its spec beside --out as
 #                             <name>.dry-run.json, leaving a spec at --out as it was.
 #   publish-extension.sh (q22) the minted Chrome Web Store access token is never on curl's argv.
-#   recovery-drill.sh   (q21) "RECOVERY DRILL PASSED" is printed only when vitest reports at least
-#                             one passing test; an all-skipped run fails.
+#   recovery-drill.sh   (q21) "RECOVERY DRILL PASSED" is printed only when vitest reports both
+#                             journey files run and exactly the script's count of passing cases; an
+#                             all-skipped run, a missing file or a run one case short fails.
 #
 # RELEASE_SCRIPTS_SRC=<dir> runs the sections against another copy of scripts/ (used to show each
 # one failing against the pre-fix scripts). Needs: bsdtar, zstd, dpkg-deb, gpg, unzip, python3,
@@ -393,37 +394,51 @@ $(grep -F "$TOKEN" "$W/curl.argv" | sed "s/$TOKEN/<TOKEN>/g")"
 grep -qE 'client-secret|refresh-token' "$W/curl.argv" && fail "a long-lived store secret appeared on curl's argv (H63)"
 
 # ============================================================== recovery-drill.sh (q21) =======
-echo "==> release scripts: recovery-drill.sh prints PASSED only for a drill that ran a test"
+echo "==> release scripts: recovery-drill.sh prints PASSED only when both journeys ran every case"
 RD="$W/rd"; fakerepo "$RD" recovery-drill.sh
-mkdir -p "$RD/web" "$RD/server/build/libs" "$RD/tools/recovery-cli/build/libs" "$W/rdbin"
-: > "$RD/server/build/libs/andvari-server-9.9.9.jar"
-: > "$RD/tools/recovery-cli/build/libs/andvari-recovery-cli-9.9.9.jar"
+mkdir -p "$RD/web" "$W/rdbin"
 printf '#!/bin/sh\nexit 0\n' > "$RD/gradlew"; chmod 755 "$RD/gradlew"
-cat > "$W/rdbin/java" <<'STUB'
-#!/usr/bin/env bash
-case "$*" in
-  *keygen*) printf 'Recovery seed (base64url)\n  c2VlZA\nANDVARI_RECOVERY_PUBKEY=pub\nANDVARI_RECOVERY_FINGERPRINT=0123456789abcdef0123\n' ;;
-  *) exec sleep 30 ;;
-esac
-STUB
-printf '#!/bin/sh\nexit 0\n' > "$W/rdbin/curl"
+printf '#!/bin/sh\nexit 0\n' > "$W/rdbin/gradle-locked.sh"
+# The stub reports the script's own expected count (STUB_N), two files, or the drift under test.
 cat > "$W/rdbin/npx" <<'STUB'
 #!/usr/bin/env bash
+n="${STUB_N:-0}"
 case "${STUB_VITEST:-}" in
-  skipped) printf ' Test Files  1 skipped (1)\n      Tests  1 skipped (1)\n' ;;
-  passed)  printf ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n' ;;
+  skipped) printf ' Test Files  2 skipped (2)\n      Tests  %s skipped (%s)\n' "$n" "$n" ;;
+  passed)  printf ' Test Files  2 passed (2)\n      Tests  %s passed (%s)\n' "$n" "$n" ;;
+  onefile) printf ' Test Files  1 passed (1)\n      Tests  %s passed (%s)\n' "$n" "$n" ;;
+  short)   printf ' Test Files  2 passed (2)\n      Tests  %s passed (%s)\n' "$((n - 1))" "$((n - 1))" ;;
+  over)    printf ' Test Files  2 passed (2)\n      Tests  %s passed (%s)\n' "$((n + 1))" "$((n + 1))" ;;
+  todo)    printf ' Test Files  2 passed (2)\n      Tests  %s passed | 1 todo (%s)\n' "$n" "$((n + 1))" ;;
+  exitone) printf ' Test Files  2 passed (2)\n      Tests  %s passed (%s)\n' "$n" "$n" ;;
+  decoy)   printf ' Test Files  2 passed (2)\n      Tests  %s passed (%s)\n' "$n" "$n"
+           printf ' Test Files  1 passed (1)\n      Tests  %s passed (%s)\n' "$((n - 1))" "$((n - 1))" ;;
 esac
+[ "${STUB_VITEST:-}" = exitone ] && exit 1
 exit 0
 STUB
 chmod 755 "$W/rdbin"/*
-rd() { (cd "$RD" && PATH="$W/rdbin:$PATH" STUB_VITEST="$1" ANDVARI_GRADLE_LOCK="$W/gradle.lock" \
-        bash scripts/recovery-drill.sh 2>&1); }
+RD_N="$(grep -oE '^EXPECTED_TESTS=[0-9]+' "$RD/scripts/recovery-drill.sh" | head -1 | cut -d= -f2)" || true
+[ -n "$RD_N" ] || fail "recovery-drill.sh names no EXPECTED_TESTS count"
+rd() { (cd "$RD" && PATH="$W/rdbin:$PATH" STUB_VITEST="$1" STUB_N="${RD_N:-1}" ANDVARI_GRADLE_LOCKED= \
+        ANDVARI_GRADLE_LOCK="$W/gradle.lock" bash scripts/recovery-drill.sh 2>&1); }
 out="$(rd skipped)"; rc=$?
-printf '%s\n' "$out" | grep -q 'RECOVERY DRILL PASSED' && fail "recovery-drill.sh printed PASSED for a run whose only test was SKIPPED"
+printf '%s\n' "$out" | grep -q 'RECOVERY DRILL PASSED' && fail "recovery-drill.sh printed PASSED for a run whose journeys were SKIPPED"
 [ "$rc" -ne 0 ] || fail "recovery-drill.sh exited 0 for an all-skipped vitest run"
-out="$(rd passed)" || fail "recovery-drill.sh failed a run that reported a passing test:
+out="$(rd onefile)"; rc=$?
+printf '%s\n' "$out" | grep -q 'RECOVERY DRILL PASSED' && fail "recovery-drill.sh printed PASSED for a run where one journey file was missing"
+[ "$rc" -ne 0 ] || fail "recovery-drill.sh exited 0 for a run with only one journey file (Test Files 1)"
+out="$(rd short)"; rc=$?
+printf '%s\n' "$out" | grep -q 'RECOVERY DRILL PASSED' && fail "recovery-drill.sh printed PASSED for a run one case short of its count"
+[ "$rc" -ne 0 ] || fail "recovery-drill.sh exited 0 for a run one case short of its count"
+for drift in over todo exitone decoy; do
+  out="$(rd "$drift")"; rc=$?
+  printf '%s\n' "$out" | grep -q 'RECOVERY DRILL PASSED' && fail "recovery-drill.sh printed PASSED for a '$drift' run (over: one case more than its count; todo: a todo case; exitone: every case passed but vitest exited 1; decoy: a passing summary printed before the real, short one)"
+  [ "$rc" -ne 0 ] || fail "recovery-drill.sh exited 0 for a '$drift' run"
+done
+out="$(rd passed)" || fail "recovery-drill.sh failed a run that reported every case passing:
 $out"
-printf '%s\n' "$out" | grep -q 'RECOVERY DRILL PASSED' || fail "recovery-drill.sh did not print PASSED for a passing run"
+printf '%s\n' "$out" | grep -q "RECOVERY DRILL PASSED (${RD_N:-?} test(s))" || fail "recovery-drill.sh did not print PASSED with its count for a passing run"
 
 if [ "$FAILED" = 0 ]; then
   echo "    release-scripts tests OK"

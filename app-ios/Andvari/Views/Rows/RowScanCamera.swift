@@ -13,6 +13,9 @@ enum RowScanCamera {
     }
 
     static func usable(_ access: AVAuthorizationStatus) -> Bool {
+        #if DEBUG
+        if CameraStandIn.isOn { return true }
+        #endif
         guard DataScannerViewController.isSupported else { return false }
         switch access {
         case .notDetermined:
@@ -30,6 +33,9 @@ enum RowScanCamera {
     /// the person cannot do. A camera denied gives the not-allowed line. A camera not asked for yet gives nil, as does
     /// a granted camera whose scanner may run: the camera may be opened.
     static func refusal(_ access: AVAuthorizationStatus) -> IphonePlaceholder? {
+        #if DEBUG
+        if CameraStandIn.isOn { return nil }
+        #endif
         guard DataScannerViewController.isSupported else { return IphonePlaceholder.scanNoCamera }
         switch access {
         case .notDetermined:
@@ -43,6 +49,36 @@ enum RowScanCamera {
         }
     }
 }
+
+#if DEBUG
+/// A Debug build started with `-AndvariCameraStandIn` on a phone with no data scanner (every simulator) opens the
+/// camera's sheet over a stand-in for the camera's PICTURE, so that the UI tests can reach what the sheet draws around
+/// and over it: the press is on, the sheet opens without asking for the camera, and `RowScanSheet` draws
+/// `CameraStandInPicture` where `RowScanReader` would stand. Only the picture is replaced: the cover over it while the
+/// screen is captured, its accessibility and the capture source are the Release code. It reads nothing and hands
+/// nothing on. Where the phone has a data scanner the argument does nothing. A Release build compiles none of this.
+enum CameraStandIn {
+    static let argument = "-AndvariCameraStandIn"
+
+    @MainActor
+    static var isOn: Bool {
+        !DataScannerViewController.isSupported && ProcessInfo.processInfo.arguments.contains(argument)
+    }
+}
+
+/// The stand-in for the camera's picture: a plain dark field with a camera symbol, the size the picture takes.
+struct CameraStandInPicture: View {
+    var body: some View {
+        ZStack {
+            Color.black
+            Image(systemName: "camera.viewfinder")
+                .font(.largeTitle)
+                .foregroundStyle(Color.gray)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+#endif
 
 extension RowLook {
     /// The frame of the camera's place on a page: its corner radius and the width of its gold border.
@@ -62,6 +98,8 @@ struct RowScanPress: View {
     /// The words a screen reader says for the press: the row's own label.
     let label: String
     let enabled: Bool
+    /// What the camera reads is a recovery kit: its sheet covers the camera's picture while the screen is captured.
+    var kitCode = false
     let read: (String) -> Void
 
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
@@ -92,7 +130,7 @@ struct RowScanPress: View {
             .disabled(!canOpen)
             .accessibilityLabel(label)
             .sheet(isPresented: $open) {
-                RowScanSheet(found: { text in handed(text) }, unable: {
+                RowScanSheet(kitCode: kitCode, found: { text in handed(text) }, unable: {
                     open = false
                     failed = true
                 }, stop: {
@@ -140,6 +178,12 @@ struct RowScanPress: View {
     private func press() {
         guard on, onScreen, !asking, !open else { return }
         failed = false
+        #if DEBUG
+        if CameraStandIn.isOn {
+            open = true
+            return
+        }
+        #endif
         access = RowScanCamera.access()
         switch access {
         case .authorized:
@@ -175,13 +219,19 @@ struct RowScanPress: View {
 /// hides the last picture, the line and the control from the app switcher, and in front again it runs again unless it
 /// has read its code. A line above the camera's picture says where to point it; a control below the picture closes the
 /// sheet and hands nothing, as a swipe down does. Neither stands over the picture, and a screen reader reads both.
+/// Where the camera reads a recovery kit ([kitCode]), a kit held up to it is the kit on screen: while the screen is
+/// captured (`ScreenCapture`), a plain cover with the kit's hidden line stands over the picture and the picture is out
+/// of the accessibility tree; the camera goes on reading under it, since a read hands the code on and never draws it.
+/// When the capture ends, the cover goes and the picture is back.
 struct RowScanSheet: View {
+    var kitCode = false
     let found: (String) -> Void
     let unable: () -> Void
     let stop: () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject var capture = ScreenCapture.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -190,7 +240,24 @@ struct RowScanSheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-            RowScanReader(running: scenePhase == .active, found: found, unable: unable)
+            picture
+                // One image element with its own spoken name, so that UI tests see the picture by its identifier (an
+                // element with no label is not announced, and the tests cannot see it); out of the tree while covered.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(RowNames.words(IphoneSentences.shared.placeholder(placeholder: IphonePlaceholder.scanCameraView)))
+                .accessibilityAddTraits(.isImage)
+                .accessibilityIdentifier("scan.preview")
+                .accessibilityHidden(covered)
+                .overlay {
+                    if covered {
+                        ZStack {
+                            Palette.background
+                            RowWords(text: IphoneSentences.shared.placeholder(placeholder: IphonePlaceholder.kitHiddenWhileCaptured), font: .body, color: Palette.ink)
+                                .multilineTextAlignment(.center)
+                                .padding(24)
+                        }
+                    }
+                }
             Button {
                 // The opening is marked closed first, so a code read while the sheet goes down is dropped.
                 stop()
@@ -211,6 +278,26 @@ struct RowScanSheet: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    /// The camera's picture: VisionKit's scanner, or, in a Debug build with no data scanner started for the tests,
+    /// its stand-in (`CameraStandIn`).
+    @ViewBuilder
+    private var picture: some View {
+        #if DEBUG
+        if CameraStandIn.isOn {
+            CameraStandInPicture()
+        } else {
+            RowScanReader(running: scenePhase == .active, found: found, unable: unable)
+        }
+        #else
+        RowScanReader(running: scenePhase == .active, found: found, unable: unable)
+        #endif
+    }
+
+    /// The camera's picture is covered: it reads a recovery kit and the screen is captured.
+    private var covered: Bool {
+        kitCode && capture.isCaptured
     }
 }
 

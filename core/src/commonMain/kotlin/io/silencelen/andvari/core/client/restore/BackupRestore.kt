@@ -67,19 +67,21 @@ interface RestoreHost {
 
 /**
  * A backup file opened for a restore ([BackupRestore.open]): its id is a lower-case UUID, and [digest] is the first 32
- * hex digits of the SHA-256 of the whole file as read, which its record's name carries.
+ * hex digits of the SHA-256 of the whole file as read. [recordDigest], which its record's name carries, is the same over
+ * the file's header and items part only: a copy of the file cut short, or one of whose attached files' parts is
+ * damaged, has the record of the whole file, so restoring one and then the other stores no item twice.
  */
-class RestoreFile internal constructor(val opened: Backup.OpenedBackup, val digest: String)
+class RestoreFile internal constructor(val opened: Backup.OpenedBackup, val digest: String, internal val recordDigest: String)
 
 /** What opening a file for a restore came to. */
 sealed class RestoreOpening {
     class Opened(val file: RestoreFile) : RestoreOpening()
 
     /**
-     * The container did not open: [code] is the [BackupException]'s. Or it opened and an entry of its attached files
-     * names a part the file does not hold (a file cut short at the edge of a part), so the whole file is refused as
-     * `truncated` before anything is shown or written ([BackupRestore.open]). The other arrangements no andvari writer
-     * makes are left out entry by entry ([RestoreFileLeftOut]); the rest of the file restores.
+     * The container did not open: [code] is the [BackupException]'s (a file cut short inside its header or its items
+     * part is `truncated`). A file cut short after its items part opens: each attached file whose part it does not hold
+     * is left out and named ([RestoreFileLeftOutReason.SECTION_MISSING]), as are the arrangements no andvari writer makes
+     * ([RestoreFileLeftOut]); the rest of the file restores.
      */
     class NotOpened(val code: String) : RestoreOpening()
 
@@ -126,13 +128,20 @@ class RestoreVaultLine(
      * what this device's record shows of an earlier restore of it besides its end.
      */
     val started: Boolean = false,
+    /**
+     * The attached files this file holds for items of this vault that a restore of it already stored without them (a run
+     * left them out: their part was not in the copy it restored, or did not read): [RestorePreview.filesOwed]. A restore
+     * never changes an item it already stored, so a run adds none of them; it reads each again and names it.
+     */
+    val owedFiles: Int = 0,
 ) {
     /**
-     * Whether the vault can be chosen for a run: exactly when something of it is left to store ([left] above 0). A vault
-     * whose items are all in the account cannot, whatever its record says; one with items the server refused can, as
-     * those are left; a vault of the file that holds no item never can, and no run makes anything for it.
+     * Whether the vault can be chosen for a run: when something of it is left to store ([left] above 0), or a file this
+     * file holds is owed to an item of it already stored ([owedFiles] above 0), which a run names and does not add. A
+     * vault whose items are all in the account and owe no file cannot, whatever its record says; one with items the
+     * server refused can, as those are left; a vault of the file that holds no item never can.
      */
-    val choosable: Boolean get() = left > 0
+    val choosable: Boolean get() = left > 0 || owedFiles > 0
 
     /** As [choosable] (before, a vault not restored into this account yet). */
     val offered: Boolean get() = choosable
@@ -148,6 +157,8 @@ class RestoreChoice internal constructor(
     val left: Map<String, Int>,
     /** The attached files that those items name and the file does not carry: they are restored without them. */
     val filesNotInFile: Int,
+    /** The files owed to items of those vaults already stored ([RestoreVaultLine.owedFiles]): named by the run, not added. */
+    val owedFiles: Int = 0,
 ) {
     val vaults: Set<String> get() = left.keys
 
@@ -187,6 +198,15 @@ enum class RestoreFileLeftOutReason {
 
     /** An entry naming no part of the file (a part number below 1). */
     NO_SECTION,
+
+    /**
+     * An entry whose part does not open (its bytes damaged) or does not hold the size the entry names: found while the
+     * run reads it, so named by the run's end, not by the preview.
+     */
+    UNREADABLE_SECTION,
+
+    /** An entry naming a part the file does not hold: the file was cut short (or names a part past its end). */
+    SECTION_MISSING,
 }
 
 /**
@@ -201,6 +221,15 @@ data class RestoreFileLeftOut(
     val reason: RestoreFileLeftOutReason,
     val itemName: String = "",
 )
+
+/**
+ * One attached file this file holds for an item that a restore of it already stored without that file: an earlier run of
+ * the same record left the file out (its part was not in the copy restored then, or did not read). A restore never
+ * changes an item it already stored, so the file is not added, and nothing of it is uploaded: it is named, and whoever
+ * still has the file adds it to the item. The item's id as the file gives it, the file's name as the item's document
+ * gives it (else as the entry does), and [itemName] the item's name as the file gives it (empty where it gives none).
+ */
+data class RestoreFileOwed(val itemId: String, val fileName: String?, val itemName: String = "")
 
 /** An item of the file the server refused: its id in the file, its name as the file gives it, its vault, the reason. */
 data class RefusedItem(val itemId: String, val name: String, val vaultId: String, val reason: String?)
@@ -234,11 +263,16 @@ class RestorePreview(
     val accountItemsBeside: Int = accountItems,
     /** The attached files' entries a restore leaves out, one by one, with why (of every vault of the file). */
     val filesLeftOut: List<RestoreFileLeftOut> = emptyList(),
+    /**
+     * The attached files this file holds for items an earlier run of its record stored without them, one by one (of every
+     * vault of the file): a run adds none of them, as a restore never changes an item it already stored.
+     */
+    val filesOwed: List<RestoreFileOwed> = emptyList(),
 ) {
     /** The vaults of [ticked] that can be chosen ([RestoreVaultLine.choosable]), with what is left of each: no other. */
     fun choose(ticked: Set<String>): RestoreChoice {
         val chosen = vaults.filter { it.vaultId in ticked && it.choosable }
-        return RestoreChoice(chosen.associateTo(LinkedHashMap()) { it.vaultId to it.left }, chosen.sumOf { it.leftFilesNotInFile })
+        return RestoreChoice(chosen.associateTo(LinkedHashMap()) { it.vaultId to it.left }, chosen.sumOf { it.leftFilesNotInFile }, chosen.sumOf { it.owedFiles })
     }
 
     /** True when no vault of the file can be chosen: everything of it is in this account, or nothing of it is left. */
@@ -278,8 +312,13 @@ sealed class RestoreStop {
 
     data class AttachmentKeyUnopenable(val name: String) : RestoreStop()
 
+    /**
+     * Not reached by a run any more: an attached file whose part does not open is left out and named
+     * ([RestoreFileLeftOutReason.UNREADABLE_SECTION]), and the run goes on. Kept for the hosts that draw it.
+     */
     data class AttachmentUnreadable(val name: String, val code: String) : RestoreStop()
 
+    /** Not reached by a run any more: as [AttachmentUnreadable], for a part not the size its entry names. */
     data class AttachmentWrongSize(val name: String) : RestoreStop()
 
     data class AttachmentRefused(val name: String, val why: ItemFailure) : RestoreStop()
@@ -317,13 +356,23 @@ sealed class RestoreResult {
          * end only: 0 for a run that stored nothing and ended no vault. In a file an
          * andvari app made: the files too large for the backup and those not fetched (the preview counts both), and every
          * reference of a backup made without its attached files (which the file says nowhere); in a file made otherwise,
-         * any reference it chose not to carry.
+         * any reference it chose not to carry. A file the file names whose part a copy cut short does not hold is not one
+         * of them: [filesLeftOut] names it.
          */
         val stripped: Int,
         /** What of the file was left out (as the preview said). */
         val leftOut: RestoreLeftOut,
-        /** The attached files' entries left out, one by one, with why: those of the vaults this run was for. */
+        /**
+         * The attached files' entries left out, one by one, with why: those of the vaults this run was for, then those
+         * of them whose part a run of this file found does not read ([RestoreFileLeftOutReason.UNREADABLE_SECTION]).
+         */
         val filesLeftOut: List<RestoreFileLeftOut> = emptyList(),
+        /**
+         * Of the vaults this run was for, the files owed to items an earlier run stored without them whose part this file
+         * holds and that read now, the size their entry names: none is added or uploaded, as a restore never changes an
+         * item it already stored. One that does not read is in [filesLeftOut] as [RestoreFileLeftOutReason.UNREADABLE_SECTION].
+         */
+        val filesOwed: List<RestoreFileOwed> = emptyList(),
     ) : RestoreResult()
 
     /** The account has no room: [limits] each limit it would pass. Nothing was written. */
@@ -391,26 +440,26 @@ class BackupRestore(private val host: RestoreHost) {
         fun safeRecordName(name: String): Boolean = name.length <= 128 && RECORD_NAME.matches(name)
 
         /**
-         * Open [bytes] for a restore under [passphrase]; a file whose id is not a lower-case UUID is refused, and so is a
-         * file whose attached files no andvari writer arranges so ([arrangementRefusal]).
+         * Open [bytes] for a restore under [passphrase]; a file whose id is not a lower-case UUID is refused. A file cut
+         * short after its items part opens ([Backup.open] with `partsCutShort`): its items restore, and each attached file
+         * whose part it does not hold is left out and named. So does every arrangement no andvari writer makes
+         * ([RestoreFileLeftOut]).
          */
         fun open(crypto: CryptoProvider, passphrase: String, bytes: ByteArray): RestoreOpening {
             val opened = try {
-                Backup.open(crypto, passphrase, bytes)
+                Backup.open(crypto, passphrase, bytes, partsCutShort = true)
             } catch (e: BackupException) {
                 return RestoreOpening.NotOpened(e.code)
             }
             if (!FILE_ID.matches(opened.header.fileId)) return RestoreOpening.IdRefused
-            cutShort(opened)?.let { return RestoreOpening.NotOpened(it) }
-            return RestoreOpening.Opened(RestoreFile(opened, Bytes.toHexLower(crypto.sha256(bytes)).take(32)))
+            val whole = Bytes.toHexLower(crypto.sha256(bytes)).take(32)
+            val items = Bytes.toHexLower(crypto.sha256(bytes.copyOfRange(0, opened.itemsPartEnd))).take(32)
+            return RestoreOpening.Opened(RestoreFile(opened, whole, items))
         }
 
         /**
-         * The code a whole file is refused with for how its attached files are laid out: an entry whose part the file
-         * does not hold is a file cut short at the edge of a part, `truncated`, as a cut inside a part is (otherwise the
-         * cut file would restore its items without their files, and the whole file, whose bytes and so whose record
-         * differ, would afterwards store every item a second time). Every other arrangement no andvari writer makes is
-         * left out entry by entry, named, and the rest of the file restores ([RestoreFileLeftOut]).
+         * For a writer's own check ([arrangementProblem]): `truncated` when an entry names a part the file it made does
+         * not hold. A restore opens such a file and leaves each such entry out, named.
          */
         private fun cutShort(file: Backup.OpenedBackup): String? =
             if (file.payload.attachments.any { it.section > file.attachmentSectionCount }) Backup.ERR_TRUNCATED else null
@@ -504,6 +553,31 @@ class BackupRestore(private val host: RestoreHost) {
         /** Backup item id -> the reason the server refused it: tried again by the next restore of this file. */
         val refused: Map<String, String> = emptyMap(),
         /**
+         * Backup item id -> the backup attachment ids the item was last sent without because the file restored then did
+         * not hold their part (a copy cut short) or their part did not read (damaged, or not the size its entry names).
+         * Once the item is stored they are owed to it: a restore never changes an item it already stored, so a later run
+         * of this record names each one whose part its file holds, and adds none. A run that reaches its end and names one
+         * so clears it. A record written before this field reads as owing nothing.
+         */
+        val owed: Map<String, Set<String>> = emptyMap(),
+        /**
+         * Backup item id -> the backup attachment ids whose part was read and that went with the item's last send,
+         * written before that batch is pushed (a send again with what an earlier send carried names those). A file only
+         * made for the item ([files]) whose part did not read or was not in the file is not one of them, even once it is
+         * no longer owed. A record written before this field reads as holding none.
+         */
+        val went: Map<String, Set<String>> = emptyMap(),
+        /**
+         * Backup item id -> what the item's last send carries, written before that batch is pushed and dropped once its
+         * answer is written: the backup attachment ids that go with it and those it goes without. A push that reached the
+         * server while its answer was not written is sent again with exactly this content, whatever the file restored
+         * then holds: nothing the first send went without is uploaded, and nothing it carried is owed. A push that did
+         * not land (its item is not in the account after a sync, nor waits in this device's queue: the run ended before
+         * the push, or the server refused the whole batch) is not reused: the item is sent as the file restored then
+         * holds it. A record written before this field reads as sending nothing.
+         */
+        val sending: Map<String, Sending> = emptyMap(),
+        /**
          * Backup vault id -> when every batch of it was acknowledged (unix ms). Where items of it were refused then, the
          * time moves to when a later run stores its last refused item.
          */
@@ -516,12 +590,16 @@ class BackupRestore(private val host: RestoreHost) {
     @Serializable
     private data class Carried(val newId: String, val sealedKey: String)
 
+    /** What one send of an item carries: the backup attachment ids that go with it ([carries]) and those it goes [without]. */
+    @Serializable
+    private data class Sending(val carries: Set<String> = emptySet(), val without: Set<String> = emptySet())
+
     private class Stop(val stop: RestoreStop) : Exception(stop.toString())
 
     /**
      * What of a file a restore acts on: each vault and item id once (the first), items under a listed vault, attached
-     * files' entries under a listed item. The rest is [leftOut]. Only the sections those entries name are ever read
-     * (every one of them is in the file: [open] refuses a file that names a section it does not hold).
+     * files' entries under a listed item. The rest is [leftOut]. Only the sections those entries name are ever read, and
+     * each of them is in the file: an entry naming a part the file does not hold (a file cut short) is left out, named.
      */
     private class Content(file: Backup.OpenedBackup) {
         val vaults: List<BackupVault>
@@ -531,10 +609,20 @@ class BackupRestore(private val host: RestoreHost) {
 
         /** The entries left out one by one, with why ([arranged]), and the vault of each one's item, in the same order. */
         val files: List<RestoreFileLeftOut>
-        private val vaultOfFiles: List<String>
 
-        /** Of [files], those under items of [vaults]. */
-        fun filesOf(vaults: Set<String>): List<RestoreFileLeftOut> = files.filterIndexed { i, _ -> vaultOfFiles[i] in vaults }
+        /** The entries naming a part the file does not hold ([RestoreFileLeftOutReason.SECTION_MISSING]), in the file's order. */
+        val missingEntries: List<BackupAttachmentEntry>
+        private val vaultOfFiles: List<String>
+        private val entryOfFiles: List<BackupAttachmentEntry>
+
+        /**
+         * Of [files], those under items of [vaults], less each whose part the file does not hold that an earlier send of
+         * its item carried, or that its item already stored holds ([sent]): that item goes with the file, which is not
+         * missing from it.
+         */
+        fun filesOf(vaults: Set<String>, sent: (BackupAttachmentEntry) -> Boolean = { false }): List<RestoreFileLeftOut> = files.filterIndexed { i, f ->
+            vaultOfFiles[i] in vaults && !(f.reason == RestoreFileLeftOutReason.SECTION_MISSING && sent(entryOfFiles[i]))
+        }
 
         init {
             val p = file.payload
@@ -547,7 +635,14 @@ class BackupRestore(private val host: RestoreHost) {
             val sections = 1..file.attachmentSectionCount
             val underListed = p.attachments.filter { it.itemId in listed }
             // An arrangement no andvari writer makes is left out entry by entry, named; the rest of the file restores.
-            val bad = arranged(items, underListed)
+            val arrangedBad = arranged(items, underListed)
+            val judged = arrangedBad.mapTo(HashSet()) { it.index }
+            // A part the file does not hold (cut short): that entry is left out, named; its item restores.
+            val missing = underListed.withIndex()
+                .filter { (i, e) -> i !in judged && e.section > file.attachmentSectionCount }
+                .map { (i, e) -> IndexedValue(i, e to RestoreFileLeftOutReason.SECTION_MISSING) }
+            missingEntries = missing.map { it.value.first }
+            val bad = (arrangedBad + missing).sortedBy { it.index }
             val dropped = bad.mapTo(HashSet()) { it.index }
             entries = underListed.filterIndexed { i, _ -> i !in dropped }
             val byItem = items.associateBy { it.itemId }
@@ -557,6 +652,7 @@ class BackupRestore(private val host: RestoreHost) {
                 RestoreFileLeftOut(e.itemId, name, e.section, why, byItem[e.itemId]?.doc?.name.orEmpty())
             }
             vaultOfFiles = bad.map { byItem.getValue(it.value.first.itemId).vaultId }
+            entryOfFiles = bad.map { it.value.first }
             val named = p.attachments.mapTo(HashSet()) { it.section }.count { it in sections }
             leftOut = RestoreLeftOut(
                 vaultsTwice = p.vaults.size - vaults.size,
@@ -575,9 +671,14 @@ class BackupRestore(private val host: RestoreHost) {
      * file under the same id (other content, or the same content sealed again) has a record of its own: a record is
      * never read, resumed or removed as another file's.
      */
-    private fun recordName(file: RestoreFile): String {
+    private fun recordName(file: RestoreFile): String = nameOver(file, file.recordDigest)
+
+    /** The name a record of [file] had while the name carried the digest of the whole file. */
+    private fun wholeFileRecordName(file: RestoreFile): String = nameOver(file, file.digest)
+
+    private fun nameOver(file: RestoreFile, digest: String): String {
         val owner = Bytes.toHexLower(crypto.sha256("${host.origin}|${host.userId}".encodeToByteArray())).take(16)
-        return "restore-${file.opened.header.fileId}-$owner-${file.digest}"
+        return "restore-${file.opened.header.fileId}-$owner-$digest"
     }
 
     private fun read(name: String): Plan? = host.records.read(checked(name))?.let { runCatching { json.decodeFromString(Plan.serializer(), it) }.getOrNull() }
@@ -587,8 +688,23 @@ class BackupRestore(private val host: RestoreHost) {
 
     private fun ours(q: Plan) = q.origin == host.origin && q.userId == host.userId
 
-    /** This account's record of [file]. */
-    private fun existing(file: RestoreFile): Plan? = read(recordName(file))?.takeIf(::ours)
+    /**
+     * This account's record of [file]. A record kept under the whole file's digest (the name before it carried the
+     * items part's) is moved to its name now, written there before the old one is removed, so a restore begun before
+     * resumes and never stores its items a second time.
+     */
+    private fun existing(file: RestoreFile): Plan? {
+        val name = recordName(file)
+        val old = wholeFileRecordName(file)
+        if (old == name) return read(name)?.takeIf(::ours)
+        val now = read(name)
+        if (now == null) {
+            val earlier = host.records.read(checked(old)) ?: return null
+            host.records.replace(checked(name), earlier)
+        }
+        if (host.records.read(checked(old)) != null) host.records.remove(checked(old))
+        return (now ?: read(name))?.takeIf(::ours)
+    }
 
     /**
      * What [file] holds and what of it this account already has: a sync for the account's own count, then the record of
@@ -653,6 +769,10 @@ class BackupRestore(private val host: RestoreHost) {
         val leftFiles = leftItems.groupBy { it.vaultId }.mapValues { (_, items) -> items.sumOf { notCarried(content, it) } }
         val mine = host.items.items()
         val fromFile = plan?.items?.values?.toHashSet().orEmpty()
+        val owed = owedInFile(content, plan)
+        val owedBy = owed.groupingBy { it.second.vaultId }.eachCount()
+        val landed = held + host.items.pendingSyncItemIds()
+        val stored = storedIds(content, plan)
         return RestorePreview(
             exportedAt = p.exportedAt,
             origin = p.origin,
@@ -661,6 +781,7 @@ class BackupRestore(private val host: RestoreHost) {
                 RestoreVaultLine(
                     v.vaultId, v.name, v.type, v.type == "personal", v.role, v.role == "owner", content.items.count { it.vaultId == v.vaultId }, restoredAt,
                     left[v.vaultId] ?: 0, leftFiles[v.vaultId] ?: 0, started = restoredAt == null && plan?.started?.contains(v.vaultId) == true,
+                    owedFiles = owedBy[v.vaultId] ?: 0,
                 )
             },
             attachments = content.entries.size,
@@ -672,26 +793,120 @@ class BackupRestore(private val host: RestoreHost) {
             refused = plan?.refused.orEmpty().mapNotNull { (id, why) -> byId[id]?.let { RefusedItem(id, it.doc.name, it.vaultId, why) } },
             leftOut = content.leftOut,
             accountItemsBeside = mine.count { it.itemId !in fromFile },
-            filesLeftOut = content.files,
+            filesLeftOut = content.filesOf(content.vaults.mapTo(HashSet()) { it.vaultId }) { e -> carries(plan, e, landed) || holds(plan, stored, e) },
+            filesOwed = owed.map { (e, item) -> owedOf(e, item) },
         )
     }
+
+    /**
+     * Whether a send of [e]'s item not yet answered in [plan]'s record carried [e]'s file, and that send landed or may
+     * yet land as it was sent: the item's new id is in [landed] (the account holds it, or its put waits in this device's
+     * queue).
+     */
+    private fun carries(plan: Plan?, e: BackupAttachmentEntry, landed: Set<String>): Boolean =
+        plan != null && plan.sending[e.itemId]?.carries?.contains(e.attachmentId) == true && plan.items[e.itemId]?.let { it in landed } == true
+
+    /**
+     * The backup item ids a run of [plan] stored into this account: each item of an acknowledged batch the server did not
+     * refuse.
+     */
+    private fun storedIds(content: Content, plan: Plan?): Set<String> {
+        if (plan == null) return emptySet()
+        return content.vaults.flatMap { v ->
+            content.items.filter { it.vaultId == v.vaultId }.chunked(BATCH).withIndex().filter { (i, _) -> "${v.vaultId}#$i" in plan.acked }.flatMap { it.value }
+        }.filter { it.itemId !in plan.refused }.mapTo(HashSet()) { it.itemId }
+    }
+
+    /**
+     * Whether [e]'s item is one a run of [plan] stored ([stored]) with [e]'s file: that file's part was read and went with
+     * the item's last send ([Plan.went]), and the item is not owed it ([Plan.owed]). A file only made for it ([Plan.files])
+     * is not enough: its part may not have read, and that file stays missing from the item once it is no longer owed.
+     */
+    private fun holds(plan: Plan?, stored: Set<String>, e: BackupAttachmentEntry): Boolean =
+        plan != null && e.itemId in stored && plan.went[e.itemId]?.contains(e.attachmentId) == true && plan.owed[e.itemId]?.contains(e.attachmentId) != true
 
     /** The attached files [item] names that the file does not carry for it, each once. */
     private fun notCarried(content: Content, item: BackupItem): Int =
         item.doc.attachments.map { it.id }.distinct().count { id -> content.entries.none { it.attachmentId == id && it.itemId == item.itemId } }
 
-    /** The attached files [item] names that the file carries for it, each once: those a run that stores it restores. */
-    private fun carriedOf(content: Content, item: BackupItem): Int =
-        item.doc.attachments.map { it.id }.distinct().count { id -> content.entries.any { it.attachmentId == id && it.itemId == item.itemId } }
+    /**
+     * The attached files [item] names that the file was made without, each once: no entry of the file names them for
+     * it. A file whose part this copy does not hold (cut short) is not one of them: the end names it with its own reason.
+     */
+    private fun madeWithout(content: Content, item: BackupItem): Int =
+        item.doc.attachments.map { it.id }.distinct().count { id ->
+            content.entries.none { it.attachmentId == id && it.itemId == item.itemId } &&
+                content.missingEntries.none { it.attachmentId == id && it.itemId == item.itemId }
+        }
+
+    /**
+     * The attached files [item] names that the file carries for it, each once, less those it was just sent without
+     * ([Plan.owed]: a part that did not read): those a run that stores it restores.
+     */
+    private fun carriedOf(content: Content, plan: Plan, item: BackupItem): Int {
+        val lost = plan.owed[item.itemId].orEmpty()
+        return item.doc.attachments.map { it.id }.distinct().count { id -> id !in lost && content.entries.any { it.attachmentId == id && it.itemId == item.itemId } }
+    }
+
+    /**
+     * The entries for which [lost] holds under items of [vaults], in the file's order, each named as [Content.files] names
+     * an entry: parts that did not read ([RestoreFileLeftOutReason.UNREADABLE_SECTION]).
+     */
+    private fun unreadableOf(content: Content, vaults: Set<String>, lost: (BackupAttachmentEntry) -> Boolean): List<RestoreFileLeftOut> {
+        val byItem = content.items.associateBy { it.itemId }
+        return content.entries.mapNotNull { e ->
+            val item = byItem[e.itemId]?.takeIf { it.vaultId in vaults } ?: return@mapNotNull null
+            if (!lost(e)) return@mapNotNull null
+            RestoreFileLeftOut(e.itemId, nameOf(e, item), e.section, RestoreFileLeftOutReason.UNREADABLE_SECTION, item.doc.name)
+        }
+    }
+
+    /** The name of [e]'s file as [item]'s document gives it, else as the entry does. */
+    private fun nameOf(e: BackupAttachmentEntry, item: BackupItem): String? = item.doc.attachments.firstOrNull { it.id == e.attachmentId }?.name ?: e.name
+
+    private fun owedOf(e: BackupAttachmentEntry, item: BackupItem) = RestoreFileOwed(e.itemId, nameOf(e, item), item.doc.name)
+
+    /**
+     * The entries of [content] owed to items a run of [plan] stored ([Plan.owed]): each item of an acknowledged batch the
+     * server did not refuse, each entry whose part this file holds (one it does not hold is named by [Content.files]), in
+     * the file's order, each with its item.
+     */
+    private fun owedInFile(content: Content, plan: Plan?): List<Pair<BackupAttachmentEntry, BackupItem>> {
+        if (plan == null || plan.owed.isEmpty()) return emptyList()
+        val stored = content.vaults.flatMap { v ->
+            content.items.filter { it.vaultId == v.vaultId }.chunked(BATCH).withIndex().filter { (i, _) -> "${v.vaultId}#$i" in plan.acked }.flatMap { it.value }
+        }.filter { it.itemId !in plan.refused }.associateBy { it.itemId }
+        return content.entries.mapNotNull { e ->
+            val item = stored[e.itemId] ?: return@mapNotNull null
+            if (plan.owed[e.itemId]?.contains(e.attachmentId) != true) null else e to item
+        }
+    }
+
+    /**
+     * Whether [entry]'s part opens and holds the size the entry names: read and wiped, and nothing of it is uploaded.
+     */
+    private fun reads(file: Backup.OpenedBackup, entry: BackupAttachmentEntry): Boolean {
+        val plain = try {
+            file.readAttachment(entry)
+        } catch (e: BackupException) {
+            return false
+        }
+        try {
+            return plain.size.toLong() == entry.size
+        } finally {
+            plain.fill(0)
+        }
+    }
 
     /**
      * The attached files that items this file's restore stored into this account name and the file does not carry, over
      * every run of it on this device, from the record and the file: each item of an acknowledged batch the server did not
-     * refuse, each such file once, in the vaults [of] only. What the end of a restore says was taken off.
+     * refuse, each such file once, in the vaults [of] only. What the end of a restore says was taken off: only a file the
+     * backup was made without ([madeWithout]); a part a copy cut short does not hold is named by the end with its reason.
      */
     private fun notCarriedOverRecord(content: Content, plan: Plan, of: Set<String>): Int = content.vaults.filter { it.vaultId in of }.sumOf { v ->
         content.items.filter { it.vaultId == v.vaultId }.chunked(BATCH).withIndex().filter { (i, _) -> "${v.vaultId}#$i" in plan.acked }
-            .sumOf { (_, batch) -> batch.filter { it.itemId !in plan.refused }.sumOf { notCarried(content, it) } }
+            .sumOf { (_, batch) -> batch.filter { it.itemId !in plan.refused }.sumOf { madeWithout(content, it) } }
     }
 
     /**
@@ -786,6 +1001,12 @@ class BackupRestore(private val host: RestoreHost) {
             events,
         )
         if (room != null) return room
+        // The items an earlier send of which landed, or may yet land as it was sent: those the account held at the start
+        // or holds now, and those whose put waits in this device's queue. A send of any other item (the run ended before
+        // its push, or the server refused the whole batch) never reached the account. Taken after the room check, whose
+        // own sync completed (a check that could not be made ended the run above): the sync before it may have failed
+        // unsaid, and then a send that landed would look as one that never did.
+        val landed = live + host.items.liveItemIds() + host.items.pendingSyncItemIds()
         // Past the room check, the run starts: its vaults are recorded as started, and the record is written. A run that
         // the room check ended (or whose check could not be made) wrote nothing and started nothing.
         plan = plan.copy(started = plan.started + chosen.map { v -> v.vaultId })
@@ -796,21 +1017,63 @@ class BackupRestore(private val host: RestoreHost) {
         val refused = ArrayList<RefusedItem>()
         // The vaults this run stored an item into or brought to their end: those whose files taken off its end says.
         val touched = HashSet<String>()
+        // Each item this run sent with what this file holds, with the files it went without (its last send). An item
+        // sent again with what an earlier send carried ([Plan.sending]) is not one of them.
+        val sentNow = HashMap<String, Set<String>>()
+        // The files (item id, attachment id) an item sent again with what an earlier send carried goes with.
+        val carriedBefore = HashSet<Pair<String, String>>()
 
         /** One batch of [batch] into [target]: attachments first, then the items. How many the server kept. */
         suspend fun send(v: BackupVault, target: String, batch: List<BackupItem>, number: Int): Int {
+            // What each item of the batch carries, written to the record once every file of the batch is uploaded.
+            val sending = HashMap<String, Sending>()
             val docs = batch.map { item ->
                 val newItemId = plan.items.getValue(item.itemId)
+                // A send of this item that reached the server, or may have, while its answer was not written: sent again
+                // with exactly what it carried, whatever this file holds. One that did not land is not reused: the item
+                // goes as this file holds it, with each file this file carries for it.
+                val earlier = plan.sending[item.itemId]?.takeIf { newItemId in landed }
+                if (earlier != null) {
+                    val refs = ArrayList<AttachmentRef>()
+                    val seen = HashSet<String>()
+                    // The files that go with it again: each read and sent by that earlier send.
+                    val goesAgain = LinkedHashSet<String>()
+                    for (ref in item.doc.attachments) {
+                        if (!seen.add(ref.id) || ref.id !in earlier.carries) continue
+                        val entry = (content.entries + content.missingEntries).firstOrNull { it.attachmentId == ref.id && it.itemId == item.itemId }
+                        val minted = plan.files[item.itemId]?.get(ref.id)
+                        if (entry == null || minted == null) continue
+                        refs += sentRef(entry, minted)
+                        carriedBefore += item.itemId to ref.id
+                        goesAgain += ref.id
+                    }
+                    plan = plan.copy(
+                        owed = if (earlier.without.isEmpty()) plan.owed - item.itemId else plan.owed + (item.itemId to earlier.without),
+                        went = plan.went + (item.itemId to goesAgain),
+                    )
+                    var doc = json.encodeToJsonElement(ItemDoc.serializer(), item.doc.copy(attachments = refs)).jsonObject
+                    doc = JsonObject(doc - "logHead")
+                    if (refs.isEmpty()) doc = JsonObject(doc - "attachments")
+                    return@map newItemId to doc
+                }
                 // Spec 07 §3: each attachment the file carries is re-encrypted under a fresh key and uploaded first,
                 // bound to the item's new id; one the file does not carry (over the cap, or not fetched) is counted.
                 val refs = ArrayList<AttachmentRef>()
                 val carriedHere = HashSet<String>()
+                // The files the item goes without because their part is not in this file or does not read: owed to it.
+                val without = LinkedHashSet<String>()
+                // The files that go with it.
+                val goes = LinkedHashSet<String>()
                 for (ref in item.doc.attachments) {
                     // A document naming one file twice comes back naming its new file once.
                     if (!carriedHere.add(ref.id)) continue
                     val entry = content.entries.firstOrNull { it.attachmentId == ref.id && it.itemId == item.itemId }
-                    // Not carried: the item is stored without it, and the end counts it over the record.
-                    if (entry == null) continue
+                    // Not carried: the item is stored without it, and the end counts it over the record. One whose part
+                    // this file does not hold (cut short) is named by the end, and owed to the item.
+                    if (entry == null) {
+                        if (content.missingEntries.any { it.attachmentId == ref.id && it.itemId == item.itemId }) without += ref.id
+                        continue
+                    }
                     val minted = plan.files[item.itemId]?.get(ref.id) ?: run {
                         val fresh = crypto.randomBytes(32)
                         try {
@@ -822,13 +1085,30 @@ class BackupRestore(private val host: RestoreHost) {
                         plan = plan.copy(files = plan.files + (item.itemId to (plan.files[item.itemId].orEmpty() + (ref.id to it))))
                         save()
                     }
-                    refs += carry(opened, entry, minted, newItemId, target, events)
+                    // A part that does not read: the item goes without that file, which the end names.
+                    val made = carry(opened, entry, minted, newItemId, target, events)
+                    if (made == null) {
+                        without += entry.attachmentId
+                        continue
+                    }
+                    refs += made
+                    goes += ref.id
                 }
+                // What the item carries and goes without, written (below) before it is sent; a send of it again whose
+                // answer was not written reuses it, and one after a refusal says so anew.
+                plan = plan.copy(
+                    owed = if (without.isEmpty()) plan.owed - item.itemId else plan.owed + (item.itemId to without),
+                    went = plan.went + (item.itemId to goes),
+                )
+                sending[item.itemId] = Sending(goes, without)
+                sentNow[item.itemId] = without
                 var doc = json.encodeToJsonElement(ItemDoc.serializer(), item.doc.copy(attachments = refs)).jsonObject
                 doc = JsonObject(doc - "logHead")
                 if (refs.isEmpty()) doc = JsonObject(doc - "attachments")
                 newItemId to doc
             }
+            plan = plan.copy(sending = plan.sending + sending)
+            save()
             // The item engine seals each document at the lowest formatVersion that holds it (cards at 2), which is the
             // one the backup recorded.
             val ids = docs.mapTo(HashSet()) { it.first }
@@ -853,7 +1133,8 @@ class BackupRestore(private val host: RestoreHost) {
             if (gone.isNotEmpty()) events(RestoreEvent.Refused(gone.size))
             val sent = batch.mapTo(HashSet()) { it.itemId }
             val prior = plan
-            plan = plan.copy(refused = plan.refused.filterKeys { it !in sent } + gone.associate { (item, why) -> item.itemId to why })
+            // The answer is written with the batch (by the caller): what each item carried is no longer needed.
+            plan = plan.copy(refused = plan.refused.filterKeys { it !in sent } + gone.associate { (item, why) -> item.itemId to why }, sending = plan.sending - sent)
             // A vault that ended with an item refused, whose last refused item this batch stored: finished now.
             plan = lastInAccount(content, prior, plan)
             for ((item, why) in gone) refused += RefusedItem(item.itemId, item.doc.name, item.vaultId, why)
@@ -861,7 +1142,7 @@ class BackupRestore(private val host: RestoreHost) {
             // What this batch stored: its items the account did not hold before the run, less those refused now; and the
             // attached files restored are those of exactly these items, each once, made here from the server's answer.
             val kept = ours.filter { it.itemId !in refusedNow }
-            carried += kept.sumOf { carriedOf(content, it) }
+            carried += kept.sumOf { carriedOf(content, plan, it) }
             if (kept.isNotEmpty()) touched += v.vaultId
             return kept.size
         }
@@ -902,9 +1183,32 @@ class BackupRestore(private val host: RestoreHost) {
                 touched += v.vaultId
             }
         }
+        val ran = chosen.mapTo(HashSet()) { it.vaultId }
+        // The files owed to items stored before this run, whose part this file holds: each read again, and nothing of it
+        // uploaded or put, as a restore never changes an item it already stored. One that reads now, the size named, is
+        // named as in this backup and not restored; one that does not is named as a part that does not read.
+        val readsNow = HashSet<Pair<String, String>>()
+        val stillLost = HashSet<Pair<String, String>>()
+        for ((e, item) in owedInFile(content, plan)) {
+            if (item.vaultId !in ran || item.itemId in sentNow) continue
+            if (reads(opened, e)) readsNow += e.itemId to e.attachmentId else stillLost += e.itemId to e.attachmentId
+        }
+        val unreadable = unreadableOf(content, ran) { e ->
+            sentNow[e.itemId]?.contains(e.attachmentId) == true || (e.itemId to e.attachmentId) in stillLost
+        }
+        val owedNamed = owedInFile(content, plan).filter { (e, _) -> (e.itemId to e.attachmentId) in readsNow }.map { (e, item) -> owedOf(e, item) }
+        // Each owed file this end names as in the backup and not restored is cleared: named once, it is not owed again.
+        if (readsNow.isNotEmpty()) {
+            val clearedOwed = plan.owed.mapValues { (id, files) -> files.filterTo(LinkedHashSet()) { (id to it) !in readsNow } }.filterValues { it.isNotEmpty() }
+            plan = plan.copy(owed = clearedOwed)
+            save()
+        }
+        // A part this copy does not hold whose item a run stored with that file is not missing from the item: not named.
+        val storedNow = storedIds(content, plan)
         return RestoreResult.Done(
             stored, chosen.size, refused, carried, notCarriedOverRecord(content, plan, touched), content.leftOut,
-            content.filesOf(chosen.mapTo(HashSet()) { it.vaultId }),
+            content.filesOf(ran) { e -> (e.itemId to e.attachmentId) in carriedBefore || holds(plan, storedNow, e) } + unreadable,
+            owedNamed,
         )
     }
 
@@ -953,22 +1257,34 @@ class BackupRestore(private val host: RestoreHost) {
         return runCatching { docJson.decodeFromJsonElement(ItemDoc.serializer(), doc) }.getOrNull()
     }
 
+    /** The reference an earlier send of an item carried for [entry]'s file under [minted]: nothing is read or uploaded. */
+    private fun sentRef(entry: BackupAttachmentEntry, minted: Carried): AttachmentRef {
+        val key = Bytes.fromB64Canonical(minted.sealedKey)?.let { host.account.openLocalRecord(crypto, KEY_PURPOSE, it) }
+            ?: throw Stop(RestoreStop.AttachmentKeyUnopenable(entry.name))
+        try {
+            return AttachmentRef(minted.newId, entry.name, entry.size, Bytes.toB64(key))
+        } finally {
+            key.fill(0)
+        }
+    }
+
     /**
      * Re-encrypt the file's [entry] under the [minted] key and upload it bound to [itemId] in [vaultId], through the item
      * engine's attachment channel. A retry uploads the same id under the same key, and the engine takes
-     * `attachment_id_taken` as the earlier attempt having landed. Answers the item's new reference.
+     * `attachment_id_taken` as the earlier attempt having landed. Answers the item's new reference, or null when the
+     * entry's part does not open or is not the size the entry names: nothing is uploaded, and the item goes without it.
      */
-    private suspend fun carry(file: Backup.OpenedBackup, entry: BackupAttachmentEntry, minted: Carried, itemId: String, vaultId: String, events: (RestoreEvent) -> Unit): AttachmentRef {
+    private suspend fun carry(file: Backup.OpenedBackup, entry: BackupAttachmentEntry, minted: Carried, itemId: String, vaultId: String, events: (RestoreEvent) -> Unit): AttachmentRef? {
         val key = Bytes.fromB64Canonical(minted.sealedKey)?.let { host.account.openLocalRecord(crypto, KEY_PURPOSE, it) }
             ?: throw Stop(RestoreStop.AttachmentKeyUnopenable(entry.name))
         try {
             val plain = try {
                 file.readAttachment(entry)
             } catch (e: BackupException) {
-                throw Stop(RestoreStop.AttachmentUnreadable(entry.name, e.code))
+                return null
             }
             val sealed = try {
-                if (plain.size.toLong() != entry.size) throw Stop(RestoreStop.AttachmentWrongSize(entry.name))
+                if (plain.size.toLong() != entry.size) return null
                 Attachments.encrypt(crypto, key, plain).let { it.header + it.ciphertext }
             } finally {
                 plain.fill(0)

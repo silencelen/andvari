@@ -28,6 +28,9 @@ const EMAIL = "erin@example.org";
 const P1 = "erin's correct Horse 4 battery";
 const P2 = "erin recovered by the Operator 77";
 const OPERATOR_PASSWORD = "operator horse Battery 9 staple";
+// The item saved before the request; after the recovery it must open from a fresh browser exactly as saved.
+const KEPT_NAME = "Erin's bank";
+const KEPT_LOGIN = { username: "erin", password: "pw-k7" };
 
 describe.skipIf(skip !== null)("journey 7: a browser-made account is helped by the operator and the offline tool", () => {
   let inst: TestInstance;
@@ -65,6 +68,11 @@ describe.skipIf(skip !== null)("journey 7: a browser-made account is helped by t
     const f3 = await IdentityF3.fromEkHash(signed.opened.identity.publicKey, kemKey, Uint8Array.of(0, 0, 0));
     if (f3.kind !== "value") throw new Error("the account's keys give no F3");
     const accountId = toHexLower(f3.f3).slice(0, 32);
+
+    // Before asking for help the person keeps one item in the vault, synced to the server.
+    const before = await home.openVault(signed.opened, signed.wrap);
+    await before.store.save(null, { type: "login", name: KEPT_NAME, login: KEPT_LOGIN });
+    await before.store.sync();
 
     // The person, on a new native device, asks for help and proves the address; the hold passes.
     const seenCode = inst.mailCount(EMAIL, "recovery_request_code");
@@ -119,5 +127,19 @@ describe.skipIf(skip !== null)("journey 7: a browser-made account is helped by t
     const back = await later.signIn(EMAIL, P2);
     expect(back.kind).toBe("opened");
     if (back.kind === "opened") expect(back.opened.userId).toBe(userId);
+
+    // The vault key outlived the recovery: a fresh browser signed in with the new password opens the item saved
+    // before the request, name and login exactly as saved.
+    const fresh = new Browser(inst, "Firefox elsewhere, after the help");
+    const again = await fresh.signIn(EMAIL, P2);
+    if (again.kind !== "opened") throw new Error(again.kind);
+    const after = await fresh.openVault(again.opened, again.wrap);
+    const kept = after.store.list().find((i) => i.doc.name === KEPT_NAME);
+    expect(kept, "the item saved before the request is in the vault").toBeDefined();
+    const keptDoc = after.store.openItem(kept!.itemId)!.doc;
+    expect(keptDoc.name).toBe(KEPT_NAME);
+    expect(keptDoc.login).toEqual(KEPT_LOGIN);
+    // The old password, tried on that fresh browser too, is refused with exactly this answer.
+    expect(await fresh.signInKind(EMAIL, P1)).toBe("invalid_credentials");
   }, 600_000);
 });

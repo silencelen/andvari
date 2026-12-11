@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 /**
  * The desktop's "Restore a backup" over a backup whose attached files are arranged badly (one file named twice under one
- * item, one file id under items of two vaults). The file
+ * item, one file id under items of two vaults) and, in the second group, one whose file part does not open. The file
  * opens to its preview (it is not refused whole), every item of the vaults ticked is restored, and the page names each
  * file it left out together with its item. The wording is not pinned: a drawn line names the item and the file.
  *
@@ -87,5 +87,22 @@ internal class BackupDupRefsDesktopTest : RestoreTestKit() {
         assertEquals(RestoreFlow.Stage.ENDED, f.views.value.stage, "${f.views.value.stop}")
         assertEquals(2, personalItems(w), "the personal vault's items come back")
         noFileTwice(w)
+    }
+
+    // ---- second group: a part that does not open ----
+
+    @Test
+    fun secondGroup_aPartThatCannotBeRead_endsTheRestoreWithEveryItem_andNamesTheFile() {
+        val w = world("damaged-part")
+        val bytes = backup(3)
+        // One byte of the attached file's part (the last part of the file) changed.
+        bytes[bytes.size - 40] = (bytes[bytes.size - 40].toInt() xor 0x55).toByte()
+        val f = flow(w, bytes)
+        open(f)
+        runBlocking { f.confirm() }
+        assertEquals(RestoreFlow.Stage.ENDED, f.views.value.stage, "the run does not stop at the damaged part: ${f.views.value.stop}")
+        assertEquals(3, personalItems(w), "every item of the personal vault comes back")
+        val end = page(w, f)
+        assertTrue(end.any { it.contains("scan.pdf") }, "the end names the file: $end")
     }
 }

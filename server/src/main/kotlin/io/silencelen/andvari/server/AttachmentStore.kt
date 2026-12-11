@@ -37,8 +37,21 @@ class AttachmentStore(private val s: Services) {
      */
     private val ownerInFlight = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
 
-    /** Mutable so a test can force an immediate orphan sweep. */
+    /** The day a file nothing names is kept, from its release or its upload. Mutable so a test can force an immediate sweep. */
     var orphanTtlMs = 24L * 3_600_000
+
+    companion object {
+        /** What the sweep passes to [Services.raceHook] right before a file leaves the disk, with the database lock held. */
+        const val FILE_REMOVAL_POINT = "files.beforeUnlink"
+
+        /** Remove the file lists of [itemId]'s versions that are no longer in `item_versions` (they name nothing). */
+        fun dropStaleVersionFiles(c: Connection, itemId: String) {
+            c.exec(
+                "DELETE FROM item_version_files WHERE itemId=? AND rev NOT IN (SELECT rev FROM item_versions WHERE itemId=?)",
+                itemId, itemId,
+            )
+        }
+    }
 
     fun file(attachmentId: String): File = File(dir, attachmentId)
 
@@ -113,6 +126,14 @@ class AttachmentStore(private val s: Services) {
                         return@tx null
                     }
                     if (existing.sha256 != sha || existing.itemId != itemId) badRequest(WireErrors.ATTACHMENT_ID_TAKEN)
+                    // The same file sent again while nothing names it: its day starts again now, never earlier.
+                    if (attachmentId !in namedBy(c, itemId)) {
+                        c.exec(
+                            "INSERT INTO attachment_released(attachmentId,releasedAt) VALUES(?,?) " +
+                                "ON CONFLICT(attachmentId) DO UPDATE SET releasedAt=MAX(releasedAt, excluded.releasedAt)",
+                            attachmentId, s.clock.now(),
+                        )
+                    }
                     return@tx AttachmentMeta(existing.attachmentId, existing.itemId, existing.vaultId, existing.size, existing.sha256, existing.createdAt)
                 }
                 val owner = Quotas.ownerOf(c, vaultId)
@@ -122,6 +143,9 @@ class AttachmentStore(private val s: Services) {
                     "INSERT INTO attachments(attachmentId,itemId,vaultId,size,sha256,header,createdAt) VALUES(?,?,?,?,?,?,?)",
                     attachmentId, itemId, vaultId, cipherBytes, sha, Bytes.toB64(hdr), t,
                 )
+                // A new row starts its day at its upload: a release time left under this id by an
+                // earlier row (one a previous build removed) no longer counts.
+                c.exec("DELETE FROM attachment_released WHERE attachmentId=?", attachmentId)
                 if (!part.renameTo(file(attachmentId))) {
                     part.copyTo(file(attachmentId), overwrite = true)
                     part.delete()
@@ -137,41 +161,103 @@ class AttachmentStore(private val s: Services) {
         }
     }
 
-    fun deleteRowsForItem(c: Connection, itemId: String): List<String> {
-        val ids = c.queryAll("SELECT attachmentId FROM attachments WHERE itemId=?", itemId) { it.getString(1) }
-        if (ids.isNotEmpty()) c.exec("DELETE FROM attachments WHERE itemId=?", itemId)
-        return ids
+    /**
+     * The attachment ids stored things of [itemId] name (spec 02 §6): the live item's list and the list of every
+     * version kept in its history. A deleted item's last version stays with its tombstone, so a tombstone names its
+     * files until delete forever or the tombstone's cleanup removes that version. A version's list counts only while
+     * the version itself is in `item_versions` (a join, never `item_version_files` alone).
+     */
+    fun namedBy(c: Connection, itemId: String): Set<String> {
+        val out = HashSet<String>()
+        c.queryOne("SELECT attachmentIds FROM items WHERE itemId=? AND deleted=0", itemId) { decodeIds(it.getString(1)) }?.let { out += it }
+        c.queryAll(
+            "SELECT f.attachmentIds FROM item_version_files f JOIN item_versions v ON v.itemId=f.itemId AND v.rev=f.rev WHERE f.itemId=?",
+            itemId,
+        ) { decodeIds(it.getString(1)) }.forEach { out += it }
+        return out
     }
 
-    /** Unlink the files of [ids] that no row names any more (after the deleting transaction committed). */
+    /**
+     * Runs [block], a change to [itemId] inside [c], and keeps each file's release time true: a file the item's stored
+     * things named before and no longer name is released at [nowMs]; a file they name now has no release.
+     */
+    fun <T> tracking(c: Connection, itemId: String, nowMs: Long, block: () -> T): T {
+        val before = namedBy(c, itemId)
+        val out = block()
+        val after = namedBy(c, itemId)
+        for (aid in before) if (aid !in after) release(c, aid, nowMs)
+        for (aid in after) c.exec("DELETE FROM attachment_released WHERE attachmentId=?", aid)
+        return out
+    }
+
+    /**
+     * Release [aid] at [nowMs]: it was named until now. A release row left from before (a build that does not keep the
+     * table may have named the file again since) is replaced, so a file never goes earlier than a day after now.
+     */
+    private fun release(c: Connection, aid: String, nowMs: Long) {
+        c.exec("INSERT OR REPLACE INTO attachment_released(attachmentId,releasedAt) SELECT attachmentId, ? FROM attachments WHERE attachmentId=?", nowMs, aid)
+    }
+
+    /**
+     * Remove the files of [ids] that no row names any more. Each is checked and removed while the database lock is
+     * held, so an upload of the same id waits and its file is never removed under its row.
+     */
     fun unlinkOrphaned(ids: Collection<String>) {
         if (ids.isEmpty()) return
-        val alive = s.db.read { c -> ids.filterTo(HashSet()) { rowById(c, it) != null } }
-        ids.filter { it !in alive }.forEach { file(it).delete() }
+        s.db.read { c -> for (id in ids) if (rowById(c, id) == null) removeFile(file(id)) }
     }
 
-    /** Uploads never referenced by a live item are removed after 24 hours (spec 02 §6). */
+    private fun removeFile(f: File): Boolean {
+        if (!f.exists()) return false
+        s.raceHook?.invoke(FILE_REMOVAL_POINT)
+        return f.delete()
+    }
+
+    /**
+     * The hourly file sweep (spec 02 §6): a file goes when nothing stored names it and its day is over, a day after
+     * its release, or a day after its upload where nothing ever named it. Files on disk with no row go a day after
+     * they were last written.
+     */
     fun sweepOrphans(): Int {
         val cutoff = s.clock.now() - orphanTtlMs
         val dirFiles = dir.listFiles()?.toList() ?: emptyList()
-        val toUnlink = mutableListOf<String>()
-        var removed = 0
-        val known = s.db.tx { c ->
-            val candidates = c.queryAll("SELECT attachmentId, itemId FROM attachments WHERE createdAt < ?", cutoff) { it.getString(1) to it.getString(2) }
-            for ((aid, itemId) in candidates) {
-                val referenced = c.queryOne("SELECT attachmentIds FROM items WHERE itemId=? AND deleted=0", itemId) { decodeIds(it.getString(1)) }?.contains(aid) ?: false
-                if (!referenced) {
-                    c.exec("DELETE FROM attachments WHERE attachmentId=?", aid)
-                    toUnlink += aid
-                    removed++
-                }
+        val gone = s.db.tx { c ->
+            val named = HashMap<String, Set<String>>()
+            fun isNamed(aid: String, itemId: String) = aid in named.getOrPut(itemId) { namedBy(c, itemId) }
+            // A build that does not keep these tables may have run in between: file lists of versions that are gone name
+            // nothing, a release row whose attachment row is gone is dropped, and one whose file is named again is cleared.
+            c.exec(
+                "DELETE FROM item_version_files WHERE NOT EXISTS " +
+                    "(SELECT 1 FROM item_versions v WHERE v.itemId=item_version_files.itemId AND v.rev=item_version_files.rev)",
+            )
+            c.exec("DELETE FROM attachment_released WHERE attachmentId NOT IN (SELECT attachmentId FROM attachments)")
+            val released = c.queryAll("SELECT r.attachmentId, a.itemId FROM attachment_released r JOIN attachments a ON a.attachmentId=r.attachmentId") {
+                it.getString(1) to it.getString(2)
             }
-            c.queryAll("SELECT attachmentId FROM attachments") { it.getString(1) }.toSet()
+            for ((aid, itemId) in released) if (isNamed(aid, itemId)) c.exec("DELETE FROM attachment_released WHERE attachmentId=?", aid)
+            // The day of a file nothing names runs from the later of its release and its upload: a release row older than
+            // the attachment row (left by a version before that took the id again) never shortens the new upload's day.
+            val candidates = c.queryAll(
+                "SELECT a.attachmentId, a.itemId FROM attachments a LEFT JOIN attachment_released r ON r.attachmentId=a.attachmentId " +
+                    "WHERE MAX(COALESCE(r.releasedAt, 0), a.createdAt) < ?",
+                cutoff,
+            ) { it.getString(1) to it.getString(2) }
+            val out = mutableListOf<String>()
+            for ((aid, itemId) in candidates) {
+                if (isNamed(aid, itemId)) continue
+                c.exec("DELETE FROM attachments WHERE attachmentId=?", aid)
+                c.exec("DELETE FROM attachment_released WHERE attachmentId=?", aid)
+                out += aid
+            }
+            out
         }
-        unlinkOrphaned(toUnlink)
-        dirFiles.forEach { f ->
-            val name = f.name.substringBefore('.')
-            if (name !in known && f.lastModified() < cutoff && f.delete()) removed++
+        var removed = gone.size
+        unlinkOrphaned(gone)
+        s.db.read { c ->
+            val known = c.queryAll("SELECT attachmentId FROM attachments") { it.getString(1) }.toSet()
+            dirFiles.forEach { f ->
+                if (f.name.substringBefore('.') !in known && f.lastModified() < cutoff && removeFile(f)) removed++
+            }
         }
         return removed
     }

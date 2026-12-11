@@ -42,19 +42,19 @@ test("banner: a login's name starting with a right-to-left override cannot mirro
   const p = sharedUpdate(RLO + "shop");
   const text = banner(p);
   assert.ok(!text.includes(RLO), "no override reaches the banner");
-  assert.equal(text, fill(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED, "shop", "neo", "Team"));
+  assert.equal(text, fill(T.UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED, "shop", "neo", "shop.example", "Team"));
   assert.ok(text.endsWith(CLAUSE("Team")), "the true clause stands whole and last");
 });
 
 test("banner: zero-width and other unseen characters in a login's name are taken out", () => {
   const text = banner(sharedUpdate("sh" + ch(0x200b) + "o" + ch(0x200d, 0xfeff) + "p" + ch(0x00ad, 0x2060, 0x2066)));
-  assert.equal(text, fill(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED, "shop", "neo", "Team"));
+  assert.equal(text, fill(T.UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED, "shop", "neo", "shop.example", "Team"));
 });
 
 test("banner: a login's name of 300 characters is cut to 60 and an ellipsis; the true clause stays whole and last", () => {
   const p = sharedUpdate("n".repeat(300));
   const text = banner(p);
-  assert.equal(text, fill(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED, "n".repeat(60) + "…", "neo", "Team"));
+  assert.equal(text, fill(T.UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED, "n".repeat(60) + "…", "neo", "shop.example", "Team"));
   assert.ok(text.endsWith(CLAUSE("Team")));
 });
 
@@ -64,12 +64,13 @@ test("banner: a name holding the personal vault's words cannot stand in for the 
   const text = copy.parts.map((x) => x.text).join("");
   assert.ok(text.endsWith(CLAUSE("Team")), "the true shared clause stands whole and last");
   const slots = slotsOf(copy.parts);
-  assert.equal(slots.length, 3, "name, username, vault");
+  assert.equal(slots.length, 4, "name, username, vault");
   assert.deepEqual(
     slots.map((x) => x.slot),
     [
       { open: "", value: sly, close: "" },
       { open: "", value: "neo", close: "" },
+      { open: "", value: "shop.example", close: "" },
       { open: "“", value: "Team", close: "”" },
     ],
     "every slot carries its value apart from the quotation marks, to be drawn inside an isolate",
@@ -78,9 +79,9 @@ test("banner: a name holding the personal vault's words cannot stand in for the 
 
 test("banner: a username and a shared vault's name are cleaned and cut too", () => {
   const text = banner(sharedUpdate("shop", RLO + "neo" + ch(0x200f), RLO + "Te" + ch(0x2067) + "am"));
-  assert.equal(text, fill(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED, "shop", "neo", "Team"));
+  assert.equal(text, fill(T.UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED, "shop", "neo", "shop.example", "Team"));
   const long = banner(sharedUpdate("shop", "u".repeat(300), "v".repeat(300)));
-  assert.equal(long, fill(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED, "shop", "u".repeat(60) + "…", "v".repeat(60) + "…"));
+  assert.equal(long, fill(T.UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED, "shop", "u".repeat(60) + "…", "shop.example", "v".repeat(60) + "…"));
 });
 
 test("banner: the page's host is cleaned and isolated as a slot", () => {

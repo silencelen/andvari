@@ -1502,8 +1502,9 @@ function offerBanner(pending: PendingSave): void {
         return { ok: true, text: savedToast(r), parts: savedToastParts(r) };
       }
       // The vault turned refused while the banner was open, or the press was not on the banner that named the shared
-      // vault: the banner becomes the one the worker offers again, never a quiet fall-back; its words are what is spoken.
-      if (r?.pending !== undefined && (r.pending.vaultRefused === true || r.code === "shared_vault")) {
+      // vault, or not on the Update offer standing now: the banner becomes the one the worker offers again, never a quiet
+      // fall-back; its words are what is spoken.
+      if (r?.pending !== undefined && (r.pending.vaultRefused === true || r.code === "shared_vault" || r.pending.updatesItemId !== null)) {
         offerBanner(r.pending);
         const again = saveOfferCopy(r.pending).parts;
         return { ok: false, text: again.map((p) => p.text).join(""), parts: again };

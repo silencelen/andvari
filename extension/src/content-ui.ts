@@ -145,7 +145,7 @@ const UI_CSS = `
   animation: anv-in .16s ease-out;
 }
 .banner .body { padding: 12px; }
-.banner .hl { font-family: var(--anv-mono); font-size: 12px; color: var(--anv-gold-bright); }
+.banner .hl { font-family: var(--anv-mono); font-size: 12px; color: var(--anv-gold-bright); overflow-wrap: anywhere; }
 .banner .actions { display: flex; gap: 8px; margin-top: 11px; }
 
 button.primary {

@@ -540,8 +540,10 @@ interface TabState {
    *  ordering). All three are cleared when the unlock re-offer hands the pending to a live
    *  session, and none ride publicPending. `newVaultId`: the vault a NEW login's banner names (the popup's switch,
    *  aimed again at each change of it); `inPersonal`: the person chose "Save in your personal vault instead" for this
-   *  one login. */
-  pending?: (PendingSave & { password: string; frameId: number; uri?: string; updatesVaultId?: string | null; approvedAt?: number; lockedAt?: number; quiet?: boolean; offeredAt?: number; lost?: LostPut; newVaultId?: string; inPersonal?: boolean }) | undefined;
+   *  one login. `userId`: the account the capture belongs to, taken when it was caught (the open session's; while
+   *  locked, the account the lock or sign-in screen is for: lockedAccount). Only that account is ever offered it or
+   *  lands it; a capture with none is offered to no one (reofferPendingSaves). Never sent to a page. */
+  pending?: (PendingSave & { password: string; frameId: number; uri?: string; updatesVaultId?: string | null; approvedAt?: number; lockedAt?: number; quiet?: boolean; offeredAt?: number; lost?: LostPut; newVaultId?: string; inPersonal?: boolean; userId?: string }) | undefined;
   /** S3 per-frame card-form registry: frameId → { the origin the browser reports for the frame (cardrelease.ts
    *  frameOriginOf), ALL its card forms' kinds in document order (Tier 2 §2), the form holding the field the person
    *  chose there and when }. METADATA ONLY (never card values). Only a frame whose origin is a payment provider's
@@ -555,6 +557,13 @@ interface TabState {
 }
 
 let session: Session | null = null;
+/** The account whose session this worker last held, at its server (lockedAccount's third source): set at each sign-in,
+ *  quick unlock and restored session (noteSessionAccount), cleared at sign-out (doLock), when that account is forgotten
+ *  here and with the server. Never taken from a page or a content script. */
+let lastSessionAccount: { originKey: string; userId: string } | null = null;
+function noteSessionAccount(userId: string): void {
+  lastSessionAccount = { originKey: currentOriginKey, userId };
+}
 let autoLockSeconds = DEFAULT_AUTOLOCK_SECONDS;
 let clipboardClearSeconds = DEFAULT_CLIPBOARD_CLEAR_SECONDS;
 let tabs = new Map<number, TabState>();
@@ -1688,6 +1697,7 @@ async function forgetServer(): Promise<Res<"forgetServer">> {
   } catch {
     return { ok: false };
   }
+  lastSessionAccount = null; // the server's accounts go with it
   switchChain = switchChain.then(() => applyServerChange(NO_SERVER_ORIGIN)).catch(() => {});
   await switchChain;
   await purgeOriginNamespace(originKey).catch(() => {});
@@ -2105,6 +2115,7 @@ async function forgetAppServer(): Promise<boolean> {
     if (trustedStoreOk) return false;
     // No store in this worker life: the server was never kept, only used (adoptAppServerUnkept).
   }
+  lastSessionAccount = null; // the server's accounts go with it
   APP_VAULT?.close();
   switchChain = switchChain.then(() => applyServerChange(NO_SERVER_ORIGIN)).catch(() => {});
   await switchChain;
@@ -2493,6 +2504,7 @@ function ensureLoaded(): Promise<void> {
         // A snapshot that carries no deadline is past it (fail closed): it is locked at once, below.
         lockAt: typeof snap.lockAt === "number" && Number.isFinite(snap.lockAt) ? snap.lockAt : 0,
       };
+      noteSessionAccount(session.userId);
       lockAtSaved = session.lockAt;
       // Re-clamp on restore (§2.3/B1-1 defense-in-depth): a snapshot persisted by a pre-clamp
       // build could carry a server value the ceilings would have refused.
@@ -2626,6 +2638,8 @@ async function isKnownLoginWhileLocked(host: string, username: string): Promise<
 function gateReoffer(tabId: number, st: TabState): (PendingSave & { password: string; frameId: number }) | null {
   const p = st.pending;
   if (!p) return null;
+  // An open vault is offered only the captures of its own account (reofferPendingSaves drops the others at the unlock).
+  if (session !== null && !pendingIsFor(p, session)) return null;
   const verdict = reofferDecision(p, Date.now(), session !== null);
   if (verdict === "expired") {
     st.pending = undefined;
@@ -2697,6 +2711,8 @@ async function doLock(reason: "idle" | "manual" | "signout" = "manual", seen?: {
   // pair waits — at most TEARDOWN_FLUSH_TIMEOUT_MS; a flush that outlives the bound is abandoned.
   const teardownFlush = flushUsageForTeardown();
   const userAtLock = session?.userId ?? null; // whose session this lock ends: the arm checks the record is that account's
+  // A sign-out leaves no session account standing for a capture taken while locked (lockedAccount).
+  if (reason === "signout") lastSessionAccount = null;
   // With no session, the pair in the client is the record's own only while a quick unlock is
   // under way on this client; otherwise it may be a password sign-in's, between its login and its install, and of
   // another account. Taken in this synchronous step, with the session: the redeem clears its mark when it gives way.
@@ -4110,6 +4126,7 @@ async function forgetEarlierAccount(email: unknown): Promise<Res<"forgetEarlierA
     saveDefaults = rest;
   }
   if (keptUnconfirmed !== null && emailNorm(keptUnconfirmed.email) === device) keptUnconfirmed = null;
+  if (lastSessionAccount !== null && lastSessionAccount.userId === u) lastSessionAccount = null; // the account removed here
   earlierOffer = null;
   rememberNotice = { originKey: currentOriginKey, email: n };
   rememberSaid.delete(rememberNoticeName(n)); // a new forgetting is said again
@@ -4312,6 +4329,13 @@ const APPROVED_SAVE_TTL_MS = 10 * 60_000;
 function reofferPendingSaves(): void {
   for (const [tabId, st] of tabs) {
     if (!st.pending) continue;
+    // A capture belongs to the account known when it was caught. Another account that opens the vault, or a capture
+    // made with no account known, is never offered it nor lands it: it is dropped here, the sealed tab record with it.
+    if (!pendingIsFor(st.pending, session)) {
+      st.pending = undefined;
+      persistTabs();
+      continue;
+    }
     // 2026-08-18: a locked-minted pending past its TTL is dropped even at the unlock moment —
     // the bound on plaintext-at-rest outranks the offer (reofferDecision orders it the same way).
     if (st.pending.lockedAt !== undefined && Date.now() - st.pending.lockedAt > LOCKED_PENDING_TTL_MS) {
@@ -4345,8 +4369,17 @@ function reofferPendingSaves(): void {
     // A11 (q14): a locked capture named no vault; the offer it becomes names the vault it would land in now (the popup's
     // switch, savevault.ts), or says the write gate refuses it.
     if (!st.pending.updatesItemId && session !== null) {
-      void aimAndOffer(tabId, st, st.pending, session);
-      continue;
+      // A capture no press approved, over a login the vault holds: its press would now be an update of that login, so it
+      // is offered only as that login's Update (naming the saved login's own host), never as a new login. Nothing is
+      // written here; only a press of this offer, under its own number, changes the login (commitPendingSave).
+      const target = unlockUpdateTarget(st.pending, session);
+      if (target !== undefined) {
+        becomeUpdateOffer(st.pending, target, session);
+        persistTabs();
+      } else {
+        void aimAndOffer(tabId, st, st.pending, session);
+        continue;
+      }
     }
     const m = offerOf(st.pending);
     // Frame 0 only — same rule as the onUpdated re-offer: the metadata never rides into sub-frames.
@@ -4354,6 +4387,56 @@ function reofferPendingSaves(): void {
       /* content not injected in that tab — its own pendingSave poll covers it */
     });
   }
+}
+
+/** The held, writable login a press on [p]'s banner would update now, decided as the press decides it (commitPendingSave,
+ *  with no frozen target): undefined when the press would save a new login, or suppress, or the session has no personal
+ *  vault confirmed. */
+function unlockUpdateTarget(p: PendingSave & { password: string; uri?: string }, s: Session): DecryptedItem | undefined {
+  if (!s.personalVaultId) return undefined;
+  const decision = resolveSaveAction(undefined, openedForUse(matchesFor(pendingPage(p))), p.username, p.password, s.personalVaultId);
+  if (decision.kind !== "update") return undefined;
+  const held = heldItem(decision.target);
+  return held !== undefined && writableItem(held) ? held : undefined;
+}
+
+/** Whether [p] may be offered to, or saved by, the open session [s]: only the account it was caught for. */
+function pendingIsFor(p: { userId?: string }, s: Session | null): boolean {
+  return s !== null && typeof p.userId === "string" && p.userId !== "" && p.userId === s.userId;
+}
+
+/**
+ * The account a capture taken while locked belongs to, by AGREEMENT of every source that exists: (a) the armed quick
+ * unlock's account (it survives a lock, not a browser restart); (b) the account the remembered address was taken as at
+ * this server (the address record outlives a lock and a sign-out); (c) the account whose session this worker last held
+ * at this server (lastSessionAccount, memory only). Bound only when all present sources name one account; null when they
+ * disagree, when none is present, when the remembered address names no account here, or when a source cannot be read:
+ * such a capture is offered to no one, and dropped
+ * with its password at the first sign-in (reofferPendingSaves).
+ */
+async function lockedAccount(): Promise<string | null> {
+  const named = new Set<string>();
+  try {
+    if ((await quickUnlock.status()).armed) {
+      const rec = await quStore.read();
+      if (rec === null || typeof rec.userId !== "string" || rec.userId === "") return null;
+      named.add(rec.userId);
+    }
+    const email = await readRememberedEmail();
+    if (email !== null) {
+      const bound = readRecord(await trustedGet(nsk(addressRecordName(email))));
+      if (bound === "?") return null; // a record that does not read: no agreement can be known
+      // An address remembered with no account here (its sign-in never finished on this browser, such as one that stopped
+      // at the one-time code) cannot agree with any other source: the capture is bound to no account.
+      if (bound === null) return null;
+      named.add(bound);
+    }
+  } catch {
+    return null;
+  }
+  const last = lastSessionAccount;
+  if (last !== null && last.originKey === currentOriginKey) named.add(last.userId);
+  return named.size === 1 ? [...named][0]! : null;
 }
 
 /** Per-tab single-flight for the approved auto-commit — a doubled unlock signal must not race two
@@ -4387,13 +4470,15 @@ async function aimAndOffer(tabId: number, st: TabState, p: NonNullable<TabState[
 async function commitApprovedSave(
   tabId: number,
   st: TabState,
-  pending: PendingSave & { password: string; frameId: number; uri?: string; approvedAt?: number },
+  pending: PendingSave & { password: string; frameId: number; uri?: string; approvedAt?: number; userId?: string },
 ): Promise<void> {
   if (approvedCommitsInFlight.has(tabId)) return;
   approvedCommitsInFlight.add(tabId);
   try {
-    const { res, wrote } = await commitPendingSave(tabId, st, pending, true);
-    if (res.ok) {
+    const { res, wrote, offerUpdate } = await commitPendingSave(tabId, st, pending, true);
+    // A locked "Save this login" that is, now, an update of a saved login: nothing was written, and it goes on to the
+    // offer below, now that login's Update; only a press of that offer changes it.
+    if (res.ok && offerUpdate !== true) {
       if (!wrote) return; // 2a suppress — pending cleared, nothing to toast
       // Where it landed, as the banner's answer says it (the kind, the shown name, an earlier vault): the toast's words.
       const where = {
@@ -4406,7 +4491,9 @@ async function commitApprovedSave(
       return;
     }
     if (res.code === "locked") return; // re-locked under the await — the approval survives for the next unlock
-    pending.approvedAt = undefined; // one shot: a conflict/failed commit goes back to the ask-first banner
+    if (st.pending !== pending || !pendingIsFor(pending, session)) return; // dropped meanwhile: nothing to offer
+    // One shot: a conflict/failed commit goes back to the ask-first banner, an update to the Update offer.
+    pending.approvedAt = undefined;
     const m = offerOf(pending);
     chrome.tabs.sendMessage(tabId, m, { frameId: 0 }).catch(() => {});
   } finally {
@@ -4574,6 +4661,7 @@ async function hydrateSession(
         lastFullUnlockAt: Date.now(),
         lockAt: Date.now() + lockWindowMs(), // the deadline starts at the install; armAutoLock below moves it
       };
+      noteSessionAccount(s.userId);
       keysInstalled = true;
     } finally {
       if (!keysInstalled) wipeJudged({ vaultKeys });
@@ -5056,6 +5144,7 @@ async function finishRedeem(begin: BeginRedeemOk, gen: number): Promise<RedeemDa
               lastFullUnlockAt: begin.blob.lastFullUnlockAt,
               lockAt: Date.now() + lockWindowMs(), // the deadline starts at the install; armAutoLock moves it
             };
+            noteSessionAccount(begin.userId);
             keysInstalled = true;
           } finally {
             if (!keysInstalled) wipeJudged({ vaultKeys });
@@ -6749,13 +6838,31 @@ function hostOfUrl(url: string): string | null {
   }
 }
 
+/** The host of [item]'s own saved address that matches [page], as stored and normalized as a match target (its first
+ *  web address when none matches the page); null when it holds no web address. Never the page's host. */
+function savedLoginHost(item: DecryptedItem, page: string): string | null {
+  const uris = item.doc.login?.uris ?? [];
+  const web = (u: string): string | null => {
+    const s = parseSavedUri(u);
+    return s !== null && s.kind === "web" ? s.host : null;
+  };
+  const matched = uris.find((u) => web(u) !== null && matchLoginsAt([u], page, pslResolve));
+  const first = matched ?? uris.find((u) => web(u) !== null);
+  return first === undefined ? null : web(first);
+}
+
 /** The password (and the owning frameId) NEVER ride a pending-save answer — metadata only. */
-function publicPending(p: PendingSave & { password: string; updatesVaultId?: string | null }): PendingSave {
+function publicPending(p: PendingSave & { password: string; updatesVaultId?: string | null; uri?: string }): PendingSave {
   // An update's banner says the kind of vault its login lives in, from the vault's id (vaultname.ts updateOfferVault);
   // the id itself stays here.
   const upd = p.updatesItemId !== null ? updateOfferVault(p.updatesVaultId, p.updatesPersonal, session?.personalVaultId, p.vaultName ?? null) : null;
+  // An update names the saved login's own host; a pending an older worker kept carries none, and takes it from the held
+  // login while one is open.
+  const held = p.updatesItemId !== null && typeof p.updatesItemHost !== "string" ? session?.items.find((i) => i.itemId === p.updatesItemId) : undefined;
+  const savedHost = p.updatesItemId === null ? null : typeof p.updatesItemHost === "string" ? p.updatesItemHost : held !== undefined ? savedLoginHost(held, pendingPage(p)) : null;
   return {
     host: p.host, username: p.username, updatesItemId: p.updatesItemId, updatesItemName: p.updatesItemName, updatesItemUsername: p.updatesItemUsername,
+    ...(savedHost !== null ? { updatesItemHost: savedHost } : {}),
     vaultName: upd !== null ? upd.vaultName : (p.vaultName ?? null), vaultShared: p.vaultShared ?? (p.updatesItemId !== null),
     ...(upd !== null ? { updatesPersonal: upd.updatesPersonal } : {}),
     ...(p.vaultRefused !== undefined ? { vaultRefused: p.vaultRefused } : {}),
@@ -6822,12 +6929,16 @@ async function capturedCredential(
   // site be credited as that site, and mint a pending update of the user's login there.
   const bound = captureBinding(sender.origin);
   if (!bound) return { ok: false };
+  // The session the login is caught under, taken before the first wait: the capture is bound to it, and when the
+  // session ends or another one opens during any wait below, the capture is dropped and nothing of it is kept.
+  const caughtUnder = session;
   // Safari on iOS 26.2 and later: the system offers the save itself, through the andvari app's AutoFill extension.
   // Nothing is captured here, so no prompt of ours can appear beside it. Asked once per worker life, before the first
   // capture is kept.
   if (savesThroughApp(BUILD_TARGET)) {
     if (systemSavesPasswords === null) await syncAppServer();
     if (systemSavesPasswords === true) return { ok: true };
+    if (session !== caughtUnder) return { ok: true };
   }
   const host = bound.host;
   const st = tabs.get(tabId) ?? {};
@@ -6887,27 +6998,30 @@ async function capturedCredential(
   // (writableItem) is an Update where the login lives, and its offer names that vault. One in a shared vault it may not
   // write is not updated here: the banner becomes the notice that andvari can't change it from this browser
   // (saveoffer.ts), and the resolve step refuses the write (commitPendingSave).
-  const shared = existing !== undefined && !writableItem(existing) && session !== null && existing.vaultId !== session.personalVaultId ? existing : undefined;
+  const shared = existing !== undefined && !writableItem(existing) && caughtUnder !== null && existing.vaultId !== caughtUnder.personalVaultId ? existing : undefined;
   const updatable = existing !== undefined && writableItem(existing) ? existing : shared;
   // A11 (q14): the banner names the DESTINATION vault (the update target's, else the personal vault; locked = none
   // known yet), and the vault the user saw named is kept SW-side so the resolve step can hold it to that.
-  const dest = destinationOf(updatable?.vaultId ?? session?.personalVaultId ?? "");
+  const dest = destinationOf(updatable?.vaultId ?? caughtUnder?.personalVaultId ?? "");
   // A NEW login goes to the vault the popup's switch names (savevault.ts), and the banner names it, or says the write
   // gate refuses it now; an update goes where the login lives.
-  const aim = updatable === undefined && session !== null ? await aimNewLogin(session) : null;
-  const pending: PendingSave & { password: string; frameId: number; uri: string; updatesVaultId?: string | null; lockedAt?: number; quiet?: boolean; offeredAt?: number; newVaultId?: string } = {
+  const aim = updatable === undefined && caughtUnder !== null ? await aimNewLogin(caughtUnder) : null;
+  if (session !== caughtUnder) return { ok: true };
+  const pending: PendingSave & { password: string; frameId: number; uri: string; updatesVaultId?: string | null; lockedAt?: number; quiet?: boolean; offeredAt?: number; newVaultId?: string; userId?: string } = {
     host,
     username,
     updatesItemId: updatable?.itemId ?? null,
     updatesItemName: updatable?.doc.name ?? null,
     updatesItemUsername: updatable?.doc.login?.username ?? null,
+    // The host of the saved login's own address, which the Update banner names (on a sibling host, not the page's).
+    ...(updatable !== undefined ? { updatesItemHost: savedLoginHost(updatable, bound.uri) } : {}),
     updatesVaultId: updatable?.vaultId ?? null,
     // An update's kind, kept from the vault id now, so that a later offer of it tells the personal vault apart even
     // with no session to compare with; never from the vault's name.
-    ...(updatable !== undefined ? { updatesPersonal: session !== null && session.personalVaultId !== "" && updatable.vaultId === session.personalVaultId } : {}),
+    ...(updatable !== undefined ? { updatesPersonal: caughtUnder !== null && caughtUnder.personalVaultId !== "" && updatable.vaultId === caughtUnder.personalVaultId } : {}),
     // A new login with no aim (Safari, which saves through the app) goes to the personal vault: named by the name andvari
     // writes, never its stored one; locked, no vault is named yet.
-    vaultName: aim !== null ? aim.name : updatable === undefined && session?.personalVaultId ? shownVaultName(null, true) : dest.vaultName,
+    vaultName: aim !== null ? aim.name : updatable === undefined && caughtUnder?.personalVaultId ? shownVaultName(null, true) : dest.vaultName,
     // The notice only for a shared vault the gate refuses; a writable one is an Update offer that names it.
     vaultShared: shared !== undefined || (aim !== null && !aim.personal),
     ...(aim !== null ? { newVaultId: aim.vaultId, vaultRefused: aim.refused } : {}),
@@ -6935,15 +7049,25 @@ async function capturedCredential(
   // Update (changed). An unknown pair keeps today's "unlock to save" banner — that nag is how a
   // genuinely new login survives — with offeredAt stamped so the re-offer throttle counts this
   // first showing.
-  if (!session) {
+  // The account the capture belongs to: the session's it was caught under, or, while locked, the account the lock or
+  // sign-in screen is for (none known: it is offered to no one at the unlock).
+  if (caughtUnder) pending.userId = caughtUnder.userId;
+  else {
+    const known = await lockedAccount();
+    if (session !== caughtUnder) return { ok: true };
+    if (known !== null) pending.userId = known;
+  }
+  if (!caughtUnder) {
     pending.lockedAt = Date.now();
     if (await isKnownLoginWhileLocked(host, username)) {
+      if (session !== caughtUnder) return { ok: true };
       pending.quiet = true;
       st.pending = pending;
       tabs.set(tabId, st);
       persistTabs();
       return { ok: true };
     }
+    if (session !== caughtUnder) return { ok: true };
     pending.offeredAt = Date.now();
   }
   st.pending = pending;
@@ -7031,6 +7155,31 @@ async function resolvePendingSave(
   return (await commitPendingSave(tabId, st, pending, false, pressSeq)).res;
 }
 
+/** [p], a capture whose decision now is an update of the held login [target] that no Update press approved, becomes the
+ *  Update offer of that login: its banner names the login, its username, its own saved host and its vault. Whatever the
+ *  locked life stamped on it (the approval among them) is spent. */
+function becomeUpdateOffer(
+  p: PendingSave & { updatesVaultId?: string | null; uri?: string; approvedAt?: number; lockedAt?: number; quiet?: boolean; offeredAt?: number; newVaultId?: string; inPersonal?: boolean },
+  target: DecryptedItem,
+  s: Session,
+): void {
+  p.updatesItemId = target.itemId;
+  p.updatesItemName = target.doc.name ?? null;
+  p.updatesItemUsername = target.doc.login?.username ?? null;
+  p.updatesItemHost = savedLoginHost(target, pendingPage(p));
+  p.updatesVaultId = target.vaultId;
+  p.updatesPersonal = s.personalVaultId !== "" && target.vaultId === s.personalVaultId;
+  p.vaultName = destinationOf(target.vaultId).vaultName;
+  p.vaultShared = false;
+  p.approvedAt = undefined;
+  p.lockedAt = undefined;
+  p.quiet = undefined;
+  p.offeredAt = undefined;
+  p.newVaultId = undefined;
+  p.vaultRefused = undefined;
+  p.inPersonal = undefined;
+}
+
 /** The unlocked commit half of resolvePendingSave, shared verbatim with the approved-save
  *  auto-commit (unlock-prompt, 2026-08-12) — extracted, not twinned, so the 2b data-loss guard
  *  below can never drift between the two callers. `wrote` distinguishes an actual vault write
@@ -7040,11 +7189,20 @@ async function resolvePendingSave(
 async function commitPendingSave(
   tabId: number,
   st: TabState,
-  pending: PendingSave & { password: string; frameId: number; uri?: string; updatesVaultId?: string | null; approvedAt?: number; lost?: LostPut; newVaultId?: string; inPersonal?: boolean },
+  pending: PendingSave & { password: string; frameId: number; uri?: string; updatesVaultId?: string | null; approvedAt?: number; lockedAt?: number; quiet?: boolean; offeredAt?: number; lost?: LostPut; newVaultId?: string; inPersonal?: boolean; userId?: string },
   atUnlock = false,
   pressSeq?: number,
-): Promise<{ res: Res<"resolvePendingSave">; wrote: boolean }> {
+): Promise<{ res: Res<"resolvePendingSave">; wrote: boolean; offerUpdate?: true }> {
   if (!session) return { res: { ok: false, code: "locked", error: "locked" }, wrote: false };
+  // A capture of another account (or of none known) is never saved by this one: dropped, nothing written.
+  if (!pendingIsFor(pending, session)) {
+    if (st.pending === pending) {
+      st.pending = undefined;
+      tabs.set(tabId, st);
+      persistTabs();
+    }
+    return { res: { ok: false, error: "nothing pending" }, wrote: false };
+  }
   if (!session.personalVaultId) return { res: { ok: false, code: "no_personal_vault", error: "no personal vault" }, wrote: false }; // A9 review MEDIUM-1
   const owner = session;
   // Re-decide save-vs-update NOW (the capture-time decision is stale if the vault was LOCKED then —
@@ -7059,16 +7217,18 @@ async function commitPendingSave(
   const frozen = pending.updatesItemId ? session.items.find((i) => i.itemId === pending.updatesItemId) : undefined;
   const namedVault = pending.updatesVaultId ?? session.personalVaultId;
   const frozenTarget = frozen && frozen.vaultId === namedVault ? frozen : undefined;
-  // The host matches are opened for this decision only; an update's target is mapped back to its held item.
+  // The host matches, and the frozen target, are opened for this decision only (a held item's password does not read,
+  // so an unchanged one would not be seen); an update's target is mapped back to its held item.
+  const frozenView = frozenTarget === undefined ? undefined : openedForUse([frozenTarget])[0];
   let decision = resolveSaveAction(
-    frozenTarget,
+    frozenView,
     openedForUse(matchesFor(pendingPage(pending))),
     pending.username,
     pending.password,
     session.personalVaultId,
   );
   if (decision.kind === "update") {
-    const held = decision.target === frozenTarget ? frozenTarget : heldItem(decision.target);
+    const held = decision.target === frozenView ? frozenTarget : heldItem(decision.target);
     decision = held === undefined ? { kind: "create" } : { kind: "update", target: held };
   }
   // The write gate, asked again at the press: a frozen target in a shared vault it refuses now (the banner was the
@@ -7086,6 +7246,26 @@ async function commitPendingSave(
     tabs.set(tabId, st);
     persistTabs();
     return { res: { ok: true }, wrote: false };
+  }
+  if (decision.kind === "update") {
+    // At the unlock, a Save pressed while locked lands by itself only as what its banner said: a new login. An update of
+    // a saved login (the locked banner could not know of it) writes nothing: the page is offered that login's Update.
+    if (atUnlock) {
+      becomeUpdateOffer(pending, decision.target, owner);
+      tabs.set(tabId, st);
+      persistTabs();
+      return { res: { ok: true }, wrote: false, offerUpdate: true };
+    }
+    // Only a press of the Update offer standing now, of this very login, updates it: the press carries that offer's
+    // number. A press with no number, of a banner drawn before it (its older number), or of a banner that named no
+    // login or another one (a "Save this login" drawn while locked and pressed before the unlock offered the Update)
+    // writes nothing: the capture becomes this login's Update offer under a new number, and the page is handed it to draw.
+    if (decision.target.itemId !== pending.updatesItemId || pressSeq === undefined || pressSeq !== pending.offerSeq) {
+      becomeUpdateOffer(pending, decision.target, owner);
+      tabs.set(tabId, st);
+      offerOf(pending);
+      return { res: { ok: false, code: "failed", error: "a press of an older banner", pending: publicPending(pending) }, wrote: false };
+    }
   }
   let result: Res<"resolvePendingSave">;
   if (decision.kind === "update") {

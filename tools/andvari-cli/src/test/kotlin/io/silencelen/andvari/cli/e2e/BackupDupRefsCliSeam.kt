@@ -68,6 +68,8 @@ object BackupDupRefsCliSeam {
             io.silencelen.andvari.core.client.restore.RestoreFileLeftOutReason.OTHER_VAULT -> FileLeftOutReason.OTHER_VAULT
             io.silencelen.andvari.core.client.restore.RestoreFileLeftOutReason.NOT_NAMED_BY_ITEM -> FileLeftOutReason.NOT_NAMED_BY_ITEM
             io.silencelen.andvari.core.client.restore.RestoreFileLeftOutReason.NO_SECTION -> FileLeftOutReason.NO_SECTION
+            io.silencelen.andvari.core.client.restore.RestoreFileLeftOutReason.UNREADABLE_SECTION -> FileLeftOutReason.UNREADABLE_SECTION
+            io.silencelen.andvari.core.client.restore.RestoreFileLeftOutReason.SECTION_MISSING -> FileLeftOutReason.SECTION_MISSING
         },
     )
 }

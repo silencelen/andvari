@@ -106,25 +106,51 @@ class RestoreFileRowsTest {
         }
     }
 
-    @Test fun anAttachedFileThatIsNotTheSizeItsEntryNamesStopsTheRestoreAndNothingOfItIsUploaded() {
+    @Test fun anAttachedFileThatIsNotTheSizeItsEntryNamesIsLeftOutNamedAndItsItemRestoresWithoutIt() {
         TestServer().use { s ->
             val w = CliWorld(s)
             val me = w.account("me@example.org")
             val run = restore(w, me, RestoreFiles.write(w.tmp, "f.andvari", withFile({ it.copy(size = 3) })))
-            assertEquals(1, run.code, run.out + run.err)
-            assertTrue(run.err.contains("attachment “scan.pdf” is not the size the file names: nothing uploaded"), run.err)
-            assertEquals(0, items(w, me).size)
+            assertEquals(0, run.code, run.out + run.err)
+            // The run finds it as it reads the part: named at the end, under its item.
+            assertEquals(1, run.out.lines().count { "“Bank”" in it && "“scan.pdf”" in it }, run.out)
+            val held = items(w, me)
+            assertEquals(2, held.size)
+            val bank = held.single { name(it) == "Bank" }.getValue("doc").jsonObject
+            assertEquals(0, bank["attachments"]?.jsonArray?.size ?: 0, "nothing of it is uploaded or named on the item: $bank")
         }
     }
 
-    @Test fun anAttachedFileWhoseSectionIsNotInTheFileRefusesTheWholeFileAsCutShort() {
+    @Test fun aFileACutCopyLostIsNamedInThePreviewAndAtTheEndWhenTheWholeFileIsRestoredAfterItAndNoItemChanges() {
+        TestServer().use { s ->
+            val w = CliWorld(s)
+            val me = w.account("me@example.org")
+            val whole = withFile({ it })
+            // A copy cut one byte short, inside the file's part: Bank restores without “scan.pdf”.
+            val cut = restore(w, me, RestoreFiles.write(w.tmp, "cut.andvari", whole.copyOf(whole.size - 1)))
+            assertEquals(0, cut.code, cut.out + cut.err)
+            val before = items(w, me)
+            assertEquals(2, before.size)
+            // The whole file on the same record: the personal vault is chosen again, and the file is named, not added.
+            val run = restore(w, me, RestoreFiles.write(w.tmp, "whole.andvari", whole))
+            assertEquals(0, run.code, run.out + run.err)
+            assertEquals(2, run.out.lines().count { "“scan.pdf” on “Bank” is in this backup but isn't restored" in it }, run.out)
+            assertEquals(before, items(w, me), "nothing is stored twice, and no item is changed")
+        }
+    }
+
+    @Test fun anAttachedFileWhoseSectionIsNotInTheFileIsLeftOutNamedInThePreviewAndAtTheEndAndItsItemRestoresWithoutIt() {
         TestServer().use { s ->
             val w = CliWorld(s)
             val me = w.account("me@example.org")
             val run = restore(w, me, RestoreFiles.write(w.tmp, "f.andvari", withFile({ it.copy(section = 5) })))
-            assertEquals(1, run.code, run.out + run.err)
-            assertTrue(run.err.contains("the backup does not open: truncated"), run.err)
-            assertEquals(0, items(w, me).size)
+            assertEquals(0, run.code, run.out + run.err)
+            // A part the file does not hold (a file cut short): named under its item in the preview and at the end.
+            assertEquals(2, run.out.lines().count { "“Bank”" in it && "“scan.pdf”" in it }, run.out)
+            val held = items(w, me)
+            assertEquals(2, held.size)
+            val bank = held.single { name(it) == "Bank" }.getValue("doc").jsonObject
+            assertEquals(0, bank["attachments"]?.jsonArray?.size ?: 0, "the item restores without the file: $bank")
         }
     }
 

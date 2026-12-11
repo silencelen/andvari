@@ -18,8 +18,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Files a restore refuses whole, before anything is shown or written: a file cut short at the edge of a part, a document
- * nested past the reader's bound. A file whose attached files no honest writer arranges so restores, leaving out and
+ * Files a restore refuses whole, before anything is shown or written: a file cut short inside its header or its items
+ * part, a document nested past the reader's bound. A file cut short after its items part restores its items, naming each
+ * file whose part it lost. A file whose attached files no honest writer arranges so restores, leaving out and
  * naming each such entry. And a part that only an item of no listed vault names, which is never read.
  */
 class RestoreWholeFileRulesTest {
@@ -97,7 +98,7 @@ class RestoreWholeFileRulesTest {
         return RestoreFiles.bytes(base.copy(items = items, attachments = entries), "eeeeeeee-eeee-4eee-8eee-eeeeeeeee101", parts)
     }
 
-    @Test fun aBackupCutAtAnyEdgeBetweenTwoPartsIsRefusedWholeAsCutShort() {
+    @Test fun aBackupCutAfterItsHeaderIsRefusedWholeAndOneCutAtAnEdgeAfterItsItemsRestoresEveryItemNamingTheFilesItLost() {
         TestServer().use { s ->
             val w = CliWorld(s)
             val me = w.account("me@example.org")
@@ -105,7 +106,14 @@ class RestoreWholeFileRulesTest {
             // After the header, after the items, after the first file, after the second file.
             val cuts = edges(whole).dropLast(1)
             assertEquals(4, cuts.size, "$cuts")
-            for (cut in cuts) refusedWhole(w, me, RestoreFiles.write(w.tmp, "cut-$cut.andvari", whole.copyOf(cut)), Backup.ERR_TRUNCATED, "cut at $cut")
+            refusedWhole(w, me, RestoreFiles.write(w.tmp, "cut-${cuts[0]}.andvari", whole.copyOf(cuts[0])), Backup.ERR_TRUNCATED, "cut at ${cuts[0]}")
+            // A cut after the items: each into an account of its own, the three items restored with the files whose parts
+            // the cut copy holds, and the first file it lost named in the preview and at the end.
+            val names = listOf("Bank", "Mail", "Shop")
+            for ((held, cut) in cuts.drop(1).withIndex()) {
+                val home = w.account("cut$held@example.org")
+                restoredNaming(w, home, RestoreFiles.write(w.tmp, "cut-$cut.andvari", whole.copyOf(cut)), listOf(names[held], "f$held.bin"), 3, held, "cut at $cut")
+            }
             // The whole file then restores whole, every file with its item.
             val done = Json.parseToJsonElement(restore(w, me, RestoreFiles.write(w.tmp, "whole.andvari", whole), "--json").ok()).jsonObject.getValue("restored").jsonObject
             assertEquals(3, done.getValue("items").jsonPrimitive.int)

@@ -150,10 +150,12 @@ internal class RestoreLinesTest : RestoreTestKit() {
     // ---- decision 5: lines for files that do not open ----
 
     @Test
-    fun aBackupCutShortAndOneOverTheLimitEachHaveALineOfTheirOwn() {
+    fun aBackupCutShortInsideItsItemsAndOneOverTheLimitEachHaveALineOfTheirOwn() {
         val w = world("lines-not-opened")
         val bytes = backup(3)
-        val cut = flow(w, bytes.copyOf(bytes.size - 1))
+        // Cut inside the items part (section 0), 20 bytes past the header: a file cut after its items opens.
+        val headerEnd = Backup.MAGIC.size + 4 + java.nio.ByteBuffer.wrap(bytes, Backup.MAGIC.size, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+        val cut = flow(w, bytes.copyOf(headerEnd + 20))
         open(cut)
         val cutLines = page(w, cut)
         has(cutLines, ph(Placeholder.RESTORE_CUT_SHORT))

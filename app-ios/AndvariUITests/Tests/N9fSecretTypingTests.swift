@@ -56,14 +56,8 @@ final class N9fSecretTypingTests: XCTestCase {
     }
 
     private func openInputsPage() {
-        app.launchArguments = ["-AndvariNewEngine", "-AndvariRowGallery"]
+        app.launchArguments = ["-AndvariNewEngine", "-AndvariRowGallery", "-AndvariRowGalleryPage", "4"]
         app.launch()
-        require("words.title", "the gallery's first page")
-        next()
-        require("notices.caution", "the notices page")
-        next()
-        require("presses.main", "the presses page")
-        next()
         require("inputs.echo", "the inputs page")
         requireLiveSmartPunctuation()
     }

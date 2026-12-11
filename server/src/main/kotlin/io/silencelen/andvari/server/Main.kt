@@ -36,6 +36,11 @@ internal fun startupLines(config: Config): List<String> = buildList {
 }
 
 private fun serve() {
+    // Before anything else: a build whose own version has no client-version floor never starts (one plain line, exit 1).
+    serverVersionRefusal(SERVER_VERSION)?.let {
+        System.err.println(it)
+        exitProcess(1)
+    }
     val problems = Config.envLint(System.getenv())
     problems.forEach { System.err.println("[andvari] env WARNING: $it") }
     if (Config.parseBool(System.getenv("ANDVARI_STRICT_ENV")) == true && problems.isNotEmpty()) {

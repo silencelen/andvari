@@ -469,9 +469,11 @@ spec violation.
 | retired_ids | idHash (account deletion, spec 03 §13): lowercase-hex SHA-256 of a deleted account's userId and of the pseudonym its retained audit rows carry, so register can refuse both for good. A digest of a random id, no date: it tells only someone who already holds an id that the id was retired |
 | items | the Item row of §1 — ids, rev, server timestamps, flags, formatVersion, attachmentIds, ciphertext blob, ciphertext byte size |
 | item_versions | itemId, rev, blob, formatVersion, archivedAt (bounded to the newest 10 per item, §7) |
+| item_version_files | itemId, rev, attachmentIds: the files a kept version named (§6, §7), keyed like `item_versions`. No reference to `item_versions`, so a server of the version before (which does not keep this table) starts on a database this one has run on. A row counts only while its version is still in `item_versions` (always read through a join, never alone); a row whose version is gone names nothing and is removed by the version's eviction or the file sweep. A version with no row (archived before 2026-12-10, or by a server that does not keep the table) names no files |
 | changes | rev, kind, entityId, vaultId, at — the global sync feed (pure metadata; reveals per-vault write timing/volume) |
 | mutations | (deviceId, mutationId) → resultJson, createdAt, userId — idempotency replay cache; resultJson holds per-mutation status/rev/reason and the ids the mutation named, no vault content (a replayed conflict reads its item at answer time, spec 03 §5); at most the device's newest 1,000 rows. userId (indexed) is the pushing account, so an account deletion (spec 03 §13) still finds rows of a pruned device |
 | attachments | attachmentId, itemId, vaultId, ciphertext size, sha256(ciphertext), header, createdAt (filenames + file keys are inside item ciphertext) |
+| attachment_released | attachmentId, releasedAt: when the last stored thing stopped naming the file (§6), or when a file nothing names was sent again (its fresh day). No row while something names it, or for a file nothing ever named until it is sent again. No reference to `attachments`, for the same reason as `item_version_files`. A server of the version before may have run in between without keeping it, so: a row never decides alone that nothing names a file (the sweep asks the live item, the kept versions and the tombstones); a row whose file is named again is cleared, not acted on; a row whose attachment row is gone is dropped by the sweep; a new attachment row clears any row for its id; a file that nothing names counts its day from the later of its row's `releasedAt` and its upload (`createdAt`), so a row older than the upload (a version before took the id again) never shortens it, and a file with no row counts from its upload |
 | escrow | userId, sealed blob, fingerprint (of the recovery key), updatedAt — operator-posture accounts on private instances only. Only the version-3 form is stored (spec 04 §3): every route that stores a copy refuses one whose size is not `456 + E` bytes (the algorithm id of spec 01 §6.7 included), `E` the length of the unpadded base64url of the account's `emailNorm` (`400 escrow_wrong_form`, spec 03 §3.1, §3.2, §14.3). A row an earlier development build stored in the old form is left as it is at start: the server cannot open a copy, and the offline tool and the fleet check name it |
 | account_state | userId, sealedState (UVK ciphertext, §9), seq (the compare-and-set counter), **updatedAt** (when the blob was last written: an operational timestamp like `escrow.updatedAt`, served by no route; the server sees each write as it happens anyway) |
 | personal_wrap | userId, vaultId, wrappedVk (UVK ciphertext) |
@@ -594,6 +596,8 @@ its index `idx_recovery_mailbox_values_email`. Of the earlier in-place edits of 
 On 2026-11-17 the table `session_chains` is created with its index `idx_session_chains_chain`; a database
 a development build of that day ran on holds the chain in a column `sessions.chainId` instead, which is
 retired: its values are carried into `session_chains` first, then the rebuild drops it.
+On 2026-12-10 the tables `item_version_files` and `attachment_released` are created (§6, §7); versions
+archived before name no files, and files with no release row count their day from their upload.
 
 **A roll-back stays possible (rule of 2026-11-17).** A server of the version before must start on a
 database this one has run on: its start-up step refuses a column of a table it knows that its baseline
@@ -628,8 +632,17 @@ is a numbered, tested migration (spec 07 §3), and this section no longer applie
   reading and refuses the attachment once a body passes that length or ends short of it; the
   backup planner (spec 07 §2.5) skips a non-positive claim and sums with overflow-safe
   arithmetic; a client that scales a transfer timeout by `size` clamps it (desktop: 64 MiB).
-- Upload: blob first (`POST /attachments/{id}`), then the item update referencing it;
-  orphaned blobs are GC'd after 24 h. Server enforces per-item and per-user quota
+- Upload: blob first (`POST /attachments/{id}`), then the item update referencing it.
+  **A file is kept while anything stored names it:** the live item's `attachmentIds`, any
+  version kept in `item_versions` (§7; each version keeps the ids it had, in `item_version_files`),
+  or a deleted item's tombstone (through its last version) until the tombstone's cleanup or
+  delete forever. When the last of these stops naming it, the server stores its release time
+  (in `attachment_released`, so a restart keeps it); naming it again clears it. The hourly sweep removes a file only once a
+  day has passed since its release, or since its upload where nothing ever named it. Sending
+  a file nothing names again starts its day again, never earlier. Each file is checked and
+  removed while the database lock is held, so a same-id upload never loses its file. A kept
+  file counts against the owner's storage quota until the sweep removes it; the used bytes a
+  refusal checks are the ones shown (spec 03 §14.4). Server enforces per-item and per-user quota
   from policy (defaults: 25 MiB/attachment, 100 MiB/item) and the vault owner's storage quota
   (spec 03 §14.4).
 
@@ -697,14 +710,18 @@ retains 180 days; and (d)'s quiet-server test exists —
 sweep → up-to-date cursor no-ops, stale cursor 410s then converges via `since=0`,
 `currentRev` never regresses).
 
-- **Delete** = tombstone (`deleted=true`, blob dropped, attachments GC'd). Tombstones
+- **Delete** = tombstone (`deleted=true`, blob dropped; the attachment rows and files stay,
+  named by the version archived at the delete, so an edit over the delete or a restore from
+  the trash binds them again; delete forever and the tombstone's cleanup release them, and
+  the sweep removes them a day later, §6). Tombstones
   are GC'd after **30 days** — the same horizon the `oldestRetainedRev` fence is keyed
   to (above); a client whose cursor predates the oldest retained
   change receives `410 Gone` on sync and MUST full-resync (prevents deletion
   resurrection by stale caches).
 - **item_versions**: on every overwrite (and before every delete) the server archives
-  the previous `{rev, blob, formatVersion}` for the item, keeping the most recent **10**
-  versions. AD stays valid (bound to itemId+formatVersion, **not** rev), so an old version
+  the previous `{rev, blob, formatVersion}` for the item, and its `attachmentIds` in `item_version_files`, keeping the most recent **10**
+  versions. A kept version keeps the files it named (§6); the version that leaves the
+  history releases the files only it named. AD stays valid (bound to itemId+formatVersion, **not** rev), so an old version
   decrypts under the item's current VK with no crypto change. This is **the**
   no-silent-loss backstop — the reserved `login.passwordHistory` field (§3) is not a second
   one, since no client writes it. **Exposed (item history & restore feature):**

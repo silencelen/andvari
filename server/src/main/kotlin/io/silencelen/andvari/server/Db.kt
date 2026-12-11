@@ -533,6 +533,17 @@ class Db(path: String, durable: Boolean = true) : AutoCloseable {
                  archivedAt INTEGER NOT NULL,
                  PRIMARY KEY(itemId, rev)
                )""",
+            // The attachment ids each kept version named (spec 02 §7): a kept version keeps its files. A table of its own,
+            // with no reference to `item_versions`, so that a server of the version before, which ignores tables it does not
+            // know, starts on a database this one has run on. That server does not keep this table, so a row counts only
+            // while its version is still in `item_versions` (always read through a join); a row whose version is gone names
+            // nothing and is removed by the file sweep or the version's eviction. A version with no row names no files.
+            """CREATE TABLE item_version_files(
+                 itemId TEXT NOT NULL,
+                 rev INTEGER NOT NULL,
+                 attachmentIds TEXT NOT NULL,
+                 PRIMARY KEY(itemId, rev)
+               )""",
             """CREATE TABLE changes(
                  rev INTEGER PRIMARY KEY AUTOINCREMENT,
                  kind TEXT NOT NULL,
@@ -560,6 +571,15 @@ class Db(path: String, durable: Boolean = true) : AutoCloseable {
                )""",
             "CREATE INDEX idx_attachments_item ON attachments(itemId)",
             "CREATE INDEX idx_attachments_vault ON attachments(vaultId)",
+            // When the last stored thing stopped naming a file (spec 02 §6): the file sweep removes it a day later. A table
+            // of its own, with no reference to `attachments`, for the same reason as `item_version_files`. A row never
+            // decides alone that nothing names a file: the sweep asks the live item, the kept versions and the tombstones,
+            // clears the row of a file they name again, and drops the row of a file whose attachment row is gone. A file
+            // with no row and that nothing names counts its day from its upload.
+            """CREATE TABLE attachment_released(
+                 attachmentId TEXT PRIMARY KEY,
+                 releasedAt INTEGER NOT NULL
+               )""",
             // ---- links, device links, connections ----
             """CREATE TABLE connections(
                  a TEXT NOT NULL,

@@ -35,6 +35,9 @@ The account's email and master password are in `env.sh`. They are fixtures for a
 
 Unless a run names its tests, the workflow runs the classes of the new screens (`Tests/N*Tests.swift`). The `T`
 classes drive the old screens, whose client cannot sign in to the current server; they run only when named.
+`KitCaptureTests` and `KitScanCaptureTests` run only in the workflow's `kit-capture` job, which links the debug
+Kotlin framework; a manual run that names them in the UI-test job fails there, because its parts link the release
+framework.
 
 The classes run in three parts, three jobs of the same workflow at the same time, each with its own server,
 simulator and build, so a run takes about as long as its longest part. `parts.txt` gives each class its part,

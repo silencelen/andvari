@@ -335,17 +335,56 @@ fun Route.api(r: WireRoute, s: Services, bucket: Bucket? = if (r.caller == Calle
  * The lowest client version this server serves on any API route, whatever the policy says: its own major version
  * with `.0.0` ("1.0.0" for every 1.x server). [serverVersion] is [SERVER_VERSION], the release's own version, so a
  * release moves the floor with it. A 2.0 server must revisit this rule: as written it would refuse every 1.x client.
+ *
+ * It fails closed: a version that is missing, or whose major (the part before the first dot) is not a plain whole
+ * number written in the digits 0 to 9 ("", "dev", " 1.0.0", "1x.0", "-1.0.0"), has no floor, and this throws. Such a
+ * version is never read as "0.0.0", which would serve every client.
  */
-fun builtInFloor(serverVersion: String): String = "${serverVersion.substringBefore('.').toIntOrNull() ?: 0}.0.0"
+fun builtInFloor(serverVersion: String?): String =
+    builtInFloorOrNull(serverVersion)
+        ?: throw IllegalArgumentException("no client-version floor: this server's own version ${shownVersion(serverVersion)} cannot be read")
+
+/** [builtInFloor], or null where the version has none. */
+fun builtInFloorOrNull(serverVersion: String?): String? {
+    val major = serverVersion?.substringBefore('.') ?: return null
+    if (major.isEmpty() || major.any { it !in '0'..'9' }) return null
+    return major.toIntOrNull()?.let { "$it.0.0" }
+}
+
+/**
+ * The one plain line a server whose own version has no [builtInFloor] refuses to start with, or null when it has one.
+ * Checked once as the server starts, before any route is served ([andvariModule], and `andvari server` before it opens
+ * the database).
+ */
+internal fun serverVersionRefusal(serverVersion: String?): String? = when {
+    builtInFloorOrNull(serverVersion) != null -> null
+    serverVersion == null -> VERSION_MISSING_LINE
+    else -> VERSION_UNREADABLE_LINE.replace("{0}", oneLine(serverVersion))
+}
+
+/** The start-up line for a version that is set but has no floor; `{0}` is the version as given, on one line. */
+private const val VERSION_UNREADABLE_LINE = "[andvari] not starting: this server's version \"{0}\" doesn't start with a whole number (like 1.0.0), so it can't tell which app versions to accept. Use a release build, or fix the version you set."
+
+/** The start-up line for a version that is not set at all. */
+private const val VERSION_MISSING_LINE = "[andvari] not starting: this server has no version set, so it can't tell which app versions to accept. Use a release build, or set a version like 1.0.0."
+
+/** A version on one line: each control character shown as `?`. */
+private fun oneLine(v: String): String = v.map { if (it.isISOControl()) '?' else it }.joinToString("")
+
+/** A version as a log line shows it: quoted, on one line, or "missing". */
+private fun shownVersion(v: String?): String =
+    if (v == null) "missing" else "\"" + oneLine(v) + "\""
 
 /**
  * spec 03 §1: `426 upgrade_required` with `message = "min <platform> <minVersion>"`, before the body is read.
  * Every API route refuses a request that declares no plausible version, and one below [builtInFloor]; a route marked
- * [WireRoute.versionChecked] also applies the policy's `minVersion`, which can only raise that floor.
+ * [WireRoute.versionChecked] also applies the policy's `minVersion`, which can only raise that floor. Where the
+ * server's own version has no floor (a server that should never have started), every request gets `503 internal`
+ * instead: the server is broken, and no client is told to update for it.
  */
 internal fun enforceMinVersion(s: Services, call: ApplicationCall, policyPin: Boolean) {
+    val floor = builtInFloorOrNull(s.serverVersion) ?: unavailable(WireErrors.INTERNAL)
     val client = call.clientId()
-    val floor = builtInFloor(s.serverVersion)
     if (call.declaredClientVersion() == null || compareVersions(client.version, floor) < 0) {
         throw ApiException(426, WireErrors.UPGRADE_REQUIRED, "min ${client.platform} $floor")
     }

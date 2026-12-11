@@ -70,13 +70,20 @@ object Items {
 
     fun byId(c: Connection, itemId: String): SyncItem? = c.queryOne("SELECT * FROM items WHERE itemId=?", itemId) { item(it) }
 
+    /**
+     * Keep [it] as a version, with the attachment ids it named in `item_version_files` (spec 02 §7): a kept version
+     * keeps its files. Versions with no such row (archived before the ids were kept, or by a build that does not keep
+     * them) name no files. The oldest past [VERSIONS_KEPT] leaves the history, and its file list with it.
+     */
     fun archive(c: Connection, it: SyncItem, nowMs: Long) {
         val blob = it.blob ?: return
         c.exec("INSERT OR REPLACE INTO item_versions(itemId,rev,blob,formatVersion,archivedAt) VALUES(?,?,?,?,?)", it.itemId, it.rev, blob, it.formatVersion, nowMs)
+        c.exec("INSERT OR REPLACE INTO item_version_files(itemId,rev,attachmentIds) VALUES(?,?,?)", it.itemId, it.rev, encodeIds(it.attachmentIds))
         c.exec(
             "DELETE FROM item_versions WHERE itemId=? AND rev NOT IN (SELECT rev FROM item_versions WHERE itemId=? ORDER BY rev DESC LIMIT ?)",
             it.itemId, it.itemId, VERSIONS_KEPT,
         )
+        AttachmentStore.dropStaleVersionFiles(c, it.itemId)
     }
 
     fun members(c: Connection, vaultId: String): Set<String> =
@@ -245,7 +252,6 @@ fun Route.vaultDataRoutes(s: Services) {
         if (req.mutations.size > Items.BATCH_MAX) badRequest(WireErrors.BATCH_TOO_LARGE)
         val principal = p
         val ring = HashSet<String>()
-        val unlink = ArrayList<String>()
         val denied = ArrayList<String>()
         val results = try {
             s.db.tx { c ->
@@ -255,7 +261,7 @@ fun Route.vaultDataRoutes(s: Services) {
                 // Each stored item is attached (or omitted) as soon as its mutation is decided, so the answer
                 // never holds more than the echo cap of item content at once.
                 val out = req.mutations.map { m ->
-                    val o = applyMutation(s, c, principal, m, ring, unlink, denied, ledger)
+                    val o = applyMutation(s, c, principal, m, ring, denied, ledger)
                     journaled = journaled || o.journaled
                     echo.attach(o.result, o.item)
                 }
@@ -265,7 +271,6 @@ fun Route.vaultDataRoutes(s: Services) {
         } finally {
             if (denied.isNotEmpty()) s.db.tx { c -> denied.forEach { s.audit.on(c, "push_denied", principal.userId, principal.deviceId, ip, it) } }
         }
-        s.attachments.unlinkOrphaned(unlink)
         val rev = s.db.read { currentRev(it) }
         if (ring.isNotEmpty()) s.notifier.notifyRev(ring, rev)
         respond(PushAnswer.serializer(), PushAnswer(rev, results))
@@ -335,10 +340,12 @@ fun Route.vaultDataRoutes(s: Services) {
             if (size > s.config.itemMaxBytes) throw ApiException(413, WireErrors.ITEM_TOO_LARGE)
             Items.Ledger(s, c).admit(existing.vaultId, size, 1)?.let { quotaExceeded(it) }
             val rev = nextRev(c, "item", itemId, existing.vaultId, now)
-            c.exec(
-                "UPDATE items SET rev=?, updatedAt=?, deleted=0, conflict=0, formatVersion=?, attachmentIds=?, blob=?, blobSize=? WHERE itemId=?",
-                rev, now, up.formatVersion, encodeIds(up.attachmentIds), up.blob, size, itemId,
-            )
+            s.attachments.tracking(c, itemId, now) {
+                c.exec(
+                    "UPDATE items SET rev=?, updatedAt=?, deleted=0, conflict=0, formatVersion=?, attachmentIds=?, blob=?, blobSize=? WHERE itemId=?",
+                    rev, now, up.formatVersion, encodeIds(up.attachmentIds), up.blob, size, itemId,
+                )
+            }
             s.audit.on(c, "item_restore", principal.userId, principal.deviceId, ip, "${existing.vaultId}:$itemId")
             val ring = Items.members(c, existing.vaultId)
             afterCommit(c) { s.notifier.notifyRev(ring, rev) }
@@ -357,8 +364,12 @@ fun Route.vaultDataRoutes(s: Services) {
             val role = Quotas.role(c, principal.userId, existing.vaultId)
             if (role == null || role == "reader") forbidden(WireErrors.NO_GRANT)
             if (!existing.deleted) badRequest(WireErrors.ITEM_NOT_DELETED)
-            c.exec("DELETE FROM item_versions WHERE itemId=?", itemId)
-            c.exec("DELETE FROM items WHERE itemId=?", itemId)
+            // The files its versions named are released: they go at the first file sweep a day after now.
+            s.attachments.tracking(c, itemId, now) {
+                c.exec("DELETE FROM item_versions WHERE itemId=?", itemId)
+                c.exec("DELETE FROM item_version_files WHERE itemId=?", itemId)
+                c.exec("DELETE FROM items WHERE itemId=?", itemId)
+            }
             s.audit.on(c, "item_purge", principal.userId, principal.deviceId, ip, "${existing.vaultId}:$itemId")
         }
         respond(RevResponse(s.db.read { currentRev(it) }))
@@ -606,7 +617,7 @@ private fun result(m: Mutation, status: String, rev: Long? = null, reason: Strin
 
 /** One mutation of a push (spec 03 §5). */
 private fun applyMutation(
-    s: Services, c: Connection, p: Principal, m: Mutation, ring: MutableSet<String>, unlink: MutableList<String>,
+    s: Services, c: Connection, p: Principal, m: Mutation, ring: MutableSet<String>,
     denied: MutableList<String>, ledger: Items.Ledger,
 ): Outcome {
     if (m.mutationId.isEmpty() || m.mutationId.length > Items.MUTATION_ID_MAX) {
@@ -628,8 +639,9 @@ private fun applyMutation(
             denied += "vault_mismatch:${m.vaultId}:${m.itemId}"
             Decided(result(m, MutationStatus.DENIED))
         }
-        m.op == "put" -> applyPut(s, c, m, existing, ring, denied, ledger, nowMs)
-        else -> applyDelete(s, c, m, existing, ring, unlink, nowMs)
+        // The files the item names before and after: a file it stops naming starts its day, one it names again keeps.
+        m.op == "put" -> s.attachments.tracking(c, m.itemId, nowMs) { applyPut(s, c, m, existing, ring, denied, ledger, nowMs) }
+        else -> s.attachments.tracking(c, m.itemId, nowMs) { applyDelete(c, m, existing, ring, nowMs) }
     }
     val r = decided.result
     // Journaled: an applied or conflicting outcome on an item that exists now or existed before; a delete of
@@ -704,8 +716,13 @@ private fun applyPut(
     else Decided(result(m, MutationStatus.APPLIED, rev))
 }
 
+/**
+ * A delete leaves a tombstone. The item's files stay: its last version, kept with the tombstone, names them, so an
+ * edit over the delete or a restore from the trash binds them again. Delete forever and the tombstone's cleanup
+ * release them.
+ */
 private fun applyDelete(
-    s: Services, c: Connection, m: Mutation, existing: SyncItem?, ring: MutableSet<String>, unlink: MutableList<String>, nowMs: Long,
+    c: Connection, m: Mutation, existing: SyncItem?, ring: MutableSet<String>, nowMs: Long,
 ): Decided {
     if (existing == null || existing.deleted) return Decided(result(m, MutationStatus.APPLIED))
     ring += Items.members(c, m.vaultId)
@@ -713,6 +730,5 @@ private fun applyDelete(
     Items.archive(c, existing, nowMs)
     val rev = nextRev(c, "item", m.itemId, m.vaultId, nowMs)
     c.exec("UPDATE items SET rev=?, updatedAt=?, deleted=1, conflict=0, blob=NULL, blobSize=0, attachmentIds='[]' WHERE itemId=?", rev, nowMs, m.itemId)
-    unlink += s.attachments.deleteRowsForItem(c, m.itemId)
     return Decided(result(m, MutationStatus.APPLIED, rev))
 }

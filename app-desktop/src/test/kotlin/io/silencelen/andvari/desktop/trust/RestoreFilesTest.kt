@@ -4,7 +4,6 @@ import io.silencelen.andvari.core.client.AttachmentRef
 import io.silencelen.andvari.core.client.Backup
 import io.silencelen.andvari.core.client.BackupItem
 import io.silencelen.andvari.core.client.BackupPayload
-import io.silencelen.andvari.core.client.restore.RestoreStop
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.KdfParams
 import kotlinx.coroutines.runBlocking
@@ -12,7 +11,6 @@ import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 /** The attached files of a restore: those the backup does not hold, and a part of the file that cannot be read. */
 internal class RestoreFilesTest : RestoreTestKit() {
@@ -80,7 +78,7 @@ internal class RestoreFilesTest : RestoreTestKit() {
     }
 
     @Test
-    fun aPartOfTheFileThatCannotBeReadStopsTheRestoreWithoutATryAgainThatCannotWork() {
+    fun aPartOfTheFileThatCannotBeReadIsLeftOutAndNamedAndTheRestoreEndsWithEveryItem() {
         val w = world("files-damaged")
         val bytes = backup(3)
         // One byte of the attached file's part (the last part of the file) changed.
@@ -89,14 +87,13 @@ internal class RestoreFilesTest : RestoreTestKit() {
         open(f)
         assertEquals(RestoreFlow.Stage.PREVIEW, f.views.value.stage, "${f.views.value.said?.shown()}")
         runBlocking { f.confirm() }
-        val stop = f.views.value.stop
+        assertEquals(RestoreFlow.Stage.ENDED, f.views.value.stage, "${f.views.value.stop}")
+        assertEquals(null, f.views.value.stop)
+        assertEquals(3, personalItems(w))
         val lines = page(w, f)
-        println("DAMAGED|stop=$stop account=${personalItems(w)} files=${restoreFiles(w).size} drawn=$lines")
-        assertTrue(stop is RestoreStop.AttachmentUnreadable, "$stop")
-        assertFalse("Try again" in lines, "no Try again that cannot work: $lines")
-        has(lines, ph(Placeholder.RESTORE_PART_UNREADABLE, "scan.pdf"))
-        val pushes = w.server.pushes
-        runBlocking { f.tryAgain() }
-        assertEquals(pushes, w.server.pushes, "the flow itself offers no way past it")
+        // Named at the end with the line of a file whose contents the backup does not hold; nothing to try again.
+        has(lines, ph(Placeholder.RESTORE_FILE_LEFT_OUT_UNREADABLE_SECTION, "A", "scan.pdf"))
+        assertFalse(lines.any { "cannot be read" in it }, "$lines")
+        assertFalse("Try again" in lines, "$lines")
     }
 }

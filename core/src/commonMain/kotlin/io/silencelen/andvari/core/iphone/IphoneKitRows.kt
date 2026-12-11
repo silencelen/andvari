@@ -18,7 +18,8 @@ import io.silencelen.andvari.core.app.deviceDay
  * the idle warning, each in the error look; then the step. Making: its line with a spinner.
  * Not made: the line by the kit's reason, with the vault open what the recovery section said of it, the line that names
  * the account and the server, the master password and the main press that makes the kit again. The reveal draws the kit from the model's hold and its press on to the confirming
- * ([reveal]); the confirm draws the fields to type groups back and its one press ([confirm]).
+ * ([reveal]); the confirm draws the fields to type groups back and its one press ([confirm]). While the phone's screen
+ * is captured ([IphoneTrustModel.screenCaptured]), the reveal is not built: one line stands in its place.
  */
 internal object IphoneKitRows {
     /** The prefix of every id of the journey's kit. */
@@ -29,6 +30,9 @@ internal object IphoneKitRows {
 
     /** The announce key of the plain line above a new kit made after three wrong entries: it has one appearance. */
     const val NEW_KIT_ANNOUNCED = "newKit"
+
+    /** The announce key of the line on the reveal after a screenshot of the kit: it has one appearance. */
+    const val SCREENSHOT_ANNOUNCED = "kitScreenshot"
 
     /** A kit stands over the open vault at [place]: whatever else the vault has open, the kit is drawn. */
     fun showsInVault(place: Place, snapshot: AppSnapshot): Boolean =
@@ -90,7 +94,8 @@ internal object IphoneKitRows {
             // With the vault open the kit's page covers Settings, so what the recovery section said (why Make a new kit
             // made none) is said here; the journey's page has no such section.
             KitStep.NOT_MADE -> rows += notMade(form, p, s, kit, if (p == VAULT) model.saidIn(s, SaidSection.RECOVERY)?.let { IphoneSentences.said(it) } else null, actions)
-            KitStep.REVEAL -> rows += reveal(form, model, p, s, kit, actions)
+            // While the phone's screen is captured the reveal is not built: its line stands in the kit's place.
+            KitStep.REVEAL -> rows += if (model.screenIsCaptured) hiddenWhileCaptured(p) else reveal(form, model, p, s, kit, actions)
             KitStep.CONFIRM -> rows += confirm(form, model, p, s, kit, actions)
         }
         return rows
@@ -119,7 +124,7 @@ internal object IphoneKitRows {
         if (kit.failedTries > 0) rows += IphoneRow.Line(p + "tries", IphoneText.ph(IphonePlaceholder.KIT_FAILED_TRIES, kit.failedTries.toString()), IphoneLineLook.QUIET)
         model.saidIn(s, SaidSection.KIT_CHECK)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line(p + "checkSaid", it, IphoneLineLook.ERROR) }
         kit.groupsToType.forEachIndexed { i, n ->
-            rows += form.input(fields[i], IphoneText.ph(IphonePlaceholder.KIT_GROUP_FIELD, n.toString()), IphoneInputKind.NO_LEARN, true, false, false, false, null)
+            rows += form.input(fields[i], IphoneText.ph(IphonePlaceholder.KIT_GROUP_FIELD, n.toString()), IphoneInputKind.NO_LEARN, true, false, false, false, null, kitText = true)
         }
         rows += form.press(p + "confirm", IphoneText.ph(IphonePlaceholder.KIT_CONFIRM), null, IphonePressStyle.MAIN, !s.busy, s.busy, fields) { texts, run ->
             val groups = fields.map { texts[it].orEmpty() }
@@ -137,7 +142,9 @@ internal object IphoneKitRows {
      * picture to scan, whose read answers the hold's bytes of [kit] only while the hold may still show [kit] and copies
      * nothing; the account's ID line; the how-to-recover line; the quiet line of what printing hands over; the second
      * press, off while the engine is busy, whose tap gives the kit's printed page ([page]) made at the tap; the
-     * main press, which asks [IphoneActions.proceedKitToConfirm] for [kit], the kit at the tap.
+     * main press, which asks [IphoneActions.proceedKitToConfirm] for [kit], the kit at the tap. After a screenshot of
+     * [kit] ([IphoneTrustModel.screenshotTaken]), the line that the screenshot is a copy of the kit, in the caution look,
+     * right under the title; a screen reader says it once.
      */
     private fun reveal(form: IphoneForm, model: IphoneTrustModel, p: String, s: AppSnapshot, kit: KitScreen, actions: IphoneActions): List<IphoneRow> {
         val hold = model.kitHold
@@ -146,6 +153,9 @@ internal object IphoneKitRows {
         val idLine = hold.accountIdLine ?: return emptyList()
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Title(p + "title", IphoneSentences.key(CopyKey.KIT_TITLE), false, false)
+        if (model.screenshotTakenOf(kit)) {
+            rows += IphoneRow.Line(p + "screenshot", IphoneSentences.placeholder(IphonePlaceholder.KIT_SCREENSHOT_TAKEN), IphoneLineLook.CAUTION, announceKey = SCREENSHOT_ANNOUNCED)
+        }
         rows += IphoneRow.Line(p + "keepPrivate", IphoneSentences.key(CopyKey.KIT_KEEP_PRIVATE), IphoneLineLook.CAUTION)
         rows += IphoneRow.Gap(p + "privateGap")
         rows += IphoneRow.Line(p + "email", IphoneText.Plain(kit.email), IphoneLineLook.PLAIN)
@@ -169,6 +179,14 @@ internal object IphoneKitRows {
         }
         return rows
     }
+
+    /**
+     * In the place of the reveal while the phone's screen is captured ([IphoneTrustModel.screenCaptured]): the line that
+     * the kit is hidden, and nothing of the kit: no groups, no picture, no press that prints it. Nothing of the kit is
+     * read for it. Once the capture ends, the reveal is built again, with no press asked of the person.
+     */
+    private fun hiddenWhileCaptured(p: String): List<IphoneRow> =
+        listOf(IphoneRow.Line(p + "hiddenWhileCaptured", IphoneSentences.placeholder(IphonePlaceholder.KIT_HIDDEN_WHILE_CAPTURED), IphoneLineLook.PLAIN))
 
     /**
      * The printed page of [kit], in the order the Android app prints it, made from [hold] at this call and only while the

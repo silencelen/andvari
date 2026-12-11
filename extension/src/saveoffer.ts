@@ -73,20 +73,23 @@ export function saveOfferCopy(p: PendingSave): { parts: OfferPart[]; primary: st
     // distinguish a password change from a wrong-account merge (2b guard).
     const item = p.updatesItemName ?? T.THIS_LOGIN;
     const user = p.updatesItemUsername || null;
+    // The saved login's own host, which says which login would change (on a sibling host the page's is another). A
+    // pending an older worker kept carries none: then the page's host, whose site the login shares.
+    const at = p.updatesItemHost || p.host;
     // The login's vault by kind: the personal vault only where the worker says so from the vault id (an update with no
     // kind, such as one an older worker kept, is a shared vault); never the stored name of either.
     const parts =
       p.updatesPersonal === true
         ? user !== null
-          ? slotParts(T.UPDATE_PASSWORD_OFFER_USER_IN, item, user, T.VAULT_ROW_PERSONAL)
-          : slotParts(T.UPDATE_PASSWORD_OFFER_IN, item, T.VAULT_ROW_PERSONAL)
+          ? slotParts(T.UPDATE_PASSWORD_OFFER_USER_AT_IN, item, user, at, T.VAULT_ROW_PERSONAL)
+          : slotParts(T.UPDATE_PASSWORD_OFFER_AT_IN, item, at, T.VAULT_ROW_PERSONAL)
         : sharedName !== null
           ? user !== null
-            ? slotParts(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED, item, user, sharedName)
-            : slotParts(T.UPDATE_PASSWORD_OFFER_IN_SHARED, item, sharedName)
+            ? slotParts(T.UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED, item, user, at, sharedName)
+            : slotParts(T.UPDATE_PASSWORD_OFFER_AT_IN_SHARED, item, at, sharedName)
           : user !== null
-            ? slotParts(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED_UNNAMED, item, user)
-            : slotParts(T.UPDATE_PASSWORD_OFFER_IN_SHARED_UNNAMED, item);
+            ? slotParts(T.UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED_UNNAMED, item, user, at)
+            : slotParts(T.UPDATE_PASSWORD_OFFER_AT_IN_SHARED_UNNAMED, item, at);
     return { parts, primary: T.UPDATE, action: "save" };
   }
   // A new login: the shared vault by kind; the personal vault where one is named (a login caught while locked names no

@@ -11600,6 +11600,7 @@ class IphoneTrustModel(
         if (!kitOnShow(s)) {
             kitOnShowSinceMs = null
             kitIdleWarningFlow.value = null
+            screenshotOf = null
         } else if (kitOnShowSinceMs == null) {
             kitOnShowSinceMs = clockNow()
         }
@@ -11836,6 +11837,53 @@ class IphoneTrustModel(
         kitContained { refreshKeepScreenOn() }
     }
 
+    // ---- the screen captured, and a screenshot of the kit ----
+
+    /** The phone's screen is captured now, as the app's capture source said last ([screenCaptured]). */
+    private var captured = false
+
+    /** The kit a screenshot was taken of while it was drawn ([screenshotTaken]), by identity; null while none. */
+    private var screenshotOf: KitScreen? = null
+
+    /**
+     * The phone's screen is captured ([captured] true: recorded, mirrored or shown over AirPlay) or no longer (false), as
+     * the app's one capture source says it: once before anything is drawn, and at every change. While it is, the kit's
+     * reveal is not built ([IphoneKitRows]): one line stands in its place, with no groups, no picture and no press that
+     * prints the kit, and what the model holds of a reveal is wiped in this call. Once the capture ends, the same kit is
+     * read again from the engine and shown with no press of the person's. A screenshot while it is says nothing
+     * ([screenshotTaken]). The rows follow at the next drawing, which Swift asks for after this call. Contained; a
+     * closed model takes nothing.
+     */
+    fun screenCaptured(captured: Boolean) {
+        if (closed || this.captured == captured) return
+        this.captured = captured
+        kitContained {
+            if (captured) kitHold.wipe()
+            refreshKeepScreenOn()
+        }
+    }
+
+    /** The phone's screen is captured now ([screenCaptured]): the kit's rows build no reveal. */
+    internal val screenIsCaptured: Boolean get() = captured
+
+    /**
+     * The phone took a screenshot now. Where a kit stands on its reveal and is drawn (its reveal held, not covered, the
+     * screen not captured, the app on show), that kit's reveal says from now on that the screenshot is a copy of the kit
+     * ([IphoneKitRows]); a second screenshot of the same kit adds nothing. Anywhere else it does nothing: on a page with
+     * no kit, on the kit's check (which shows no kit), over a cover, or while the screen is captured. The line goes with
+     * the kit. Swift draws again after this call. Contained; a closed model takes nothing.
+     */
+    fun screenshotTaken() {
+        if (closed || away || captured || kitCoverFlow.value) return
+        kitContained {
+            val kit = kitUnderClock(api.snapshot) ?: return@kitContained
+            if (kit.step == KitStep.REVEAL && kitHold.shows(kit)) screenshotOf = kit
+        }
+    }
+
+    /** A screenshot was taken of [kit] while it was drawn ([screenshotTaken]). */
+    internal fun screenshotTakenOf(kit: KitScreen): Boolean = screenshotOf === kit
+
     private val keepScreenOnFlow = MutableStateFlow(false)
 
     /**
@@ -11846,7 +11894,7 @@ class IphoneTrustModel(
     val keepScreenOn: StateFlow<Boolean> get() = keepScreenOnFlow
 
     private fun refreshKeepScreenOn(s: AppSnapshot? = snapshotOrNull()) {
-        keepScreenOnFlow.value = s != null && !closed && !away && !kitCoverFlow.value && kitOnShow(s) && (idleLockDueInMs(s) ?: 0L) > 0L
+        keepScreenOnFlow.value = s != null && !closed && !away && !kitCoverFlow.value && !captured && kitOnShow(s) && (idleLockDueInMs(s) ?: 0L) > 0L
     }
 
     /** The model's own lock of what is under the clock: whatever is held of a kit goes with it, and so does the content. */

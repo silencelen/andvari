@@ -59,6 +59,14 @@ class IphoneProposedWordsTest {
 
     private fun words5(name: String): String = fifth().single { it.name == name }.words
 
+    /**
+     * The ninth fixture's rows (the kit's line while the screen is captured, its line after a screenshot of it, and the
+     * spoken name of the camera's live picture).
+     */
+    private fun ninth(): List<Given> = given(FIXTURE_9)
+
+    private fun words9(name: String): String = ninth().single { it.name == name }.words
+
     /** A fixture's rows, header left out. */
     private fun given(fixture: String): List<Given> {
         val text = assertNotNull(IphoneProposedWordsTest::class.java.getResource(fixture), "the fixture $fixture").readText(Charsets.UTF_8)
@@ -463,6 +471,47 @@ class IphoneProposedWordsTest {
     }
 
     /**
+     * Attack: one byte of a line's words other than the ninth fixture's; a name or a row more or less; a slot in them; a
+     * fixture name of an earlier fixture.
+     */
+    @Test
+    fun theKitsCaptureAndScreenshotLinesHoldTheirWordsByteForByte() {
+        val rows = ninth()
+        assertEquals(listOf(KIT_HIDDEN, KIT_SCREENSHOT, CAMERA_VIEW), rows.map { it.name }, "the ninth fixture's three rows")
+        val earlier = (given() + second() + third() + fourth() + fifth()).map { it.name }.toSet()
+        for (g in rows) {
+            assertFalse(g.name in earlier, "${g.name}: in no earlier fixture")
+            val words = assertNotNull(entry(g.name).words, "${g.name}: words")
+            assertEquals(g.words, words, g.name)
+            assertTrue(g.words.encodeToByteArray().contentEquals(words.encodeToByteArray()), "${g.name}: the same bytes")
+            assertTrue(slots(words).isEmpty(), "${g.name}: no slot to fill")
+        }
+    }
+
+    /**
+     * Attack: the kit's reveal drawn while the screen is captured with the line as a placeholder or with other words;
+     * the line after a screenshot of the kit drawn so, or not drawn.
+     */
+    @Test
+    fun theKitsRevealSaysBothLinesInTheirWords() {
+        val crashes = Crashes()
+        val api = fake(FakeScene.KIT_REVEAL)
+        val m = model(api, crashes)
+        val screens = IphoneScreens(m, crashes.scope, {})
+        m.onSnapshot(api.snapshot)
+        assertTrue(drawn(screens.rows).any { it.id == PRINT_PRESS }, "the bed: the kit's reveal is drawn")
+        m.screenshotTaken()
+        val said = assertIs<IphoneRow.Line>(drawn(screens.rows).single { it.id == IphoneKitRows.ENTRY + "screenshot" }, "the line after a screenshot")
+        assertWhole(said.text.shown(), "the line after a screenshot")
+        assertEquals(words9(KIT_SCREENSHOT), said.text.shown(), "the line after a screenshot")
+        m.screenCaptured(true)
+        val hidden = assertIs<IphoneRow.Line>(drawn(screens.rows).single { it.id == IphoneKitRows.ENTRY + "hiddenWhileCaptured" }, "the line while captured")
+        assertWhole(hidden.text.shown(), "the line while captured")
+        assertEquals(words9(KIT_HIDDEN), hidden.text.shown(), "the line while captured")
+        crashes.none()
+    }
+
+    /**
      * Attack: outside the vault's own pages, with a backup offered, a yes drawn; the line in its place given the words of a
      * screen not in the app, or other words; its id or its quiet look changed; cancel gone.
      */
@@ -722,6 +771,15 @@ class IphoneProposedWordsTest {
         const val FIXTURE_4 = "/iphone-proposed-words-4.tsv"
 
         const val FIXTURE_5 = "/iphone-proposed-words-5.tsv"
+
+        const val FIXTURE_9 = "/iphone-proposed-words-9.tsv"
+
+        /** The line in the kit's place while the screen is captured, and the line on the kit's reveal after a screenshot. */
+        const val KIT_HIDDEN = "KIT_HIDDEN_WHILE_CAPTURED"
+        const val KIT_SCREENSHOT = "KIT_SCREENSHOT_TAKEN"
+
+        /** The spoken name of the camera's live picture. */
+        const val CAMERA_VIEW = "SCAN_CAMERA_VIEW"
 
         /** The line of a screen no rows builder claims, and the line in place of the forget question's yes. */
         const val NOT_IN_APP = "SCREEN_NOT_DRAWN"

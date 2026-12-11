@@ -48,7 +48,7 @@ test("2a shared password: picks the first password-equal item (accepted residual
 // resolveSaveAction — the STRICTER post-unlock rule (never a silent clobber, never a silent drop).
 test("resolve: a frozen updatesItemId target (the user saw an Update banner) → update it", () => {
   const alice = item("a", "alice@x.com", "P_A");
-  assert.deepEqual(resolveSaveAction(alice, [alice], "", "P_A"), { kind: "update", target: alice });
+  assert.deepEqual(resolveSaveAction(alice, [alice], "", "P_NEW"), { kind: "update", target: alice });
 });
 
 test("resolve: username-present exact match → update that account", () => {

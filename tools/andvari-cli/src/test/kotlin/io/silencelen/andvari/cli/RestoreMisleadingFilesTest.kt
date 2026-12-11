@@ -204,7 +204,7 @@ class RestoreMisleadingFilesTest {
         }
     }
 
-    @Test fun anAttachedFileWhoseSectionTheFileDoesNotHoldRefusesTheWholeFileAsCutShort() {
+    @Test fun anAttachedFileWhoseSectionTheFileDoesNotHoldIsLeftOutNamedAndTheRestOfTheFileRestores() {
         TestServer().use { s ->
             val w = CliWorld(s)
             val me = w.account("me@example.org")
@@ -212,12 +212,15 @@ class RestoreMisleadingFilesTest {
             val missing = BackupAttachmentEntry(5, other, RestoreFiles.itemId(2), "other.pdf", 12, Bytes.toB64(crypto.randomBytes(32)))
             // Mail names a file in section 5, which the file does not hold; the file holds a section 2 no entry names.
             val file = RestoreFiles.write(w.tmp, "f.andvari", withFiles(listOf(missing), sections = 2, refs = mapOf(2 to other)))
-            for (more in listOf(arrayOf("--dry-run"), emptyArray())) {
+            // “other.pdf” on Mail is named once by the preview of a dry run, and by the preview and the end of a run.
+            for ((more, named) in listOf(arrayOf("--dry-run") to 1, emptyArray<String>() to 2)) {
                 val run = restore(w, me, file, *more)
-                assertEquals(1, run.code, run.out + run.err)
-                assertTrue(run.err.contains("the backup does not open: truncated"), run.err)
+                assertEquals(0, run.code, run.out + run.err)
+                assertEquals(named, run.out.lines().count { "“Mail”" in it && "“other.pdf”" in it }, run.out)
             }
-            assertEquals(0, count(w, me))
+            assertEquals(2, count(w, me))
+            // The part 2 no entry names is counted, not read.
+            assertEquals(mapOf("sectionsUnnamed" to 1), leftOut(preview(w, me, file)))
         }
     }
 

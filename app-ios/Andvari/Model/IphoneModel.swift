@@ -79,8 +79,41 @@ final class IphoneModel: ObservableObject {
         #if DEBUG
         DemoSwitch.apply()
         #endif
+        watchCapture()
         watchPaths()
         connect()
+    }
+
+    /// The app's one capture source (`ScreenCapture`), read before the model is built: each change of the capture and
+    /// each screenshot are told to the model as they come.
+    private func watchCapture() {
+        let capture = ScreenCapture.shared
+        capture.onChange = { [weak self] captured in
+            self?.captureChanged(captured)
+        }
+        capture.onScreenshot = { [weak self] in
+            self?.screenshotTaken()
+        }
+    }
+
+    /// The screen's capture began or ended. When it began over a kit on show, an open print panel, whose preview draws
+    /// the kit's printed page, closes first. The model is told in one call, which builds the kit's rows from then on
+    /// with or without the kit, and the rows are drawn again at once: the kit comes back without a press once the
+    /// capture ends.
+    private func captureChanged(_ captured: Bool) {
+        guard let screens else { return }
+        if captured && Self.kitOnShow(screens.model.api.snapshot) {
+            RowDesk.endPrinting()
+        }
+        screens.model.screenCaptured(captured: captured)
+        changed()
+    }
+
+    /// The person took a screenshot: the model is told, and where a kit stood drawn on its page, its line is drawn.
+    private func screenshotTaken() {
+        guard let screens else { return }
+        screens.model.screenshotTaken()
+        changed()
     }
 
     /// The scene changed its phase. Leaving the front tells the model at once, and its answer (a kit on show is
@@ -212,10 +245,13 @@ final class IphoneModel: ObservableObject {
         #endif
     }
 
-    /// The model was just built, which happens once in the process: it is told which biometric the phone has (taken in any
+    /// The model was just built, which happens once in the process: it is told whether the screen is captured now and
+    /// which biometric the phone has (taken in any
     /// state but closed, so before the start and before the first read of its rows), started, told that the app's own
     /// window is on show, told where the app is if it is not in front, and handed a link that came before it.
     private func begin(_ model: IphoneTrustModel) {
+        // Before anything is drawn: a kit is never built while the screen is captured, not even at the first drawing.
+        model.screenCaptured(captured: ScreenCapture.shared.isCaptured)
         model.quickUnlockKindIs(kind: Self.biometryKind)
         model.start()
         model.openedAsTheApp()
@@ -322,8 +358,7 @@ final class IphoneModel: ObservableObject {
         // No kit is on show, neither the journey's nor the one made with the vault open (the same test as the shared
         // code's kit under the idle clock): an open print panel closes and lets go of the kit's page. It does nothing
         // while the panel holds no page, so every such change may call it.
-        let kitOnShow = snapshot.entry is EntryScreen.Kit || (open && snapshot.account?.kit != nil)
-        if !kitOnShow {
+        if !Self.kitOnShow(snapshot) {
             RowDesk.endPrinting()
         }
         phaseName = snapshot.phase.name
@@ -341,6 +376,12 @@ final class IphoneModel: ObservableObject {
         revision += 1
         followSystemLogins(screens.model)
         followAutofillSettingsAsk(screens.model)
+    }
+
+    /// A kit is on show in [snapshot]: the journey's, or the one made with the vault open (the same test as the shared
+    /// code's kit under the idle clock).
+    private static func kitOnShow(_ snapshot: AppSnapshot) -> Bool {
+        snapshot.entry is EntryScreen.Kit || (snapshot.phase == AppPhase.unlocked && snapshot.account?.kit != nil)
     }
 
     /// Whether andvari is the phone's AutoFill provider: published for the Safari extension as before, and handed to the

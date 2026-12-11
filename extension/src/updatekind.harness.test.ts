@@ -66,7 +66,7 @@ for (const [label, name] of [
   test(`an update in a shared vault renamed Personal with ${label} says the shared vault and its name`, async () => {
     const { w } = await worldWithLogin({ name });
     const p = await changed(w);
-    assert.equal(banner(p), fill(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED, "shop", "neo", name));
+    assert.equal(banner(p), fill(T.UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED, "shop", "neo", "shop.example", name));
     assert.equal(S.saveOfferCopy(p).primary, T.UPDATE);
   });
 }
@@ -80,7 +80,7 @@ for (const [label, name] of [
   test(`an update in a shared vault named ${label} says a shared vault, with no name`, async () => {
     const { w } = await worldWithLogin({ name });
     const p = await changed(w);
-    assert.equal(banner(p), fill(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED_UNNAMED, "shop", "neo"));
+    assert.equal(banner(p), fill(T.UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED_UNNAMED, "shop", "neo", "shop.example"));
     assert.equal(S.saveOfferCopy(p).primary, T.UPDATE);
   });
 }
@@ -88,22 +88,22 @@ for (const [label, name] of [
 test("an update with no username in a shared vault named exactly Personal says a shared vault, with no name", async () => {
   const { w } = await worldWithLogin({ name: T.VAULT_ROW_PERSONAL, user: "" });
   const p = await changed(w, "");
-  assert.equal(banner(p), fill(T.UPDATE_PASSWORD_OFFER_IN_SHARED_UNNAMED, "shop"));
+  assert.equal(banner(p), fill(T.UPDATE_PASSWORD_OFFER_AT_IN_SHARED_UNNAMED, "shop", "shop.example"));
 });
 
 test("an update with no username in a shared vault with a lookalike name says the shared vault and its name", async () => {
   const { w } = await worldWithLogin({ name: LOOKALIKE, user: "" });
   const p = await changed(w, "");
-  assert.equal(banner(p), fill(T.UPDATE_PASSWORD_OFFER_IN_SHARED, "shop", LOOKALIKE));
+  assert.equal(banner(p), fill(T.UPDATE_PASSWORD_OFFER_AT_IN_SHARED, "shop", "shop.example", LOOKALIKE));
 });
 
 test("an update in the personal vault names it by andvari's own row name, whatever its stored name", async () => {
   const { w } = await worldWithLogin({ personalName: "Mine" });
   const p = await changed(w);
-  assert.equal(banner(p), fill(T.UPDATE_PASSWORD_OFFER_USER_IN, "shop", "neo", T.VAULT_ROW_PERSONAL));
+  assert.equal(banner(p), fill(T.UPDATE_PASSWORD_OFFER_USER_AT_IN, "shop", "neo", "shop.example", T.VAULT_ROW_PERSONAL));
   const { w: w2 } = await worldWithLogin({ personalName: "Mine", user: "" });
   const p2 = await changed(w2, "");
-  assert.equal(banner(p2), fill(T.UPDATE_PASSWORD_OFFER_IN, "shop", T.VAULT_ROW_PERSONAL));
+  assert.equal(banner(p2), fill(T.UPDATE_PASSWORD_OFFER_AT_IN, "shop", "shop.example", T.VAULT_ROW_PERSONAL));
 });
 
 test("a login in a shared vault the person can only read is the notice with its name, and has no Update press", async () => {
@@ -151,7 +151,7 @@ test("the kind of an update's vault comes from its id; with no id known it is a 
   assert.deepEqual(kindOf(P, true, undefined, "Mine"), { updatesPersonal: true, vaultName: T.VAULT_ROW_PERSONAL });
   // The banner, given an update with no kind, never names the personal vault.
   const OLD = { host: "shop.example", username: "neo", updatesItemId: "x", updatesItemName: "shop", vaultShared: false };
-  assert.equal(banner({ ...OLD, updatesItemUsername: "neo", vaultName: null }), fill(T.UPDATE_PASSWORD_OFFER_USER_IN_SHARED_UNNAMED, "shop", "neo"));
-  assert.equal(banner({ ...OLD, updatesItemUsername: null, vaultName: "Mine" }), fill(T.UPDATE_PASSWORD_OFFER_IN_SHARED, "shop", "Mine"));
-  assert.equal(banner({ ...OLD, updatesItemUsername: null, vaultName: "Mine", updatesPersonal: true }), fill(T.UPDATE_PASSWORD_OFFER_IN, "shop", T.VAULT_ROW_PERSONAL));
+  assert.equal(banner({ ...OLD, updatesItemUsername: "neo", vaultName: null }), fill(T.UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED_UNNAMED, "shop", "neo", "shop.example"));
+  assert.equal(banner({ ...OLD, updatesItemUsername: null, vaultName: "Mine" }), fill(T.UPDATE_PASSWORD_OFFER_AT_IN_SHARED, "shop", "shop.example", "Mine"));
+  assert.equal(banner({ ...OLD, updatesItemUsername: null, vaultName: "Mine", updatesPersonal: true }), fill(T.UPDATE_PASSWORD_OFFER_AT_IN, "shop", "shop.example", T.VAULT_ROW_PERSONAL));
 });

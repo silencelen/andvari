@@ -196,6 +196,8 @@ fun buildServices(config: Config, clock: Clock = clockFor(config), trust: TrustV
     Services(config, clock, Db(config.dbPath), trust)
 
 fun Application.andvariModule(s: Services) {
+    // A server whose own version has no client-version floor refuses to start: no route is ever served by it.
+    serverVersionRefusal(s.serverVersion)?.let { throw IllegalStateException(it) }
     val config = s.config
 
     install(WebSockets) {

@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
  * as it is when that list is empty. The schema of the version before (the server as it stood on 17 November 2026) is rebuilt here from the frozen
  * `baseline-history/` file and the changes made to the baseline since that file, each named; it was compared line by line
  * with that version's `server/src/main/kotlin/io/silencelen/andvari/server/Db.kt` when this test was written, and the
- * first test checks it against the current baseline: the two differ by the new table alone.
+ * first test checks it against the current baseline: the two differ by the new tables alone.
  */
 class SessionChainsRollBackTest {
     private val oldest: String = javaClass.getResource("/baseline-history/onboarding-trust-1-before-decoy-requests.sql")!!.readText()
@@ -107,10 +107,10 @@ class SessionChainsRollBackTest {
         val path = File(dir, "andvari.db").path
         raw(path).use { c -> c.createStatement().use { st -> for (ddl in d914Schema) st.executeUpdate(ddl) } }
         raw(path).use { c ->
-            assertEquals(listOf("table session_chains is missing", "index idx_session_chains_chain is missing"), BaselineCatchUp.differences(c))
+            assertEquals(listOf("table session_chains is missing", "table item_version_files is missing", "table attachment_released is missing", "index idx_session_chains_chain is missing"), BaselineCatchUp.differences(c))
         }
         assertEquals(emptyList(), asTheVersionBeforeSeesIt(path))
-        Db(path, durable = false).use { assertEquals(listOf("created table session_chains"), it.addedAtStart) }
+        Db(path, durable = false).use { assertEquals(listOf("created table session_chains", "created table item_version_files", "created table attachment_released"), it.addedAtStart) }
         raw(path).use { c -> assertEquals(emptyList(), BaselineCatchUp.differences(c)) }
         // The roll-back: the version before takes the database this version has run on, as it is.
         assertEquals(emptyList(), asTheVersionBeforeSeesIt(path))

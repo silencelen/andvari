@@ -118,7 +118,7 @@ internal class RestoreStopReasonsTest : RestoreTestKit() {
     }
 
     @Test
-    fun anAttachedFileNotTheSizeTheBackupNamesStopsAtTheSamePlaceEveryTimeAndOffersNoTryAgain() {
+    fun anAttachedFileNotTheSizeTheBackupNamesIsLeftOutAndNamedAndTheRestoreEnds() {
         val w = world("stop-file-size")
         val key = crypto.randomBytes(32)
         val aid = id()
@@ -134,18 +134,12 @@ internal class RestoreStopReasonsTest : RestoreTestKit() {
         val f = flow(w, bytes)
         open(f)
         runBlocking { f.confirm() }
-        stoppedAt(f)
-        assertIs<RestoreStop.AttachmentWrongSize>(f.views.value.stop)
+        assertEquals(RestoreFlow.Stage.ENDED, f.views.value.stage, "${f.views.value.stop}")
+        assertEquals(1, personalItems(w))
         val lines = page(w, f)
-        has(lines, samePlace(reason(Placeholder.RESTORE_STOP_FILE_SIZE, clean(name))))
+        has(lines, ph(Placeholder.RESTORE_FILE_LEFT_OUT_UNREADABLE_SECTION, "With a file", clean(name)))
         assertFalse("Try again" in lines, "$lines")
-        assertTrue(lines.none { it.startsWith("The restore stopped") && it == stopped(reason(Placeholder.RESTORE_STOP_FILE_SIZE, clean(name))) })
         noneRaw(lines)
-        // Asked anyway, nothing runs.
-        val pushes = w.server.pushes
-        runBlocking { f.tryAgain() }
-        assertEquals(pushes, w.server.pushes)
-        stoppedAt(f)
     }
 
     @Test

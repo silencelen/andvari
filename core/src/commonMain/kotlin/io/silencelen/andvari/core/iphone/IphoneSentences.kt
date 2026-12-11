@@ -397,6 +397,18 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
         words = "Something went wrong, so andvari hid your kit and closed it.",
     ),
 
+    /** The iPhone's own: the line in the place of the kit's reveal while the phone's screen is captured. */
+    KIT_HIDDEN_WHILE_CAPTURED(
+        "the kit is hidden while the screen is recorded, mirrored or shown over AirPlay; it comes back when that ends",
+        words = "Your recovery kit is hidden while your screen is recorded or shown on another screen.",
+    ),
+
+    /** The iPhone's own: the line on the kit's reveal after a screenshot of the kit, once. */
+    KIT_SCREENSHOT_TAKEN(
+        "a screenshot of the kit is a copy of it, perhaps already in Photos or iCloud, and with it alone the account can be taken; delete it, then print the kit and keep the paper",
+        words = "That screenshot is a copy of your recovery kit, and it may already be in Photos or iCloud. With it alone, someone could take over your account, even with two-step sign-in on. Delete it from Photos, including Recently Deleted, then print the kit and keep the paper somewhere safe.",
+    ),
+
     /** {0} the kit's day, as the phone writes a date in its own language: the month as a word, no time. */
     KIT_MADE_ON("made on", words = "Made on {0}"),
     LOCK_DELETION_OUTCOME_UNKNOWN("we cannot tell yet whether your account was deleted", words = "andvari asked the server to delete your account and got no answer, so it can't tell yet whether your account was deleted."),
@@ -466,6 +478,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     SCAN_OPEN("scan the QR code with the camera", words = "Scan with the camera"),
     SCAN_STOP("stop scanning", words = "Stop scanning"),
     SCAN_POINT("point the camera at the QR code", words = "Point the camera at the QR code."),
+
+    /** The iPhone's own: spoken only, never drawn: the name a screen reader hears on the camera's live picture. */
+    SCAN_CAMERA_VIEW("the camera's live picture", words = "Camera view"),
     SCAN_NOT_ALLOWED("the camera is not allowed: use the field below instead", words = "andvari isn't allowed to use the camera. Use the field below, or allow the camera for andvari in your phone's settings."),
     SCAN_NO_CAMERA("this phone has no camera: use the field below instead", words = "This phone has no camera andvari can use. Use the field below."),
     SCAN_CAMERA_FAILED("the camera did not start: use the field below instead", words = "The camera didn't start. Use the field below, or try again."),

@@ -6,9 +6,20 @@ import SwiftUI
 /// `-AndvariNewEngine`. A Release build compiles none of this: it draws the new engine's screens with no gallery.
 enum RowGallerySwitch {
     static let argument = "-AndvariRowGallery"
+    /// `-AndvariRowGalleryPage <n>` beside it opens the gallery on its n-th page (from 1) instead of the first: a UI
+    /// test that needs one page reaches it without stepping through the others. It selects the page only.
+    static let pageArgument = "-AndvariRowGalleryPage"
 
     static var isOn: Bool {
         ProcessInfo.processInfo.arguments.contains(argument)
+    }
+
+    /// The page the gallery opens on, counted from 0: the one `pageArgument` names, else the first.
+    static var startPage: Int {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let i = arguments.firstIndex(of: pageArgument), i + 1 < arguments.count,
+              let n = Int(arguments[i + 1]), n >= 1 else { return 0 }
+        return n - 1
     }
 }
 
@@ -18,7 +29,7 @@ enum RowGallerySwitch {
 struct RowGalleryView: View {
     @ObservedObject var model: IphoneModel
     let close: () -> Void
-    @State private var page = 0
+    @State private var page = RowGallerySwitch.startPage
 
     var body: some View {
         VStack(spacing: 0) {

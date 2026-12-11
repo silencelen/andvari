@@ -1160,7 +1160,10 @@ new version at it again. If the new version does not start on your data, stop it
 from step 1, not the database the new version refused; read **Before you restore a
 backup** first. What was saved between the snapshot of step 1 and the stop of the server
 is lost by that restore. Once a new version has started and members have used it, do not
-restore to go back: the saves it has taken would be lost.
+restore to go back: the saves it has taken would be lost. While an older version runs
+after a rollback, it applies its own rules for attachment files, so a file kept only by a
+deleted item or an old version of an item can be removed by it, and a file an item stops
+naming can be removed within the hour.
 
 **From a 0.30.0 server.** andvari 1.0.0 is a new image, `ghcr.io/silencelen/andvari-server`,
 and starts only on a new database: it refuses a 0.x database with the first sentence above.

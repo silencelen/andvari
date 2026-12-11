@@ -501,6 +501,9 @@ object Backup {
     ) {
         val attachmentSectionCount: Int get() = sections.size - 1
 
+        /** Where the items part (section 0) ends in the file: the header and the items part are the bytes before it. */
+        internal val itemsPartEnd: Int get() = sections[0].let { (off, len) -> off + len }
+
         /** Decrypt attachment section [section] (1-based, manifest numbering) with the
          *  manifest's fresh [fileKey]. Fails hard (`wrong_passphrase_or_corrupt`) on any
          *  tag failure, truncation, or reorder — spec 02 §6 discipline. */
@@ -562,14 +565,18 @@ object Backup {
      *     (`unsupported_kdf`); params below libsodium's own minima are also
      *     `unsupported_kdf` (argon2id cannot run them — not a policy floor)
      *  4. section framing complete, at most [MAX_SECTIONS] of them, section 0 present
-     *     (`truncated`)
+     *     (`truncated`). With [partsCutShort] (a restore's salvage of a file cut short), a
+     *     file that ends inside a part AFTER section 0 opens framed up to its last whole
+     *     part: the part the cut runs through is not framed, and an entry naming it or a
+     *     later part names a part the file does not hold. A cut inside the header or
+     *     section 0 is `truncated` all the same.
      *
      * then derives MKx/exportKey and opens section 0; ANY AEAD failure — wrong
      * passphrase, corruption, or an AD/fileId mismatch — is the single combined
      * `wrong_passphrase_or_corrupt` (indistinguishable by design). Key material and the
      * decrypted payload buffer are zeroed before return (best-effort).
      */
-    fun open(crypto: CryptoProvider, passphrase: String, file: ByteArray): OpenedBackup {
+    fun open(crypto: CryptoProvider, passphrase: String, file: ByteArray, partsCutShort: Boolean = false): OpenedBackup {
         if (file.size.toLong() > MAX_FILE_BYTES) throw BackupException(ERR_TOO_LARGE, "file exceeds 256 MiB")
         if (file.size < MAGIC.size || !file.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) {
             throw BackupException(ERR_UNKNOWN_FORMAT, "not an andvari backup (bad magic)")
@@ -601,13 +608,19 @@ object Backup {
         val sections = ArrayList<Pair<Int, Int>>()
         var off = headerStart + headerLen
         while (off < file.size) {
-            if (off + 8 > file.size) throw BackupException(ERR_TRUNCATED, "file ends inside a section length")
+            if (off + 8 > file.size) {
+                if (partsCutShort && sections.isNotEmpty()) break
+                throw BackupException(ERR_TRUNCATED, "file ends inside a section length")
+            }
             val len = u64leAt(file, off)
             // Compare against the remaining byte count (a non-negative Int, since off+8 ≤ size
             // was just checked) rather than off+8+len — the latter overflows Long for a crafted
             // length near 2^63 and slips past the guard, after which len.toInt() truncates to garbage.
             val remaining = (file.size - off - 8).toLong()
-            if (len < 0 || len > remaining) throw BackupException(ERR_TRUNCATED, "section extends past end of file")
+            if (len < 0 || len > remaining) {
+                if (partsCutShort && sections.isNotEmpty()) break
+                throw BackupException(ERR_TRUNCATED, "section extends past end of file")
+            }
             // F34: bound the COUNT too, inside the loop — a zero-length section advances `off`
             // by only 8, so without this a crafted file frames millions of them before section 0
             // is ever opened.

@@ -215,6 +215,10 @@ export interface PendingSave {
   /** the existing item's username, shown in the Update banner so a user can tell a password
    *  change from a wrong-account merge (auto-saved items are named after the host). */
   updatesItemUsername: string | null;
+  /** An update only: the host of the SAVED login's own address (as stored, normalized as a match target), which the
+   *  Update banner names; never the host of the page the password was caught on. Optional: a pending kept by an older
+   *  worker lacks it. */
+  updatesItemHost?: string | null;
   /** Security review 2026-10, branch A11 (q14): the DESTINATION vault's name (decrypted under a held key; null when
    *  it does not decrypt), and whether that vault is not the in-force personal vault. Optional: a pending persisted
    *  by an older worker lacks them (the banner then names no vault and treats an update as shared). */

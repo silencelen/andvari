@@ -433,8 +433,9 @@ account (steps 0–7 above, unanchored, so a copy of the old form FAILs with `no
 escrow e LEFT JOIN users u ON u.userId = e.userId`, the genesis only to show each account's ID; after a rotation, with `--instance-file` and the
 server's `GET /api/v1/instance` answer, `--card0-hash` and, while any account is on an outgoing key,
 `--outgoing-sheets`, see "Which key each copy is sealed to" below; a run that ends in exit 2 has not
-checked every copy and is not a passed drill); and a full assisted recovery of a dedicated drill
-account on a scratch server (`scripts/recovery-drill.sh` drives it, with kit recovery). A failure is a
+checked every copy and is not a passed drill); and `scripts/recovery-drill.sh`, which runs journey 7's
+full assisted recovery and journey 2 (settings, with kit recovery on a fresh browser) on scratch servers
+built from the tree. A failure is a
 P1 incident: a new recovery key with a signed rotation (§5) if the old seed still exists, otherwise an
 unsigned change that every opted-in person sees behind the warning.
 

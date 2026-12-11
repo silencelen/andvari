@@ -178,7 +178,7 @@ test("a save that clashes with a change made elsewhere keeps both versions: the 
     return json(200, { rev: 7, results: body.mutations.map((x: Mutation) => ({ mutationId: x.mutationId, status: "conflict", newItemRev: 7, serverItem })) });
   };
   await w.page({ type: "capturedCredential", username: "alice", password: "shop-n3" }, 4, SITE);
-  assert.equal((await w.page({ type: "resolvePendingSave", action: "save" }, 4, SITE)).ok, true, "the save is said as saved");
+  assert.equal((await w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await w.page({ type: "pendingSave" }, 4, SITE)).pending?.offerSeq }, 4, SITE)).ok, true, "the save is said as saved");
   const copyId = conflictCopyId(shopId, 7);
   assert.deepEqual(writes.map((x) => x.itemId), [shopId, copyId], "the login was written, then a copy of the other version");
   assert.ok(writes.every((x) => x.vaultId === vaultId), "both in the personal vault");

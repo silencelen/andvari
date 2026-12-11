@@ -144,8 +144,17 @@ class Janitor(private val s: Services) {
         step("item tombstones") {
             if (dry) 0 else s.db.tx { c ->
                 val cutoff = purgeMs - ITEM_TOMBSTONE_RETENTION_MS
-                c.exec("DELETE FROM item_versions WHERE itemId IN (SELECT itemId FROM items WHERE deleted=1 AND updatedAt<?)", cutoff)
-                c.exec("DELETE FROM items WHERE deleted=1 AND updatedAt<?", cutoff).toLong()
+                // The files a tombstone that goes still named are released now: the file sweep removes them a day later.
+                val now = s.clock.now()
+                val gone = c.queryAll("SELECT itemId FROM items WHERE deleted=1 AND updatedAt<?", cutoff) { it.getString(1) }
+                for (itemId in gone) {
+                    s.attachments.tracking(c, itemId, now) {
+                        c.exec("DELETE FROM item_versions WHERE itemId=?", itemId)
+                        c.exec("DELETE FROM item_version_files WHERE itemId=?", itemId)
+                        c.exec("DELETE FROM items WHERE itemId=?", itemId)
+                    }
+                }
+                gone.size.toLong()
             }
         }
         step("changes fence") { pruneChanges(purgeMs) }

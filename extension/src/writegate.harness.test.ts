@@ -77,7 +77,7 @@ test("a writer on a verified log: a changed password is offered as an Update nam
   const caught = await w.page({ type: "capturedCredential", username: "team", password: "team-n2" }, 4, SITE);
   assert.equal(caught.pending?.updatesItemId, ids.team, "an Update of the shared login");
   assert.equal(caught.pending?.vaultShared, false, "an Update offer, not the notice");
-  assert.equal((await w.page({ type: "resolvePendingSave", action: "save" }, 4, SITE)).ok, true);
+  assert.equal((await w.page({ type: "resolvePendingSave", action: "save", offerSeq: caught.pending?.offerSeq }, 4, SITE)).ok, true);
   const sent = sentFrom(n);
   assert.deepEqual(sent.map((m) => [m.vaultId, m.itemId]), [[v, ids.team]], "written in the shared vault, where it lives");
   const doc = opened(sent[0]!);
@@ -135,7 +135,7 @@ test("a save that clashes in a shared vault: the other version's copy goes into 
     return json(200, { rev: 7, results: body.mutations.map((x: Mutation) => ({ mutationId: x.mutationId, status: "conflict", newItemRev: 7, serverItem })) });
   };
   await w.page({ type: "capturedCredential", username: "team", password: "team-n3" }, 4, SITE);
-  assert.equal((await w.page({ type: "resolvePendingSave", action: "save" }, 4, SITE)).ok, true);
+  assert.equal((await w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await w.page({ type: "pendingSave" }, 4, SITE)).pending?.offerSeq }, 4, SITE)).ok, true);
   assert.deepEqual(writes.map((x) => [x.vaultId, x.itemId]), [[v, ids.team], [v, conflictCopyId(ids.team!, 7)]], "the login, then the copy, both in the shared vault");
   const copy = opened(writes[1]!);
   assert.equal(copy.login.password, "team-e2");
@@ -148,13 +148,13 @@ test("the personal vault: a new login and an update land there as before, with n
   const { w, acct, ids, server, sentFrom, opened } = await teamWorld();
   let n = server.pushes.length;
   assert.equal((await w.page({ type: "capturedCredential", username: "own", password: "own-n2" }, 4, SITE)).pending?.updatesItemId, ids.own);
-  assert.equal((await w.page({ type: "resolvePendingSave", action: "save" }, 4, SITE)).ok, true);
+  assert.equal((await w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await w.page({ type: "pendingSave" }, 4, SITE)).pending?.offerSeq }, 4, SITE)).ok, true);
   let sent = sentFrom(n);
   assert.deepEqual(sent.map((m) => [m.vaultId, m.itemId]), [[acct.personalVaultId, ids.own]]);
   assert.equal("logHead" in opened(sent[0]!), false);
   n = server.pushes.length;
   assert.equal((await w.page({ type: "capturedCredential", username: "fresh", password: "frsh-p1" }, 5, SITE)).pending?.updatesItemId, null);
-  assert.equal((await w.page({ type: "resolvePendingSave", action: "save" }, 5, SITE)).ok, true);
+  assert.equal((await w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await w.page({ type: "pendingSave" }, 5, SITE)).pending?.offerSeq }, 5, SITE)).ok, true);
   sent = sentFrom(n);
   assert.equal(sent.length, 1);
   assert.equal(sent[0]!.vaultId, acct.personalVaultId, "a new login still goes to the personal vault");
@@ -195,7 +195,7 @@ for (const flag of ["failed:bad_signature", "frozen:2", "withheld:2"]) {
     const caught = await t.w.page({ type: "capturedCredential", username: "team", password: "team-n2" }, 4, SITE);
     assert.equal(caught.pending?.vaultShared, false, "offered as an Update while the log stood verified");
     t.standAs(flag);
-    const saved = await t.w.page({ type: "resolvePendingSave", action: "save" }, 4, SITE);
+    const saved = await t.w.page({ type: "resolvePendingSave", action: "save", offerSeq: caught.pending?.offerSeq }, 4, SITE);
     assert.equal(saved.ok, false);
     assert.equal(saved.code, "shared_vault");
     assert.deepEqual(t.sentFrom(n), [], "nothing was sent");
@@ -207,7 +207,7 @@ test("a held log that is gone (unknown) between the offer and the press: the pre
   const n = t.server.pushes.length;
   await t.w.page({ type: "capturedCredential", username: "team", password: "team-n2" }, 4, SITE);
   t.world.trusted().delete(t.recordName);
-  const saved = await t.w.page({ type: "resolvePendingSave", action: "save" }, 4, SITE);
+  const saved = await t.w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await t.w.page({ type: "pendingSave" }, 4, SITE)).pending?.offerSeq }, 4, SITE);
   assert.equal(saved.code, "shared_vault");
   assert.deepEqual(t.sentFrom(n), []);
 });
@@ -225,7 +225,7 @@ test("the session replaced (a lock, then a new unlock) while the press asks the 
     return new Promise<void>((r) => (release = r));
   };
   const n = t.server.pushes.length;
-  const press = t.w.page({ type: "resolvePendingSave", action: "save" }, 4, SITE);
+  const press = t.w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await t.w.page({ type: "pendingSave" }, 4, SITE)).pending?.offerSeq }, 4, SITE);
   for (let i = 0; i < 200 && !asked; i++) await settle(1);
   assert.equal(asked, true, "the press asked the gate on the held log");
   await t.w.popup({ type: "lock" });
@@ -251,7 +251,7 @@ test("structural: the conflict copy, which asks no writableItem, is still refuse
     return json(200, { rev: 7, results: body.mutations.map((x: Mutation) => ({ mutationId: x.mutationId, status: "conflict", newItemRev: 7, serverItem })) });
   };
   await w.page({ type: "capturedCredential", username: "team", password: "team-n3" }, 4, SITE);
-  assert.equal((await w.page({ type: "resolvePendingSave", action: "save" }, 4, SITE)).ok, true, "the save itself landed");
+  assert.equal((await w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await w.page({ type: "pendingSave" }, 4, SITE)).pending?.offerSeq }, 4, SITE)).ok, true, "the save itself landed");
   assert.deepEqual(writes.map((x) => x.itemId), [ids.team], "no copy was sent into a vault the gate now refuses");
 });
 
@@ -262,7 +262,7 @@ test("a delete another app holds is not seen here: the server applies a write in
   // Another app has moved everything out and holds the vault's delete, not yet posted: the log shows nothing.
   let n = server.pushes.length;
   await w.page({ type: "capturedCredential", username: "team", password: "team-n2" }, 4, SITE);
-  assert.equal((await w.page({ type: "resolvePendingSave", action: "save" }, 4, SITE)).ok, true, "the server answers applied: said as saved");
+  assert.equal((await w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await w.page({ type: "pendingSave" }, 4, SITE)).pending?.offerSeq }, 4, SITE)).ok, true, "the server answers applied: said as saved");
   assert.deepEqual(sentFrom(n).map((m) => m.vaultId), [v], "written into the vault being deleted");
   // The delete reaches the log, and the next pull reads it.
   acct.addLogEntry(v, "delete");

@@ -68,20 +68,24 @@ struct RowKeys {
 /// One line of typed text under its label. The text lives in the desk only, under the input's id; an echoed input
 /// hands each change to the shared code (never a secret kind's). A hidden field shows an eye where the row says so.
 /// The return key moves to the input it names or presses the press it names. An input of many lines is never hidden
-/// and has no eye.
+/// and has no eye. A recovery kit's typed text (`kitText`) is drawn hidden while the screen is captured
+/// (`ScreenCapture`), whatever its eye said, with no eye and so nothing to copy; its text is kept, and its eye is closed
+/// when the capture begins, so that once it ends the text shows again only after a press of the eye.
 struct RowInputView: View {
     let row: IphoneRow.Input
     let ctx: RowContext
     @ObservedObject var desk: RowDesk
+    @ObservedObject var capture = ScreenCapture.shared
 
     var body: some View {
         let id = RowNames.id(row)
+        let masked = row.kitText && capture.isCaptured
         VStack(alignment: .leading, spacing: 6) {
             RowWords(text: row.label, font: .subheadline, color: Palette.inkDim)
             HStack(spacing: 8) {
-                field(id: id)
+                field(id: id, masked: masked)
                     .padding(.vertical, 11)
-                if row.eye && !row.lines {
+                if row.eye && !row.lines && !masked {
                     Button {
                         desk.toggleRevealed(id)
                     } label: {
@@ -120,6 +124,11 @@ struct RowInputView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: capture.isCaptured) { _, captured in
+            if captured && row.kitText && desk.isRevealed(id) {
+                desk.toggleRevealed(id)
+            }
+        }
     }
 
     /// The ink of a strength line in its tone: the error tone as a line of the error look, a caution in gold.
@@ -135,9 +144,10 @@ struct RowInputView: View {
 
     /// The field of the input: for an input of many lines, the app's field for a secret of several lines, which lets
     /// the keyboard learn nothing and whose return key makes a new line; for one line, [RowLineField], which draws
-    /// nothing inside while it is empty and carries the row's label for VoiceOver only.
+    /// nothing inside while it is empty and carries the row's label for VoiceOver only. [masked]: drawn hidden whatever
+    /// the eye says (a kit's text while the screen is captured).
     @ViewBuilder
-    private func field(id: String) -> some View {
+    private func field(id: String, masked: Bool) -> some View {
         let text = binding(id: id)
         if row.lines {
             SecretTextEditor(text: text, monospaced: row.mono, identifier: id, label: RowNames.words(row.label))
@@ -145,8 +155,8 @@ struct RowInputView: View {
         } else {
             RowLineField(
                 kind: row.kind,
-                eye: row.eye,
-                revealed: desk.isRevealed(id),
+                eye: row.eye || masked,
+                revealed: desk.isRevealed(id) && !masked,
                 text: text,
                 identifier: id,
                 label: RowNames.words(row.label),

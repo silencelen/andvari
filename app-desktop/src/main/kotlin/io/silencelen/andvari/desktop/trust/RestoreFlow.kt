@@ -12,6 +12,7 @@ import io.silencelen.andvari.core.client.restore.RestoreEvent
 import io.silencelen.andvari.core.client.restore.RestoreFile
 import io.silencelen.andvari.core.client.restore.RestoreFileLeftOut
 import io.silencelen.andvari.core.client.restore.RestoreFileLeftOutReason
+import io.silencelen.andvari.core.client.restore.RestoreFileOwed
 import io.silencelen.andvari.core.client.restore.RestoreLeftOut
 import io.silencelen.andvari.core.client.restore.RestoreOpening
 import io.silencelen.andvari.core.client.restore.RestorePreview
@@ -131,7 +132,8 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
         val v = state.value
         val p = v.preview ?: return
         val choice = p.choose(v.chosen)
-        if (v.stage != Stage.PREVIEW || v.busy || choice.items == 0) return
+        // A vault ticked for a file owed to an item already restored runs too: it stores nothing, and names the file.
+        if (v.stage != Stage.PREVIEW || v.busy || choice.items == 0 && choice.owedFiles == 0) return
         run(choice.vaults) { f, events -> api.restore(f, choice, events) }
     }
 
@@ -231,9 +233,10 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
                 previewLines(p, v.chosen).forEach { add(RestoreRow.Line(it)) }
                 v.noRoom?.let { limits -> noRoomLines(limits).forEach { add(RestoreRow.Line(it, RestoreRow.Tone.ERROR)) } }
                 memory()
-                val n = p.choose(v.chosen).items
+                val choice = p.choose(v.chosen)
+                val n = choice.items
                 if (p.nothingLeft) add(RestoreRow.Line(UiText.ph(Placeholder.RESTORE_NOTHING_LEFT)))
-                else add(RestoreRow.Button(confirmLine(n), n > 0 && !v.busy, v.busy) { confirm() })
+                else add(RestoreRow.Button(confirmLine(n), (n > 0 || choice.owedFiles > 0) && !v.busy, v.busy) { confirm() })
             }
             Stage.RUNNING -> {
                 val lines = runLines(v)
@@ -319,6 +322,9 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
             }
             val joined = sentence(whole)
             return when {
+                // Every item in the account and a file owed to one of them: offered (the run names the file), so neither
+                // "not offered again" line; the vault's whole line.
+                v.left == 0 && v.choosable -> whole
                 at != null && v.left == 0 -> UiText.ph(Placeholder.RESTORE_RESTORED_AT, joined, dayText(at, zone))
                 // Every item is in the account and nothing ended the vault: a record that cannot be ended by a look (its
                 // older shape keeps no started vaults) stopped between the vault's last acknowledged batch and its end, or
@@ -352,7 +358,7 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
             if (p.accountItemsBeside > 0 && !p.nothingLeft) add(counted(p.accountItemsBeside, Placeholder.RESTORE_ACCOUNT_HOLDS_ONE, Placeholder.RESTORE_ACCOUNT_HOLDS))
             if (p.refused.isNotEmpty()) add(UiText.ph(Placeholder.RESTORE_REFUSED_BEFORE, names(p.refused)))
             addAll(leftOutLines(p.leftOut))
-            addAll(fileLines(p.filesLeftOut))
+            addAll(fileLines(p.filesLeftOut, p.filesOwed))
             add(UiText.ph(Placeholder.RESTORE_ONE_COMPUTER))
         }
 
@@ -370,23 +376,51 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
 
         /**
          * Each attached file the restore leaves out, one line each with its item's and its file's name (made safe to show)
-         * and why (the entries of one file named twice under one item make one line). An item the file gives no name stands
-         * as [UNTITLED_ITEM], plain words the line does not quote.
+         * and why (the entries of one file named twice under one item make one line); then each file [owed] to an item
+         * already restored without it, which the restore does not add. An item the file gives no name stands as
+         * [UNTITLED_ITEM], plain words the line does not quote.
          */
-        fun fileLines(files: List<RestoreFileLeftOut>): List<UiText> = files.distinctBy { Triple(it.itemId, it.fileName, it.reason) }.map { f ->
-            val item = if (f.itemName.isEmpty()) Slot(UNTITLED_ITEM, named = false) else said(safe(f.itemName))
+        fun fileLines(files: List<RestoreFileLeftOut>, owed: List<RestoreFileOwed> = emptyList()): List<UiText> = files.distinctBy { Triple(it.itemId, it.fileName, it.reason) }.map { f ->
+            val item = itemSlot(f.itemName)
             val p = when (f.reason) {
                 RestoreFileLeftOutReason.DUPLICATE -> Placeholder.RESTORE_FILE_LEFT_OUT_DUPLICATE
                 RestoreFileLeftOutReason.OTHER_VAULT -> Placeholder.RESTORE_FILE_LEFT_OUT_OTHER_VAULT
                 RestoreFileLeftOutReason.NOT_NAMED_BY_ITEM -> Placeholder.RESTORE_FILE_LEFT_OUT_NOT_NAMED
-                RestoreFileLeftOutReason.NO_SECTION ->
+                // A part the file does not hold (no part named, or cut short): the contents are not in the backup to restore.
+                RestoreFileLeftOutReason.NO_SECTION, RestoreFileLeftOutReason.SECTION_MISSING ->
                     if (f.fileName.isNullOrEmpty()) Placeholder.RESTORE_FILE_LEFT_OUT_NO_SECTION_NO_NAME else Placeholder.RESTORE_FILE_LEFT_OUT_NO_SECTION
+                // A part that is in the backup and does not read (damaged, or not the size its entry names).
+                RestoreFileLeftOutReason.UNREADABLE_SECTION ->
+                    if (f.fileName.isNullOrEmpty()) Placeholder.RESTORE_FILE_LEFT_OUT_UNREADABLE_SECTION_NO_NAME else Placeholder.RESTORE_FILE_LEFT_OUT_UNREADABLE_SECTION
             }
-            UiText.phWith(p, item, said(safe(f.fileName.orEmpty())))
+            if (f.itemName.isEmpty() && f.reason == RestoreFileLeftOutReason.UNREADABLE_SECTION) withNoName(p, f.fileName)
+            else UiText.phWith(p, item, said(safe(f.fileName.orEmpty())))
+        } + owed.distinctBy { it.itemId to it.fileName }.map { f ->
+            // In this backup, and its item already restored without it: a restore never changes an item it already stored.
+            val p = if (f.fileName.isNullOrEmpty()) Placeholder.RESTORE_FILE_LEFT_OUT_ALREADY_RESTORED_NO_NAME else Placeholder.RESTORE_FILE_LEFT_OUT_ALREADY_RESTORED
+            if (f.itemName.isEmpty()) withNoName(p, f.fileName) else UiText.phWith(p, itemSlot(f.itemName), said(safe(f.fileName.orEmpty())))
         }
+
+        /**
+         * [p]'s line for an item with no name: its first quoted item slot, quotes and all, is [ITEM_NO_NAME] and each later
+         * one [THAT_ITEM]; the file's name (made safe to show) in its own quotes.
+         */
+        private fun withNoName(p: Placeholder, fileName: String?): UiText {
+            val words = p.words ?: return UiText.phWith(p, Slot(ITEM_NO_NAME, named = false), said(safe(fileName.orEmpty())))
+            val slot = "“{0}”"
+            val at = words.indexOf(slot)
+            val t = if (at < 0) words else words.substring(0, at) + ITEM_NO_NAME + words.substring(at + slot.length).replace(slot, THAT_ITEM)
+            return UiText.Plain(fillTemplate(t, listOf("", safe(fileName.orEmpty()))))
+        }
+
+        private fun itemSlot(name: String): Slot = if (name.isEmpty()) Slot(UNTITLED_ITEM, named = false) else said(safe(name))
 
         /** An item the file gives no name: these words take the whole quoted slot of its name, quotes included. */
         const val UNTITLED_ITEM = "an item with no name"
+
+        /** In a damaged-part or already-restored line, an item the file gives no name: its quoted slot, then each later one. */
+        const val ITEM_NO_NAME = "an item with no name"
+        const val THAT_ITEM = "that item"
 
         fun names(items: List<RefusedItem>): String = items.joinToString(", ") { "“${safe(it.name)}”" }
 
@@ -424,7 +458,7 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
             if (d.stripped > 0) add(UiText.ph(Placeholder.RESTORE_DONE_STRIPPED, d.stripped.toString()))
             if (d.refused.isNotEmpty()) add(UiText.ph(Placeholder.RESTORE_REFUSED, names(d.refused)))
             addAll(leftOutLines(d.leftOut))
-            addAll(fileLines(d.filesLeftOut))
+            addAll(fileLines(d.filesLeftOut, d.filesOwed))
         }
 
         /**

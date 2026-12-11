@@ -203,11 +203,11 @@ test("an update goes where the login lives, whatever the switch names", async ()
   assert.equal((await w.popup({ type: "setSaveVault", vaultId: v.ops })).ok, true);
   let n = server.pushes.length;
   await w.page({ type: "capturedCredential", username: "own", password: "own-n2" }, TAB, SITE);
-  assert.equal((await w.page({ type: "resolvePendingSave", action: "save" }, TAB, SITE)).ok, true);
+  assert.equal((await w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await w.page({ type: "pendingSave" }, TAB, SITE)).pending?.offerSeq }, TAB, SITE)).ok, true);
   assert.deepEqual(sentFrom(n).map((m) => [m.vaultId, m.itemId]), [[acct.personalVaultId, ids.own]]);
   n = server.pushes.length;
   await w.page({ type: "capturedCredential", username: "team", password: "team-n2" }, TAB, SITE);
-  assert.equal((await w.page({ type: "resolvePendingSave", action: "save" }, TAB, SITE)).ok, true);
+  assert.equal((await w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await w.page({ type: "pendingSave" }, TAB, SITE)).pending?.offerSeq }, TAB, SITE)).ok, true);
   assert.deepEqual(sentFrom(n).map((m) => [m.vaultId, m.itemId]), [[v.team, ids.team]]);
 });
 
@@ -215,7 +215,7 @@ test("a write to the personal vault carries no logHead, even where the item held
   const { w, acct, ids, server, sentFrom, opened } = await choiceWorld();
   const n = server.pushes.length;
   await w.page({ type: "capturedCredential", username: "own", password: "own-n2" }, TAB, SITE);
-  assert.equal((await w.page({ type: "resolvePendingSave", action: "save" }, TAB, SITE)).ok, true);
+  assert.equal((await w.page({ type: "resolvePendingSave", action: "save", offerSeq: (await w.page({ type: "pendingSave" }, TAB, SITE)).pending?.offerSeq }, TAB, SITE)).ok, true);
   const sent = sentFrom(n);
   assert.deepEqual(sent.map((m) => [m.vaultId, m.itemId]), [[acct.personalVaultId, ids.own]]);
   const doc = opened(sent[0]!);

@@ -228,6 +228,11 @@ sealed class IphoneRow(val id: String) {
      * breaks, and a start text with line breaks is shown with them. Swift draws it with the app's own field for a secret
      * of several lines, which lets the keyboard learn nothing; it is never drawn hidden, has no eye and no strength
      * lines, and its return key makes a new line.
+     *
+     * [kitText]: what is typed here is a recovery kit's, or groups of one. While the phone's screen is captured
+     * (recorded, mirrored or shown over AirPlay), Swift draws the text hidden whatever the eye said, with no eye and
+     * nothing to copy, and keeps the text as typed; the eye is closed again, so that the end of the capture shows the
+     * text only after a press of the eye.
      */
     class Input internal constructor(
         id: String,
@@ -242,6 +247,7 @@ sealed class IphoneRow(val id: String) {
         tap: IphoneTextTap? = null,
         val start: IphoneStartTap? = null,
         val lines: Boolean = false,
+        val kitText: Boolean = false,
     ) : IphoneRow(id) {
         /** The row itself refuses an echo of a secret kind, whatever it was built with. */
         val echo: Boolean = echo && !kind.secret
@@ -308,8 +314,12 @@ sealed class IphoneRow(val id: String) {
         val spoken: IphoneText?,
     ) : IphoneRow(id)
 
-    /** A control that opens the camera in place to read a QR code; a code that was read goes to [read]. */
-    class Scan internal constructor(id: String, val label: IphoneText, val enabled: Boolean, val read: IphoneScanRead) : IphoneRow(id)
+    /**
+     * A control that opens the camera in place to read a QR code; a code that was read goes to [read]. [kitCode]: the
+     * code it reads is a recovery kit, so the camera's live picture of it is the kit: while the phone's screen is
+     * captured, Swift draws the kit's hidden line in place of that picture, and the camera may go on reading under it.
+     */
+    class Scan internal constructor(id: String, val label: IphoneText, val enabled: Boolean, val read: IphoneScanRead, val kitCode: Boolean = false) : IphoneRow(id)
 
     /**
      * A picture to scan: a QR code in byte mode of the bytes [read] answers at the drawing; null: nothing to draw (the

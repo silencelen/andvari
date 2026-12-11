@@ -185,12 +185,16 @@ class BaselineCatchUpTest {
         beforeCommitColumns,
         expectBefore = listOf(
             "table session_chains is missing",
+            "table item_version_files is missing",
+            "table attachment_released is missing",
             "recovery_requests.commitHash is missing", "recovery_requests.cancelledAt is missing", "table recovery_mailbox_values is missing",
             "index idx_session_chains_chain is missing",
             "index idx_items_vault_live_size is missing", "index idx_recovery_mailbox_values_email is missing",
         ),
         expectAdded = listOf(
             "created table session_chains",
+            "created table item_version_files",
+            "created table attachment_released",
             "added recovery_requests.commitHash", "added recovery_requests.cancelledAt", "created table recovery_mailbox_values",
             "created index idx_items_vault_live_size",
         ),
@@ -206,12 +210,16 @@ class BaselineCatchUpTest {
         withCommitAttempts,
         expectBefore = listOf(
             "table session_chains is missing",
+            "table item_version_files is missing",
+            "table attachment_released is missing",
             "recovery_requests.cancelledAt is missing", "recovery_requests.commitAttempts is not in the baseline", "table recovery_mailbox_values is missing",
             "index idx_session_chains_chain is missing",
             "index idx_items_vault_live_size is missing", "index idx_recovery_mailbox_values_email is missing",
         ),
         expectAdded = listOf(
             "created table session_chains",
+            "created table item_version_files",
+            "created table attachment_released",
             "rebuilt recovery_requests: dropping the retired commitAttempts; adding cancelledAt", "created table recovery_mailbox_values",
             "created index idx_items_vault_live_size",
         ),
@@ -247,6 +255,8 @@ class BaselineCatchUpTest {
             assertEquals(
                 listOf(
                     "created table session_chains",
+                    "created table item_version_files",
+                    "created table attachment_released",
                     "added recovery_requests.commitHash", "added recovery_requests.cancelledAt", "created table recovery_mailbox_values",
                     "created index idx_items_vault_live_size",
                     "returned 1 answered recovery request of the old form to waiting for the operator, the stored answer dropped",
@@ -309,6 +319,8 @@ class BaselineCatchUpTest {
         beforeDecoys,
         expectBefore = listOf(
             "table session_chains is missing",
+            "table item_version_files is missing",
+            "table attachment_released is missing",
             "recovery_requests.userId is 'userId TEXT NOT NULL REFERENCES users(userId)', the baseline has 'userId TEXT REFERENCES users(userId)'",
             "recovery_requests.commitHash is missing",
             "recovery_requests.cancelledAt is missing",
@@ -319,6 +331,8 @@ class BaselineCatchUpTest {
         ),
         expectAdded = listOf(
             "created table session_chains",
+            "created table item_version_files",
+            "created table attachment_released",
             "rebuilt recovery_requests: its changed userId; adding commitHash, cancelledAt", "created table recovery_mailbox_values",
             "created index idx_items_vault_live_size",
         ),

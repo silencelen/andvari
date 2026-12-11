@@ -502,18 +502,18 @@ export const UPDATE_PASSWORD_OFFER = "Update the password for {0}?";
 /** Approved wording: the login banner, an update; {0} the login's name, {1} its username. No update reaches it now, as
  *  UPDATE_PASSWORD_OFFER. */
 export const UPDATE_PASSWORD_OFFER_USER = "Update the password for {0} ({1})?";
-/** Approved wording: the login banner, an update of a login in the personal vault; {0} the login's name, {1} always VAULT_ROW_PERSONAL. */
-export const UPDATE_PASSWORD_OFFER_IN = "Update the password for {0} in “{1}”?";
-/** Approved wording: the login banner, an update of a login in the personal vault; {0} the login's name, {1} its username, {2} always VAULT_ROW_PERSONAL. */
-export const UPDATE_PASSWORD_OFFER_USER_IN = "Update the password for {0} ({1}) in “{2}”?";
-/** Approved wording: the login banner, an update of a login in a shared vault whose name reads; {0} the login's name, {1} the vault's name. */
-export const UPDATE_PASSWORD_OFFER_IN_SHARED = "Update the password for {0} in the shared vault “{1}”?";
-/** Approved wording: the login banner, an update of a login in a shared vault whose name reads; {0} the login's name, {1} its username, {2} the vault's name. */
-export const UPDATE_PASSWORD_OFFER_USER_IN_SHARED = "Update the password for {0} ({1}) in the shared vault “{2}”?";
-/** Approved wording: the login banner, an update of a login in a shared vault whose name cannot be read here; {0} the login's name. */
-export const UPDATE_PASSWORD_OFFER_IN_SHARED_UNNAMED = "Update the password for {0} in a shared vault?";
-/** Approved wording: the login banner, an update of a login in a shared vault whose name cannot be read here; {0} the login's name, {1} its username. */
-export const UPDATE_PASSWORD_OFFER_USER_IN_SHARED_UNNAMED = "Update the password for {0} ({1}) in a shared vault?";
+/** Approved wording: the login banner, an update of a login in the personal vault; {0} the login's name, {1} the saved login's host, {2} always VAULT_ROW_PERSONAL. */
+export const UPDATE_PASSWORD_OFFER_AT_IN = "Update the password for {0} at {1} in “{2}”?";
+/** Approved wording: the login banner, an update of a login in the personal vault; {0} the login's name, {1} its username, {2} the saved login's host, {3} always VAULT_ROW_PERSONAL. */
+export const UPDATE_PASSWORD_OFFER_USER_AT_IN = "Update the password for {0} ({1}) at {2} in “{3}”?";
+/** Approved wording: the login banner, an update of a login in a shared vault whose name reads; {0} the login's name, {1} the saved login's host, {2} the vault's name. */
+export const UPDATE_PASSWORD_OFFER_AT_IN_SHARED = "Update the password for {0} at {1} in the shared vault “{2}”?";
+/** Approved wording: the login banner, an update of a login in a shared vault whose name reads; {0} the login's name, {1} its username, {2} the saved login's host, {3} the vault's name. */
+export const UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED = "Update the password for {0} ({1}) at {2} in the shared vault “{3}”?";
+/** Approved wording: the login banner, an update of a login in a shared vault whose name cannot be read here; {0} the login's name, {1} the saved login's host. */
+export const UPDATE_PASSWORD_OFFER_AT_IN_SHARED_UNNAMED = "Update the password for {0} at {1} in a shared vault?";
+/** Approved wording: the login banner, an update of a login in a shared vault whose name cannot be read here; {0} the login's name, {1} its username, {2} the saved login's host. */
+export const UPDATE_PASSWORD_OFFER_USER_AT_IN_SHARED_UNNAMED = "Update the password for {0} ({1}) at {2} in a shared vault?";
 /** Approved wording (the released extension's own words): the login banner's name for a login with none. */
 export const THIS_LOGIN = "this login";
 /** Approved wording: the login banner, a new login; {0} the site's host. */

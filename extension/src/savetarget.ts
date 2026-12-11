@@ -60,12 +60,15 @@ export function resolveSaveAction<T extends LoginLike>(
   password: string,
   personalVaultId?: string,
 ): ResolveAction<T> {
-  if (frozen) return { kind: "update", target: frozen };
+  // A login that already holds the caught password has nothing to save: no update ever writes an unchanged password.
+  const holds = (i: T): boolean => (i.doc.login?.password ?? "") === password;
+  if (frozen) return holds(frozen) ? { kind: "suppress" } : { kind: "update", target: frozen };
   if (username !== "") {
     // A11 (q14): a personal-vault match first; and a match the banner never named (no frozen target) in ANOTHER vault
     // is not updated silently: the user saw "Save" with the personal vault as the destination, so it lands there.
     const byUser = personalFirst(hostMatches, personalVaultId).find((i) => (i.doc.login?.username ?? "") === username);
     if (byUser && personalVaultId !== undefined && byUser.vaultId !== personalVaultId) return { kind: "create" };
+    if (byUser && holds(byUser)) return { kind: "suppress" };
     return byUser ? { kind: "update", target: byUser } : { kind: "create" };
   }
   if (hostMatches.some((i) => (i.doc.login?.password ?? "") === password)) return { kind: "suppress" };

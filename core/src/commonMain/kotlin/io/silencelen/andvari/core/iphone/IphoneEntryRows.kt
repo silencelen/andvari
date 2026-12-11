@@ -566,10 +566,10 @@ internal object IphoneEntryRows {
         val typedReady = enabled && form.echoed(email).isNotBlank() && form.echoed(server).isNotBlank()
         return listOf(
             IphoneRow.Title("kitEntry.title", IphoneText.of(CopyKey.SIGN_IN_SCAN_KIT), false, false),
-            form.scan("kitEntry.scan", IphoneText.ph(IphonePlaceholder.SCAN_OPEN), enabled) { code ->
+            form.scan("kitEntry.scan", IphoneText.ph(IphonePlaceholder.SCAN_OPEN), enabled, kitCode = true) { code ->
                 actions.submitKit(screen, code, PayloadSource.SCANNED) {}
             },
-            form.input(kitText, IphoneText.ph(IphonePlaceholder.KIT_TEXT_FIELD), IphoneInputKind.NO_LEARN, true, true, false, false, null),
+            form.input(kitText, IphoneText.ph(IphonePlaceholder.KIT_TEXT_FIELD), IphoneInputKind.NO_LEARN, true, true, false, false, null, kitText = true),
             form.press("kitEntry.continue", IphoneText.ph(IphonePlaceholder.CONTINUE), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(kitText)) { typed, run ->
                 val pasted = typed[kitText].orEmpty()
                 if (pasted.isBlank()) run.done() else actions.submitKit(screen, pasted, PayloadSource.PASTED) { run.answered(listOf(kitText)) }
@@ -577,7 +577,7 @@ internal object IphoneEntryRows {
             IphoneRow.Gap("kitEntry.typedGap"),
             form.input(email, IphoneText.ph(IphonePlaceholder.EMAIL_FIELD), IphoneInputKind.EMAIL, false, false, false, true, null),
             form.input(server, IphoneText.ph(IphonePlaceholder.SERVER_ADDRESS_FIELD), IphoneInputKind.ADDRESS, true, false, false, true, null),
-            form.input(groups, IphoneText.ph(IphonePlaceholder.KIT_GROUPS_FIELD), IphoneInputKind.NO_LEARN, true, true, false, false, null),
+            form.input(groups, IphoneText.ph(IphonePlaceholder.KIT_GROUPS_FIELD), IphoneInputKind.NO_LEARN, true, true, false, false, null, kitText = true),
             form.press("kitEntry.typedContinue", IphoneText.ph(IphonePlaceholder.CONTINUE), null, IphonePressStyle.SECOND, typedReady, false, listOf(email, server, groups)) { typed, run ->
                 // The groups go to the engine as typed: it ignores the spaces and line breaks among them, and nothing else.
                 val kit = typed[groups].orEmpty()

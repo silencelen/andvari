@@ -17,7 +17,10 @@ enum NewEngineSwitch {
 /// Whether a Debug build draws the new engine's screens over a made-up app interface in place of the real one, for the
 /// app's pictures: started with `-AndvariDemoVault`, over the demo vault, signed in and open; started with
 /// `-AndvariDemoFirstRun`, over the made-up first run, signed out; started with `-AndvariDemoKitInSettings`, over a
-/// recovery kit just made in Settings, signed in, its page on show over the open vault. Started with
+/// recovery kit just made in Settings, signed in, its page on show over the open vault; started with
+/// `-AndvariDemoKitAfterSignUp`, over a new account's first kit right after sign-up, its page on show before the vault
+/// opens; started with `-AndvariDemoKitAfterRecovery`, over the new kit right after a recovery with the kit, its page on
+/// show before the vault opens. Started with
 /// `-AndvariDemoQuickQuestion` beside `-AndvariDemoVault`, the demo vault is built with quick unlock off and the
 /// quick-unlock question asked in front of its list, as after the vault's first opening on a phone; without
 /// `-AndvariDemoVault` that argument does nothing. Where
@@ -29,6 +32,8 @@ enum DemoSwitch {
     static let vaultArgument = "-AndvariDemoVault"
     static let firstRunArgument = "-AndvariDemoFirstRun"
     static let kitInSettingsArgument = "-AndvariDemoKitInSettings"
+    static let kitAfterSignUpArgument = "-AndvariDemoKitAfterSignUp"
+    static let kitAfterRecoveryArgument = "-AndvariDemoKitAfterRecovery"
     static let quickQuestionArgument = "-AndvariDemoQuickQuestion"
 
     /// Whether the launch asks for any of the demos: the root then leaves out its Debug marks (the engine's phase and the
@@ -36,6 +41,7 @@ enum DemoSwitch {
     static var isOn: Bool {
         let arguments = ProcessInfo.processInfo.arguments
         return arguments.contains(vaultArgument) || arguments.contains(firstRunArgument) || arguments.contains(kitInSettingsArgument)
+            || arguments.contains(kitAfterSignUpArgument) || arguments.contains(kitAfterRecoveryArgument)
     }
 
     /// Tell the shared code to build the screen model over the interface the launch asks for, where the bridge hands one.
@@ -48,6 +54,14 @@ enum DemoSwitch {
             }
         } else if arguments.contains(kitInSettingsArgument) {
             if let app = AndvariBridge.shared.fakeApp(scene: FakeScene.kitInSettings) {
+                _ = IphoneApp.shared.drawOver(app: app)
+            }
+        } else if arguments.contains(kitAfterSignUpArgument) {
+            if let app = AndvariBridge.shared.fakeApp(scene: FakeScene.kitReveal) {
+                _ = IphoneApp.shared.drawOver(app: app)
+            }
+        } else if arguments.contains(kitAfterRecoveryArgument) {
+            if let app = AndvariBridge.shared.fakeApp(scene: FakeScene.kitAfterRecovery) {
                 _ = IphoneApp.shared.drawOver(app: app)
             }
         } else if arguments.contains(vaultArgument) {

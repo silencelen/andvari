@@ -23,7 +23,9 @@ object Purge {
      */
     fun vault(s: Services, c: Connection, vaultId: String, nowMs: Long, keepLog: Boolean): List<String> {
         c.exec("DELETE FROM item_versions WHERE itemId IN (SELECT itemId FROM items WHERE vaultId=?)", vaultId)
+        c.exec("DELETE FROM item_version_files WHERE itemId IN (SELECT itemId FROM items WHERE vaultId=?)", vaultId)
         val files = c.queryAll("SELECT attachmentId FROM attachments WHERE vaultId=?", vaultId) { it.getString(1) }
+        c.exec("DELETE FROM attachment_released WHERE attachmentId IN (SELECT attachmentId FROM attachments WHERE vaultId=?)", vaultId)
         c.exec("DELETE FROM attachments WHERE vaultId=?", vaultId)
         c.exec("UPDATE items SET deleted=1, conflict=0, blob=NULL, blobSize=0, attachmentIds='[]', updatedAt=? WHERE vaultId=?", nowMs, vaultId)
         c.exec("UPDATE grants SET wrappedVk='', signedGrant=NULL WHERE vaultId=?", vaultId)
