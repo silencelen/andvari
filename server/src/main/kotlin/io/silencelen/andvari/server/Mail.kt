@@ -333,10 +333,23 @@ class Mail(
             else -> null
         }
 
-        /** The 32-hex short identity fingerprint of an X25519 `identityPub` (base64url): the account ID. */
-        fun accountId(identityPubB64: String): String = runCatching {
-            sha256Hex(io.silencelen.andvari.core.crypto.Bytes.fromB64(identityPubB64)).take(32)
-        }.getOrDefault("unknown")
+        /** The one answer for an account with no F3 to name (a version-2 genesis): never 32 hex, never a match. */
+        const val NO_ACCOUNT_ID = "unknown"
+
+        private val f3Crypto by lazy { io.silencelen.andvari.core.crypto.createCryptoProvider() }
+
+        /**
+         * The account ID (spec 01 §5.6, spec 03 §18.6): the short form of the account's F3, made from its STORED genesis
+         * (`users.genesis`, base64url) through the genesis' own `identityKey` and `kemKey`. A genesis that names no ML-KEM
+         * key (version 2) or does not read gives [NO_ACCOUNT_ID].
+         */
+        fun accountId(genesisB64: String): String = runCatching {
+            val frame = io.silencelen.andvari.core.crypto.Bytes.fromB64Canonical(genesisB64) ?: return@runCatching null
+            val (identityKey, kemKey) = io.silencelen.andvari.core.trust.AccountGenesis.storedIdentityAndKemKey(f3Crypto, frame)
+                ?: return@runCatching null
+            val f3 = io.silencelen.andvari.core.crypto.IdentityF3.fromEkHash(f3Crypto, identityKey, kemKey, io.silencelen.andvari.core.crypto.IdentityF3.EMPTY_PLACE)
+            (f3 as? io.silencelen.andvari.core.crypto.F3Verdict.Value)?.let { io.silencelen.andvari.core.crypto.IdentityF3.shortForm(it.f3) }
+        }.getOrNull() ?: NO_ACCOUNT_ID
 
         fun utc(ms: Long): String = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(ms))
 

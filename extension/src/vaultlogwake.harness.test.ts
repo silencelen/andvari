@@ -4,6 +4,7 @@
 // server, and "Forget this server" removes every held log of the server.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { LOG_PAGE_TIMEOUT_MS } from "./api.ts";
 import { nsKey, originKeyFor } from "./serverurl.ts";
 import { settle, signedInWorld } from "./testing/bgharness.ts";
 import { vaultLogRecordName } from "./vaultloghold.ts";
@@ -42,14 +43,23 @@ test("an unlock asks each shared vault's log, one vault at a time, and never the
 
 test("a log page that never answers is ended by its limit: the other vault's log is asked, and the next resync asks both again", async () => {
   const nativeTimeout = AbortSignal.timeout;
-  // The page's limit, shortened for the test: the worker's 60 s pass in 300 ms.
-  AbortSignal.timeout = (_ms: number) => nativeTimeout.call(AbortSignal, 300);
+  // The page's limit, held by the test: each page gets a signal the test ends itself, the way the worker's 60 s limit
+  // ends it (a TimeoutError abort). A wall-clock limit here raced settle(): on a loaded machine the first page was already
+  // ended, and the other vault asked, before the first assert read the asks.
+  const limits: { ms: number; end: () => void }[] = [];
+  AbortSignal.timeout = (ms: number) => {
+    const c = new AbortController();
+    limits.push({ ms, end: () => c.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")) });
+    return c.signal;
+  };
   try {
     let asks = 0;
     const { world, w, shared } = await sharedWorld(() => (++asks === 1 ? new Promise<Response>(() => {}) : json(404, { error: "not_found", message: "not_found" })));
     await settle();
     assert.equal(logAsks(world).length, 1, "the first vault's page is out");
-    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(limits.length, 1, "the first page carries its limit");
+    assert.equal(limits[0]!.ms, LOG_PAGE_TIMEOUT_MS, "the worker's page limit");
+    limits[0]!.end();
     await settle();
     assert.deepEqual([...logAsks(world)].sort(), [...shared].sort(), "after the limit the other vault's log is asked");
     const before = world.dialed().length;

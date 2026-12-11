@@ -6,7 +6,7 @@ import { b64u, unb64u, mustUnb64u, utf8, utf8DecodeStrict, hex, bytesEqual } fro
 import { sha256, hmacSha256, hkdfSha256, boxSealOpen, envelopeOpen, boxKeypairFromSeed, isLowOrderX25519 } from './prims.mjs';
 import { isUuid, isB64_32, isHex64, isMs, isInt, isOrigin, isName, isPlatform, emailNorm } from './grammar.mjs';
 import { codeCommit, codeFromInput, parseFragment, typedCodeIs } from './links.mjs';
-import { verifyGenesis } from './genesis.mjs';
+import { verifyGenesisV3 } from './genesis.mjs';
 import { keyFloor } from './keyfloor.mjs';
 
 export const BUNDLE_MAX_BYTES = 65536;
@@ -222,14 +222,15 @@ export function openOuter({ outer, nPub, nSec, pinnedOrigin, secret, approveMac 
 
 /**
  * The genesis verdicts first: the genesis is verified when the device unlocks, as at every unlock,
- * before the bundle is touched. Then bundle_unopenable; bad_bundle; identity_mismatch (the bundle's
+ * before the bundle is touched (the version-3 genesis of spec 01 §5.4; `kemKey` is hexLower(SHA-256(ek))
+ * of the seed's ML-KEM-768 key, derived by the caller). Then bundle_unopenable; bad_bundle; identity_mismatch (the bundle's
  * userId, identityPub or personalVaultId is not the session's, the seed-derived key or the verified
  * genesis's); pin_mismatch (the bundle's origin, instanceId or card checkpoint disagrees with the pin
  * made before the claim, also when the verified chain ends below the checkpoint).
  * `chain` holds the hash at each seq of the card chain this device has verified for the pinned origin.
  */
-export function openBundle({ inner, uvk, secret, sessionUserId, seed, genesis, pin, chain }) {
-  const g = verifyGenesis({ frame: genesis, seed, sessionUserId, pinnedInstanceId: pin.instanceId, servedWrapVaultId: null });
+export function openBundle({ inner, uvk, secret, sessionUserId, seed, kemKey, genesis, pin, chain }) {
+  const g = verifyGenesisV3({ frame: genesis, seed, kemKey, sessionUserId, pinnedInstanceId: pin.instanceId, servedWrapVaultId: null });
   if (g.verdict !== 'ok') return { verdict: g.verdict };
 
   const { linkId } = deriveDeviceLink(secret);

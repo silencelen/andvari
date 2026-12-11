@@ -55,11 +55,18 @@
 #      image already on the host, building and pushing nothing and leaving that image where it was.
 #   7. The Dockerfile's licence label names the licences of what the image holds, as LICENSING.md
 #      splits them: AGPL-3.0-or-later AND GPL-3.0-or-later.
+#   8. The image's runtime stage installs no HTTP client (it names no curl); the base image may carry
+#      its own, frozen by its digest, and the health check uses none. Its HEALTHCHECK is the image's
+#      own bash: /dev/tcp to 127.0.0.1 on ANDVARI_PORT (8080 when unset), GET /healthz, healthy only
+#      on an HTTP/1.x 200 status line; docker-compose.yml runs the same command, read as Compose
+#      reads "$". The command runs here as docker runs it, against small loopback responders
+#      (python3), and so does the build's own check of that bash (it needs loopback up and nothing
+#      listening on 127.0.0.1:9).
 #
-# DEPLOY_SRC=<dir> runs sections 1, 2 and 5 against another copy of deploy/, and HARDENING_ROOT=<dir>
+# DEPLOY_SRC=<dir> runs sections 1, 2, 5 and 8 against another copy of deploy/, and HARDENING_ROOT=<dir>
 # reads the docs, the Dockerfile and the root files of another tree (both used to show the checks
-# failing against a broken copy). Needs: sh (dash or another POSIX sh), awk, sed, stat, mktemp and
-# find.
+# failing against a broken copy). Needs: bash 5, sh (dash or another POSIX sh), awk, sed, stat,
+# mktemp, find, timeout and python3.
 set -uo pipefail
 
 ROOT="${HARDENING_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -936,6 +943,156 @@ grep -qE '^(buildx build |build |push )' "$W/docker.log" && fail "a run after th
 echo "==> deploy: the image's licence label names the server's and the clients' licences"
 grep -qE '^[[:space:]]*org\.opencontainers\.image\.licenses="AGPL-3\.0-or-later AND GPL-3\.0-or-later"[[:space:]]*\\?$' "$ROOT/Dockerfile" \
   || fail "the Dockerfile's org.opencontainers.image.licenses label is not \"AGPL-3.0-or-later AND GPL-3.0-or-later\": $(grep -o 'image\.licenses="[^"]*"' "$ROOT/Dockerfile" | tr '\n' ' ')"
+
+# ============================== 8. the health check uses no HTTP client ===
+# The runtime stage installs no HTTP client (it names no curl); the base image may carry its own,
+# frozen by its digest, and the health check does not use one. Its HEALTHCHECK opens /dev/tcp with
+# the image's own bash, sends GET /healthz with a Host line and passes only when the status line is
+# HTTP/1.x 200. Compose runs the same command. Below, that command runs as docker runs it (sh -c, the
+# container's ANDVARI_PORT set) against small local responders: a 200 passes; a 503, a closed port
+# and a server that never answers fail, the last inside the 5 s --timeout.
+echo "==> deploy: the runtime stage installs no curl; its health check is bash's /dev/tcp and passes only on a 200"
+RT="$(awk '/^FROM /{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$ROOT/Dockerfile")"
+printf '%s\n' "$RT" | grep -qi 'curl' \
+  && fail "the Dockerfile's runtime stage still names curl: $(printf '%s\n' "$RT" | grep -i 'curl' | tr '\n' ' ')"
+grep -qi 'curl' "$DEPLOY/docker-compose.yml" && fail "docker-compose.yml still names curl: $(grep -i 'curl' "$DEPLOY/docker-compose.yml" | tr '\n' ' ')"
+HC_OPTS="$(printf '%s\n' "$RT" | grep -E '^HEALTHCHECK ')"
+for o in interval=30s timeout=5s start-period=25s retries=3; do
+  printf '%s\n' "$HC_OPTS" | grep -q -- "--$o" || fail "the HEALTHCHECK lost --$o: ${HC_OPTS:-no HEALTHCHECK in the runtime stage}"
+done
+HC="$(printf '%s\n' "$RT" | awk '/^HEALTHCHECK /{h=1; next} h && /^[[:space:]]*CMD /{sub(/^[[:space:]]*CMD /, ""); print; exit}')"
+HC_OK=1
+case "$HC" in
+  "bash -c '"*) ;;
+  *) HC_OK=0; fail "the HEALTHCHECK command does not start with bash -c (sh has no /dev/tcp): ${HC:-none}" ;;
+esac
+case "$HC" in
+  *'/dev/tcp/127.0.0.1/${ANDVARI_PORT:-8080}'*) ;;
+  *) fail "the HEALTHCHECK does not connect to 127.0.0.1 on the server's own port, \${ANDVARI_PORT:-8080}: ${HC:-none}" ;;
+esac
+DC="$DEPLOY/docker-compose.yml"
+grep -qE '^[[:space:]]*- CMD-SHELL[[:space:]]*$' "$DC" || fail "docker-compose.yml's healthcheck is not a CMD-SHELL test"
+# Compose interpolates every value: "$$" is a plain "$", "$NAME" and "${...}" are Compose's own
+# variables, and any other "$" is refused. compose_literal prints the text the container gets, and
+# fails on any "$" that is not half of a "$$" (one that Compose would fill in or refuse).
+compose_literal() {
+  local s="$1" out=""
+  while [[ $s == *'$'* ]]; do
+    out+="${s%%\$*}"
+    s="${s#*\$}"
+    [[ $s == '$'* ]] || return 1
+    out+='$'
+    s="${s:1}"
+  done
+  printf '%s' "$out$s"
+}
+for c in 'a$$b|a$b' '$${P:-1}|${P:-1}' '$$$$|$$' 'plain|plain'; do
+  got="$(compose_literal "${c%%|*}")" && [ "$got" = "${c#*|}" ] \
+    || fail "compose_literal read ${c%%|*} as ${got:-a refusal}, not ${c#*|}"
+done
+for c in 'a$b' '${P}' '${P:-1}' 'a$' '$$$' 'a$ b'; do
+  compose_literal "$c" > /dev/null && fail "compose_literal took $c, which compose would interpolate or refuse"
+done
+DC_RAW="$(awk '/^[[:space:]]*healthcheck:/{h=1} h && /^[[:space:]]*bash -c /{sub(/^[[:space:]]*/, ""); print; exit}' "$DC")"
+DC_HC="$(compose_literal "$DC_RAW")" \
+  || fail "docker-compose.yml's healthcheck holds a \$ that compose would interpolate or refuse (only \$\$ is a plain \$): ${DC_RAW:-none}"
+[ "$DC_HC" = "$HC" ] || fail "docker-compose.yml's healthcheck, read as compose reads it, is not the Dockerfile's command: ${DC_HC:-none}"
+dbl='$$status'; lone='$status'
+case "$DC_RAW" in
+  *"$dbl"*) compose_literal "${DC_RAW//"$dbl"/"$lone"}" > /dev/null \
+    && fail "the compose line with \$status for \$\$status was taken, though compose would put its own (empty) status there" ;;
+esac
+
+# The build's own check, taken from the runtime stage's RUN line (not copied) and run as docker runs a
+# RUN line, sh -c. It passes here only with loopback up and nothing listening on 127.0.0.1:9.
+BC="$(printf '%s\n' "$RT" | awk '/^RUN bash -c /{sub(/^RUN /, ""); sub(/[[:space:]]*\\$/, ""); print; exit}')"
+case "$BC" in
+  "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9' "*"| grep -q 'Connection refused'")
+    timeout 15 sh -c "$BC" > "$W/bc.out" 2>&1 \
+      || fail "the Dockerfile's build check failed here (it needs loopback up and nothing on 127.0.0.1:9): $BC $(tr '\n' ' ' < "$W/bc.out")" ;;
+  *) fail "the runtime stage has no build check of bash's /dev/tcp (RUN bash -c 'exec 3<>/dev/tcp/127.0.0.1/9' ... | grep -q 'Connection refused'): ${BC:-none}" ;;
+esac
+for kv in 'interval: 30s' 'timeout: 5s' 'retries: 3' 'start_period: 25s'; do
+  grep -qE "^[[:space:]]*$kv[[:space:]]*$" "$DC" || fail "docker-compose.yml's healthcheck lost $kv"
+done
+
+# A responder on a free loopback port: prints the port, records what it was sent, and answers each
+# connection with the status line "HTTP/1.1 <mode> X" ("quiet": reads and never answers; "none":
+# exits at once, so nothing listens there). It stops by itself after 30 s. It reads the whole
+# request, up to the blank line that ends it (or the client's close, or 2 s), before it records or
+# answers: bash's printf sends the request one line per write, so a single read may hold only the
+# GET line, and an answer sent then closes the connection under the client's next write.
+RESP='
+import socket, sys, time
+mode, log = sys.argv[1], sys.argv[2]
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+s.listen(8)
+print(s.getsockname()[1], flush=True)
+if mode == "none":
+    sys.exit(0)
+s.settimeout(0.5)
+end = time.monotonic() + 30
+while time.monotonic() < end:
+    try:
+        c, _ = s.accept()
+    except socket.timeout:
+        continue
+    req = b""
+    stop = time.monotonic() + 2
+    try:
+        while b"\r\n\r\n" not in req and len(req) < 65536:
+            left = stop - time.monotonic()
+            if left <= 0:
+                break
+            c.settimeout(left)
+            part = c.recv(4096)
+            if not part:
+                break
+            req += part
+    except OSError:
+        pass
+    with open(log, "ab") as f:
+        f.write(req)
+    if mode == "quiet":
+        time.sleep(8)
+    else:
+        c.sendall(b"HTTP/1.1 " + mode.encode() + b" X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    c.close()
+'
+# hc_run <mode> <name>: runs the health check against a responder; sets HC_RC (its status) and HC_MS.
+hc_run() {
+  local mode="$1" out="$W/hc-$2" port pid i t0 t1
+  HC_RC=x; HC_MS=0
+  python3 -I -c "$RESP" "$mode" "$out.req" > "$out.port" 2> "$out.err" &
+  pid=$!
+  for i in $(seq 1 100); do [ -s "$out.port" ] && break; sleep 0.05; done
+  port="$(head -n 1 "$out.port")"
+  if [ -z "$port" ]; then fail "the $2 responder printed no port: $(tr '\n' ' ' < "$out.err")"; return; fi
+  if [ "$mode" = none ]; then wait "$pid"; fi
+  t0="${EPOCHREALTIME//[.,]/}"
+  ANDVARI_PORT="$port" timeout 15 sh -c "$HC" > "$out.out" 2>&1
+  HC_RC=$?
+  t1="${EPOCHREALTIME//[.,]/}"
+  HC_MS=$(( (t1 - t0) / 1000 ))
+  if [ "$mode" != none ] && [ "$pid" -gt 1 ]; then kill "$pid" 2> /dev/null; wait "$pid" 2> /dev/null; fi
+}
+if [ "$HC_OK" = 1 ]; then
+  hc_run 200 ok
+  [ "$HC_RC" = 0 ] || fail "a 200 from /healthz did not pass the health check (status $HC_RC): $(tr '\n' ' ' < "$W/hc-ok.out")"
+  grep -q $'^GET /healthz HTTP/1.0\r$' "$W/hc-ok.req" || fail "the health check did not send GET /healthz HTTP/1.0: $(head -c 200 "$W/hc-ok.req" | tr '\r\n' '  ')"
+  grep -q $'^Host: 127.0.0.1:[0-9]*\r$' "$W/hc-ok.req" || fail "the health check sent no Host line: $(head -c 200 "$W/hc-ok.req" | tr '\r\n' '  ')"
+  hc_run 503 down
+  [ "$HC_RC" = 1 ] || fail "a 503 from /healthz did not fail the health check with status 1 (status $HC_RC)"
+  hc_run 2000 wide
+  [ "$HC_RC" = 1 ] || fail "a status 2000 passed as a 200 (status $HC_RC)"
+  hc_run none closed
+  [ "$HC_RC" = 1 ] || fail "with nothing listening the health check did not fail with status 1 (status $HC_RC)"
+  hc_run quiet quiet
+  [ "$HC_RC" = 1 ] || fail "a server that never answers did not fail the health check with status 1 (status $HC_RC)"
+  [ "$HC_MS" -lt 5000 ] || fail "a server that never answers held the health check $HC_MS ms, past the 5 s --timeout"
+  echo "    ran the HEALTHCHECK five times: 200, 503, 2000, a closed port, no answer (that one ended after $HC_MS ms)"
+fi
 
 if [ "$FAILED" = 0 ]; then echo "    deploy-hardening: all checks passed"; fi
 exit "$FAILED"

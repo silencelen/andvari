@@ -30,7 +30,7 @@ class LightSuccessGreenTest {
         val light = File("src/main/kotlin/io/silencelen/andvari/app/Theme.kt").readText()
             .substringAfter("private val AndvariLight = lightColorScheme(").substringBefore("\n)\n")
         val green = color(light, "tertiary")
-        assertEquals(0x4C7538, green)
+        assertEquals(0x42672F, green)
         for (ground in listOf("background", "surface")) {
             val c = contrast(green, color(light, ground))
             assertTrue(c >= 4.5, "the success green on the light $ground: $c to 1")

@@ -120,6 +120,10 @@ class KemEngineReachGuardTest {
         "${iosCrypto}SodiumCryptoProvider.kt",
         "core/src/iosTest/kotlin/io/silencelen/andvari/core/ios/IosMlKemEngineTest.kt",
         "core/src/jvmTest/kotlin/$crypto${bcEngine}WipeTest.kt",
+        "core/src/commonTest/kotlin/io/silencelen/andvari/core/client/onboard/KeysAccountIdRig.kt",
+        "core/src/jvmTest/kotlin/io/silencelen/andvari/core/client/onboard/KeysAccountIdSourceGuardTest.kt",
+        "core/src/commonTest/kotlin/io/silencelen/andvari/core/client/onboard/GenesisV3OpenRig.kt",
+        "core/src/commonTest/kotlin/io/silencelen/andvari/core/trust/LinksV3Rig.kt",
     )
 
     /** The only files that may name Bouncy Castle's engine object: its own file, the provider that holds it, its test. */

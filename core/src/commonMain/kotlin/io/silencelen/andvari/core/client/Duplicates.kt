@@ -267,13 +267,15 @@ object Duplicates {
         if (losers.any { it.doc.attachments.isNotEmpty() }) return KeepPlan(keepRefusal = REFUSAL_KEEP_ATTACHMENTS)
         // The kept login's own passkey is never replaced. Without one, the passkey of a copy
         // being removed rides onto it; when those copies hold different ones, refuse.
+        // A record that cannot sign ([PasskeyBlankKey]) is no passkey: a kept login holding one never keeps it over a
+        // copy's keyed passkey (that is refused, as two different ones are), and a copy's is never carried.
         val ownPasskey = survivor.doc.login?.passkey
-        val carriedPasskey = if (ownPasskey != null) {
+        val carriedPasskey = if (ownPasskey != null && !PasskeyBlankKey.holdsDead(survivor.doc)) {
             ownPasskey
         } else {
-            val others = passkeysOf(losers.map { it.doc })
-            if (others.size > 1) return KeepPlan(keepRefusal = REFUSAL_PASSKEYS)
-            others.firstOrNull()
+            val others = passkeysOf(losers.map { it.doc }.filter { !PasskeyBlankKey.holdsDead(it) })
+            if (others.size > 1 || (others.size == 1 && ownPasskey != null)) return KeepPlan(keepRefusal = REFUSAL_PASSKEYS)
+            others.firstOrNull() ?: ownPasskey
         }
 
         val have = HashSet<String>()

@@ -85,8 +85,8 @@ interface Seed {
 
 /** A member holding a shared vault (writer, by its verified log) at cursor 5. */
 async function seededMember(): Promise<Seed> {
-  const member = testAccount("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "cccccccc-cccc-4ccc-8ccc-cccccccccccc");
-  const fx = sharedVaultFixture("Family");
+  const member = await testAccount("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+  const fx = await sharedVaultFixture("Family");
   const item = fx.item(DOC, 4);
   const api = new FakeApi();
   const store = new VaultStore({} as ApiClient, member, new NullCache(), memoryClientState(), api.asWire());

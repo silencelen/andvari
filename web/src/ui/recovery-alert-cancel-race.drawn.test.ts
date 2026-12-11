@@ -139,3 +139,27 @@ describe("a read of the list after a sync, still on its way when a Cancel begins
     }
   });
 });
+
+describe("a request the server already answered, drawn", () => {
+  it("its row draws the answered line, byte for byte", async () => {
+    const C = "ICEiIyQlJicoKSorLC0uLw";
+    const answered: RecoveryRequestSummary = {
+      requestId: C, state: "ready", createdAt: NOW - HOLD_MS - 3_600_000, verifiedAt: NOW - HOLD_MS - 3_000_000, holdEndsAt: NOW - 3_000_000, platform: "android",
+    };
+    const wire = {
+      recoveryRequests: async (): Promise<RecoveryRequestList> => ({ rows: [answered], unreadable: 0 }),
+      vetoRecoveryRequest: async () => {},
+    };
+    const settings = { wire, opened: { userId: "11111111-2222-3333-4444-666666666666", signing: signKeypairFromSeed(new Uint8Array(32).fill(9)) } } as unknown as SettingsSession;
+    const app = await draw(createElement(RecoveryAlert, { settings, userId: "11111111-2222-3333-4444-666666666666", stopped: false, mayAsk: () => true, syncs: 0, counted: () => 1 }));
+    try {
+      await settle();
+      const rows = [...app.page.querySelectorAll('[data-testid="recovery-alert-row"]')];
+      expect(rows.length).toBe(1);
+      const lines = [...rows[0]!.querySelectorAll("p")].map((p) => p.textContent);
+      expect(lines).toContain("The server's admin has already answered this request, so whoever made it may already be able to open your vault. If it wasn't you, change your master password now, move what matters to a new account, and tell the admin.");
+    } finally {
+      await app.unmount();
+    }
+  });
+});

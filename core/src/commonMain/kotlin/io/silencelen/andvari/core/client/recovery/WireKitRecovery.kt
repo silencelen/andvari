@@ -27,7 +27,6 @@ import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.Envelope
-import io.silencelen.andvari.core.crypto.Fingerprint
 import io.silencelen.andvari.core.crypto.KdfParams
 import io.silencelen.andvari.core.crypto.MemberRecovery
 import io.silencelen.andvari.core.model.wire.MemberRecoveryBlock
@@ -484,8 +483,5 @@ class WireKitRecovery(
          */
         const val KEPT_COPY_DAMAGED = io.silencelen.andvari.core.client.session.Establishing.KEPT_COPY_DAMAGED
         private const val DONE = "done"
-
-        /** The account ID on a kit (design §10): the 32-hex short fingerprint of the X25519 identity key. */
-        internal fun accountId(crypto: CryptoProvider, identityPub: ByteArray): String = Fingerprint.shortForm(Bytes.toHexLower(crypto.sha256(identityPub)))
     }
 }

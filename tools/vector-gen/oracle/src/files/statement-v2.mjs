@@ -11,8 +11,22 @@ import {
 } from '../build.mjs';
 import { alice, bob, carol, operator, operator2, recoveryA, recoveryB, ids, fixed, T0, MINUTE, DAY, describe } from '../cast.mjs';
 import { nameRows, originRows } from './encodings.mjs';
+import { parseStatementV, parseFrameV, signedV, tokensOfV, buildStatementV, describeTemplate as describeTemplateV, GENESIS_READER, LINK_OFFER_READER, LINK_ANSWER_READER } from '../versioned.mjs';
+import { kemKeyOfSeed } from '../accountkem.mjs';
 
 export const file = 'statement-v2.json';
+
+// The account genesis (0x05, spec 01 §5.4) and the contact link offer (0x06) and answer (0x07, spec 01
+// §6.9) are read under their version-3 templates only; every other purpose here keeps the version-2
+// parse of statement.mjs.
+const GENESIS = 'account-genesis';
+const V3_READERS = { [GENESIS]: GENESIS_READER, 'link-offer': LINK_OFFER_READER, 'link-answer': LINK_ANSWER_READER };
+const isV3 = (purpose) => typeof purpose === 'string' && Object.hasOwn(V3_READERS, purpose);
+const parseStatementOf = (template, bytes) => (isV3(template) ? parseStatementV(V3_READERS[template], bytes) : parseStatement(template, bytes));
+const parseFrameOf = (frame, code) => (isV3(PURPOSE_BY_CODE[code]) ? parseFrameV(frame, V3_READERS[PURPOSE_BY_CODE[code]]) : parseFrame(frame, code));
+const buildStatementOf = (purpose, values) => (isV3(purpose) ? buildStatementV(purpose, 3, values) : buildStatement(purpose, values));
+const tokensOf = (purpose, values) => (isV3(purpose) ? tokensOfV(purpose, 3, values) : tokens(purpose, values));
+const signedOf = (purpose, signer, values) => (isV3(purpose) ? { ...signedV(purpose, 3, signer, values), purposeCode: PURPOSE_CODES[purpose] } : signed(purpose, signer, values));
 
 const cp = (...codes) => String.fromCodePoint(...codes);
 const at = (minutes) => T0 + minutes * MINUTE;
@@ -55,23 +69,29 @@ function fixtures() {
     instanceId: ids.otherInstance, seq: 0, prev: ZERO_HASH, origin: 'https://vault.andvaripass.com', name: nameOf('andvari'),
     kind: 'public', operator: operator.userId, operatorSignKey: b64u(operator.signPub), recoveryFp: 'none', issuedAt: at(0),
   });
-  const genesis = signed('account-genesis', alice, {
-    userId: alice.userId, identityKey: alice.key, instanceId: ids.instance, personalVaultId: ids.personalVault, createdAt: at(0),
-  });
+  const genesis = {
+    ...signedV(GENESIS, 3, alice, {
+      userId: alice.userId, identityKey: alice.key, kemKey: kemKeyOfSeed(alice.seed), pqSig: 'none',
+      instanceId: ids.instance, personalVaultId: ids.personalVault, createdAt: at(0),
+    }),
+    purposeCode: PURPOSE_CODES[GENESIS],
+  };
 
   // A link: every id and key below is derived from the secret as §2.3 says.
   const linkSecret = fixed('statement-v2/link-secret');
   const linkId = b64u(hkdfSha256(linkSecret, 'andvari/v2|link|id', 16));
   const nonceA = fixed('statement-v2/nonce-a');
   const commit = hex(sha256('andvari/v2|code-commit|' + b64u(nonceA)));
+  // Version 3 (spec 01 §6.9): each side names hexLower(SHA-256(ek)) of its own seed's ML-KEM-768 key, and pqSig "none".
   const offerValues = {
     linkId, kind: 'connect', origin: CARD0.origin, instanceId: ids.instance, cardHash: card0.hash, from: alice.userId,
-    fromKey: alice.key, name: nameOf('Alice'), commit, expiresAt: at(15), issuedAt: at(0),
+    fromKey: alice.key, fromKem: kemKeyOfSeed(alice.seed), fromPqSig: 'none', name: nameOf('Alice'), commit, expiresAt: at(15), issuedAt: at(0),
   };
-  const offerConnect = signed('link-offer', alice, offerValues);
-  const offerRegister = signed('link-offer', alice, { ...offerValues, kind: 'register', expiresAt: at(0) + 3 * DAY });
-  const answer = signed('link-answer', bob, {
-    linkId, offerHash: offerConnect.hash, to: alice.userId, toKey: alice.key, from: bob.userId, fromKey: bob.key,
+  const offerConnect = signedOf('link-offer', alice, offerValues);
+  const offerRegister = signedOf('link-offer', alice, { ...offerValues, kind: 'register', expiresAt: at(0) + 3 * DAY });
+  const answer = signedOf('link-answer', bob, {
+    linkId, offerHash: offerConnect.hash, to: alice.userId, toKey: alice.key, toKem: kemKeyOfSeed(alice.seed), toPqSig: 'none',
+    from: bob.userId, fromKey: bob.key, fromKem: kemKeyOfSeed(bob.seed), fromPqSig: 'none',
     name: nameOf('Bob'), nonce: b64u(fixed('statement-v2/nonce-b')), issuedAt: at(5),
   });
 
@@ -104,7 +124,7 @@ function validRows(fx) {
   const x25519 = (key) => ({ form: 'x25519', keyB64: b64u(key) });
   const ed25519 = (key) => ({ form: 'ed25519', keyB64: b64u(key) });
   const add = (name, s, expectedKeys, why) => {
-    const parsed = parseFrame(s.frame, s.purposeCode);
+    const parsed = parseFrameOf(s.frame, s.purposeCode);
     if (parsed.verdict !== 'ok') throw new Error(`valid frame ${name} does not parse: ${parsed.verdict}`);
     for (const k of expectedKeys) {
       const binds = k.form === 'x25519' ? signerMapsTo(parsed.signerPub, mustUnb64u(k.keyB64)) : signerEquals(parsed.signerPub, mustUnb64u(k.keyB64));
@@ -135,7 +155,7 @@ function validRows(fx) {
 /** One parse row: statement bytes checked against a template. Asserts the oracle returns `verdict`. */
 function parseRow(rows, template, bytesOrText, verdict, extra) {
   const bytes = typeof bytesOrText === 'string' ? utf8(bytesOrText) : bytesOrText;
-  const got = parseStatement(template, bytes).verdict;
+  const got = parseStatementOf(template, bytes).verdict;
   if (got !== verdict) throw new Error(`statement-v2 "${extra.why}": the design says ${verdict}, the oracle parser says ${got}`);
   rows.push({
     ...extra,
@@ -151,7 +171,7 @@ function grammarRows(fx) {
   const card = tokens('instance-card', CARD0);
   const addValues = fx.log.entries[1].values;
   const addTokens = tokens('vault-log', addValues);
-  const offerTokens = tokens('link-offer', fx.offerConnect.values);
+  const offerTokens = tokensOf('link-offer', fx.offerConnect.values);
   const enrolTokens = tokens('enrol-offer', fx.enrolValues);
 
   const row = (type, template, base, field, token, valid, why) =>
@@ -387,7 +407,7 @@ function strictnessRows(fx) {
   R('instance-card', fx.genesis.statement, 'non_canonical', 'an account-genesis statement under the instance-card purpose');
 
   // account-genesis (0x05), which the extension parses too.
-  const genesisTokens = tokens('account-genesis', fx.genesis.values);
+  const genesisTokens = tokensOfV(GENESIS, 3, fx.genesis.values);
   R('account-genesis', fx.genesis.statement, 'ok', 'the genesis, untouched');
   R('account-genesis', fx.genesis.statement.replace('"userId":', '"userId" :'), 'non_canonical', 'white space before a colon');
   R('account-genesis', rawStatement(swapKeys(genesisTokens, 'userId', 'identityKey')), 'non_canonical', 'key order: identityKey before userId');
@@ -397,7 +417,7 @@ function strictnessRows(fx) {
   R('account-genesis', rawStatement(withToken(genesisTokens, 'identityKey', quote(alice.key + '='))), 'non_canonical', 'a padded key');
   R('account-genesis', rawStatement(withToken(genesisTokens, 'createdAt', '0')), 'non_canonical', 'createdAt zero');
   R('account-genesis', rawStatement(withToken(genesisTokens, 'createdAt', quote(String(at(0))))), 'non_canonical', 'createdAt as a string');
-  R('account-genesis', rawStatement(withToken(genesisTokens, 'v', '3')), 'bad_statement', 'canonical, but v is 3');
+  R('account-genesis', rawStatement(withToken(genesisTokens, 'v', '4')), 'bad_statement', 'canonical, but v is 4');
   R('account-genesis', rawStatement(withToken(genesisTokens, 'purpose', '"instance-card"')), 'bad_statement', 'the genesis key set with the literal of another purpose');
   R('account-genesis', fx.card0.statement, 'non_canonical', 'an instance-card statement under the account-genesis purpose');
 
@@ -429,9 +449,11 @@ function strictnessRows(fx) {
 
   // The other new purposes: one bad_statement and one non_canonical each.
   for (const s of [fx.offerConnect, fx.answer, fx.rotation, fx.assisted, fx.veto]) {
-    const t = tokens(s.purpose, s.values);
+    const t = tokensOf(s.purpose, s.values);
+    // A purpose read under version 3 has v 3 as its template: one past it is the bad version.
+    const badV = isV3(s.purpose) ? '4' : '3';
     R(s.purpose, s.statement, 'ok', s.purpose + ', untouched');
-    R(s.purpose, rawStatement(withToken(t, 'v', '3')), 'bad_statement', s.purpose + ': canonical, but v is 3');
+    R(s.purpose, rawStatement(withToken(t, 'v', badV)), 'bad_statement', s.purpose + ': canonical, but v is ' + badV);
     R(s.purpose, rawStatement(withToken(t, 'purpose', '"vault-log"')), 'bad_statement', s.purpose + ': the literal of another purpose');
     R(s.purpose, rawStatement(withoutKey(t, 'issuedAt')), 'non_canonical', s.purpose + ': no issuedAt');
   }
@@ -472,7 +494,7 @@ function strictnessRows(fx) {
 function frameRows(fx) {
   const rows = [];
   const add = (why, frame, expectedPurposeCode, verdict) => {
-    const got = parseFrame(frame, expectedPurposeCode).verdict;
+    const got = parseFrameOf(frame, expectedPurposeCode).verdict;
     if (got !== verdict) throw new Error(`statement-v2 frame "${why}": the design says ${verdict}, the oracle says ${got}`);
     rows.push({ why, frameB64: b64u(frame), expectedPurposeCode, verdict });
   };
@@ -586,7 +608,7 @@ function templates() {
   const out = {};
   for (const kind of LOG_KINDS) out['vault-log/' + kind] = describeTemplate('vault-log', kind);
   for (const purpose of ['instance-card', 'account-genesis', 'link-offer', 'link-answer', 'recovery-rotation', 'assisted-recovery', 'recovery-veto', ...HOST_OFFER_PURPOSES]) {
-    out[purpose] = describeTemplate(purpose);
+    out[purpose] = isV3(purpose) ? describeTemplateV(purpose, 3) : describeTemplate(purpose);
   }
   return out;
 }
@@ -605,6 +627,8 @@ export function build() {
       'The extension grades the rows whose purposeCode is 4 or 5 (§17).',
       'Changed on 2026-11-15, third batch, with the rule that every device checks the genesis signer as an Ed25519 key (design §2.4, the Signer binding row 0x05; spec 01 §5.1): the `why` of the valid row account-genesis and of the two binding rows that begin "account genesis" now say that every client compares signerPub with the Ed25519 key it derives from the seed, and that the X25519 form is the server\'s, which holds no seed. No expectation and no other byte changed: the genesis frame still verifies under both forms, and both predicates are still graded.',
       'Changed on 2026-11-15, fourth batch, with the dot-atom and domain rule of emailNorm (spec 01 §5.5), which email_b64n requires ("emailNorm of them must equal them exactly"): an address with no emailNorm at all is non_canonical. One expectation changed: the email_b64n grammar row whose token decodes to a@b was ok ("the shortest emailNorm, 3 bytes") and is now non_canonical (a one-label domain); its `why` says so. Six email_b64n rows are new, at the end of grammar: a display-name form, a quoted local part, a comment, a trailing dot in the local part and on the domain (all non_canonical), and a@b.c, the shortest emailNorm now (ok). No other row changed.',
+      'Changed on 2026-12-09, with the version-3 genesis (spec 01 §5.4; accountgenesis.json): purpose 0x05 is read under its version-3 template only, {"v":3,"purpose":"account-genesis","userId","identityKey","kemKey","pqSig","instanceId","personalVaultId","createdAt"}, so `templates` lists that key set, the valid row account-genesis is alice\'s version-3 genesis (kemKey = hexLower(SHA-256(ek)) of her seed\'s ML-KEM-768 key, pqSig "none"), and every row that carried the version-2 genesis carries its version-3 twin with the same verdict. One row changed its token: "canonical, but v is 3" of account-genesis is now "canonical, but v is 4" (v 3 is the template itself), still bad_statement. No other row changed.',
+      'Changed on 2026-12-10, with the version-3 contact links (spec 01 §6.9; links.json): purposes 0x06 (link-offer) and 0x07 (link-answer) are read under their version-3 templates only. The offer names fromKem (hexLower(SHA-256(ek)) of the creator\'s ML-KEM-768 key, from its seed) and fromPqSig "none" after fromKey; the answer names toKem and toPqSig after toKey and fromKem and fromPqSig after fromKey. So `templates` lists those key sets, the valid rows link-offer/connect, link-offer/register and link-answer are their version-3 twins, and every grammar, parse and frame row that carried a link statement carries its version-3 twin with the same verdict. Two rows changed their token: "canonical, but v is 3" of link-offer and of link-answer are now "canonical, but v is 4", still bad_statement. No other row changed.',
     ],
     domainAscii: DOMAIN,
     magicHex: '61767302',
@@ -635,12 +659,12 @@ export function grade(doc) {
 
   for (const row of doc.valid) {
     const frame = mustUnb64u(row.frameB64);
-    const parsed = parseFrame(frame, row.purposeCode);
+    const parsed = parseFrameOf(frame, row.purposeCode);
     expect(parsed.verdict === 'ok', `valid ${row.name}: parse ${parsed.verdict}`);
     if (parsed.verdict !== 'ok') continue;
     expect(JSON.stringify(parsed.values) === JSON.stringify(row.fields), `valid ${row.name}: fields`);
     expect(new TextDecoder().decode(parsed.statementBytes) === row.statementUtf8, `valid ${row.name}: statementUtf8`);
-    expect(buildStatement(row.purpose, row.fields) === row.statementUtf8, `valid ${row.name}: fields rebuild the statement`);
+    expect(buildStatementOf(row.purpose, row.fields) === row.statementUtf8, `valid ${row.name}: fields rebuild the statement`);
     expect(PURPOSE_BY_CODE[row.purposeCode] === row.purpose, `valid ${row.name}: purpose`);
     expect(b64u(parsed.signerPub) === row.signerPubB64 && b64u(parsed.signature) === row.signatureB64, `valid ${row.name}: signer and signature fields`);
     const message = concat(utf8(doc.domainAscii), Uint8Array.of(0), frame.slice(0, 5), parsed.signerPub, parsed.statementBytes);
@@ -657,7 +681,7 @@ export function grade(doc) {
 
   for (const section of ['grammar', 'parse']) {
     for (const row of doc[section]) {
-      const got = parseStatement(row.template, mustUnb64u(row.statementB64)).verdict;
+      const got = parseStatementOf(row.template, mustUnb64u(row.statementB64)).verdict;
       expect(got === row.verdict, `${section} "${row.why}": oracle says ${got}, row says ${row.verdict}`);
       if (section === 'grammar') expect((row.verdict === 'ok') === row.valid, `grammar "${row.why}": valid flag`);
       expect(row.purposeCode === (Object.hasOwn(PURPOSE_CODES, row.template) ? PURPOSE_CODES[row.template] : null), `${section} "${row.why}": purposeCode`);
@@ -665,7 +689,7 @@ export function grade(doc) {
   }
 
   for (const row of doc.frames) {
-    const got = parseFrame(mustUnb64u(row.frameB64), row.expectedPurposeCode).verdict;
+    const got = parseFrameOf(mustUnb64u(row.frameB64), row.expectedPurposeCode).verdict;
     expect(got === row.verdict, `frames "${row.why}": oracle says ${got}, row says ${row.verdict}`);
   }
 

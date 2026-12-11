@@ -146,12 +146,13 @@ sealed class LinkRegistration {
     ) : LinkRegistration()
 }
 
-/** The new account's identity, for the answer a register link carries (§6.5). */
+/** The new account's identity, for the answer a register link carries (§6.5). [ek] is its own ML-KEM-768 key, which the answer carries. */
 class NewIdentity internal constructor(
     val userId: String,
     val identityPub: ByteArray,
     internal val signing: KeyPairBytes,
     val displayName: String,
+    internal val ek: ByteArray,
 )
 
 /** The link engine's side of a registration through a link (slice 4 binds [io.silencelen.andvari.core.client.link.LinkFlows] to it). */

@@ -5,6 +5,7 @@ import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.Envelope
 import io.silencelen.andvari.core.crypto.Escrow
+import io.silencelen.andvari.core.crypto.EscrowAnchorRig
 import io.silencelen.andvari.core.crypto.EscrowFormat
 import io.silencelen.andvari.core.crypto.IdentityCheck
 import io.silencelen.andvari.core.crypto.KdfParams
@@ -45,12 +46,15 @@ class AccountRecoveryTest {
         val recovery = r.request.memberRecovery
         assertNotNull(recovery, "member-recovery is mandatory")
 
-        // Both blobs open to the SAME UVK (the double-wrap-consistency invariant, §F.8).
+        // Both blobs open to the SAME UVK (the double-wrap-consistency invariant, §F.8). The anchor is the account's own
+        // ID, and the identity file comes with the account's genesis, as the server serves it.
+        val seed = EscrowAnchorRig.seedOf(crypto, r.account.uvkCopyForPlatformWrap(), r.request.userId, r.request.encryptedIdentitySeed)
         val opened = Escrow.open(
             crypto, org, Bytes.fromB64(escrow.sealed), r.request.userId,
-            Escrow.fingerprint(crypto, Bytes.fromB64(r.request.identityPub)),
-            IdentityCheck(r.request.encryptedIdentitySeed, r.request.identityPub),
+            EscrowAnchorRig.accountF3(crypto, seed),
+            EscrowAnchorRig.check(crypto, seed, r.request.userId, r.request.encryptedIdentitySeed),
         )
+        seed.fill(0)
         assertEquals(EscrowFormat.V2, opened.format, "a new enrolment seals escrow v2 (security review 2026-10, A4)")
         val uvkFromEscrow = opened.uvk
         val uvkFromPiece = MemberRecovery.openUvk(crypto, r.recoverySecret, recovery.recoveryWrappedUvk, r.request.userId)

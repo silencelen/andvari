@@ -35,7 +35,7 @@ describe("the unlock's re-send of held changes says each one that did not happen
   });
 
   it("refused, its place taken, not in the log, given up: one notice each, with what it was (the sentences; the vault's name is the real store's, in store.move-everything.test.ts)", async () => {
-    const account = testAccount();
+    const account = await testAccount();
     const store = new VaultStore(emptyWire as unknown as ApiClient, account, new NullCache(), memoryClientState(), emptyWire as never);
     const logs = new FakeSharedLogs(account).attachTo(store);
     logs.resent = [{ change: change("remove"), outcome: { kind: "head_moved", vaultId: V } }];
@@ -71,7 +71,7 @@ describe("the unlock's re-send of held changes says each one that did not happen
   });
 
   it("made, or still waiting: nothing is said", async () => {
-    const account = testAccount();
+    const account = await testAccount();
     const store = new VaultStore({} as ApiClient, account, new NullCache(), memoryClientState(), {} as never);
     const logs = new FakeSharedLogs(account).attachTo(store);
     logs.resent = [

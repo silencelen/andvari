@@ -41,10 +41,12 @@ class RecoveryCeremonyTest {
         val uvk = r.account.uvkCopyForPlatformWrap()
         val sealed = Bytes.fromB64(r.request.escrow!!.sealed)
 
-        // Unseal offline, bound to the named account, its anchor and its identity file.
+        // Unseal offline, bound to the named account, its anchor (its own account ID) and its identity file with the
+        // account's stored genesis beside it.
+        val (accountId, genesis) = accountIdAndGenesis(crypto, uvk, userId, r.request.encryptedIdentitySeed)
         val opened = Escrow.open(
-            crypto, recovery, sealed, userId, Escrow.fingerprint(crypto, r.account.identityPub).take(32),
-            IdentityCheck(r.request.encryptedIdentitySeed, r.request.identityPub),
+            crypto, recovery, sealed, userId, accountId.take(32),
+            IdentityCheck(r.request.encryptedIdentitySeed, r.request.identityPub, genesis),
         )
         assertEquals(userId, opened.userId)
         assertContentEquals(uvk, opened.uvk, "the escrow opens to the account's own UVK")

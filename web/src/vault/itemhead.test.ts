@@ -3,6 +3,7 @@ import type { ItemDoc, WireItem } from "../api/types";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
 import { initSodium } from "../crypto/sodium";
 import { Account } from "./account";
+import { accountIdOfSeed } from "./accountopen";
 import { itemLogHead, stampLogHead } from "./itemhead";
 
 const H = "a".repeat(64);
@@ -10,10 +11,11 @@ const PV = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const V = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const ITEM = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
-function account(): Account {
+async function account(): Promise<Account> {
   const seed = randomBytes(32);
+  const accountId = await accountIdOfSeed(seed);
   return Account.fromOpened(
-    { userId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId: PV, personalVk: randomBytes(32) },
+    { userId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId: PV, personalVk: randomBytes(32), accountId },
     null,
   );
 }
@@ -47,8 +49,8 @@ describe("item log heads (spec 02 §3 logHead, design §3.9)", () => {
     expect(none.futureField).toEqual({ keep: true });
   });
 
-  it("a write to a log-governed vault carries its verified head; the personal vault's carries none", () => {
-    const a = account();
+  it("a write to a log-governed vault carries its verified head; the personal vault's carries none", async () => {
+    const a = await account();
     a.logKeyRing().set(V, randomBytes(32));
     a.attachLogRoles((id) => (id === V ? "writer" : null), (id) => id === V);
     let head: { seq: number; hash: string } | null = { seq: 7, hash: H };

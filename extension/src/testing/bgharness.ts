@@ -13,7 +13,7 @@ import { after, afterEach } from "node:test";
 import nacl from "tweetnacl";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { adIdkey, adItem, adUvk, adVkPersonal, authKey, boxKeypairFromSeed, seal, toB64, wrapKey } from "../crypto.ts";
+import { accountEkFromIdentitySeed, adIdkey, adItem, adUvk, adVkPersonal, authKey, boxKeypairFromSeed, seal, toB64, wrapKey } from "../crypto.ts";
 import { adVkShared } from "../wraps.ts";
 import { adAccountState } from "../accountstate.ts";
 import { b64Encode, b64Strict, frameHash, MAGIC, PURPOSE_CODES, signedMessage, ZERO_HASH } from "../statement.ts";
@@ -376,7 +376,8 @@ export class Account {
   genesisFrame() {
     const sign = nacl.sign.keyPair.fromSeed(this.seed);
     const st =
-      `{"v":2,"purpose":"account-genesis","userId":"${this.userId}","identityKey":"${b64Encode(boxKeypairFromSeed(this.seed).publicKey)}",` +
+      `{"v":3,"purpose":"account-genesis","userId":"${this.userId}","identityKey":"${b64Encode(boxKeypairFromSeed(this.seed).publicKey)}",` +
+      `"kemKey":"${bytesToHex(sha256(accountEkFromIdentitySeed(this.seed)))}","pqSig":"none",` +
       `"instanceId":"${this.instanceId}","personalVaultId":"${this.personalVaultId}","createdAt":1700000000000}`;
     return signedFrame(PURPOSE_CODES["account-genesis"], sign, utf8(st));
   }

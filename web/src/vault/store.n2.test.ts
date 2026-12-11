@@ -7,6 +7,7 @@ import type { SyncResponse } from "../api/types";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
 import { initSodium } from "../crypto/sodium";
 import { Account } from "./account";
+import { accountIdOfSeed } from "./accountopen";
 import { type ItemWire, VaultStore } from "./store";
 
 /**
@@ -28,11 +29,12 @@ function sources(dir: string): string[] {
   return out;
 }
 
-function session() {
+async function session() {
   const seed = randomBytes(32);
   const personalVaultId = crypto.randomUUID();
+  const accountId = await accountIdOfSeed(seed);
   const account = Account.fromOpened(
-    { userId: crypto.randomUUID(), uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId, personalVk: randomBytes(32) },
+    { userId: crypto.randomUUID(), uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId, personalVk: randomBytes(32), accountId },
     null,
   );
   const calls: string[] = [];
@@ -66,15 +68,15 @@ describe("the old account-state sync is retired", () => {
   });
 
   it("a sync reads no account state through the store: the old sync's GET on every sync is gone", async () => {
-    const { store, calls } = session();
+    const { store, calls } = await session();
     await store.sync();
     await store.sync();
     expect(calls.filter((c) => c.includes("/account/state"))).toEqual([]);
     expect(calls.filter((c) => c === "GET /sync").length).toBeGreaterThanOrEqual(2);
   });
 
-  it("'do I own this vault' without a log layer: the personal vault is the account's own (§5.3), and nothing else is owned", () => {
-    const { store, personalVaultId } = session();
+  it("'do I own this vault' without a log layer: the personal vault is the account's own (§5.3), and nothing else is owned", async () => {
+    const { store, personalVaultId } = await session();
     expect(store.ownsVault(personalVaultId)).toBe(true);
     expect(store.ownsVault(crypto.randomUUID())).toBe(false);
     expect(store.ownsVault("")).toBe(false);

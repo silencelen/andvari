@@ -8,6 +8,7 @@ import io.silencelen.andvari.core.client.DecryptedItemVersion
 import io.silencelen.andvari.core.client.DeletedItemView
 import io.silencelen.andvari.core.client.ItemClosed
 import io.silencelen.andvari.core.client.ItemDoc
+import io.silencelen.andvari.core.client.PasskeyBlankKey
 import io.silencelen.andvari.core.client.ItemHome
 import io.silencelen.andvari.core.client.SealProvenance
 import io.silencelen.andvari.core.client.VaultCache
@@ -1077,7 +1078,10 @@ class ItemEngine(
         requireWritable(vaultId)
         val home = store.itemHome(itemId)
         if (ItemHome.seal(home, vaultId) == ItemHome.Seal.REFUSE) refuse(ItemRefusal.ITEM_CHANGED_VAULTS)
-        val upload = withKey(vaultId) { codec.seal(it, vaultId, itemId, ItemCodec.stamped(doc, keys.logHead(vaultId))) } ?: refuse(ItemRefusal.VAULT_NOT_OPEN)
+        // Every push leaves out a passkey record that cannot sign (a conflict copy, an undelete, a move or copy, an import,
+        // a kept save); the holding area keeps what this device holds as it is sealed, and never comes here.
+        val sent = PasskeyBlankKey.withoutDead(doc)
+        val upload = withKey(vaultId) { codec.seal(it, vaultId, itemId, ItemCodec.stamped(sent, keys.logHead(vaultId))) } ?: refuse(ItemRefusal.VAULT_NOT_OPEN)
         if (home == null) store.setItemHome(itemId, vaultId)
         return upload
     }
@@ -1823,7 +1827,7 @@ class ItemEngine(
 
     private suspend fun saveKept(
         itemId: String?,
-        doc: ItemDoc,
+        given: ItemDoc,
         vaultId: String?,
         uploads: List<NewAttachment>,
         onProgress: ((done: Int, total: Int) -> Unit)?,
@@ -1851,6 +1855,14 @@ class ItemEngine(
         }
         val target = provenance.vaultId
         requireWritable(target)
+        // A passkey record that cannot sign is never added and no passkey is changed into one: refused before anything
+        // is uploaded, sealed or queued. One the stored item already holds is dropped, so the login can be saved. A closed
+        // form (no private key in it at all) is left to the seal, which never seals one.
+        val doc = if (ItemClosed.isClosed(given)) {
+            given
+        } else {
+            PasskeyBlankKey.ruled(given, itemId?.let { open(it)?.doc }) ?: refuse(ItemRefusal.ITEM_CHANGED)
+        }
         val id = itemId ?: draftItemId ?: codec.freshId()
         if (!TrustGrammar.isUuid(id)) refuse(ItemRefusal.BAD_ID)
         if (uploads.isNotEmpty()) {
@@ -2550,8 +2562,15 @@ class ItemEngine(
      * when it is the account's personal vault by id, so a source whose access is unknown is never read as shared; the
      * target is told by its kind ([VaultAccess.personal]).
      */
-    private fun passkeyBorder(src: VaultItem, targetVaultId: String): PasskeyBorder =
-        PasskeyBorder.of(src.doc, src.vaultId == keys.personalVaultId, keys.access(targetVaultId)?.personal == true)
+    private fun passkeyBorder(src: VaultItem, targetVaultId: String): PasskeyBorder {
+        val fromPersonal = src.vaultId == keys.personalVaultId
+        val toPersonal = keys.access(targetVaultId)?.personal == true
+        val border = PasskeyBorder.of(src.doc, fromPersonal, toPersonal)
+        // A closed form leaves the key out, so whether its record can sign is asked of the login opened; one that does
+        // not open stays refused.
+        if (border != PasskeyBorder.REFUSE || !ItemClosed.isClosed(src.doc)) return border
+        return opened(src)?.let { PasskeyBorder.of(it.doc, fromPersonal, toPersonal) } ?: border
+    }
 
     /**
      * The copy leg of [plan] from [src]: attachments re-encrypted under the plan's fresh keys and uploaded, then the
@@ -2591,6 +2610,8 @@ class ItemEngine(
         // The destination the person chose; the fresh id takes it as its home. The downloads were waits: a lock in them
         // seals and sends nothing.
         live()
+        // The copy's row kept here is what is sent: without a passkey record that cannot sign ([sealFor] leaves it out).
+        newDoc = PasskeyBlankKey.withoutDead(newDoc)
         val upload = sealFor(SealProvenance.Chosen(plan.targetVaultId), plan.targetItemId, newDoc)
         val copy = transport.push(listOf(Mutation(codec.derivedId("gesture|${plan.planId}|copy"), MutationOp.PUT, plan.targetItemId, plan.targetVaultId, 0, upload)))
             .orStop().results.firstOrNull()

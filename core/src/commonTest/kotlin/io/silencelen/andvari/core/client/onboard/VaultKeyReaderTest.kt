@@ -9,7 +9,7 @@ import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.Envelope
 import io.silencelen.andvari.core.crypto.Hkdf
 import io.silencelen.andvari.core.crypto.createCryptoProvider
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.VerifiedGenesis
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -31,7 +31,7 @@ class VaultKeyReaderTest {
     private fun account(userId: String = "u1", key: ByteArray = uvk, seedByte: Byte = 4): OpenedAccount {
         val seed = ByteArray(32) { seedByte }
         val identity = crypto.boxKeypairFromSeed(seed)
-        val genesis = VerifiedGenesis(GenesisFields(userId, Bytes.toB64(identity.publicKey), "instance", "v-personal", 0), "00".repeat(32))
+        val genesis = VerifiedGenesis(GenesisFieldsRig.of(userId, Bytes.toB64(identity.publicKey), "instance", "v-personal", 0), "00".repeat(32))
         return OpenedAccount(userId, key.copyOf(), identity, crypto.signKeypairFromSeed(seed), genesis, null, null)
     }
 

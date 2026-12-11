@@ -1,6 +1,7 @@
 import type { ItemDoc } from "../api/types";
 import { hkdfSha256 } from "../crypto/hkdf";
 import { brand, composeShortExpiry, digitsOnly } from "./card";
+import { holdsDeadPasskey } from "./passkey-boundary";
 
 /**
  * The closed form of an item document: what the store keeps of an item between two uses. The whole document is opened
@@ -190,6 +191,15 @@ const EDIT_KEYS = {
   attachment: ["id", "name", "size"],
 } as const;
 
+/** [login] holding the passkey of [base] as it is stored, whole; none where [base] holds none or one that cannot sign. */
+function passkeyOfStored(login: Obj, base: ItemDoc | undefined): Obj {
+  const out: Obj = { ...login };
+  delete out.passkey;
+  const was = base?.login as unknown;
+  if (isObj(was) && "passkey" in was && !holdsDeadPasskey(base)) out.passkey = structuredClone(was.passkey);
+  return out;
+}
+
 /** The keys of [o] named in [keys], copied. */
 function pick(o: Obj, keys: readonly string[]): Obj {
   const out: Obj = {};
@@ -236,8 +246,8 @@ export function editFormOf(doc: ItemDoc): ItemDoc {
 
 /**
  * The document to seal for an editor's copy [edited] of the item whose whole document is [base]: each field still on
- * the kept list and left empty takes its value from [base] (a card's brand with its number), a passkey whose private key
- * was left empty keeps [base]'s, an attachment keeps its file key, a login keeps its old passwords, and every field of
+ * the kept list and left empty takes its value from [base] (a card's brand with its number), the login's passkey is
+ * [base]'s whatever the copy holds, an attachment keeps its file key, a login keeps its old passwords, and every field of
  * [base] the editor's copy does not hold is kept as it was, at every level. A field taken off the list and left empty
  * stays empty. A document with no kept list is returned as it is.
  */
@@ -245,16 +255,15 @@ export function withKeptFields(edited: ItemDoc, base: ItemDoc | undefined): Item
   if (!(KEPT_MARK in (edited as unknown as Obj))) return edited;
   const kept = new Set(keptFields(edited));
   const out = withOthers(withoutKeptMark(edited) as unknown as Obj, base, [...EDIT_KEYS.doc, "notes"]) as unknown as ItemDoc;
+  // The editor never edits a passkey: the login's passkey is the stored item's as it is now, whole, whatever the copy
+  // holds; with none stored the login holds none, and a stored record that cannot sign is left out.
+  if (out.login) out.login = passkeyOfStored(out.login as Obj, base) as ItemDoc["login"];
   if (base === undefined) return out;
   const b = base as unknown as Obj;
   if (isObj(out.check)) out.check = withOthers(out.check as unknown as Obj, b.check, EDIT_KEYS.check) as unknown as ItemDoc["check"];
   if (out.login) {
     const was = isObj(b.login) ? b.login : undefined;
     out.login = withOthers(out.login as Obj, was, [...EDIT_KEYS.login, "password", "totp"]) as ItemDoc["login"];
-    const pk = (out.login as Obj).passkey;
-    if (isObj(pk) && isObj(was?.passkey) && pk.credentialId === was.passkey.credentialId) {
-      (out.login as Obj).passkey = withOthers(pk, was.passkey, [...EDIT_KEYS.passkey, "privateKey"]);
-    }
   }
   if (out.card) out.card = withOthers(out.card as Obj, b.card, [...EDIT_KEYS.card, "number", "securityCode"]) as ItemDoc["card"];
   if (Array.isArray(out.attachments)) {
@@ -266,9 +275,6 @@ export function withKeptFields(edited: ItemDoc, base: ItemDoc | undefined): Item
     const login = { ...out.login };
     if (kept.has("password") && empty(login.password) && !empty(base.login?.password)) login.password = base.login!.password;
     if (kept.has("totp") && empty(login.totp) && !empty(base.login?.totp)) login.totp = base.login!.totp;
-    const pk = (login as Obj).passkey;
-    const was = (base.login as Obj | undefined)?.passkey;
-    if (isObj(pk) && isObj(was) && pk.privateKey === "" && pk.credentialId === was.credentialId) (login as Obj).passkey = { ...pk, privateKey: was.privateKey };
     out.login = login;
   }
   if (kept.has("notes") && empty(out.notes) && !empty(base.notes)) out.notes = base.notes;

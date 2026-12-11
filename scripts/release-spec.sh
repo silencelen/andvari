@@ -3,7 +3,11 @@
 # already published to /downloads, so the owner-side signing ceremony never hand-types a
 # checksum.
 #
-#   scripts/release-spec.sh --version 0.21.0 --ext-version 0.20.0 [--out FILE] [--publish]
+#   scripts/release-spec.sh --version 0.21.0 --ext-version 0.20.0 [--out FILE] [--publish] [--dry-run]
+#
+# --dry-run is a rehearsal: a desktop runtime pin that is not filled in yet only warns (a real run
+# refuses it), it never publishes, and it never overwrites the spec at --out: it writes its own beside it,
+# named with .dry-run before .json (release-spec.dry-run.json by default).
 #
 # Why this exists
 # ---------------
@@ -16,7 +20,8 @@
 # (the MSI it builds itself) plus `seq`/`signedAt`.
 #
 # Output (specVersion 1):
-#   { specVersion, generatedAt, intendedKeys[], linux{}, linuxArch{}, browserExtension{} }
+#   { specVersion, generatedAt, intendedKeys[], linux{}, linuxArch{}, browserExtension{},
+#     desktopRuntime{vendor, version} }
 # `linux` is the Debian package, `linuxArch` the Arch pacman package built beside it by
 # scripts/build-linux.sh — same fleet version, its own url + sha256. The key is ADDITIVE: every
 # pre-existing key keeps its exact shape, and a client that does not know `linuxArch` ignores it.
@@ -42,7 +47,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Override with --chrome-store-url if the listing ever moves.
 CHROME_STORE_URL_DEFAULT="https://chromewebstore.google.com/detail/andvari/ndhkgfgkbnfieehncjgegcjhfdbhmmbn"
 
-VERSION="" EXT_VERSION="" OUT="" DO_PUBLISH=0
+VERSION="" EXT_VERSION="" OUT="" DO_PUBLISH=0 DRY_RUN=0
 CHROME_STORE_URL="$CHROME_STORE_URL_DEFAULT"
 
 usage() { awk 'NR>1 && /^#/{sub(/^# ?/,"");print;next} NR>1{exit}' "$0"; }
@@ -54,6 +59,7 @@ while [ $# -gt 0 ]; do
     --out)              OUT="${2:?--out needs a value}"; shift 2 ;;
     --chrome-store-url) CHROME_STORE_URL="${2:?--chrome-store-url needs a value}"; shift 2 ;;
     --publish)          DO_PUBLISH=1; shift ;;
+    --dry-run)          DRY_RUN=1; shift ;;
     -h|--help)          usage; exit 0 ;;
     *) echo "unknown arg: $1 (see --help)" >&2; exit 2 ;;
   esac
@@ -63,10 +69,40 @@ die() { echo "release-spec: ERROR: $*" >&2; exit 1; }
 
 [ -n "$VERSION" ]     || die "--version <fleet version, e.g. 0.21.0> is required"
 [ -n "$EXT_VERSION" ] || die "--ext-version <extension version, e.g. 0.20.0> is required"
+[ "$DRY_RUN" = 1 ] && [ "$DO_PUBLISH" = 1 ] && die "--dry-run is a rehearsal and never publishes: drop --publish"
 command -v jq        >/dev/null 2>&1 || die "jq is required"
 command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
 
 OUT="${OUT:-$REPO_DIR/release-spec.json}"
+# A --dry-run never overwrites a spec at OUT: its spec goes beside it, with .dry-run before the .json
+# (release-spec.json -> release-spec.dry-run.json; a name without .json gets .dry-run at its end).
+if [ "$DRY_RUN" = 1 ]; then
+  case "$OUT" in *.json) OUT="${OUT%.json}.dry-run.json" ;; *) OUT="$OUT.dry-run" ;; esac
+fi
+
+# The Java runtime the desktop installers bundle, from app-desktop/release-jdk.properties (the
+# packaging checks, :app-desktop:checkReleaseRuntime and :app-desktop:checkBundledRuntime, enforced
+# it on the JDK and on the runtime image that made them). Read before any artifact: a real run
+# refuses while any field of the pin is still marked PLACEHOLDER: (the sha256 fields are the record
+# of the JDK archive checked by hand, which the build does not check, so they are filled before a
+# release too); a --dry-run warns in one line and goes on, so a rehearsal works before the pin is
+# filled.
+RUNTIME_PIN="$REPO_DIR/app-desktop/release-jdk.properties"
+pin_value() { grep -E "^$1=" "$RUNTIME_PIN" 2>/dev/null | head -n 1 | cut -d= -f2- || true; }
+PIN_UNSET=""
+for k in vendor runtimeVersion sha256.windows-x64 sha256.linux-x64 \
+         $(grep -oE '^[^#=[:space:]]+=PLACEHOLDER:' "$RUNTIME_PIN" 2>/dev/null | cut -d= -f1 || true); do
+  v="$(pin_value "$k")"
+  if [ -z "$v" ] || [[ "$v" == PLACEHOLDER:* ]]; then
+    case " $PIN_UNSET " in *" $k "*) ;; *) PIN_UNSET="${PIN_UNSET:+$PIN_UNSET }$k" ;; esac
+  fi
+done
+if [ -n "$PIN_UNSET" ]; then
+  [ "$DRY_RUN" = 1 ] || die "$RUNTIME_PIN is not filled in yet ($PIN_UNSET): fill every field before a real release"
+  echo "release-spec: --dry-run: WARNING: $RUNTIME_PIN is not filled in yet ($PIN_UNSET); a real run refuses until it is" >&2
+fi
+RUNTIME_VENDOR="$(pin_value vendor)"
+RUNTIME_VERSION="$(pin_value runtimeVersion)"
 
 # ---------------------------------------------------------------------------
 # locate + hash
@@ -153,6 +189,10 @@ PKG_PUBLISHED="andvari-${VERSION}-x86_64.pkg.tar.zst"
 # nesting so they can be spliced in without reshaping. Local paths and the extension
 # checksums ride along under `artifacts` — advisory detail for the operator, not manifest
 # content (the manifest has no sha256 for the extension entries).
+#
+# `desktopRuntime` names the Java runtime the desktop installers bundle: the vendor and version of
+# app-desktop/release-jdk.properties (read at the top, before any artifact). It is not a manifest key
+# (not in intendedKeys): a record of the release, never spliced into the signed manifest.
 TMP_OUT="$(mktemp "${OUT}.XXXXXX")"
 trap 'rm -f "$TMP_OUT"' EXIT
 
@@ -173,6 +213,8 @@ jq -n \
   --arg firefoxLocal  "$FIREFOX_LOCAL" \
   --arg chromeSha     "$CHROME_SHA" \
   --arg firefoxSha    "$FIREFOX_SHA" \
+  --arg rtVendor      "$RUNTIME_VENDOR" \
+  --arg rtVersion     "$RUNTIME_VERSION" \
   '{
      specVersion: 1,
      generatedAt: $generatedAt,
@@ -192,6 +234,10 @@ jq -n \
        chromeStoreUrl: $chromeStore,
        chromeUrl: $chromeUrl,
        firefoxUrl: $firefoxUrl
+     },
+     desktopRuntime: {
+       vendor: $rtVendor,
+       version: $rtVersion
      },
      artifacts: {
        deb:     { localPath: $debLocal,     sha256: $debSha },

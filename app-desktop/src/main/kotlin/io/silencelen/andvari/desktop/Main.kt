@@ -101,19 +101,19 @@ private val DarkColors = darkColorScheme(
     surfaceContainerHighest = Color(0xFF2E2820),
 )
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF8F6B16), onPrimary = Color.White,
+    primary = Color(0xFF7D5E14), onPrimary = Color.White,
     primaryContainer = Color(0xFFECDCAE), onPrimaryContainer = Color(0xFF3A2B05),
     secondary = Color(0xFF7D5E14), onSecondary = Color.White,
     secondaryContainer = Color(0xFFECE2C8), onSecondaryContainer = Color(0xFF2C2517),
-    // The success green: 4.69 to 1 on the light ground, so that small text in it can be read (4.5 at least).
-    tertiary = Color(0xFF4C7538), onTertiary = Color.White,
+    // Gold, red and green as small text read at 4.5 to 1 at least on a card, in a dialog and on the page.
+    tertiary = Color(0xFF42672F), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFD7E6CB), onTertiaryContainer = Color(0xFF1C2F12),
     background = Color(0xFFF4EFE4), onBackground = Color(0xFF2C2517),
     surface = Color(0xFFFBF8F1), onSurface = Color(0xFF2C2517),
     surfaceVariant = Color(0xFFE9E1CF), onSurfaceVariant = Color(0xFF6B6047),
     surfaceTint = Color(0xFF8F6B16),
     inverseSurface = Color(0xFF2C2517), inverseOnSurface = Color(0xFFEDE4D0), inversePrimary = Gold,
-    error = Color(0xFFB3402C), onError = Color.White,
+    error = Color(0xFFA33A28), onError = Color.White,
     errorContainer = Color(0xFFF6DED7), onErrorContainer = Color(0xFF5C1F12),
     outline = Color(0xFF857857), outlineVariant = Color(0xFFE0D8C5), scrim = Color(0xFF000000),
     surfaceBright = Color(0xFFFBF8F1), surfaceDim = Color(0xFFD8D2C2),

@@ -43,7 +43,7 @@ import io.silencelen.andvari.core.model.wire.WireError
 import io.silencelen.andvari.core.model.wire.WireErrors
 import io.silencelen.andvari.core.model.wire.WireJson
 import io.silencelen.andvari.core.model.wire.WireRoute
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.LogEntry
 import io.silencelen.andvari.core.trust.VaultLog
 import io.silencelen.andvari.core.trust.VerifiedGenesis
@@ -308,7 +308,7 @@ class KeptCopyDeclineCoursesTest {
 
         private fun openedFor(r: ItemRig): OpenedAccount {
             val me = Person(crypto0, r.userId, meSeed)
-            val genesis = VerifiedGenesis(GenesisFields(r.userId, me.pub, "instance", r.personal, 0), "00".repeat(32))
+            val genesis = VerifiedGenesis(GenesisFieldsRig.of(r.userId, me.pub, "instance", r.personal, 0), "00".repeat(32))
             return OpenedAccount(r.userId, me.uvk, me.box, me.sign, genesis, r.personal, r.personalKey.copyOf())
         }
 

@@ -63,7 +63,7 @@ export const RESTORED_STOPPED = "This server looks as if it was restored from an
  */
 export const RESTORED_KEEP_SAVES = "This device may hold saves the server no longer has. To keep them, make a backup file before you sign out; it holds your items, not their attached files. Then sign out and sign in again to see what the server holds.";
 /** The third line of a stopped copy, under {@link RESTORED_KEEP_SAVES}. */
-export const RESTORED_ASK_OPERATOR = "If nobody told you about a restore, ask the operator before you sign out: the server may be misbehaving.";
+export const RESTORED_ASK_OPERATOR = "If nobody told you about a restore, ask the server's admin before you sign out: the server may be misbehaving.";
 /**
  * The app bar's status of a stopped copy, in place of the sync's own
  * states: it syncs nothing, and sends only the routes a stopped copy still sends (api/sends.ts).
@@ -107,21 +107,27 @@ export const STOPPED_COPY_REMOVED = "This browser's copy is removed. Nothing was
 // ---- The alert of a request for the operator's help (design §9.3 step 2), drawn above every view of the vault ----
 
 /** The alert's line, while the account has a request the person did not mark as theirs. */
-export const RECOVERY_ALERT = "Someone asked the operator to reset your account. If this wasn't you, cancel it.";
+export const RECOVERY_ALERT = "Someone asked the server's admin to reset your account. If this wasn't you, cancel it.";
 /** The button under each request of the alert, which sends that request's Cancel. */
 export const RECOVERY_ALERT_CANCEL = "Cancel";
 /** Directly under {@link RECOVERY_ALERT}, on a copy stopped after a jump of the server's counter only. */
 export const RECOVERY_ALERT_STOPPED = "You can still cancel it here, although andvari stopped using this server on this device.";
 /**
- * The shared code's `CopyKey.RECOVERY_REQUEST_DETAILS`, word for word: the phone's words as they stand, not yet put to the
- * owner for the browser. Under the alert's line, one per request: {0} when it was asked, {1} the kind of device the server
- * says, {2} when the wait ends.
+ * The approved words for the shared code's `CopyKey.RECOVERY_REQUEST_DETAILS`; the shared code's key follows them, and until
+ * it does its text may differ. Under the alert's line, one per request: {0} when it was asked, {1} the kind of device the
+ * server says, {2} when the wait ends.
  */
-export const RECOVERY_REQUEST_DETAILS = "Asked on {0}, from a device the server says is {1}. The wait ends on {2}. After that, the operator will be asked to help whoever made this request set a new master password for this account.";
-/** The shared code's `CopyKey.RECOVERY_REQUEST_ANSWERED`, word for word. Under a request the operator already answered. */
-export const RECOVERY_REQUEST_ANSWERED = "The operator has already answered this request, so whoever made it can set a new master password now. If it wasn't you, cancel it now.";
-/** The shared code's `CopyKey.RECOVERY_REQUEST_HOLD_CUT_SHORT`, word for word. Under a request whose wait the server cut short. */
-export const RECOVERY_REQUEST_HOLD_CUT_SHORT = "The server says this request's wait ends sooner than the 7 days every request must wait. This device can't stop that. If it wasn't you, cancel it and tell the operator.";
+export const RECOVERY_REQUEST_DETAILS = "Asked on {0}, from a device the server says is {1}. The wait ends on {2}. After that, the server's admin will be asked to help whoever made this request set a new master password for this account.";
+/**
+ * The approved words for the shared code's `CopyKey.RECOVERY_REQUEST_ANSWERED`; the shared code's key follows them, and until
+ * it does its text may differ. Under a request the server's admin already answered.
+ */
+export const RECOVERY_REQUEST_ANSWERED = "The server's admin has already answered this request, so whoever made it may already be able to open your vault. If it wasn't you, change your master password now, move what matters to a new account, and tell the admin.";
+/**
+ * The approved words for the shared code's `CopyKey.RECOVERY_REQUEST_HOLD_CUT_SHORT`; the shared code's key follows them, and
+ * until it does its text may differ. Under a request whose wait the server cut short.
+ */
+export const RECOVERY_REQUEST_HOLD_CUT_SHORT = "The server says this request's wait ends sooner than the 7 days every request must wait. This device can't stop that. If it wasn't you, cancel it and tell the server's admin.";
 /**
  * The shared code's `CopyKey.RECOVERY_REQUEST_CANCEL_NOT_TAKEN`, word for word: the phone's words as they stand, not yet put
  * to the owner for the browser. Under a request the server said it cancelled and still lists.
@@ -137,25 +143,25 @@ export const RECOVERY_REQUEST_WAS_ME = "This was me";
  * a state or a kind of device this browser doesn't know, or a row of the list could not be read, or the last sync counted
  * more requests than the list holds.
  */
-export const RECOVERY_REQUEST_UNREADABLE_HERE = "The server says someone asked the operator to reset this account, but this device couldn't read the request, so it can't cancel it. Ask the operator to stop it.";
+export const RECOVERY_REQUEST_UNREADABLE_HERE = "The server says someone asked its admin to reset this account, but this device couldn't read the request, so it can't cancel it. Ask the admin to stop it.";
 /**
  * Under the alert's line, in place of {@link RECOVERY_REQUEST_UNREADABLE_HERE},
  * where a read of the list failed while a request is listed or after a sync counted one, a Cancel's own read included;
  * the requests shown before keep their Cancel.
  */
-export const RECOVERY_REQUESTS_NOT_READ = "The server says someone asked the operator to reset this account, but this device couldn't read the list of requests just now. If a request shown here wasn't you, cancel it. If none is shown and it wasn't you, ask the operator to stop it.";
+export const RECOVERY_REQUESTS_NOT_READ = "The server says someone asked its admin to reset this account, but this device couldn't read the list of requests just now. If a request shown here wasn't you, cancel it. If none is shown and it wasn't you, ask the admin to stop it.";
 /**
  * Approved wording: under the alert, after a Cancel the server answered 404 `request_unknown`. Must say:
- * the server says it doesn't know this request, so nothing was cancelled; if it is still shown here, ask the operator
- * to stop it.
+ * the server says it doesn't know this request, so nothing was cancelled; if it is still shown here, ask the server's
+ * admin to stop it.
  */
-export const RECOVERY_CANCEL_REQUEST_UNKNOWN = "The server says it doesn't know this request, so nothing was canceled. If it's still shown here, ask your admin to stop it.";
+export const RECOVERY_CANCEL_REQUEST_UNKNOWN = "The server says it doesn't know this request, so nothing was canceled. If it's still shown here, ask the server's admin to stop it.";
 /**
  * Approved wording: under the alert, after a Cancel refused as `bad_statement` (the server's 400 for the
  * signed statement, or this browser's own failure to sign it). Must say: this device's cancel was refused, so the request
- * wasn't cancelled; ask the operator to stop it.
+ * wasn't cancelled; ask the server's admin to stop it.
  */
-export const RECOVERY_CANCEL_REFUSED = "andvari couldn't cancel this request from this browser, so it wasn't canceled. Ask the operator to stop it.";
+export const RECOVERY_CANCEL_REFUSED = "andvari couldn't cancel this request from this browser, so it wasn't canceled. Ask the server's admin to stop it.";
 /**
  * Approved wording: under the alert, after a Cancel the server answered 426. Must say: this version of
  * andvari is too old for this server, so the request wasn't cancelled; load the page again to update andvari, then
@@ -448,7 +454,10 @@ export const KIT_MAKING_NEW = "Making your new kit…";
 export const KIT_NEW_NOT_MADE = "No new kit was made.";
 /** Beside the spinner while a check held across a lock is opened again after the unlock. */
 export const KIT_CHECK_OPENING = "Getting your kit check back…";
-/** The Settings kit card before a new kit is made: the current kit stops working, and how long a check is kept. */
+/**
+ * The Settings kit card before a new kit is made: a lock before the new kit's check is finished leads back to that check on
+ * an unlock within 24 hours, unless the page was closed or reloaded in between.
+ */
 export const KIT_NEW_VOIDS_OLD = "If andvari locks before you've finished checking the new kit, unlocking within 24 hours brings you back to the check, as long as this page wasn't closed or reloaded in between.";
 /**
  * What stays after three wrong entries at the check of a kit the server holds without a session: each goes with the card's
@@ -1198,7 +1207,7 @@ export const ESCROW_SAVED = "Saved.";
 /** The Settings card that rotates the kit (spec 03 §12; §10 names the action, not the card). */
 export const KIT_ROTATE_TITLE = "Recovery kit";
 /** What rotating does. */
-export const KIT_ROTATE_BODY = "Lost your kit, or think someone saw it? Make a new one. Your current kit stops working as soon as you do.";
+export const KIT_ROTATE_BODY = "Lost your kit? Make a new one: your current kit stops working in andvari as soon as you do. If someone saw your kit, a new one isn't enough, because with an old copy of the server's data it could still open your vault. To be safe, start a new account.";
 /** Approved wording: the master password typed to make a new kit is wrong (nothing was rotated). */
 export const KIT_ROTATE_WRONG_PASSWORD = "That master password isn't right, so no kit was made. Try again.";
 /** On the new kit's password step after three wrong entries at a check: the master password was not right. */
@@ -1728,6 +1737,12 @@ export const BACKUP_NOT_MADE_CHANGED = "What you can read here changed while the
 export const BACKUP_UNOPENED = "Not in the backup: {0} items that this browser can't open.";
 /** As BACKUP_UNOPENED for exactly 1 item. */
 export const BACKUP_UNOPENED_ONE = "Not in the backup: 1 item that this browser can't open.";
+/**
+ * Approved wording: the backup's done card, after the "Could not fetch" block: the files named on an
+ * item that the server doesn't hold for that item (the plan's "other_vault"), so they are not in the backup. {0} the
+ * file names, each in “ ”, joined with ", ". A file named twice on one item gets no line: it goes in once.
+ */
+export const BACKUP_FILES_NOT_ATTACHED = "These files are named on an item, but the server doesn't hold them for that item, so they aren't in the backup with it: {0}. A file goes in the backup only with the item it's attached to.";
 /**
  * Approved wording: in the editor of a NEW item, under the vault picker, when the vault the person chose for it is no longer
  * offered (they were removed from it, or it became read-only) while the editor was open. Nothing was saved, and nothing

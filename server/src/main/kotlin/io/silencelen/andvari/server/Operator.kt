@@ -237,7 +237,7 @@ fun Route.operatorRoutes(s: Services) {
         val out = s.db.tx { c ->
             val id = OperatorRules.target(s, c, param("userId"), op, ip, "operator_delete_denied")
             target = id
-            val (email, disabledAt, pub) = c.queryOne("SELECT email,disabledAt,identityPub FROM users WHERE userId=?", id) {
+            val (email, disabledAt, genesis) = c.queryOne("SELECT email,disabledAt,genesis FROM users WHERE userId=?", id) {
                 Triple(it.getString(1), it.longOrNull("disabledAt"), it.getString(3))
             }!!
             if (disabledAt == null || (!underAge && nowMs - disabledAt < OperatorRules.DELETE_AFTER_DISABLED_MS)) notDisabledLongEnough(disabledAt)
@@ -246,7 +246,7 @@ fun Route.operatorRoutes(s: Services) {
             val o = AccountDeletion.deleteRows(s, c, id, null, ip, nowMs)
             val meta = if (underAge) "target=${o.pseudonym},reason=${OperatorDeleteRequest.UNDER_MINIMUM_AGE}" else "target=${o.pseudonym}"
             s.audit.on(c, "operator_delete", op.userId, op.deviceId, ip, meta)
-            s.mail.enqueue(c, "account_deleted_by_operator", email, Mail.Ctx(Mail.accountId(pub), nowMs, mapOf("disabledSince" to Mail.utc(disabledAt))))
+            s.mail.enqueue(c, "account_deleted_by_operator", email, Mail.Ctx(Mail.accountId(genesis), nowMs, mapOf("disabledSince" to Mail.utc(disabledAt))))
             o
         }
         finishDeletion(s, target, out)
@@ -398,9 +398,9 @@ fun Route.operatorRoutes(s: Services) {
                 .mapNotNull { Assisted.row(c, it) }
                 .filter { Assisted.stateOf(it, now) in setOf(RecoveryRequestState.HOLDING, RecoveryRequestState.AWAITING_OPERATOR, RecoveryRequestState.READY) }
                 .map { r ->
-                    val (email, pub) = c.queryOne("SELECT email,identityPub FROM users WHERE userId=?", r.account) { it.getString(1) to it.getString(2) }!!
+                    val (email, genesis) = c.queryOne("SELECT email,genesis FROM users WHERE userId=?", r.account) { it.getString(1) to it.getString(2) }!!
                     fps[r.requestId] = c.queryOne("SELECT fingerprint FROM escrow WHERE userId=?", r.account) { it.getString(1) }
-                    AdminRecoveryRequest(r.requestId, r.account, email, Mail.accountId(pub), r.rPub, r.platform, r.createdAt, r.verifiedAt!!, r.holdEndsAt!!,
+                    AdminRecoveryRequest(r.requestId, r.account, email, Mail.accountId(genesis), r.rPub, r.platform, r.createdAt, r.verifiedAt!!, r.holdEndsAt!!,
                         Assisted.stateOf(r, now))
                 }
         }
@@ -423,10 +423,10 @@ fun Route.operatorRoutes(s: Services) {
             // plain refusal, `400 no_such_user`, like any read. Before, it wrote an `operator_escrow_read` row.
             val id = OperatorRules.target(s, c, param("userId"), op, ip, deniedType = null, selfAllowed = true)
             val (sealed, fp) = c.queryOne("SELECT sealed,fingerprint FROM escrow WHERE userId=?", id) { it.getString(1) to it.getString(2) } ?: notFound(WireErrors.NO_ESCROW)
-            val (seed, pub) = c.queryOne("SELECT encryptedIdentitySeed,identityPub FROM users WHERE userId=?", id) { it.getString(1) to it.getString(2) }!!
+            val (seed, pub, genesis) = c.queryOne("SELECT encryptedIdentitySeed,identityPub,genesis FROM users WHERE userId=?", id) { Triple(it.getString(1), it.getString(2), it.getString(3)) }!!
             s.audit.on(c, "operator_escrow_read", op.userId, op.deviceId, ip, "target=$id")
             notify(s, c, id, "operator_escrow_read")
-            AdminEscrowResponse(id, sealed, seed, pub) to fp
+            AdminEscrowResponse(id, sealed, seed, pub, genesis = genesis) to fp
         }
         val tree = WireJson.json.encodeToJsonElement(AdminEscrowResponse.serializer(), resp.first) as JsonObject
         respondJsonText(withEscrowFingerprint(tree, "fingerprint", resp.second).toString())

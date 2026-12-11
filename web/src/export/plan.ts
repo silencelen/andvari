@@ -1,6 +1,6 @@
 import type { AttachmentRef } from "../api/types";
 import type { VaultInfo, VaultItem } from "../vault/store";
-import { MAX_TOTAL_ATTACHMENT_PLAINTEXT } from "./export";
+import { MAX_TOTAL_ATTACHMENT_PLAINTEXT, type BackupPayload } from "./export";
 
 /**
  * Pure UI-adjacent export logic (spec 07): filename minting, item ordering, the
@@ -66,6 +66,18 @@ export interface AttachmentPlan {
   overCap: string[];
   /** Total plaintext bytes of the included set. */
   totalBytes: number;
+  /** The references over the cap, each with its item (the same files as [overCap], in the same order). */
+  overCapEntries: AttachmentPlanEntry[];
+  /** The references not taken for a reason other than the cap, each named with its item and why. */
+  leftOut: PlanLeftOut[];
+}
+
+/** One reference a plan did not take, other than for the cap: the item's id, the file's name as the document gives it, why. */
+export interface PlanLeftOut {
+  itemId: string;
+  name: string;
+  /** "other_vault": the server binds the file to no item of this one's, so it is never fetched for it; "duplicate": the document names the file again. */
+  reason: "other_vault" | "duplicate";
 }
 
 /**
@@ -74,23 +86,71 @@ export interface AttachmentPlan {
  * scan continues — a later smaller file may still fit (spec: "over-cap attachments are
  * skipped by name", never fatal).
  */
-export function planAttachments(orderedItems: VaultItem[], cap: number = MAX_TOTAL_ATTACHMENT_PLAINTEXT): AttachmentPlan {
+export function planAttachments(
+  orderedItems: VaultItem[],
+  cap: number = MAX_TOTAL_ATTACHMENT_PLAINTEXT,
+  bound?: (item: VaultItem) => readonly string[],
+): AttachmentPlan {
   const included: AttachmentPlanEntry[] = [];
   const overCap: string[] = [];
+  const overCapEntries: AttachmentPlanEntry[] = [];
+  const leftOut: PlanLeftOut[] = [];
   let totalBytes = 0;
   for (const item of orderedItems) {
+    // [bound]: the file ids the server binds to the item (its served row's list). A document can name any id (a
+    // co-member's can name another vault's file); a file goes in only under an item bound to it, and each once.
+    const mine = bound === undefined ? undefined : new Set(bound(item));
+    const seen = new Set<string>();
     for (const ref of item.doc.attachments ?? []) {
+      if (seen.has(ref.id)) {
+        leftOut.push({ itemId: item.itemId, name: ref.name, reason: "duplicate" });
+        continue;
+      }
+      seen.add(ref.id);
+      if (mine !== undefined && !mine.has(ref.id)) {
+        leftOut.push({ itemId: item.itemId, name: ref.name, reason: "other_vault" });
+        continue;
+      }
       // ref.size is the author's claim: a non-positive one is skipped like an over-cap one
       // (security review 2026-10; store.downloadAttachment refuses a body that contradicts it).
       if (ref.size <= 0 || ref.size > cap - totalBytes) {
         overCap.push(ref.name);
+        overCapEntries.push({ item, ref });
       } else {
         included.push({ item, ref });
         totalBytes += ref.size;
       }
     }
   }
-  return { included, overCap, totalBytes };
+  return { included, overCap, totalBytes, overCapEntries, leftOut };
+}
+
+/**
+ * The restore's acceptance of how a made file lays out its attached files (the twin of core's
+ * `BackupRestore.arrangementProblem`), run before a backup is said to be saved: null when a restore takes every entry;
+ * "truncated" for an entry naming a part the file does not hold; "bad_payload" for an entry naming no part, the same
+ * (item, file) twice, an entry under an item whose document does not name that file, or one file id under items of two
+ * vaults. Entries under an item the file does not hold are not judged here.
+ */
+export function arrangementProblem(payload: BackupPayload, sectionCount: number): string | null {
+  if (payload.attachments.some((e) => e.section > sectionCount)) return "truncated";
+  const items = new Map<string, BackupPayload["items"][number]>();
+  for (const it of payload.items) if (!items.has(it.itemId)) items.set(it.itemId, it);
+  const pairs = new Set<string>();
+  const vaultOf = new Map<string, string>();
+  for (const e of payload.attachments) {
+    const item = items.get(e.itemId);
+    if (item === undefined) continue;
+    if (e.section < 1) return "bad_payload";
+    if (!(item.doc.attachments ?? []).some((a) => a.id === e.attachmentId)) return "bad_payload";
+    const pair = JSON.stringify([e.itemId, e.attachmentId]);
+    if (pairs.has(pair)) return "bad_payload";
+    pairs.add(pair);
+    const v = vaultOf.get(e.attachmentId);
+    if (v !== undefined && v !== item.vaultId) return "bad_payload";
+    vaultOf.set(e.attachmentId, item.vaultId);
+  }
+  return null;
 }
 
 // ---- lastExportAt (spec 07 §2.6 — recorded LOCALLY, never server-side) ----

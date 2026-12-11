@@ -6,7 +6,7 @@ import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.Envelope
 import io.silencelen.andvari.core.crypto.Hkdf
 import io.silencelen.andvari.core.crypto.createCryptoProvider
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.VerifiedGenesis
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -23,7 +23,7 @@ class VaultKeySealTest {
     private fun account(userId: String = "u1", uvkByte: Int = 1): OpenedAccount {
         val seed = ByteArray(32) { 4 }
         val identity = crypto.boxKeypairFromSeed(seed)
-        val genesis = VerifiedGenesis(GenesisFields(userId, Bytes.toB64(identity.publicKey), "instance", "v-personal", 0), "00".repeat(32))
+        val genesis = VerifiedGenesis(GenesisFieldsRig.of(userId, Bytes.toB64(identity.publicKey), "instance", "v-personal", 0), "00".repeat(32))
         return OpenedAccount(userId, ByteArray(32) { uvkByte.toByte() }, identity, crypto.signKeypairFromSeed(seed), genesis, null, null)
     }
 

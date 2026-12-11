@@ -40,6 +40,7 @@ class AccountOpenZeroPersonalWrapTest {
         val seed = Bytes.fromB64(str(account, "seedB64")!!)
         return assertIs<AccountOpenResult.Opened>(AccountOpen.check(
             crypto, userId, uvk.copyOf(), crypto.boxKeypairFromSeed(seed), crypto.signKeypairFromSeed(seed),
+            io.silencelen.andvari.core.crypto.AccountKem.fromIdentitySeed(crypto, seed),
             str(account, "identityPubB64")!!, str(valid, "genesisB64")!!, wrap, str(valid, "pinnedInstanceId")!!, null,
         )).account
     }

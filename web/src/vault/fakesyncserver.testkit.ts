@@ -8,14 +8,15 @@ import { expect } from "vitest";
 import { ApiClient, ApiError } from "../api/client";
 import { memoryStorage } from "../api/devicesecret";
 import type { AttachmentMeta, ItemVersion, Mutation, MutationResult, PushResponse, SyncResponse, WireGrant, WireItem, WireVault } from "../api/types";
-import type { AccountStateResponseV2, LogAppendRequest, LogAppendResponse, LogPage } from "../api/wire";
-import { adAccountState } from "../crypto/ad";
-import { toB64, toHexLower, utf8 } from "../crypto/bytes";
-import { seal } from "../crypto/envelope";
+import type { AccountKeysV2, AccountStateResponseV2, LogAppendRequest, LogAppendResponse, LogPage } from "../api/wire";
+import { adAccountState, adIdkey } from "../crypto/ad";
+import { fromB64, toB64, toHexLower, utf8 } from "../crypto/bytes";
+import { openKey, seal } from "../crypto/envelope";
 import { boxKeypairFromSeed, randomBytes, sha256Sync, signKeypairFromSeed } from "../crypto/provider";
 import { fromB64Canonical } from "../crypto/trust/grammar";
 import { parseLogEntry } from "../crypto/trust/vaultlog";
 import { Account } from "./account";
+import { accountIdOfSeed } from "./accountopen";
 import { type AccountDocument, type ContactRecord, EMPTY_DOCUMENT, encodeDocument } from "./accountdoc";
 import type { VaultCache } from "./idbcache";
 import { SharedLogSession } from "./sharedlogs";
@@ -336,7 +337,12 @@ export const BOB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 export function person(userId: string) {
   const seed = randomBytes(32);
-  return { userId, identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), uvk: randomBytes(32) };
+  return { userId, identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), uvk: randomBytes(32), seed };
+}
+
+/** The account's own identity seed, opened from its stored keys with its account key: a person built from a real sign-up. */
+export function seedOfKeys(userId: string, uvk: Uint8Array, keys: AccountKeysV2): Uint8Array {
+  return openKey(uvk, fromB64(keys.encryptedIdentitySeed), adIdkey(userId), "the identity seed");
 }
 export type Person = ReturnType<typeof person>;
 
@@ -360,7 +366,7 @@ export async function browser(server: FakeSyncServer, p: Person, contacts: reado
   const profile: Profile = again ?? { storage: memoryStorage(), personalVaultId: crypto.randomUUID(), personalVk: randomBytes(32) };
   server.personals.set(profile.personalVaultId, p.userId);
   const account = Account.fromOpened(
-    { userId: p.userId, uvk: p.uvk, identity: p.identity, signing: p.signing, genesis: null as never, personalVaultId: profile.personalVaultId, personalVk: profile.personalVk.slice() },
+    { userId: p.userId, uvk: p.uvk, identity: p.identity, signing: p.signing, genesis: null as never, personalVaultId: profile.personalVaultId, personalVk: profile.personalVk.slice(), accountId: await accountIdOfSeed(p.seed) },
     null,
   );
   const wire = server.wireFor(p.userId);

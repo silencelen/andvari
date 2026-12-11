@@ -101,7 +101,10 @@ export function readIdentityFile(bytes, user, givenCopy) {
   if (identityPub === null || identityPub.length !== 32) return { verdict: 'identity_check_failed' };
   const sealed = copyBytes(givenCopy ?? dl.sealed);
   if (sealed === null) return { verdict: 'bad_copy' };
-  return { verdict: 'read', identityFile: { encryptedIdentitySeed, identityPub }, sealed };
+  // The account's stored genesis, which step 2 reads for the account ID (F3); a download without a
+  // string `genesis` gives none (CHOICE: one that is not base64url gives none too; step 2 then refuses).
+  const genesis = typeof dl.genesis === 'string' ? unb64u(dl.genesis) : null;
+  return { verdict: 'read', identityFile: { encryptedIdentitySeed, identityPub, genesis }, sealed };
 }
 
 /**
@@ -114,9 +117,11 @@ export function readSeed(typed) {
   return b !== null && b.length === 32 ? b : null;
 }
 
-/** The download a row's identity file stands for: its four fields, as JSON text in UTF-8. */
-export function downloadBytes({ userId, sealedB64, encryptedIdentitySeedB64, identityPubB64 }) {
-  return new TextEncoder().encode(JSON.stringify({ userId, sealed: sealedB64, encryptedIdentitySeed: encryptedIdentitySeedB64, identityPub: identityPubB64 }));
+/** The download a row's identity file stands for: its four fields and, when it has one, its genesis, as JSON text in UTF-8. */
+export function downloadBytes({ userId, sealedB64, encryptedIdentitySeedB64, identityPubB64, genesisB64 }) {
+  const dl = { userId, sealed: sealedB64, encryptedIdentitySeed: encryptedIdentitySeedB64, identityPub: identityPubB64 };
+  if (genesisB64 != null) dl.genesis = genesisB64;
+  return new TextEncoder().encode(JSON.stringify(dl));
 }
 
 /**

@@ -313,8 +313,11 @@ export interface AccountStateResponseV2 {
   seq: number;
 }
 
-/** `ACCOUNT_STATE_SEALED_MAX` (spec 03 §3): 1 MiB of base64. */
-export const ACCOUNT_STATE_SEALED_MAX = 1_048_576;
+/**
+ * `ACCOUNT_STATE_SEALED_MAX` (spec 03 §3): 4 MiB of base64, the cap the native clients read and write under. The web's
+ * reader and its writer (accountdoc `SEALED_MAX`) both take this one constant.
+ */
+export const ACCOUNT_STATE_SEALED_MAX = 4_194_304;
 
 export function decodeAccountState(endpoint: string, body: Json): AccountStateResponseV2 {
   const r = new Reader(endpoint);

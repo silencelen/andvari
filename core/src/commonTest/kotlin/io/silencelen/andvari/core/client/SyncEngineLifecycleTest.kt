@@ -542,8 +542,11 @@ class SyncEngineLifecycleTest {
         val fp1 = Escrow.fingerprint(crypto, rec1.publicKey)
         val (reg, account) = Account.enroll("inv", "u@e.com", "u", "pw", kdf, rec1.publicKey, fp1, "dev", crypto)
         // Oracle: the UVK recovered from the ORIGINAL escrow (sealed to key #1).
-        val anchor = Escrow.fingerprint(crypto, Bytes.fromB64(reg.identityPub))
-        val idCheck = io.silencelen.andvari.core.crypto.IdentityCheck(reg.encryptedIdentitySeed, reg.identityPub)
+        // The account's own ID as the anchor, and its identity file with its genesis, as the server serves them.
+        val seed = io.silencelen.andvari.core.crypto.EscrowAnchorRig.seedOf(crypto, account.uvkCopyForPlatformWrap(), reg.userId, reg.encryptedIdentitySeed)
+        val anchor = io.silencelen.andvari.core.crypto.EscrowAnchorRig.accountF3(crypto, seed)
+        val idCheck = io.silencelen.andvari.core.crypto.EscrowAnchorRig.check(crypto, seed, reg.userId, reg.encryptedIdentitySeed)
+        seed.fill(0)
         val uvkFrom1 = Escrow.open(crypto, rec1, Bytes.fromB64(reg.escrow!!.sealed), reg.userId, anchor, idCheck).uvk
 
         // Re-ceremony rotates to recovery key #2. The user confirmed fp2 against the new sheet.

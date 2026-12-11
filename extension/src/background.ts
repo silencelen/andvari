@@ -7514,6 +7514,29 @@ async function reaimPendings(s: Session): Promise<void> {
   }
 }
 
+/** The private keys that cannot sign: an empty text, white space, or padding with nothing before it. */
+const BLANK_PASSKEY_KEYS: readonly string[] = ["", " ", "\t\n", "\u00A0", "=", "=="];
+
+/** Whether [doc]'s login holds a well-typed passkey record whose private key is blank: a record that cannot sign. */
+function holdsDeadPasskey(doc: ItemDoc | undefined): boolean {
+  const login = doc?.login as Record<string, unknown> | undefined;
+  const p = login?.passkey as Record<string, unknown> | null | undefined;
+  if (typeof p !== "object" || p === null || Array.isArray(p)) return false;
+  const str = (k: string) => typeof p[k] === "string";
+  const int = (k: string) => typeof p[k] === "number" && Number.isSafeInteger(p[k]);
+  const optStr = (k: string) => !(k in p) || p[k] === null || str(k);
+  if (!["credentialId", "rpId", "userHandle", "userName", "privateKey"].every(str) || !int("alg") || !int("createdAt")) return false;
+  return optStr("rpName") && optStr("userDisplayName") && BLANK_PASSKEY_KEYS.includes(p.privateKey as string);
+}
+
+/** [doc] without a passkey record that cannot sign; every other value is kept as written. */
+function withoutDeadPasskey(doc: ItemDoc): ItemDoc {
+  if (!holdsDeadPasskey(doc)) return doc;
+  const login = { ...(doc.login as Record<string, unknown>) };
+  delete login.passkey;
+  return { ...doc, login: login as ItemDoc["login"] };
+}
+
 /** Seal + push one put over the existing envelope path; answers the per-mutation result.
  *  `formatVersion` is computed ONCE by the caller and used for BOTH the AD binding and the
  *  wire field (web ItemUpload pattern) — restating it anywhere would let the two diverge
@@ -7531,6 +7554,14 @@ async function putItem(
   // A closed form stands for an item without its hidden fields: sealing it would overwrite them (as the web refuses).
   if (isClosedDoc(doc)) throw new Error("a closed item form is never sealed");
   if (!session || session.personalVaultId === "") return undefined;
+  // A passkey record that cannot sign is never added and no passkey is changed into one; one the stored item already
+  // holds is dropped, so the login can be saved.
+  if (holdsDeadPasskey(doc)) {
+    const held = session.items.find((i) => i.itemId === itemId);
+    const stored = held === undefined ? null : openItem(held);
+    if (!holdsDeadPasskey(stored ?? undefined)) throw new Error("a passkey record without its private key is not saved");
+    doc = withoutDeadPasskey(doc);
+  }
   // §4.4: under a block (a fork), or while a session the server ended stands, nothing is written; saveFailure says why.
   if (dialBlock !== null || session.serverEnded) return undefined;
   // A shared vault, structurally: the one function that sends an item asks the one write gate itself, on the standing
@@ -7706,7 +7737,8 @@ async function materializeConflictCopy(r: MutationResult, vaultId: string, owner
   // The displaced version is held closed like every item: it is opened whole for the copy's seal only.
   const losingDoc = openItem(displaced, owner.vaultKeys);
   if (losingDoc === null) return;
-  const copyDoc: ItemDoc = { ...losingDoc, name: conflictCopyName(losingDoc.name, losing.updatedAt ?? Date.now()) };
+  // The copy leaves out a passkey record that cannot sign: the displaced version is no record this person adds.
+  const copyDoc: ItemDoc = withoutDeadPasskey({ ...losingDoc, name: conflictCopyName(losingDoc.name, losing.updatedAt ?? Date.now()) });
   // Seal the copy at the fv the displaced version carried (floored by its doc type, the monotonic
   // rule every re-seal here follows) — the copy IS that version, so that is the fv its semantics are.
   const fv = Math.max(losingDoc.type === "card" ? CARD_FORMAT_VERSION : LOGIN_FORMAT_VERSION, losing.formatVersion);

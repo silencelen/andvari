@@ -27,12 +27,14 @@ import io.silencelen.andvari.core.client.pin.PasswordGate
 import io.silencelen.andvari.core.client.pin.PinHandle
 import io.silencelen.andvari.core.client.pin.PinState
 import io.silencelen.andvari.core.client.pin.TrustGateWording
+import io.silencelen.andvari.core.crypto.AccountKem
 import io.silencelen.andvari.core.crypto.Ad
 import io.silencelen.andvari.core.crypto.Bytes
+import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.Envelope
-import io.silencelen.andvari.core.crypto.Fingerprint
 import io.silencelen.andvari.core.crypto.IdentityCheck
+import io.silencelen.andvari.core.crypto.IdentityF3
 import io.silencelen.andvari.core.crypto.KdfParams
 import io.silencelen.andvari.core.crypto.MemberRecovery
 import io.silencelen.andvari.core.model.wire.MemberRecoveryBlock
@@ -736,7 +738,7 @@ class WireAssistedRecovery(
         val rSec = Bytes.fromB64(k.rSec)
         val opened = try {
             // Only a version-3 answer, for the address this person typed when asking.
-            Assisted.openV3(crypto, rPub, rSec, sealed, pin.recoveryFp, pin.instanceId, k.requestId, k.email, IdentityCheck(seedText, pubText), userId = null)
+            Assisted.openV3(crypto, rPub, rSec, sealed, pin.recoveryFp, pin.instanceId, k.requestId, k.email, IdentityCheck(seedText, pubText, genesisB64 = null), userId = null)
         } finally {
             rSec.fill(0)
         }
@@ -744,56 +746,103 @@ class WireAssistedRecovery(
             is Checked.Ok -> opened.value
             is Checked.Refused -> return AssistedStep.Stopped(opened.verdict.code)
         }
-        // The account this device keeps for the typed address decides what the answer is held to, never the answer's own id:
-        // an answer that names another account (made by whoever holds the operator's recovery key) is refused here, before
-        // the person is shown an account to check. What was opened goes, the request stays.
-        if (namesAnotherThanKept(k, ok.userId)) {
-            ok.wipe()
-            return AssistedStep.Stopped(NOT_THE_KEPT_ACCOUNT)
-        }
-        // The poll's `ready` names the commit hash the server holds for the answer it stored. When
-        // it is not the hash of the value inside the answer opened here, the server holds another answer than this one
-        // (a damaged or replaced upload): the commit could only be refused, so the person is asked nothing. The request is
-        // kept, and what was opened goes. A server that does not send the field is taken as before.
-        resp.commitHash?.let { held ->
-            val mine = ok.commitB64?.let { Assisted.commitHashOf(crypto, it) }
-            val same = TrustGrammar.isHex64(held) && mine != null && Bytes.ctEquals(held.encodeToByteArray(), mine.encodeToByteArray())
-            if (!same) {
+        // Every step from here to the hand-off sits in one try: any throw, not only a crypto refusal, wipes what was opened
+        // before it leaves. The hand-off is the try's last step, so nothing handed over is wiped.
+        val accountId = try {
+            // The account this device keeps for the typed address decides what the answer is held to, never the answer's own
+            // id: an answer that names another account (made by whoever holds the operator's recovery key) is refused here,
+            // before the person is shown an account to check. What was opened goes, the request stays.
+            if (namesAnotherThanKept(k, ok.userId)) {
                 ok.wipe()
-                return AssistedStep.Stopped(COMMIT_MISMATCH)
+                return AssistedStep.Stopped(NOT_THE_KEPT_ACCOUNT)
             }
+            // The poll's `ready` names the commit hash the server holds for the answer it stored. When
+            // it is not the hash of the value inside the answer opened here, the server holds another answer than this one
+            // (a damaged or replaced upload): the commit could only be refused, so the person is asked nothing. The request
+            // is kept, and what was opened goes. A server that does not send the field is taken as before.
+            resp.commitHash?.let { held ->
+                val mine = ok.commitB64?.let { Assisted.commitHashOf(crypto, it) }
+                val same = TrustGrammar.isHex64(held) && mine != null &&
+                    Bytes.ctEquals(held.encodeToByteArray(), mine.encodeToByteArray())
+                if (!same) {
+                    ok.wipe()
+                    return AssistedStep.Stopped(COMMIT_MISMATCH)
+                }
+            }
+            // Spec 01 §7, a recovery on a device that keeps this account: the delivered key must open what the copy holds
+            // sealed under the account's key before the person is asked anything. Another key: what was opened goes, the
+            // request stays.
+            val given = ok.uvk // a copy
+            // The answer's identity key is the one its served seed opened to under the delivered key (checked by openV3).
+            val keptKey = try {
+                KeptAccountCheck.recoveredKeyRefusal(crypto, ok.userId, given, sink.keptForSignIn(k.origin), identityPub)
+            } finally {
+                given.fill(0)
+            }
+            if (keptKey != null) {
+                ok.wipe()
+                return AssistedStep.Stopped(keptKey)
+            }
+            // A device that knows this account's identity key (it was signed in here once) holds the delivered one to it.
+            val known = knownIdentity(ok.userId)
+            if (known != null && !Bytes.ctEquals(known, identityPub)) {
+                ok.wipe()
+                return AssistedStep.Stopped(IDENTITY_MISMATCH)
+            }
+            // The session keeper is asked before the person is asked anything: a device that keeps another account would
+            // refuse the session the commit opens, after the server had taken the new password and ended the request. What
+            // was opened goes and the request is kept: once that account is signed out, a later poll picks the answer up again.
+            sink.wouldRefuse(k.origin, TrustGrammar.emailNorm(k.email), ok.userId, identityPub)?.let {
+                val another = anotherServed(it, k.origin, TrustGrammar.emailNorm(k.email), ok.userId, identityPub)
+                ok.wipe()
+                return AssistedStep.Stopped(it, anotherAccountServed = another)
+            }
+            val made = deliveredAccountId(ok, seedText, identityPub)
+            if (made == null) {
+                ok.wipe()
+                return AssistedStep.Stopped(IDENTITY_MISMATCH)
+            }
+            delivered.remove(k.origin)?.opened?.wipe()
+            delivered[k.origin] = Delivered(k.requestId, ok, made, identityPub)
+            made
+        } catch (e: Throwable) {
+            ok.wipe()
+            throw e
         }
-        // Spec 01 §7, a recovery on a device that keeps this account: the delivered key must open what the copy holds sealed
-        // under the account's key before the person is asked anything. Another key: what was opened goes, the request stays.
+        return AssistedStep.CheckAccount(k.email, pin.name, k.origin, accountId, handle(Ref(k.origin, Stage.CHECK, k.requestId)))
+    }
+
+    /**
+     * The delivered account's ID (spec 01 §5.6): the short form of F3 over [identityPub] and the ML-KEM key of the identity
+     * seed the answer served ([seedText]), opened again under the delivered key. The answer's checks already held that
+     * seed to [identityPub]. The seed, the delivered key's copy and the ML-KEM private key are wiped here; null when the
+     * seed does not open to an identity seed or no ML-KEM key can be made of it.
+     */
+    private fun deliveredAccountId(ok: OpenedAssistedRecovery, seedText: String, identityPub: ByteArray): String? {
         val given = ok.uvk // a copy
-        // The answer's identity key is the one its served seed opened to under the delivered key (checked by openV3).
-        val keptKey = try {
-            KeptAccountCheck.recoveredKeyRefusal(crypto, ok.userId, given, sink.keptForSignIn(k.origin), identityPub)
+        val seed = try {
+            Envelope.openB64(crypto, given, seedText, Ad.idkey(ok.userId))
+        } catch (e: CryptoException) {
+            return null
+        } catch (e: IllegalArgumentException) {
+            return null
         } finally {
             given.fill(0)
         }
-        if (keptKey != null) {
-            ok.wipe()
-            return AssistedStep.Stopped(keptKey)
+        val kem = try {
+            if (seed.size != AccountKem.IDENTITY_SEED_BYTES) return null
+            AccountKem.fromIdentitySeed(crypto, seed)
+        } catch (e: CryptoException) {
+            return null
+        } finally {
+            seed.fill(0)
         }
-        // A device that knows this account's identity key (it was signed in here once) holds the delivered one to it.
-        val known = knownIdentity(ok.userId)
-        if (known != null && !Bytes.ctEquals(known, identityPub)) {
-            ok.wipe()
-            return AssistedStep.Stopped(IDENTITY_MISMATCH)
+        kem.privateKey.fill(0)
+        return try {
+            IdentityF3.shortForm(IdentityF3.ofEmptyPlace(crypto, identityPub, kem.publicKey))
+        } catch (e: CryptoException) {
+            null
         }
-        // The session keeper is asked before the person is asked anything: a device that keeps another account would refuse
-        // the session the commit opens, after the server had taken the new password and ended the request. What was opened
-        // goes and the request is kept: once that account is signed out, a later poll picks the answer up again.
-        sink.wouldRefuse(k.origin, TrustGrammar.emailNorm(k.email), ok.userId, identityPub)?.let {
-            val another = anotherServed(it, k.origin, TrustGrammar.emailNorm(k.email), ok.userId, identityPub)
-            ok.wipe()
-            return AssistedStep.Stopped(it, anotherAccountServed = another)
-        }
-        val accountId = Fingerprint.shortForm(Bytes.toHexLower(crypto.sha256(identityPub)))
-        delivered.remove(k.origin)?.opened?.wipe()
-        delivered[k.origin] = Delivered(k.requestId, ok, accountId, identityPub)
-        return AssistedStep.CheckAccount(k.email, pin.name, k.origin, accountId, handle(Ref(k.origin, Stage.CHECK, k.requestId)))
     }
 
     // ---------------------------------------------------------------------------------------------

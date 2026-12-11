@@ -39,7 +39,8 @@ class Me(
     fun genesis(instanceId: String, pv: String = personalVaultId): String = Bytes.toB64(
         identity.frame(
             5,
-            "{\"v\":2,\"purpose\":\"account-genesis\",\"userId\":\"$userId\",\"identityKey\":\"${identity.identityPubB64}\"," +
+            "{\"v\":3,\"purpose\":\"account-genesis\",\"userId\":\"$userId\",\"identityKey\":\"${identity.identityPubB64}\"," +
+                "\"kemKey\":\"${identity.kemKey}\",\"pqSig\":\"none\"," +
                 "\"instanceId\":\"$instanceId\",\"personalVaultId\":\"$pv\",\"createdAt\":1800000000000}",
         ),
     )

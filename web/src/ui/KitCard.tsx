@@ -363,7 +363,7 @@ export function KitGate({ wire, kit, email, pin, opened, rotate, describe, onDon
         secret={current.secret}
         email={email}
         pin={pin}
-        accountId={accountId(opened.identity.publicKey)}
+        accountId={accountId(opened)}
         nowMs={Date.now()}
         firstNotice={notice}
         atCheck={first && atCheck}

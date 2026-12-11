@@ -26,8 +26,8 @@ import kotlinx.serialization.json.Json
  * dump joins the users table:
  *
  * ```
- * sqlite3 -json <db> "SELECT e.userId, e.sealed, e.fingerprint, e.updatedAt, u.encryptedIdentitySeed, u.identityPub
- *                     FROM escrow e LEFT JOIN users u ON u.userId = e.userId"
+ * sqlite3 -json <db> "SELECT e.userId, e.sealed, e.fingerprint, e.updatedAt, u.encryptedIdentitySeed, u.identityPub,
+ *                     u.genesis FROM escrow e LEFT JOIN users u ON u.userId = e.userId"
  * ```
  *
  * A row without the two identity columns FAILS: a drill PASS has to mean `recover` would succeed.
@@ -40,6 +40,8 @@ data class EscrowDumpRow(
     val updatedAt: Long? = null,
     val encryptedIdentitySeed: String? = null,
     val identityPub: String? = null,
+    /** The account's stored genesis (`users.genesis`): the only source of the account ID the verify shows. */
+    val genesis: String? = null,
 )
 
 /** What the key a row's copy is sealed to is (spec 04 §4, "Which key each copy is sealed to"). */
@@ -80,7 +82,7 @@ object EscrowVerify {
 
     /** The dump query the drill expects (printed when a dump lacks the identity columns). */
     const val DUMP_SQL =
-        "SELECT e.userId, e.sealed, e.fingerprint, e.updatedAt, u.encryptedIdentitySeed, u.identityPub FROM escrow e LEFT JOIN users u ON u.userId = e.userId"
+        "SELECT e.userId, e.sealed, e.fingerprint, e.updatedAt, u.encryptedIdentitySeed, u.identityPub, u.genesis FROM escrow e LEFT JOIN users u ON u.userId = e.userId"
 
     private val HEX64 = Regex("^[0-9a-f]{64}$")
 
@@ -171,11 +173,13 @@ object EscrowVerify {
                     // spec 04 §4 steps 0 to 7: unanchored by design, nothing asked; nothing without the
                     // magic is read; a copy that does not say whose it is (version 2) cannot be used by assist. The opener
                     // requires the copy's own statement to name this sheet's key, so the key is proven from here on.
-                    val opened = Escrow.openForFleet(crypto, opener, sealed, row.userId, IdentityCheck(row.encryptedIdentitySeed, row.identityPub))
+                    val check = IdentityCheck(row.encryptedIdentitySeed, row.identityPub, row.genesis)
+                    val opened = Escrow.openForFleet(crypto, opener, sealed, row.userId, check)
                     opened.wipe()
-                    val idFp = Fingerprint.shortForm(Escrow.fingerprint(crypto, opened.identityKey))
+                    // The account ID (F3) from the stored genesis, or nothing: the old form is never shown.
+                    val accountF3 = Escrow.accountF3Of(crypto, check)
                     claimed.copy(
-                        pass = true, detail = "v3 ok (unanchored: compare the identity with your pins), identity $idFp",
+                        pass = true, detail = "v3 ok (unanchored: compare the identity with your pins)" + (accountF3?.let { ", identity ${Fingerprint.shortForm(it)}" } ?: ""),
                         keyFp = openerFp, keyStanding = sheet, keyProven = true, address = opened.email,
                     )
                 } catch (e: EscrowOpenException) {

@@ -117,7 +117,7 @@ internal object RecoverCommand {
     }
 
     /** The download's fields as read: each a JSON string, or null when absent or not a string. */
-    private class Download(val userId: String, val sealed: String?, val encryptedIdentitySeed: String, val identityPub: String, val legacySealed: String?)
+    private class Download(val userId: String, val sealed: String?, val encryptedIdentitySeed: String, val identityPub: String, val legacySealed: String?, val genesis: String?)
 
     fun readIdentityFile(text: String, opts: RecoverOptions): Pair<IdentityCheck, String> {
         val notADownload = "REFUSED (bad_identity_file): --identity-file is not a recovery-copy download (expected {userId, sealed, encryptedIdentitySeed, identityPub})"
@@ -137,6 +137,7 @@ internal object RecoverCommand {
             str("encryptedIdentitySeed") ?: throw RecoverRefused(notADownload),
             str("identityPub") ?: throw RecoverRefused(notADownload),
             str("legacySealed"),
+            str("genesis"),
         )
         if (opts.sealedB64 == null && !opts.useLegacy && dl.sealed == null) throw RecoverRefused(notADownload)
         // Every field the server wrote is checked against its grammar before it is used or shown,
@@ -158,7 +159,8 @@ internal object RecoverCommand {
         }
         // The copy as it will be opened: exactly as given, canonical base64url, decided before the seed is asked for.
         if (Bytes.fromB64Canonical(sealed).let { it == null || it.isEmpty() }) throw RecoverRefused("REFUSED (bad_copy): $BAD_COPY_SENTENCE")
-        return IdentityCheck(dl.encryptedIdentitySeed, dl.identityPub) to sealed
+        // The account's stored genesis, when served: the anchor's account ID (F3) is read from it alone (spec 04 §4 step 2).
+        return IdentityCheck(dl.encryptedIdentitySeed, dl.identityPub, dl.genesis) to sealed
     }
 
     /**
@@ -262,11 +264,11 @@ internal object RecoverCommand {
             throw RecoverRefused("REFUSED (${e.verdict.code}): " + abortMessage(e.verdict, opts, null) + hint)
         }
         // Step 9: show what was proven, whose copy it is in the account's own signed words, and require the typed confirmation.
-        val idFp = Escrow.fingerprint(crypto, opened.identityKey)
+        val accountF3 = Escrow.accountF3Of(crypto, identityCheck)
         out("")
         out("account:  ${opened.userId}")
         out("address:  ${TerminalText.escape(opened.email ?: "")} (named by the copy, signed by the account; the address you typed)")
-        out("identity: ${Fingerprint.groupedShort(idFp).replace("\n", " / ")}")
+        accountF3?.let { out("identity: ${Fingerprint.groupedShort(it).replace("\n", " / ")}") }
         out("format:   ${opened.format.code} (signed, names its address)")
         out("anchored: ${if (opened.anchored) "yes" else "NO — UNANCHORED"}")
         val expect = "RECOVER ${opened.userId.take(8)}"

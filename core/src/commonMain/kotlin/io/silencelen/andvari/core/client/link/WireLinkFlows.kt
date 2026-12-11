@@ -384,7 +384,7 @@ class WireLinkFlows(
         val sent = retry ?: run {
             val label = TrustGrammar.encodeName(f.name) ?: return@withLock stop(flow, LinkStop.NON_CANONICAL)
             // Signed under the account's guard: the reads above were waits, and a lock in them signs nothing.
-            val sealed = acct.signing.use { sealAnswer(flow, acct.userId, acct.identity.publicKey, it, acct.displayName) }
+            val sealed = acct.signing.use { sealAnswer(flow, acct.userId, acct.identity.publicKey, acct.ek, it, acct.displayName) }
                 ?: return@withLock stop(flow, LinkStop.BAD_NAME)
             val replaces = known != null && known.identityPub != f.fromKey
             SentAnswer(sealed.envelope, CodeRecord(
@@ -444,7 +444,7 @@ class WireLinkFlows(
     private class SealedAnswer(val envelope: String, val answerHash: String, val nonceB: String)
 
     /** Sign and seal the 0x07 answer to [flow]'s offer for the answering account; null when [displayName] is not a `name`. */
-    private fun sealAnswer(flow: Flow, userId: String, identityPub: ByteArray, signing: KeyPairBytes, displayName: String): SealedAnswer? {
+    private fun sealAnswer(flow: Flow, userId: String, identityPub: ByteArray, ek: ByteArray, signing: KeyPairBytes, displayName: String): SealedAnswer? {
         val offer = flow.offer as OpenedOffer.Signed
         if (TrustGrammar.encodeName(displayName) == null) return null
         val nonce = crypto.randomBytes(CodeCommit.NONCE_BYTES)
@@ -452,14 +452,17 @@ class WireLinkFlows(
         nonce.fill(0)
         val fields = LinkAnswerFields(
             linkId = flow.linkId, offerHash = offer.offerHash, to = offer.fields.from, toKey = offer.fields.fromKey,
-            from = userId, fromKey = Bytes.toB64(identityPub), name = displayName, nonce = nonceB, issuedAt = clock(),
+            toKem = offer.fields.fromKem, from = userId, fromKey = Bytes.toB64(identityPub),
+            fromKem = Bytes.toHexLower(crypto.sha256(ek)), name = displayName, nonce = nonceB, issuedAt = clock(),
         )
         val frame = LinkAnswer.sign(crypto, signing, fields)
         // A settled flow holds only the answer key (kept until the flow ends); otherwise it is derived for this answer.
-        flow.answerKeys?.let { held -> return SealedAnswer(Bytes.toB64(LinkAnswer.seal(crypto, held, frame)), SignedFrame.hash(crypto, frame), nonceB) }
+        flow.answerKeys?.let { held ->
+            return SealedAnswer(Bytes.toB64(LinkAnswer.sealKeyed(crypto, held, frame, ek)), SignedFrame.hash(crypto, frame), nonceB)
+        }
         val keys = Links.deriveKeys(crypto, flow.link.secret)
         try {
-            return SealedAnswer(Bytes.toB64(LinkAnswer.seal(crypto, keys, frame)), SignedFrame.hash(crypto, frame), nonceB)
+            return SealedAnswer(Bytes.toB64(LinkAnswer.sealKeyed(crypto, keys, frame, ek)), SignedFrame.hash(crypto, frame), nonceB)
         } finally {
             keys.wipe()
         }
@@ -582,14 +585,16 @@ class WireLinkFlows(
         val keys = Links.deriveKeys(crypto, secret)
         try {
             val now = clock()
+            // The account's own ML-KEM key, derived from its identity seed: never one a server served.
+            val ek = acct.ek
             val fields = LinkOfferFields(
                 linkId = keys.linkId, kind = linkKind, origin = acct.origin, instanceId = pin.instanceId, cardHash = pin.hash,
-                from = acct.userId, fromKey = acct.identityPubB64, name = acct.displayName, commit = CodeCommit.commit(crypto, nonceA),
-                expiresAt = now + expiresInMs, issuedAt = now,
+                from = acct.userId, fromKey = acct.identityPubB64, fromKem = Bytes.toHexLower(crypto.sha256(ek)), name = acct.displayName,
+                commit = CodeCommit.commit(crypto, nonceA), expiresAt = now + expiresInMs, issuedAt = now,
             )
             val frame = acct.signing.use { LinkOffer.sign(crypto, it, fields) }
-            val envelope = Bytes.toB64(LinkOffer.seal(crypto, keys, frame))
-            val url = LinkUrl.compose(acct.origin, secret, LinkUrl.creatorFingerprint(crypto, acct.identity.publicKey))
+            val envelope = Bytes.toB64(LinkOffer.sealKeyed(crypto, keys, frame, ek))
+            val url = LinkUrl.compose(acct.origin, secret, LinkUrl.creatorFingerprint(crypto, acct.identity.publicKey, ek))
                 ?: return@withLock CreateOutcome.Refused(LinkStop.BAD_LINK.code)
             val record = LinkRecord(keys.linkId, Bytes.toB64(secret), Bytes.toB64(nonceA), linkKind.literal, SignedFrame.hash(crypto, frame),
                 fields.expiresAt, shares.map { StoredShare(it.vaultId, it.role) }, url, now)
@@ -689,7 +694,7 @@ class WireLinkFlows(
         val envelope = Bytes.fromB64Canonical(a.answer) ?: return ignore(LinkVerdict.UNOPENABLE.code).also { ack(client, a.linkId) }
         val secret = Bytes.fromB64Exact(record.secret, 32) ?: return ignore(LinkVerdict.UNKNOWN_LINK.code).also { ack(client, a.linkId) }
         val opened = try {
-            when (val o = LinkAnswer.open(crypto, secret, record.offerHash, acct.userId, acct.identity.publicKey, envelope, a.answererUserId)) {
+            when (val o = LinkAnswer.open(crypto, secret, record.offerHash, acct.userId, acct.identity.publicKey, crypto.sha256(acct.ek), envelope, a.answererUserId)) {
                 is Checked.Ok -> o.value
                 is Checked.Refused -> return ignore(o.verdict.code).also { ack(client, a.linkId) }
             }
@@ -875,7 +880,7 @@ class WireLinkFlows(
     }
 
     private fun registerAnswer(flow: Flow, id: NewIdentity): String? {
-        val sealed = sealAnswer(flow, id.userId, id.identityPub, id.signing, id.displayName) ?: return null
+        val sealed = sealAnswer(flow, id.userId, id.identityPub, id.ek, id.signing, id.displayName) ?: return null
         flow.answer = PendingAnswer(id.userId, sealed.nonceB, sealed.answerHash, clock())
         return sealed.envelope
     }
@@ -900,7 +905,7 @@ class WireLinkFlows(
             )
             val store: AccountStateStore = StoredAccountState(session.userId, session.account.uvk, clientFor(session.origin), crypto, state)
             val acct = LinkAccount(session.origin, session.emailNorm, session.userId, session.deviceId, "", session.account.uvk,
-                session.account.identity, session.account.signing, store)
+                session.account.identity, session.account.signing, session.account.kemPublicKeyCopy(), store)
             codes(acct).put(record)
             saveContact(acct, record)
         } finally {
@@ -928,6 +933,7 @@ class WireLinkFlows(
             LinkStop.UNOPENABLE, LinkStop.UNKNOWN_FORMAT, LinkStop.KIND_MISMATCH, LinkStop.BAD_FRAME, LinkStop.NON_CANONICAL,
             LinkStop.BAD_STATEMENT, LinkStop.CREATOR_MISMATCH, LinkStop.SIGNER_NOT_PINNED_KEY, LinkStop.BAD_SIGNATURE,
             LinkStop.LINK_MISMATCH, LinkStop.ORIGIN_MISMATCH, LinkStop.OFFER_EXPIRED, LinkStop.REPORTED_CREATOR_MISMATCH,
+            LinkStop.KEM_MISMATCH, LinkStop.NEEDS_NEWER_ANDVARI,
         )
         private val PIN_STOPS = setOf(
             LinkStop.ORIGIN_MISMATCH, LinkStop.CARD0_MISMATCH, LinkStop.INSTANCE_MISMATCH, LinkStop.CARD_NOT_IN_CHAIN, LinkStop.FORK,

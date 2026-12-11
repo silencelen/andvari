@@ -117,7 +117,8 @@ suspend fun World.raceTheServersEnd(
         withContext(Dispatchers.IO) { refreshGate.awaitArrival() }
         assertEquals(1, proxy.requests(WireRoute.REFRESH, tag, mark).size, "the bed ($road): the 401 asked one refresh: ${proxy.tail()}")
         withContext(Dispatchers.IO) { flight.awaitNone() }
-        desk.settle()
+        // The refresh waits at the gate on purpose: the one exchange of the desk this settle does not wait for.
+        desk.settle(held = 1)
         assertEquals(0, end.calledOn.size, "the bed ($road): nothing has ended the session before the refresh is answered")
 
         val hold = stall.hold { it === desk.thread }

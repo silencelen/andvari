@@ -10,6 +10,7 @@ import { initSodium } from "../crypto/sodium";
 import { fromB64Canonical } from "../crypto/trust/grammar";
 import { parseLogEntry } from "../crypto/trust/vaultlog";
 import { Account } from "./account";
+import { accountIdOfSeed } from "./accountopen";
 import { type AccountDocument, type ContactRecord, EMPTY_DOCUMENT, encodeDocument } from "./accountdoc";
 import { stateMayHaveMoved } from "./accountdocstore";
 import { SharedLogSession, vaultNameUnder } from "./sharedlogs";
@@ -78,7 +79,7 @@ const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 function person(userId: string) {
   const seed = randomBytes(32);
-  return { userId, identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), uvk: randomBytes(32) };
+  return { userId, identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), uvk: randomBytes(32), seed };
 }
 
 function contact(of: ReturnType<typeof person>, name: string): ContactRecord {
@@ -90,9 +91,10 @@ function withContact(c: ContactRecord): AccountDocument {
 }
 
 /** An Account the way enterVault builds it, with a personal vault so the key ring has one to refuse. */
-function accountFor(p: ReturnType<typeof person>, personalVaultId: string): Account {
+async function accountFor(p: ReturnType<typeof person>, personalVaultId: string): Promise<Account> {
+  const accountId = await accountIdOfSeed(p.seed);
   return Account.fromOpened(
-    { userId: p.userId, uvk: p.uvk, identity: p.identity, signing: p.signing, genesis: null as never, personalVaultId, personalVk: randomBytes(32) },
+    { userId: p.userId, uvk: p.uvk, identity: p.identity, signing: p.signing, genesis: null as never, personalVaultId, personalVk: randomBytes(32), accountId },
     null,
   );
 }
@@ -105,9 +107,9 @@ describe("the session's shared-vault layer", () => {
     await initSodium();
   });
 
-  it("the Account's key ring never takes the personal vault, and a log-governed vault's role is the verified log's", () => {
+  it("the Account's key ring never takes the personal vault, and a log-governed vault's role is the verified log's", async () => {
     const b = person(B);
-    const acct = accountFor(b, PV);
+    const acct = await accountFor(b, PV);
     const ring = acct.logKeyRing();
     expect(() => ring.set(PV, randomBytes(32))).toThrow();
     expect(ring.has(PV)).toBe(false);
@@ -138,7 +140,7 @@ describe("the session's shared-vault layer", () => {
     const b = person(B);
     // A's side: B is a contact, current on A's browser.
     server.seedState(A, a.uvk, withContact(contact(b, "Bob")));
-    const aAcct = accountFor(a, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+    const aAcct = await accountFor(a, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
     const aSide = new SharedLogSession(a, server.wireFor(A), memoryStorage(), aAcct.logKeyRing(), NOW);
     await aSide.refreshState();
     aSide.currency.mark(B, toB64(b.identity.publicKey), "confirmed");
@@ -150,7 +152,7 @@ describe("the session's shared-vault layer", () => {
 
     // B's browser: A is a contact made elsewhere and confirmed here.
     server.seedState(B, b.uvk, withContact(contact(a, "Alice")));
-    const bAcct = accountFor(b, PV);
+    const bAcct = await accountFor(b, PV);
     const bSide = new SharedLogSession(b, server.wireFor(B), memoryStorage(), bAcct.logKeyRing(), NOW);
     bAcct.attachLogRoles((id) => bSide.logs.roleOf(id));
     expect(await bSide.refreshState()).not.toBe("unreachable");
@@ -181,7 +183,7 @@ describe("the session's shared-vault layer", () => {
     const a = person(A);
     const b = person(B);
     server.seedState(A, a.uvk, withContact(contact(b, "Bob")));
-    const aAcct = accountFor(a, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+    const aAcct = await accountFor(a, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
     const aSide = new SharedLogSession(a, server.wireFor(A), memoryStorage(), aAcct.logKeyRing(), NOW);
     await aSide.refreshState();
     aSide.currency.mark(B, toB64(b.identity.publicKey), "confirmed");
@@ -191,7 +193,7 @@ describe("the session's shared-vault layer", () => {
     expect((await aSide.logs.append(v, { kind: "add", contactUserId: B, role: "writer", releaseUncompared: false })).kind).toBe("appended");
     server.seedState(B, b.uvk, withContact(contact(a, "Alice")));
     const storage = memoryStorage(); // B's browser storage: it survives the reload
-    const bAcct = accountFor(b, PV);
+    const bAcct = await accountFor(b, PV);
     const bSide = new SharedLogSession(b, server.wireFor(B), storage, bAcct.logKeyRing(), NOW);
     await bSide.refreshState();
     bSide.currency.mark(A, toB64(a.identity.publicKey), "confirmed");
@@ -201,7 +203,7 @@ describe("the session's shared-vault layer", () => {
     expect((await bSide.answer(bSide.pendingAsks()[0]!, true)).kind).toBe("adopted");
 
     // The reload: a fresh Account, the same storage, the cached grant row; the server answers nothing at all.
-    const reloaded = accountFor(b, PV);
+    const reloaded = await accountFor(b, PV);
     let calls = 0;
     const dead = new Proxy(server.wireFor(B), { get: () => async () => { calls++; throw new ApiError(0, "network", "offline"); } });
     const again = new SharedLogSession(b, dead, storage, reloaded.logKeyRing(), NOW);
@@ -221,7 +223,7 @@ describe("the session's shared-vault layer", () => {
     const a = person(A);
     const b = person(B);
     server.seedState(A, a.uvk, withContact(contact(b, "Bob")));
-    const aSide = new SharedLogSession(a, server.wireFor(A), memoryStorage(), accountFor(a, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee").logKeyRing(), NOW);
+    const aSide = new SharedLogSession(a, server.wireFor(A), memoryStorage(), (await accountFor(a, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")).logKeyRing(), NOW);
     await aSide.refreshState();
     aSide.currency.mark(B, toB64(b.identity.publicKey), "confirmed");
     const created = await aSide.logs.append(null, { kind: "create", name: "Family" });
@@ -230,7 +232,7 @@ describe("the session's shared-vault layer", () => {
 
     // B's account holds A as a contact, but A is not current on THIS browser (no confirmation, no one-tap list).
     server.seedState(B, b.uvk, withContact(contact(a, "Alice")));
-    const bAcct = accountFor(b, PV);
+    const bAcct = await accountFor(b, PV);
     const bSide = new SharedLogSession(b, server.wireFor(B), memoryStorage(), bAcct.logKeyRing(), NOW);
     await bSide.refreshState();
     bSide.noteGrantRow(created.vaultId, server.grants.get(created.vaultId)!.get(B)!);
@@ -246,7 +248,7 @@ describe("the session's shared-vault layer", () => {
     const b = person(B);
     const c = person("dddddddd-dddd-4ddd-8ddd-dddddddddddd");
     server.seedState(A, a.uvk, { ...EMPTY_DOCUMENT, contacts: new Map([[B, contact(b, "Bob")], [c.userId, contact(c, "Cy")]]) });
-    const aAcct = accountFor(a, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+    const aAcct = await accountFor(a, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
     const aSide = new SharedLogSession(a, server.wireFor(A), memoryStorage(), aAcct.logKeyRing(), NOW);
     expect(aSide.roster("ffffffff-0000-4000-8000-000000000000", A)).toBeNull();
     await aSide.refreshState();
@@ -279,7 +281,7 @@ describe("the session's shared-vault layer", () => {
     const server = new Server();
     const a = person(A);
     server.seedState(A, a.uvk, EMPTY_DOCUMENT);
-    const aAcct = accountFor(a, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+    const aAcct = await accountFor(a, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
     const aSide = new SharedLogSession(a, server.wireFor(A), memoryStorage(), aAcct.logKeyRing(), NOW);
     await aSide.refreshState();
     const created = await aSide.logs.append(null, { kind: "create", name: "Family" });
@@ -295,10 +297,10 @@ describe("the session's shared-vault layer", () => {
     expect(await aSide.logs.openOwnWrap(v, stranger)).toBeNull();
   });
 
-  it("records how the session was made, so the one-tap list is due only on a browser that did not register", () => {
+  it("records how the session was made, so the one-tap list is due only on a browser that did not register", async () => {
     const b = person(B);
     const storage = memoryStorage();
-    const s = new SharedLogSession(b, new Server().wireFor(B), storage, accountFor(b, PV).logKeyRing(), NOW);
+    const s = new SharedLogSession(b, new Server().wireFor(B), storage, (await accountFor(b, PV)).logKeyRing(), NOW);
     expect(s.contacts.oneTapListDue()).toBe(true);
     s.setSessionHow("registered");
     expect(s.contacts.oneTapListDue()).toBe(false);
@@ -312,7 +314,7 @@ describe("the session's shared-vault layer", () => {
     const wire = server.wireFor(A);
     let reads = 0;
     const counted = { ...wire, accountState: async () => (reads++, wire.accountState()) };
-    const s = new SharedLogSession(a, counted, memoryStorage(), accountFor(a, PV).logKeyRing(), NOW);
+    const s = new SharedLogSession(a, counted, memoryStorage(), (await accountFor(a, PV)).logKeyRing(), NOW);
     // Nothing held yet: read, whatever the pull says, and the answer's counter is kept.
     expect(s.accountState.heldCounter()).toBeNull();
     expect(await s.refreshState(1)).toBe("ok");

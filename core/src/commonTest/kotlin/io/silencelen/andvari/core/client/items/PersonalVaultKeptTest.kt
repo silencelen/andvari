@@ -18,7 +18,7 @@ import io.silencelen.andvari.core.model.wire.SyncGrant
 import io.silencelen.andvari.core.model.wire.SyncItem
 import io.silencelen.andvari.core.model.wire.SyncResponse
 import io.silencelen.andvari.core.model.wire.SyncVault
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.VerifiedGenesis
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -65,7 +65,7 @@ class PersonalVaultKeptTest {
         val seed = ByteArray(32) { 4 }
         val account = OpenedAccount(
             me, ByteArray(32) { 1 }, crypto.boxKeypairFromSeed(seed), crypto.signKeypairFromSeed(seed),
-            VerifiedGenesis(GenesisFields(me, Bytes.toB64(crypto.boxKeypairFromSeed(seed).publicKey), "instance", personal, 0), "00".repeat(32)),
+            VerifiedGenesis(GenesisFieldsRig.of(me, Bytes.toB64(crypto.boxKeypairFromSeed(seed).publicKey), "instance", personal, 0), "00".repeat(32)),
             personal, personalKey.copyOf(),
         )
         val server = FakeItemServer()

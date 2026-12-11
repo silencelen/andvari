@@ -2,7 +2,6 @@ package io.silencelen.andvari.cli.e2e
 
 import io.silencelen.andvari.cli.AccountSession
 import io.silencelen.andvari.cli.Args
-import io.silencelen.andvari.cli.CliError
 import io.silencelen.andvari.cli.CliHome
 import io.silencelen.andvari.cli.CliWorld
 import io.silencelen.andvari.cli.Ctx
@@ -37,7 +36,7 @@ import kotlin.test.assertTrue
  * One attached file named by two items of a backup. An honest export writes an item and its conflict copy so (two
  * entries, two parts, one file id, one vault): each item gets the file under an upload of its own, and a second run
  * stores nothing. The same shape made to mislead touches nothing the account held, and one file id named in two vaults
- * is no honest file: it is refused whole.
+ * is no honest file: it is left out under both items and named, and the rest of the file restores.
  */
 class RestoreOneFileUnderTwoItemsTest {
     private val crypto = createCryptoProvider()
@@ -148,7 +147,7 @@ class RestoreOneFileUnderTwoItemsTest {
     private fun items(w: CliWorld, home: File) =
         Json.parseToJsonElement(w.run(home, "item", "list", "personal", "--json").ok()).jsonArray.map { it.jsonObject }
 
-    @Test fun theMisleadingTwinTouchesNothingTheAccountHeldAndOneFileIdInTwoVaultsIsRefusedWhole() {
+    @Test fun theMisleadingTwinTouchesNothingTheAccountHeldAndOneFileIdInTwoVaultsIsLeftOutUnderBothAndNamed() {
         TestServer().use { it.journey {
             val a = alice()
             val home = Files.createTempDirectory("andvari-restore").toFile()
@@ -186,10 +185,13 @@ class RestoreOneFileUnderTwoItemsTest {
             }
             val bytes = listOf(keys[0] to "AAAA", keys[1] to "OVERWRITE", keys[2] to "OVERWRITE2", keys[3] to "EVIL")
             val twoVaults = File(home, "twin-two-vaults.andvari").also { f -> f.writeBytes(sealed(twin(true), bytes, "eeeeeeee-eeee-4eee-8eee-eeeeeeeee204")) }
-            val refused = try { restore(home, twoVaults, a, "--vaults", "all"); null } catch (e: CliError) { e }
-            assertTrue(refused?.message.orEmpty().contains("the backup does not open: ${Backup.ERR_BAD_PAYLOAD}"), "${refused?.message}")
+            // The file under both items is left out and named under each, in the preview and at the end; the rest restores.
+            val twoOut = restore(home, twoVaults, a, "--vaults", "all")
+            assertEquals(2, twoOut.lines().count { l -> "“a.txt”" in l && "“A”" in l }, twoOut)
+            assertEquals(2, twoOut.lines().count { l -> "“a.txt”" in l && "“C in another vault”" in l }, twoOut)
             a.sync()
-            assertEquals(listOf(passport.itemId), a.items.items().map { i -> i.itemId }, "nothing written")
+            assertTrue(passport.itemId in a.items.items().map { i -> i.itemId }, "what the account held is still there")
+            assertTrue(a.items.items().mapNotNull { i -> a.items.open(i.itemId) }.none { i -> i.doc.attachments.any { r -> r.name == "a.txt" } }, "the file under two vaults is carried under neither")
 
             val oneVault = File(home, "twin-one-vault.andvari").also { f -> f.writeBytes(sealed(twin(false), bytes.take(3), "eeeeeeee-eeee-4eee-8eee-eeeeeeeee205")) }
             val out = restore(home, oneVault, a)

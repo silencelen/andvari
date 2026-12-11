@@ -53,28 +53,29 @@ afterEach(() => {
 });
 
 describe("the approved words of the alert", () => {
-  it("are the owner's for the alert's own lines and, for the phone's lines, the shared code's words byte for byte", () => {
-    expect(RECOVERY_ALERT).toBe("Someone asked the operator to reset your account. If this wasn't you, cancel it.");
+  it("are the approved words byte for byte, the alert's own lines and the lines it shares with the phone alike", () => {
+    expect(RECOVERY_ALERT).toBe("Someone asked the server's admin to reset your account. If this wasn't you, cancel it.");
     expect(RECOVERY_ALERT_CANCEL).toBe("Cancel");
     expect(RECOVERY_ALERT_STOPPED).toBe("You can still cancel it here, although andvari stopped using this server on this device.");
-    // CopyKey.RECOVERY_REQUEST_DETAILS, _ANSWERED, _HOLD_CUT_SHORT, _CANCEL_NOT_TAKEN and _WAS_ME as the shared code holds them.
-    expect(RECOVERY_REQUEST_DETAILS).toBe("Asked on {0}, from a device the server says is {1}. The wait ends on {2}. After that, the operator will be asked to help whoever made this request set a new master password for this account.");
-    expect(RECOVERY_REQUEST_ANSWERED).toBe("The operator has already answered this request, so whoever made it can set a new master password now. If it wasn't you, cancel it now.");
-    expect(RECOVERY_REQUEST_HOLD_CUT_SHORT).toBe("The server says this request's wait ends sooner than the 7 days every request must wait. This device can't stop that. If it wasn't you, cancel it and tell the operator.");
+    // The approved words for CopyKey.RECOVERY_REQUEST_DETAILS, _ANSWERED, _HOLD_CUT_SHORT, _CANCEL_NOT_TAKEN and _WAS_ME;
+    // the shared code's keys follow these words, and until they do, its text may differ from what is pinned here.
+    expect(RECOVERY_REQUEST_DETAILS).toBe("Asked on {0}, from a device the server says is {1}. The wait ends on {2}. After that, the server's admin will be asked to help whoever made this request set a new master password for this account.");
+    expect(RECOVERY_REQUEST_ANSWERED).toBe("The server's admin has already answered this request, so whoever made it may already be able to open your vault. If it wasn't you, change your master password now, move what matters to a new account, and tell the admin.");
+    expect(RECOVERY_REQUEST_HOLD_CUT_SHORT).toBe("The server says this request's wait ends sooner than the 7 days every request must wait. This device can't stop that. If it wasn't you, cancel it and tell the server's admin.");
     expect(RECOVERY_REQUEST_CANCEL_NOT_TAKEN).toBe("The server said this request was canceled, but it still lists it. Try again, and tell the server's admin.");
     expect(RECOVERY_REQUEST_WAS_ME).toBe("This was me");
   });
 
-  it("the lines a stopped copy shows are the owner's, approved on 26 November 2026", () => {
+  it("the lines a stopped copy shows are the owner's, approved on 26 November 2026, with the admin named as approved on 8 December 2026", () => {
     expect(RESTORED_STOPPED).toBe("This server looks as if it was restored from an earlier backup, so andvari stopped using it on this device and took none of its items.");
     expect(RESTORED_KEEP_SAVES).toBe("This device may hold saves the server no longer has. To keep them, make a backup file before you sign out; it holds your items, not their attached files. Then sign out and sign in again to see what the server holds.");
-    expect(RESTORED_ASK_OPERATOR).toBe("If nobody told you about a restore, ask the operator before you sign out: the server may be misbehaving.");
+    expect(RESTORED_ASK_OPERATOR).toBe("If nobody told you about a restore, ask the server's admin before you sign out: the server may be misbehaving.");
     expect(RESTORED_STATUS).toBe("andvari stopped using this server on this device");
   });
 
-  it("the lines that a request or the list could not be read are the owner's, approved on 26 November 2026", () => {
-    expect(RECOVERY_REQUEST_UNREADABLE_HERE).toBe("The server says someone asked the operator to reset this account, but this device couldn't read the request, so it can't cancel it. Ask the operator to stop it.");
-    expect(RECOVERY_REQUESTS_NOT_READ).toBe("The server says someone asked the operator to reset this account, but this device couldn't read the list of requests just now. If a request shown here wasn't you, cancel it. If none is shown and it wasn't you, ask the operator to stop it.");
+  it("the lines that a request or the list could not be read are the owner's, approved on 26 November 2026, with the admin named as approved on 8 December 2026", () => {
+    expect(RECOVERY_REQUEST_UNREADABLE_HERE).toBe("The server says someone asked its admin to reset this account, but this device couldn't read the request, so it can't cancel it. Ask the admin to stop it.");
+    expect(RECOVERY_REQUESTS_NOT_READ).toBe("The server says someone asked its admin to reset this account, but this device couldn't read the list of requests just now. If a request shown here wasn't you, cancel it. If none is shown and it wasn't you, ask the admin to stop it.");
   });
 });
 

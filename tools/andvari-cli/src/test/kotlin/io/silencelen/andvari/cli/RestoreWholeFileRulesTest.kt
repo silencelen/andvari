@@ -18,9 +18,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Files a restore refuses whole, before anything is shown or written: a file cut short at the edge of a part, a file
- * whose attached files no honest writer arranges so, a document nested past the reader's bound. And a part that only an
- * item of no listed vault names, which is never read.
+ * Files a restore refuses whole, before anything is shown or written: a file cut short at the edge of a part, a document
+ * nested past the reader's bound. A file whose attached files no honest writer arranges so restores, leaving out and
+ * naming each such entry. And a part that only an item of no listed vault names, which is never read.
  */
 class RestoreWholeFileRulesTest {
     private val env = RestoreFiles.env
@@ -46,6 +46,27 @@ class RestoreWholeFileRulesTest {
         }
         assertEquals(emptyList(), records(home), "$what: no record")
         assertEquals(0, count(w, home), "$what: nothing stored")
+    }
+
+    /**
+     * Restored, the preview and the end alike naming what it leaves out on one line that holds each of [named] (quoted):
+     * the dry run stores nothing; the run stores [items] items and carries [carried] files with them.
+     */
+    private fun restoredNaming(w: CliWorld, home: File, file: File, named: List<String>, items: Int, carried: Int, what: String) {
+        fun naming(text: String) = text.lines().count { l -> named.all { "“$it”" in l } }
+        val before = count(w, home)
+        val dry = restore(w, home, file, "--dry-run")
+        assertEquals(0, dry.code, "$what --dry-run: ${dry.out}${dry.err}")
+        assertTrue(dry.out.contains("Backup made"), "$what: the preview was shown")
+        assertEquals(1, naming(dry.out), "$what --dry-run: ${dry.out}")
+        assertEquals(before, count(w, home), "$what: the dry run stored nothing")
+        val run = restore(w, home, file, "--json")
+        assertEquals(0, run.code, "$what: ${run.out}${run.err}")
+        assertEquals(2, naming(run.err), "$what: named in the preview and at the end: ${run.err}")
+        val done = Json.parseToJsonElement(run.out).jsonObject.getValue("restored").jsonObject
+        assertEquals(items, done.getValue("items").jsonPrimitive.int, what)
+        assertEquals(carried, done.getValue("attachmentsCarried").jsonPrimitive.int, what)
+        assertEquals(before + items, count(w, home), what)
     }
 
     /** The offsets where the parts of [b] end: the header first, then each framed part (the last is the file's end). */
@@ -117,7 +138,7 @@ class RestoreWholeFileRulesTest {
         return sealed(base.copy(items = items, attachments = list), list.map { e -> keys[e.section - 1] to "SCAN".encodeToByteArray() }, fileId)
     }
 
-    @Test fun anEntryUnderAnItemWhoseDocumentDoesNotNameItRefusesTheWholeFile() {
+    @Test fun anEntryUnderAnItemWhoseDocumentDoesNotNameItIsLeftOutNamedAndTheRestRestores() {
         TestServer().use { s ->
             val w = CliWorld(s)
             val me = w.account("me@example.org")
@@ -125,27 +146,27 @@ class RestoreWholeFileRulesTest {
             val toMail = bankAndMail("eeeeeeee-eeee-4eee-8eee-eeeeeeeee102") { k ->
                 listOf(BackupAttachmentEntry(1, x, RestoreFiles.itemId(1), "scan.pdf", 4, Bytes.toB64(k[0])), BackupAttachmentEntry(2, y, RestoreFiles.itemId(2), "other.pdf", 4, Bytes.toB64(k[1])))
             }
-            refusedWhole(w, me, RestoreFiles.write(w.tmp, "to-mail.andvari", toMail), Backup.ERR_BAD_PAYLOAD, "an entry under Mail")
+            restoredNaming(w, me, RestoreFiles.write(w.tmp, "to-mail.andvari", toMail), listOf("Mail"), items = 2, carried = 1, what = "an entry under Mail")
             // Under "Bank", whose document names x only.
             val toBank = bankAndMail("eeeeeeee-eeee-4eee-8eee-eeeeeeeee103") { k ->
                 listOf(BackupAttachmentEntry(1, x, RestoreFiles.itemId(1), "scan.pdf", 4, Bytes.toB64(k[0])), BackupAttachmentEntry(2, y, RestoreFiles.itemId(1), "other.pdf", 4, Bytes.toB64(k[1])))
             }
-            refusedWhole(w, me, RestoreFiles.write(w.tmp, "to-bank.andvari", toBank), Backup.ERR_BAD_PAYLOAD, "a second entry under Bank")
+            restoredNaming(w, me, RestoreFiles.write(w.tmp, "to-bank.andvari", toBank), listOf("Bank"), items = 2, carried = 1, what = "a second entry under Bank")
         }
     }
 
-    @Test fun theSameEntryTwiceUnderOneItemRefusesTheWholeFile() {
+    @Test fun theSameEntryTwiceUnderOneItemIsLeftOutNamedAndTheRestRestores() {
         TestServer().use { s ->
             val w = CliWorld(s)
             val me = w.account("me@example.org")
             val twice = bankAndMail("eeeeeeee-eeee-4eee-8eee-eeeeeeeee104") { k ->
                 listOf(BackupAttachmentEntry(1, x, RestoreFiles.itemId(1), "scan.pdf", 4, Bytes.toB64(k[0])), BackupAttachmentEntry(2, x, RestoreFiles.itemId(1), "scan.pdf", 4, Bytes.toB64(k[1])))
             }
-            refusedWhole(w, me, RestoreFiles.write(w.tmp, "twice.andvari", twice), Backup.ERR_BAD_PAYLOAD, "the same entry twice")
+            restoredNaming(w, me, RestoreFiles.write(w.tmp, "twice.andvari", twice), listOf("scan.pdf", "Bank"), items = 2, carried = 0, what = "the same entry twice")
         }
     }
 
-    @Test fun anEntryWithAPartNumberBelowOneRefusesTheWholeFile() {
+    @Test fun anEntryWithAPartNumberBelowOneIsLeftOutNamedAndTheRestRestores() {
         TestServer().use { s ->
             val w = CliWorld(s)
             val me = w.account("me@example.org")
@@ -158,7 +179,7 @@ class RestoreWholeFileRulesTest {
                 // The file holds one part; its entry names part [section].
                 val entry = BackupAttachmentEntry(section, x, RestoreFiles.itemId(1), "scan.pdf", 4, Bytes.toB64(key))
                 val bytes = sealed(base.copy(items = items, attachments = listOf(entry)), listOf(key to "SCAN".encodeToByteArray()), "eeeeeeee-eeee-4eee-8eee-eeeeeeeee11$n")
-                refusedWhole(w, me, RestoreFiles.write(w.tmp, "part-$n.andvari", bytes), Backup.ERR_BAD_PAYLOAD, "an entry naming part $section")
+                restoredNaming(w, me, RestoreFiles.write(w.tmp, "part-$n.andvari", bytes), listOf("scan.pdf", "Bank"), items = 2, carried = 0, what = "an entry naming part $section")
             }
         }
     }

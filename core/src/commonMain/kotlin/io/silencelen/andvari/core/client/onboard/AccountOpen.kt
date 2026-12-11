@@ -1,13 +1,14 @@
 package io.silencelen.andvari.core.client.onboard
 
 import io.silencelen.andvari.core.client.AccountWipedException
+import io.silencelen.andvari.core.crypto.AccountKem
 import io.silencelen.andvari.core.crypto.Ad
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.Envelope
-import io.silencelen.andvari.core.crypto.Fingerprint
 import io.silencelen.andvari.core.crypto.Hkdf
+import io.silencelen.andvari.core.crypto.IdentityF3
 import io.silencelen.andvari.core.crypto.KeyPairBytes
 import io.silencelen.andvari.core.model.wire.AccountKeys
 import io.silencelen.andvari.core.model.wire.PersonalWrap
@@ -26,6 +27,7 @@ class OpenedAccount internal constructor(
     uvk: ByteArray,
     identity: KeyPairBytes,
     signing: KeyPairBytes,
+    kem: KeyPairBytes,
     val genesis: VerifiedGenesis,
     val personalVaultId: String?,
     personalVk: ByteArray?,
@@ -46,14 +48,31 @@ class OpenedAccount internal constructor(
     /** The joint Ed25519 signing pair, as [identity]. */
     internal val signing = GuardedKeyPair(signing, guard)
 
+    /**
+     * The account's ML-KEM-768 pair (spec 01 §5.6), derived from the identity seed at the open and never stored: its
+     * public key `ek` readable at any time, its private key `dk` only inside its guarded use, zeroed by [wipe] (a lock or
+     * a sign-out) like every other key of the account.
+     */
+    internal val kem = GuardedKeyPair(kem, guard)
+
+    /**
+     * A copy of the account's ML-KEM public key `ek` (1,184 bytes), for code that carries the key and never decapsulates:
+     * a fresh array, never a view of the one [kem] holds, so the private key stays in this file. Public material;
+     * readable after [wipe].
+     */
+    internal fun kemPublicKeyCopy(): ByteArray = kem.publicKey.copyOf()
+
     /** The personal vault's key, when the personal wrap opened ([personalVaultId] non-null), under the same guard. */
     internal val personalVk: GuardedKey? = personalVk?.let { GuardedKey(it, guard) }
 
     /** Whether [wipe] ran: this account's keys are zeros and it seals, signs and derives nothing more. */
     val isWiped: Boolean get() = guard.isWiped
 
-    /** The account ID shown on a kit and in notices: the 32-hex short identity fingerprint (spec 01 §5). */
-    fun accountId(crypto: CryptoProvider): String = Fingerprint.shortForm(Bytes.toHexLower(crypto.sha256(identity.publicKey)))
+    /**
+     * The account ID shown on a kit, in notices and in an export: the short form of F3 over the identity key and the
+     * ML-KEM key, with the empty signature place (spec 01 §5, §5.6). Public material; readable after [wipe].
+     */
+    fun accountId(crypto: CryptoProvider): String = IdentityF3.shortForm(IdentityF3.ofEmptyPlace(crypto, identity.publicKey, kem.publicKey))
 
     /**
      * The account's own Ed25519 signing public key, base64url as a card's `operatorSignKey` carries it (design §4.1,
@@ -246,15 +265,34 @@ object AccountOpen {
             uvk.fill(0)
             return AccountOpenResult.IdentityFault(SEED_UNOPENABLE)
         }
-        val identity: KeyPairBytes
-        val signing: KeyPairBytes
+        // Every key derived so far, so that any throw on the way wipes it with the account key before it leaves.
+        var identityMade: KeyPairBytes? = null
+        var signingMade: KeyPairBytes? = null
+        var kemMade: KeyPairBytes? = null
         try {
-            identity = crypto.boxKeypairFromSeed(seed)
-            signing = crypto.signKeypairFromSeed(seed)
+            val identity = crypto.boxKeypairFromSeed(seed).also { identityMade = it }
+            val signing = crypto.signKeypairFromSeed(seed).also { signingMade = it }
+            // Spec 01 §5.6: the ML-KEM pair in the same step as the other keys, from the seed, before the seed is wiped.
+            val kem = try {
+                AccountKem.fromIdentitySeed(crypto, seed)
+            } catch (e: CryptoException) {
+                uvk.fill(0)
+                identity.privateKey.fill(0)
+                signing.privateKey.fill(0)
+                return AccountOpenResult.IdentityFault(SEED_UNOPENABLE)
+            }
+            kemMade = kem
+            seed.fill(0)
+            return check(crypto, userId, uvk, identity, signing, kem, keys.identityPub, keys.genesis, keys.personalWrap, pinnedInstanceId, knownIdentityPub)
+        } catch (e: Throwable) {
+            uvk.fill(0)
+            identityMade?.privateKey?.fill(0)
+            signingMade?.privateKey?.fill(0)
+            kemMade?.privateKey?.fill(0)
+            throw e
         } finally {
             seed.fill(0)
         }
-        return check(crypto, userId, uvk, identity, signing, keys.identityPub, keys.genesis, keys.personalWrap, pinnedInstanceId, knownIdentityPub)
     }
 
     /**
@@ -305,6 +343,7 @@ object AccountOpen {
         uvk: ByteArray,
         identity: KeyPairBytes,
         signing: KeyPairBytes,
+        kem: KeyPairBytes,
         servedIdentityPub: String,
         genesisB64: String?,
         wrap: PersonalWrap?,
@@ -315,13 +354,16 @@ object AccountOpen {
             uvk.fill(0)
             identity.privateKey.fill(0)
             signing.privateKey.fill(0)
+            kem.privateKey.fill(0)
             return AccountOpenResult.IdentityFault(reason)
         }
         val served = Bytes.fromB64Exact(servedIdentityPub, 32)
         if (served == null || !Bytes.ctEquals(served, identity.publicKey)) return fault(IDENTITY_MISMATCH)
         if (genesisB64 == null) return fault(NO_GENESIS)
         val frame = Bytes.fromB64Canonical(genesisB64) ?: return fault("bad_frame")
-        val genesis = when (val v = AccountGenesis.verify(crypto, frame, signing.publicKey, identity.publicKey, userId, pinnedInstanceId, wrap?.vaultId)) {
+        // Spec 01 §5.4: the genesis names the hash of the ML-KEM key this seed derives; any other key is the identity fault.
+        val ekSha256 = crypto.sha256(kem.publicKey)
+        val genesis = when (val v = AccountGenesis.verify(crypto, frame, signing.publicKey, identity.publicKey, ekSha256, userId, pinnedInstanceId, wrap?.vaultId)) {
             is Checked.Ok -> v.value
             is Checked.Refused -> return fault(v.verdict.code)
         }
@@ -339,7 +381,7 @@ object AccountOpen {
             }
         }?.takeUnless { io.silencelen.andvari.core.crypto.KeyFloor.allZero(it) }
         val vaultId = if (vk != null) genesis.fields.personalVaultId else null
-        return AccountOpenResult.Opened(OpenedAccount(userId, uvk, identity, signing, genesis, vaultId, vk))
+        return AccountOpenResult.Opened(OpenedAccount(userId, uvk, identity, signing, kem, genesis, vaultId, vk))
     }
 
     const val SEED_UNOPENABLE = "seed_unopenable"

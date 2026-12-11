@@ -57,7 +57,7 @@ describe.skipIf(skip !== null)("journey 1: sign-up and sign-in on a public insta
     expect(signed.session.recoveryPieceId).toBeTruthy();
     expect(signed.opened.personalVaultId).not.toBeNull();
     expect(signed.opened.genesis.fields.instanceId).toBe(pin.instanceId);
-    const id = accountId(signed.opened.identity.publicKey);
+    const id = accountId(signed.opened);
     // The server recorded the confirmation of the kit this browser showed.
     expect((await browser.wire.accountKeys()).recoveryConfirmed).toBe(true);
     const first = await browser.wire.devices();
@@ -101,7 +101,7 @@ describe.skipIf(skip !== null)("journey 1: sign-up and sign-in on a public insta
     if (again.kind !== "opened") return;
     expect(again.session.userId).toBe(signed.session.userId);
     expect(again.session.deviceId).toBe(signed.session.deviceId);
-    expect(accountId(again.opened.identity.publicKey)).toBe(id);
+    expect(accountId(again.opened)).toBe(id);
     expect(again.opened.personalVaultId).toBe(signed.opened.personalVaultId);
     expect(await browser.wire.devices()).toHaveLength(1);
     // (No new_device mail for this sign-in: checked below, once a later one has arrived, since the sender sends in order.)
@@ -135,7 +135,7 @@ describe.skipIf(skip !== null)("journey 1: sign-up and sign-in on a public insta
     expect(fresh.kind).toBe("opened");
     if (fresh.kind !== "opened") return;
     expect(fresh.session.deviceId).not.toBe(signed.session.deviceId);
-    expect(accountId(fresh.opened.identity.publicKey)).toBe(id);
+    expect(accountId(fresh.opened)).toBe(id);
     const devices = await other.wire.devices();
     expect(devices.map((d) => d.how).sort()).toEqual(["password", "registered"]);
     expect(devices.find((d) => d.current)?.deviceId).toBe(fresh.session.deviceId);

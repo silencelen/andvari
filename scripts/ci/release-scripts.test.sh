@@ -14,11 +14,20 @@
 #                             one build whose jars were re-packed with fresh timestamps still pass.
 #                             (A13 review I1) The jar comparison holds under an awk without interval
 #                             expressions, and a jar unzip cannot list is a refusal, not a match.
-#   gh-release.sh       (c07) SHA256SUMS is signed by the PINNED release key even when gpg's default
+#                             ANDVARI_RELEASE_JDK, when set, is the Gradle run's JAVA_HOME and its
+#                             -Porg.gradle.java.installations.paths, one argument with a space in it.
+#   gh-release.sh      (c07) SHA256SUMS is signed by the PINNED release key even when gpg's default
 #                             key is another one, and every .asc is verified against that key
 #                             BEFORE the release is created: a stale .asc, or one by another key,
 #                             stops the run with nothing published. It also prints the ceremony
-#                             line `signandvari <ver> -Commit <sha>`.
+#                             line `signandvari <ver> -Commit <sha>`, and the release notes carry
+#                             the pinned desktop runtime as one field line. A runtime pin with any
+#                             field still marked as not set stops a real run with nothing created;
+#                             a --dry-run warns in one line and goes on.
+#   release-spec.sh           the same runtime pin rule: a real run refuses an unfilled pin before
+#                             it looks at any artifact, a --dry-run warns in one line and goes on,
+#                             --dry-run never publishes, and it writes its spec beside --out as
+#                             <name>.dry-run.json, leaving a spec at --out as it was.
 #   publish-extension.sh (q22) the minted Chrome Web Store access token is never on curl's argv.
 #   recovery-drill.sh   (q21) "RECOVERY DRILL PASSED" is printed only when vitest reports at least
 #                             one passing test; an all-skipped run fails.
@@ -180,6 +189,32 @@ out="$(bl)" && fail "build-linux.sh accepted a same-build proof over a jar unzip
 printf '%s\n' "$out" | grep -q 'could not list' || fail "the unreadable-jar refusal does not say why:
 $out"
 
+# ANDVARI_RELEASE_JDK is the JVM the Gradle run starts on (JAVA_HOME) and a JDK Gradle may pick, a folder with a
+# space staying one argument; unset, Gradle starts as before. A stand-in gradlew records what it was given.
+echo "==> release scripts: build-linux.sh runs Gradle on ANDVARI_RELEASE_JDK when it is set"
+BJ="$W/bj"; fakerepo "$BJ" build-linux.sh
+mkdir -p "$BJ/app-desktop" "$BJ/core/src/commonMain/kotlin/io/silencelen/andvari/core/client"
+cp "$BL/app-desktop/build.gradle.kts" "$BJ/app-desktop/"
+cp "$BL/core/src/commonMain/kotlin/io/silencelen/andvari/core/client/AndvariApi.kt" "$BJ/core/src/commonMain/kotlin/io/silencelen/andvari/core/client/"
+cat > "$BJ/gradlew" <<'SH'
+#!/bin/sh
+{ printf 'JAVA_HOME=%s\n' "${JAVA_HOME-<unset>}"; for a in "$@"; do printf 'arg=%s\n' "$a"; done; } > "$GRADLEW_LOG"
+exit 1
+SH
+chmod 755 "$BJ/gradlew"
+bj() { (cd "$BJ" && HOME="$W/home" ANDVARI_GRADLE_LOCK="$W/gradle.lock" GRADLEW_LOG="$W/gradlew.log" JAVA_HOME=/outer/jdk \
+        bash scripts/build-linux.sh --no-sign --stage "$W/bj-stage" 2>&1); }
+out="$(ANDVARI_RELEASE_JDK="$W/pinned jdk" bj)" && fail "build-linux.sh went on after its Gradle run failed"
+grep -qxF "JAVA_HOME=$W/pinned jdk" "$W/gradlew.log" || fail "build-linux.sh did not run Gradle on ANDVARI_RELEASE_JDK:
+$(cat "$W/gradlew.log")"
+grep -qxF "arg=-Porg.gradle.java.installations.paths=$W/pinned jdk" "$W/gradlew.log" \
+  || fail "build-linux.sh did not hand ANDVARI_RELEASE_JDK to Gradle as one -Porg.gradle.java.installations.paths argument:
+$(cat "$W/gradlew.log")"
+out="$(unset ANDVARI_RELEASE_JDK; bj)" && fail "build-linux.sh went on after its Gradle run failed"
+grep -qxF "JAVA_HOME=/outer/jdk" "$W/gradlew.log" && ! grep -q 'installations.paths' "$W/gradlew.log" \
+  || fail "with ANDVARI_RELEASE_JDK unset, build-linux.sh changed how Gradle starts:
+$(cat "$W/gradlew.log")"
+
 # ============================================================== gh-release.sh (c07) ===========
 echo "==> release scripts: gh-release.sh signs with the pinned key and verifies every .asc first"
 if command -v gpg >/dev/null 2>&1; then
@@ -197,6 +232,9 @@ if command -v gpg >/dev/null 2>&1; then
   GBIN="$GR/app-desktop/build/compose/binaries/main"; mkdir -p "$GBIN/deb" "$GBIN/arch"
   printf 'deb bytes\n' > "$GBIN/deb/andvari_9.9.9-1_amd64.deb"
   printf 'pkg bytes\n' > "$GBIN/arch/andvari-9.9.9-1-x86_64.pkg.tar.zst"
+  # The pinned desktop runtime the release notes name (a fake pin; the field line is checked in (a)).
+  printf 'vendor=Eclipse Adoptium\nruntimeVersion=17.0.99+1\nsha256.windows-x64=%s\nsha256.linux-x64=%s\n' \
+    "$(printf 'a%.0s' {1..64})" "$(printf 'b%.0s' {1..64})" > "$GR/app-desktop/release-jdk.properties"
   ( cd "$GR" && git -c init.defaultBranch=main init -q && git add -A \
       && git -c user.name=t -c user.email=t@example.invalid commit -qm r && git tag v9.9.9 )
   GR_COMMIT="$(git -C "$GR" rev-parse HEAD)"
@@ -216,7 +254,7 @@ STUB
   chmod 755 "$W/ghbin/gh"
   gr() { rm -rf "$W/gr-stage"; : > "$W/gh.log"; rm -f "$W/uploaded"/*
          (cd "$GR" && PATH="$W/ghbin:$PATH" GH_REPO=test/test ANDVARI_GPG_KEY="$K_REL" \
-          bash scripts/gh-release.sh --version 9.9.9 --no-android --stage "$W/gr-stage" 2>&1); }
+          bash scripts/gh-release.sh --version 9.9.9 --no-android --stage "$W/gr-stage" "$@" 2>&1); }
   signer_of() { gpg --batch --status-fd 1 --verify "$1" "$2" 2>/dev/null | awk '$2 == "VALIDSIG" { print $NF }'; }
 
   # (a) everything signed by the release key: published, and SUMS is by the release key.
@@ -234,6 +272,10 @@ $out"
     || fail "gh-release.sh did not print the ceremony line 'signandvari 9.9.9 -Commit $GR_COMMIT'"
   printf '%s\n' "$out" | grep -q "if signandvari rejects -Commit, STOP and install the reviewed scripts/signandvari.ps1 first.*never drop -Commit" \
     || fail "gh-release.sh's handover does not say to install the reviewed signandvari when -Commit is rejected"
+  grep -qx 'desktop-runtime: Eclipse Adoptium 17.0.99+1' "$W/gr-stage/.release-body.md" 2>/dev/null \
+    || fail "the release notes do not carry the pinned desktop runtime field line"
+  grep -qx 'android: none (deliberate)' "$W/gr-stage/.release-body.md" 2>/dev/null \
+    || fail "the release notes lost the Android marker beside the runtime field line"
 
   # (b) a stale .asc: the package bytes changed after it was signed (a --skip-gradle --no-sign re-run).
   printf 'pkg bytes, rebuilt\n' > "$GBIN/arch/andvari-9.9.9-1-x86_64.pkg.tar.zst"
@@ -247,11 +289,72 @@ $out"
   grep -q 'release create\|release upload' "$W/gh.log" && fail "gh-release.sh created/uploaded before refusing the foreign .asc"
   printf '%s\n' "$out" | grep -q "NOT by the release key" || fail "the foreign-key refusal does not say why:
 $out"
+  signas "$K_REL" "$GBIN/deb/andvari_9.9.9-1_amd64.deb" "$GBIN/deb/andvari-9.9.9.deb.asc"
+
+  # (d) the runtime pin with one archive checksum still marked as not set: a real run refuses first.
+  GR_PIN="$GR/app-desktop/release-jdk.properties"; cp "$GR_PIN" "$W/gr-pin.filled"
+  printf 'vendor=Eclipse Adoptium\nruntimeVersion=17.0.99+1\nsha256.windows-x64=%s\nsha256.linux-x64=PLACEHOLDER: not set\n' \
+    "$(printf 'a%.0s' {1..64})" > "$GR_PIN"
+  out="$(gr)" && fail "gh-release.sh published while a runtime pin field was still marked as not set"
+  grep -q 'release create\|release upload' "$W/gh.log" && fail "gh-release.sh created/uploaded before refusing the unfilled pin"
+  printf '%s\n' "$out" | grep -q 'ERROR: .*release-jdk.properties.*sha256.linux-x64' \
+    || fail "gh-release.sh's refusal of the unfilled pin does not name the field:
+$out"
+
+  # (e) a --dry-run rehearses with the pin not filled in: one warning line, and it goes on to its plan.
+  printf 'vendor=Eclipse Adoptium\nruntimeVersion=PLACEHOLDER: a\nsha256.windows-x64=PLACEHOLDER: b\nsha256.linux-x64=PLACEHOLDER: c\n' > "$GR_PIN"
+  out="$(gr --dry-run)" || fail "gh-release.sh --dry-run refused the unfilled pin; a rehearsal must go on:
+$out"
+  [ "$(printf '%s\n' "$out" | grep -c 'release-jdk.properties')" = 1 ] \
+    || fail "gh-release.sh --dry-run did not warn about the unfilled pin in exactly one line:
+$out"
+  printf '%s\n' "$out" | grep -q -- '--dry-run: staged and hashed' || fail "gh-release.sh --dry-run stopped before its plan:
+$out"
+  grep -q 'release create\|release upload' "$W/gh.log" && fail "gh-release.sh --dry-run created or uploaded"
+  out="$(gr)" && fail "gh-release.sh published with the pin not filled in"
+  grep -q 'release create\|release upload' "$W/gh.log" && fail "gh-release.sh created/uploaded with the pin not filled in"
+  cp "$W/gr-pin.filled" "$GR_PIN"
   gpgconf --kill gpg-agent >/dev/null 2>&1 || true   # the scratch keyring's agent, not the host's
   unset GNUPGHOME
 else
   echo "    SKIP: gpg not installed — gh-release.sh signing not exercised."
 fi
+
+# ============================================================== release-spec.sh ================
+echo "==> release scripts: release-spec.sh refuses an unfilled runtime pin; a --dry-run warns and goes on"
+RS="$W/rs"; fakerepo "$RS" release-spec.sh; mkdir -p "$RS/app-desktop"
+printf 'vendor=Eclipse Adoptium\nruntimeVersion=17.0.99+1\nsha256.windows-x64=PLACEHOLDER: not set\nsha256.linux-x64=%s\n' \
+  "$(printf 'b%.0s' {1..64})" > "$RS/app-desktop/release-jdk.properties"
+rs() { (cd "$RS" && bash scripts/release-spec.sh --version 9.9.9 --ext-version 9.9.9 --out "$W/rs-spec.json" "$@" 2>&1); }
+# No artifact exists in this repo: a run that gets past the pin stops at the first one, the deb.
+out="$(rs)" && fail "release-spec.sh wrote a spec while a runtime pin field was still marked as not set"
+printf '%s\n' "$out" | grep -q 'ERROR: .*release-jdk.properties.*sha256.windows-x64' \
+  || fail "release-spec.sh did not refuse the unfilled pin before anything else:
+$out"
+out="$(rs --dry-run)"
+[ "$(printf '%s\n' "$out" | grep -c 'release-jdk.properties')" = 1 ] \
+  && ! printf '%s\n' "$out" | grep -q 'ERROR: .*release-jdk.properties' \
+  || fail "release-spec.sh --dry-run did not warn about the unfilled pin in exactly one line:
+$out"
+printf '%s\n' "$out" | grep -q 'linux .deb for 9.9.9 not found' || fail "release-spec.sh --dry-run did not go on past the pin:
+$out"
+out="$(rs --dry-run --publish)" && fail "release-spec.sh --dry-run --publish ran; a rehearsal never publishes"
+# A --dry-run that gets through every artifact writes its spec beside --out under a .dry-run name and leaves a
+# spec already at --out as it was.
+mkdir -p "$RS/app-desktop/build/compose/binaries/main/deb" "$RS/app-desktop/build/compose/binaries/main/arch" "$RS/extension/artifacts"
+printf 'deb\n' > "$RS/app-desktop/build/compose/binaries/main/deb/andvari_9.9.9-1_amd64.deb"
+printf 'pkg\n' > "$RS/app-desktop/build/compose/binaries/main/arch/andvari-9.9.9-1-x86_64.pkg.tar.zst"
+printf 'zip\n' > "$RS/extension/artifacts/andvari-extension-chrome-9.9.9.zip"
+printf 'xpi\n' > "$RS/extension/artifacts/andvari-extension-firefox-9.9.9.xpi"
+printf 'the real spec\n' > "$W/rs-spec.json"
+out="$(rs --dry-run)" || fail "release-spec.sh --dry-run with every artifact in place failed:
+$out"
+[ "$(cat "$W/rs-spec.json")" = "the real spec" ] || fail "release-spec.sh --dry-run overwrote the spec at --out"
+jq -e '.linux.version == "9.9.9"' "$W/rs-spec.dry-run.json" >/dev/null 2>&1 \
+  || fail "release-spec.sh --dry-run did not write its spec to rs-spec.dry-run.json beside --out:
+$out"
+printf '%s\n' "$out" | grep -qF "wrote $W/rs-spec.dry-run.json" || fail "release-spec.sh --dry-run did not say where its spec went:
+$out"
 
 # ============================================================== publish-extension.sh (q22) ====
 echo "==> release scripts: publish-extension.sh keeps the Web Store token off curl's argv"

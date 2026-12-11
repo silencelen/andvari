@@ -10,6 +10,7 @@ import { NO_PERSONAL_VAULT } from "../ui/copy";
 import { NoPersonalVaultNotice } from "../ui/NoPersonalVault";
 import { memoryClientState } from "./accountstatesync";
 import { Account } from "./account";
+import { accountIdOfSeed } from "./accountopen";
 import { NullCache } from "./idbcache";
 import { SharedLogSession } from "./sharedlogs";
 import { type ItemWire, NoPersonalVaultError, VaultStore } from "./store";
@@ -18,10 +19,11 @@ const ME = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const PV = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 /** A session the way enterVault builds it, with or without the personal wrap having opened at unlock. */
-function session(personal: boolean) {
+async function session(personal: boolean) {
   const seed = randomBytes(32);
   const p = { userId: ME, uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed) };
-  const account = Account.fromOpened({ ...p, genesis: null as never, personalVaultId: personal ? PV : null, personalVk: personal ? randomBytes(32) : null }, null);
+  const accountId = await accountIdOfSeed(seed);
+  const account = Account.fromOpened({ ...p, genesis: null as never, personalVaultId: personal ? PV : null, personalVk: personal ? randomBytes(32) : null, accountId }, null);
   const empty: SyncResponse = { rev: 1, full: true, vaults: [], grants: [], items: [], removedGrants: [] } as unknown as SyncResponse;
   const wire = { sync: async () => empty } as unknown as ItemWire;
   const store = new VaultStore({} as ApiClient, account, new NullCache(), memoryClientState(), wire);
@@ -42,7 +44,7 @@ describe("design §5.3: a withheld or unopenable personal wrap is 'no personal v
   });
 
   it("asks no designation question, has no default destination, and shows the anomaly", async () => {
-    const { account, store } = session(false);
+    const { account, store } = await session(false);
     await store.sync();
     // No designation question exists to ask (the store has no designation method at all: web-pins).
     expect(account.personalVaultId).toBe("");
@@ -51,7 +53,7 @@ describe("design §5.3: a withheld or unopenable personal wrap is 'no personal v
   });
 
   it("a personal wrap that opened at unlock is in force with no question and no notice", async () => {
-    const { account, store } = session(true);
+    const { account, store } = await session(true);
     await store.sync();
     expect(account.personalVaultId).toBe(PV);
     expect(renderToStaticMarkup(createElement(NoPersonalVaultNotice, { account }))).toBe("");

@@ -215,10 +215,10 @@ internal fun graceAnswer(s: Services, c: Connection, hash: String, userId: Strin
 private val DUMMY_VERIFIER: String by lazy { ServerCrypto.hashVerifier("andvari-dummy-login-authkey") }
 
 /** The account fields login and pickup read. */
-class LoginUser(val userId: String, val verifier: String, val status: String, val totpSecret: String?, val totpLastStep: Long, val requireLink: Boolean, val identityPub: String)
+class LoginUser(val userId: String, val verifier: String, val status: String, val totpSecret: String?, val totpLastStep: Long, val requireLink: Boolean, val genesis: String)
 
 fun loginUserByEmail(c: Connection, email: String): LoginUser? =
-    c.queryOne("SELECT userId,verifier,status,totpSecret,totpLastStep,requireLink,identityPub FROM users WHERE email=?", email) {
+    c.queryOne("SELECT userId,verifier,status,totpSecret,totpLastStep,requireLink,genesis FROM users WHERE email=?", email) {
         LoginUser(it.getString(1), it.getString(2), it.getString(3), it.getString(4), it.getLong(5), it.bool("requireLink"), it.getString(7))
     }
 
@@ -409,7 +409,7 @@ fun Route.authRoutes(s: Services) {
                     c, "new_device", to,
                     // The new device by the server's own words for it and its name in the narrow form a mail shows (MailDevices).
                     Mail.Ctx(
-                        Mail.accountId(u.identityPub), now,
+                        Mail.accountId(u.genesis), now,
                         listOfNotNull(MailDevices.of(c, deviceId, isNew = true)?.let { "device" to it }).toMap() + ("how" to "signed in with your master password"),
                     ),
                 )
@@ -659,7 +659,7 @@ internal fun storeConfirmedTotp(c: Connection, userId: String, verified: String,
 
 /** Queue notice [template] to [userId]'s address with its account ID and, when given, the device's words ([MailDevices.of]). */
 fun notify(s: Services, c: Connection, userId: String, template: String, device: String? = null, vars: Map<String, String> = emptyMap()) {
-    val (email, pub) = c.queryOne("SELECT email,identityPub FROM users WHERE userId=?", userId) { it.getString(1) to it.getString(2) } ?: return
+    val (email, genesis) = c.queryOne("SELECT email,genesis FROM users WHERE userId=?", userId) { it.getString(1) to it.getString(2) } ?: return
     val all = if (device != null) vars + ("device" to device) else vars
-    s.mail.enqueue(c, template, email, Mail.Ctx(Mail.accountId(pub), s.clock.now(), all))
+    s.mail.enqueue(c, template, email, Mail.Ctx(Mail.accountId(genesis), s.clock.now(), all))
 }

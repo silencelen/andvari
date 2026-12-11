@@ -395,7 +395,7 @@ internal fun runChild(main: Class<*>, waitSeconds: Long, vararg jvm: String): Pa
         .joinToString(File.pathSeparator)
     val vectors = listOfNotNull(System.getProperty("andvari.vectors.dir")?.let { "-Dandvari.vectors.dir=$it" })
     val log = File.createTempFile("close-end-child", ".log")
-    val child = ProcessBuilder(listOf(java.path) + jvm + vectors + listOf("-cp", classPath, main.name))
+    val child = ProcessBuilder(listOf(java.path, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir")) + jvm + vectors + listOf("-cp", classPath, main.name))
         .redirectErrorStream(true).redirectOutput(log).start()
     val ended = child.waitFor(waitSeconds, TimeUnit.SECONDS)
     if (!ended) {

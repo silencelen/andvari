@@ -6,11 +6,9 @@ import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.SignInAnswer
 import io.silencelen.andvari.core.app.engine.AppEngine
 import io.silencelen.andvari.core.app.engine.EngineDesktopAppApi
-import io.silencelen.andvari.core.app.engine.dialingTransport
 import io.silencelen.andvari.core.client.CoreLog
 import io.silencelen.andvari.core.client.MemoryDeviceState
 import io.silencelen.andvari.core.crypto.createCryptoProvider
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.yield
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
@@ -42,14 +40,19 @@ class FPubShippedModeTest {
         fun offMain(): List<String> = synchronized(lines) { lines.filter { it.startsWith("engine.off-main ") } }
     }
 
-    /** A desktop app on desk-main with the shipped check, its lines kept in [s], signed in to [email]: the vault is open. */
+    /**
+     * A desktop app on desk-main with the shipped check, its lines kept in [s], signed in to [email]: the vault is open.
+     * Its work and its transport are the desk's own ([DeskMain.work], [deskTransport]), so every settle here waits for
+     * the background work the opening starts (the first sync, the bell, the account's reads) as well as for desk-main's
+     * queue: a line or a snapshot of that work can never land after a settle, in a window a test reads.
+     */
     private suspend fun World.shippedDesk(desk: DeskMain, s: Shipped): EngineDesktopAppApi {
         operator()
         member("alice")
         val state = MemoryDeviceState()
         val engine = AppEngine(
-            AppPlatform.LINUX, "Desk", dialingTransport(state, server.httpFor(proxy.dial("desk")), AppPlatform.LINUX), state, MemoryDeviceState(),
-            createCryptoProvider(), server::now, baked = null, storeBuild = false, stores = null, main = desk.dispatcher, work = Dispatchers.IO,
+            AppPlatform.LINUX, "Desk", deskTransport(desk, "desk", state), state, MemoryDeviceState(),
+            createCryptoProvider(), server::now, baked = null, storeBuild = false, stores = null, main = desk.dispatcher, work = desk.work,
             mainCheck = s.check,
             offMainFails = false,
         )

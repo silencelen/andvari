@@ -12,6 +12,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -487,10 +489,86 @@ internal fun Field(
 ) {
     val enter = onEnter?.let { guarded(onClick = it) }
     OutlinedTextField(
-        value, guardedChange(onChange = onChange), modifier.fillMaxWidth().padding(vertical = 4.dp).submitOnEnter(if (lines > 1) null else enter),
-        label = { Say(label) }, singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else maxOf(lines, maxLines),
+        value, guardedChange(onChange = onChange), modifier.fillMaxWidth().padding(vertical = 4.dp).then(labelRoom(label)).submitOnEnter(if (lines > 1) null else enter),
+        label = { FieldLabel(label) }, singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else maxOf(lines, maxLines),
         textStyle = if (mono) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyMedium,
     )
+}
+
+/**
+ * Room above a field for a label that wraps. An outlined field draws its label across the top edge of its box, half of
+ * it above the edge, and keeps room above the box for half of one line. A label of more lines reaches higher, over
+ * whatever stands above the field; this adds half of each further line above the field, so a label of any length
+ * stands as clear of the field above as a one-line label does. A one-line label adds nothing: its field stays where it
+ * was. The label is measured as [Say] draws it, wrapping at the field's width less the box's [LABEL_INSIDE] at each
+ * side. Nothing is drawn by it and nothing is read out: it only moves the field down. In a [FieldRow], the room is the
+ * row's tallest label's, so every box of the row starts at one top edge.
+ */
+@Composable
+internal fun labelRoom(label: UiText): Modifier {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val labels = LocalFieldRow.current + label
+    val base = MaterialTheme.typography.bodyMedium
+    return Modifier.layout { measurable, constraints ->
+        val extra = if (!constraints.hasBoundedWidth) 0 else {
+            val width = (constraints.maxWidth - 2 * LABEL_INSIDE.roundToPx()).coerceAtLeast(1)
+            labels.maxOf { l ->
+                val drawn = measurer.measure(l.shown(), labelStyle(base, l), constraints = androidx.compose.ui.unit.Constraints(maxWidth = width), layoutDirection = layoutDirection, density = this)
+                if (drawn.lineCount < 2) 0 else kotlin.math.ceil((drawn.size.height - drawn.getLineBottom(0)) / 2f).toInt()
+            }
+        }
+        val placeable = measurable.measure(constraints.offset(vertical = -extra))
+        layout(placeable.width, placeable.height + extra) { placeable.place(0, extra) }
+    }
+}
+
+/** A label's style as [Say] draws it over [base]. */
+private fun labelStyle(base: TextStyle, label: UiText): TextStyle = if (label.isPlaceholder) base.copy(fontStyle = FontStyle.Italic) else base
+
+/** An outlined field's room inside its box at each side, where its label starts and ends. */
+private val LABEL_INSIDE = 16.dp
+
+/**
+ * Fields side by side, 8 apart, each labelled by one of [labels]. Their boxes share one top edge and one height: every
+ * field takes the room ([labelRoom]) and the label height ([FieldLabel]) of the row's tallest label, so a field whose
+ * label is shorter moves down to match. Its own label still sits on its own box's edge, and the values stand on one line.
+ * [content] is given the same [labels], in order, for its fields to take: each label is written once, so the row's
+ * labels and its fields' labels cannot drift apart.
+ */
+@Composable
+internal fun FieldRow(vararg labels: UiText, content: @Composable androidx.compose.foundation.layout.RowScope.(List<UiText>) -> Unit) {
+    val row = labels.toList()
+    androidx.compose.runtime.CompositionLocalProvider(LocalFieldRow provides row) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content(row) }
+    }
+}
+
+/** The labels of the [FieldRow] a field stands in; none outside a row. */
+private val LocalFieldRow = staticCompositionLocalOf<List<UiText>> { emptyList() }
+
+/**
+ * A field's label as [Say] draws it. In a [FieldRow] it takes the height of the row's tallest label at its width, its
+ * words centred in it, so the box under it is as tall as its neighbours' and the words sit on the box's edge.
+ */
+@Composable
+private fun FieldLabel(label: UiText) {
+    val row = LocalFieldRow.current
+    if (row.isEmpty()) {
+        Say(label)
+        return
+    }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val base = MaterialTheme.typography.bodyMedium
+    Box(
+        Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints.copy(minHeight = 0))
+            val tallest = if (!constraints.hasBoundedWidth) 0 else (row + label).maxOf { l ->
+                measurer.measure(l.shown(), labelStyle(base, l), constraints = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth), layoutDirection = layoutDirection, density = this).size.height
+            }
+            val height = maxOf(placeable.height, tallest).coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(placeable.width, height) { placeable.place(0, (height - placeable.height) / 2) }
+        },
+    ) { Say(label) }
 }
 
 /**
@@ -584,8 +662,8 @@ internal fun SecretField(
     var show by (revealed ?: own)
     val enter = onEnter?.let { guarded(onClick = it) }
     OutlinedTextField(
-        value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp).submitOnEnter(enter),
-        label = { Say(label) }, singleLine = true,
+        value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp).then(labelRoom(label)).submitOnEnter(enter),
+        label = { FieldLabel(label) }, singleLine = true,
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
         trailingIcon = {

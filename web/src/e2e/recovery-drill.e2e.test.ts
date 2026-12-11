@@ -3,7 +3,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ApiClient, CLIENT_VERSION } from "../api/client";
-import { fromB64 } from "../crypto/bytes";
+import { adIdkey, adUvk } from "../crypto/ad";
+import { fromB64, toHexLower } from "../crypto/bytes";
+import { open } from "../crypto/envelope";
+import { AccountKem, IdentityF3 } from "../crypto/identityf3";
+import { masterKey, wrapKey } from "../crypto/keys";
 import { initSodium } from "../crypto/sodium";
 import { Account } from "../vault/account";
 import { isClosedDoc } from "../vault/itemclosed";
@@ -81,7 +85,15 @@ describe.skipIf(!BASE)("account recovery drill", () => {
     writeFileSync(identityFile, download);
     // The identity anchor comes from out of band: here, the member's own client (their recovery sheet
     // prints it). 32 hex = the human short form.
-    const identityFp = (await drillEnroll.account.identityFingerprintFull()).slice(0, 32);
+    // The anchor is the account's F3 (its identity and ML-KEM keys, both from the seed the enrolment sealed).
+    const dr = drillEnroll.request;
+    const drillUvk = open(await wrapKey(masterKey(OLD_PW, fromB64(dr.kdfSalt), dr.kdfParams)), fromB64(dr.wrappedUvk), adUvk(dr.userId));
+    const drillSeed = open(drillUvk, fromB64(dr.encryptedIdentitySeed), adIdkey(dr.userId));
+    const drillKem = await AccountKem.fromIdentitySeed(drillSeed);
+    drillKem.privateKey.fill(0);
+    const drillF3 = await IdentityF3.compute(fromB64(dr.identityPub), drillKem.publicKey, Uint8Array.of(0, 0, 0));
+    if (drillF3.kind !== "value") throw new Error("the drill account's keys give no F3");
+    const identityFp = toHexLower(drillF3.f3).slice(0, 32);
 
     // --- Step 3: offline recover with the printed-sheet SEED — the ACTUAL recovery-cli jar ---
     // (security review 2026-10, root cause A §2.3: named account + identity anchor + identity file, and

@@ -23,7 +23,7 @@ object Caps {
     const val KEY_ENVELOPE = 1024
     const val META_BLOB = 4096
     const val AUTH_KEY = 256
-    const val LINK_ENVELOPE = 2732
+    const val LINK_ENVELOPE = 4311
     /** A sealed escrow frame (frame purpose 0x02): the algorithm id 0x01 (1 byte), then `crypto_box_seal` (48 bytes) of one frame (103..1125 bytes). */
     const val ESCROW_SEALED_MIN_BYTES = 1 + 48 + 103
     const val ESCROW_SEALED_MAX_BYTES = 1 + 48 + 1125

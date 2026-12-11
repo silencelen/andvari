@@ -52,7 +52,7 @@ class AssistV3VectorTest {
     private fun today(copyB64: String): String =
         Bytes.fromB64Canonical(copyB64)?.takeIf { it.isNotEmpty() }?.let { Bytes.toB64(byteArrayOf(0x01) + it) } ?: copyB64
 
-    private fun check(name: String): IdentityCheck = files.o(name).let { IdentityCheck(it.s("encryptedIdentitySeedB64"), it.s("identityPubB64")) }
+    private fun check(name: String): IdentityCheck = files.o(name).let { IdentityCheck(it.s("encryptedIdentitySeedB64"), it.s("identityPubB64"), it.sOrNull("genesisB64")) }
 
     /** The command line `assist` is given: the row's arguments, absent ones left out. */
     private fun argv(a: Map<String, String?>, noAnchor: Boolean): List<String> = buildList {
@@ -93,7 +93,7 @@ class AssistV3VectorTest {
         val i = row.o("input")
         if (i.s("mode") == "verify") {
             val f = i.sOrNull("identityFile")?.let { files.o(it) }
-            val r = EscrowVerify.verify(crypto, seed, listOf(EscrowDumpRow(i.s("user"), today(i.s("sealedB64")), i.sOrNull("dumpFingerprint"), null, f?.s("encryptedIdentitySeedB64"), f?.s("identityPubB64")))).single()
+            val r = EscrowVerify.verify(crypto, seed, listOf(EscrowDumpRow(i.s("user"), today(i.s("sealedB64")), i.sOrNull("dumpFingerprint"), null, f?.s("encryptedIdentitySeedB64"), f?.s("identityPubB64"), f?.sOrNull("genesisB64")))).single()
             val verdict = if (r.pass) "ok" else Regex("^refused: ([a-z_]+)").find(r.detail)?.groupValues?.get(1) ?: "unnamed: ${r.detail}"
             return JsonObject(mapOf("verdict" to JsonPrimitive(verdict)))
         }
@@ -119,7 +119,7 @@ class AssistV3VectorTest {
         return JsonObject(mapOf(
             "userId" to JsonPrimitive(f.s("userId")), "sealed" to JsonPrimitive(today(row.s("sealedB64"))),
             "encryptedIdentitySeed" to JsonPrimitive(f.s("encryptedIdentitySeedB64")), "identityPub" to JsonPrimitive(f.s("identityPubB64")),
-        )).toString().encodeToByteArray()
+        ) + listOfNotNull(f.sOrNull("genesisB64")?.let { "genesis" to JsonPrimitive(it) })).toString().encodeToByteArray()
     }
 
     /** One `assist` row run as the operator runs it ([runAssist]), read back from what it printed. */

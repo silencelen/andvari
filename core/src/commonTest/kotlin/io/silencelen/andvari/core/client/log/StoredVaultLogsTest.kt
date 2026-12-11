@@ -10,7 +10,10 @@ import io.silencelen.andvari.core.client.state.AccountDocument
 import io.silencelen.andvari.core.client.state.AccountStateRead
 import io.silencelen.andvari.core.client.state.AccountStateStore
 import io.silencelen.andvari.core.client.state.AccountStateWrite
+import io.silencelen.andvari.core.client.state.VaultRecordBatching
+import io.silencelen.andvari.core.crypto.Ad
 import io.silencelen.andvari.core.crypto.Bytes
+import io.silencelen.andvari.core.crypto.Envelope
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.model.wire.LogAppendRequest
 import io.silencelen.andvari.core.model.wire.LogAppendResponse
@@ -27,8 +30,10 @@ import io.silencelen.andvari.core.model.wire.WireJson
 import io.silencelen.andvari.core.model.wire.WireRoute
 import io.silencelen.andvari.core.trust.Checked
 import io.silencelen.andvari.core.trust.Checkpoint
+import io.silencelen.andvari.core.trust.GrantFields
 import io.silencelen.andvari.core.trust.KnownHashes
 import io.silencelen.andvari.core.trust.LogEntry
+import io.silencelen.andvari.core.trust.VaultGrant
 import io.silencelen.andvari.core.trust.VaultLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -5199,5 +5204,573 @@ class StoredVaultLogsTest {
             listOf("drop" to dropped::class.simpleName, "read" to read::class.simpleName, "told" to a.heldFindings().map { it.what }, "next" to next.toString(),
                 "posted" to server.appends - posts, "entries signed for seq 2" to signedFor(server, 2).size).toString(),
         )
+    }
+
+    // ---- A served key the genesis never committed to, fed to the real engine: a grant or a self-wrap of another key,
+    // a grant signed by someone else, a sender current under another key. Each is refused, and nothing is taken. ----
+
+    /** A key the vault's genesis never committed to: what a hostile server swaps in for the vault's own. */
+    private val swappedKey = ByteArray(32) { 0x5A }
+
+    /** The grant id the `add` at [seq] of [vaultId]'s stored log names. */
+    private fun grantIdAt(server: Server, vaultId: String, seq: Int): String =
+        assertIs<LogEntry.Add>(VaultLog.parse(crypto, Bytes.fromB64(server.logs.getValue(vaultId)[seq])).valueOrNull()!!.entry).grantId
+
+    /** A grant of [vk] to [to], naming [from] as its sender and signed with [signer]'s key, sealed to [to]'s identity key. */
+    private fun sealedGrantOf(signer: Person, from: Person, to: Person, vaultId: String, grantId: String, vk: ByteArray): String {
+        val frame = VaultGrant.sign(crypto, signer.sign, GrantFields(from.userId, to.userId, to.pub, vaultId, grantId, now, vk))
+        return Bytes.toB64(VaultGrant.seal(crypto, to.box.publicKey, frame))
+    }
+
+    /** [vk] wrapped under [p]'s UVK with the AD that names [vaultId]'s genesis: a wrap the account itself could have posted. */
+    private fun selfWrapOf(server: Server, p: Person, vaultId: String, vk: ByteArray): String =
+        Envelope.sealB64(crypto, p.uvk, vk, Ad.vkShared(vaultId, p.userId, hashAt(server, vaultId, 0)))
+
+    /** The key the wrap in [p]'s grant row of [vaultId] opens to under [p]'s UVK, or null. */
+    private fun rowWrapKey(server: Server, p: Person, vaultId: String): ByteArray? =
+        server.grants[vaultId to p.userId]?.wrappedVk?.takeIf { it.isNotEmpty() }?.let { w ->
+            runCatching { Envelope.openB64(crypto, p.uvk, w, Ad.vkShared(vaultId, p.userId, hashAt(server, vaultId, 0))) }.getOrNull()
+        }
+
+    /** Bob's grant row of [vaultId] served with [wrap] and [grant] in place of [genuine]'s. */
+    private fun serveRow(server: Server, vaultId: String, genuine: SyncGrant, wrap: String, grant: String?) {
+        server.grants[vaultId to bob.userId] = genuine.copy(wrappedVk = wrap, signedGrant = grant)
+    }
+
+    /** Self-wrap posts and log appends that reach [server] after this is made. */
+    private class Sends(val server: Server) {
+        var wraps = 0
+        private val appends0 = server.appends
+        init { server.onSelfWrap = { wraps++ } }
+        val appends: Int get() = server.appends - appends0
+    }
+
+    /** [e] holds no key of [vaultId] but [k] (none where [k] is null), and since [sends] was made nothing was posted or appended. */
+    private fun assertNothingTaken(what: String, e: StoredVaultLogs, vaultId: String, sends: Sends, k: ByteArray? = null) {
+        val held = e.keyFor(vaultId)
+        if (k == null) assertNull(held, "$what: no key") else assertContentEquals(k, held, "$what: the held key stays")
+        assertEquals(0, sends.wraps, "$what: no self-wrap posted")
+        assertEquals(0, sends.appends, "$what: nothing appended")
+    }
+
+    /** Whatever key [e] holds of [vaultId] (for use or for copy-out) is [k] or none: never the swapped one. */
+    private fun assertNeverSwapped(what: String, e: StoredVaultLogs, vaultId: String, k: ByteArray) {
+        val held = e.keyFor(vaultId)
+        assertTrue(held == null || held.contentEquals(k), "$what: the key held is the vault's own or none")
+    }
+
+    /** Alice's vault [v] with Bob added at seq 1 and accepted on his first device [b] ([device]), which holds its key [k]. */
+    private class BobHolds(val v: String, val a: StoredVaultLogs, val b: StoredVaultLogs, val bobState: SharedState, val device: MemoryDeviceState, val k: ByteArray)
+
+    private suspend fun bobHolds(server: Server): BobHolds {
+        val (a, v) = vaultWithBob(server)
+        val bobState = SharedState()
+        val device = MemoryDeviceState()
+        val b = engine(server, bob, bobState, mapOf(alice.userId to alice.pub), device)
+        assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        assertEquals(Adoption.Adopted(v, KeySource.GRANT), b.answerIncoming(assertIs<Adoption.AskAccept>(b.adoption(v)), accept = true))
+        val k = assertNotNull(b.keyFor(v))
+        assertContentEquals(a.keyFor(v), k)
+        return BobHolds(v, a, b, bobState, device, k)
+    }
+
+    /** One hostile grant row in place of Bob's own, and the refusal the engine gives it. */
+    private class Shape(val name: String, val wrap: String, val grant: String?, val refusal: AdoptionRefusal, val connected: Boolean = true, val absent: Boolean = false)
+
+    /** Every hostile row shape for the `add` at [addSeq] of [vaultId]: the swapped key as a wrap, a grant, both, beside garbage, from a sender not connected, and no row. */
+    private fun swapShapes(server: Server, vaultId: String, addSeq: Int = 1): List<Shape> {
+        val wrap = selfWrapOf(server, bob, vaultId, swappedKey)
+        val grant = sealedGrantOf(alice, alice, bob, vaultId, grantIdAt(server, vaultId, addSeq), swappedKey)
+        return listOf(
+            Shape("a self-wrap of the swapped key", wrap, null, AdoptionRefusal.KEY_COMMIT_MISMATCH),
+            Shape("an owner-signed grant of the swapped key", "", grant, AdoptionRefusal.GRANT_REFUSED),
+            Shape("both", wrap, grant, AdoptionRefusal.GRANT_REFUSED),
+            Shape("a grant that is not base64 beside the swapped wrap", wrap, "not base64 *!", AdoptionRefusal.GRANT_REFUSED),
+            Shape("the swapped grant from a sender not connected", "", grant, AdoptionRefusal.GRANT_REFUSED, connected = false),
+            Shape("no row at all", "", null, AdoptionRefusal.NO_KEY, absent = true),
+        )
+    }
+
+    private fun serveShape(server: Server, vaultId: String, genuine: SyncGrant, shape: Shape?) {
+        when {
+            shape == null -> server.grants[vaultId to bob.userId] = genuine
+            shape.absent -> server.grants.remove(vaultId to bob.userId)
+            else -> serveRow(server, vaultId, genuine, shape.wrap, shape.grant)
+        }
+    }
+
+    // Engine twin of SignedGrantEngineTest:250.
+    @Test fun aGrantNamingTheOwnerButSignedByAnotherPinnedMemberIsRefused() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        val genuine = server.grants.getValue(v to bob.userId)
+        // Carol, a current contact of Bob's, signs a grant of the vault's own key that names Alice as its sender.
+        serveRow(server, v, genuine, "", sealedGrantOf(carol, alice, bob, v, grantIdAt(server, v, 1), assertNotNull(a.keyFor(v))))
+        val bobState = SharedState()
+        val b = engine(server, bob, bobState, mapOf(alice.userId to alice.pub, carol.userId to carol.pub))
+        val sends = Sends(server)
+        assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        assertEquals(Adoption.Refused(v, AdoptionRefusal.GRANT_REFUSED), b.adoption(v))
+        assertNothingTaken("signed by another member", b, v, sends)
+        assertNull(bobState.doc.vaults[v])
+        assertNull(bobState.doc.accepted[v])
+        // No fallback took it: the genuine row is asked about.
+        serveShape(server, v, genuine, null)
+        assertIs<Adoption.AskAccept>(b.adoption(v))
+    }
+
+    // Engine twin of SignedGrantEngineTest:281.
+    @Test fun aGrantWhoseSignerIsNotThePinnedKeyOfTheNamedSenderIsRefused() = runBlocking<Unit> {
+        val server = Server()
+        val (_, v) = vaultWithBob(server)
+        // Alice is current on Bob's device only under another key than the one the add names.
+        val bobState = SharedState()
+        val b = engine(server, bob, bobState, mapOf(alice.userId to carol.pub))
+        val sends = Sends(server)
+        assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        assertIs<Adoption.ConnectFirst>(b.adoption(v))
+        assertNothingTaken("current under another key", b, v, sends)
+        assertNull(bobState.doc.vaults[v])
+        assertNull(bobState.doc.accepted[v])
+    }
+
+    // Engine twin of SignedGrantEngineTest:405.
+    @Test fun aVouchCoversOnlyTheKeyItWasGivenFor() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        val record = h.bobState.doc.vaults[h.v]
+        val accepted = h.bobState.doc.accepted[h.v]
+        // The server swaps the whole row: the swapped key as the wrap and as an owner-signed grant.
+        serveRow(server, h.v, genuine, selfWrapOf(server, bob, h.v, swappedKey), sealedGrantOf(alice, alice, bob, h.v, grantIdAt(server, h.v, 1), swappedKey))
+        val b2 = engine(server, bob, h.bobState, mapOf(alice.userId to alice.pub))
+        val sends = Sends(server)
+        assertIs<VaultLogStatus.Verified>(b2.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.GRANT_REFUSED), b2.adoption(h.v))
+        assertNothingTaken("another device of the account", b2, h.v, sends)
+        assertEquals(record, h.bobState.doc.vaults[h.v])
+        assertEquals(accepted, h.bobState.doc.accepted[h.v])
+        assertContentEquals(h.k, h.b.keyFor(h.v), "the device that accepted keeps the vault's own key")
+    }
+
+    // Engine twin of SignedGrantEngineTest:590.
+    @Test fun aDifferentKeyV2GrantBesideAVouchedLegacyKeyIsAnAnomalyAndTheHeldKeyStays() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        val record = h.bobState.doc.vaults[h.v]
+        val wrap = selfWrapOf(server, bob, h.v, swappedKey)
+        val grant = sealedGrantOf(alice, alice, bob, h.v, grantIdAt(server, h.v, 1), swappedKey)
+        for ((what, row) in listOf("grant and wrap" to (grant to AdoptionRefusal.GRANT_REFUSED), "wrap alone" to (null to AdoptionRefusal.KEY_COMMIT_MISMATCH))) {
+            serveRow(server, h.v, genuine, wrap, row.first)
+            val sends = Sends(server)
+            assertIs<VaultLogStatus.Verified>(h.b.refresh(h.v, null, null, force = true), what)
+            assertEquals(Adoption.Refused(h.v, row.second), h.b.adoption(h.v), what)
+            assertNothingTaken(what, h.b, h.v, sends, h.k)
+            assertEquals(record, h.bobState.doc.vaults[h.v], what)
+        }
+    }
+
+    // Engine twin of SignedGrantEngineTest:610.
+    @Test fun aDifferentKeyV2GrantBesideAnUnvouchedLegacyKeyIsAnAnomalyAndStaysReadOnly() = runBlocking<Unit> {
+        val server = Server()
+        val (v, _) = threeEntries(server)
+        val bobState = SharedState()
+        val device = MemoryDeviceState()
+        val b = engine(server, bob, bobState, mapOf(alice.userId to alice.pub), device)
+        assertEquals(2, assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true)).state.headSeq)
+        assertEquals(Adoption.Adopted(v, KeySource.GRANT), b.answerIncoming(assertIs<Adoption.AskAccept>(b.adoption(v)), accept = true))
+        val k = assertNotNull(b.keyFor(v))
+        val record = assertNotNull(bobState.doc.vaults[v])
+        assertEquals(2L, record.seq)
+        // The server withholds the head: the account's record is ahead of the served chain, and the key is held read-only.
+        server.serveOnly = 2
+        assertIs<VaultLogStatus.Withheld>(b.refresh(v, null, null, force = true))
+        assertEquals(Adoption.Adopted(v, KeySource.SELF_WRAP), b.adoption(v), "the key is held read-only")
+        assertFalse(b.writeAllowed(v))
+        val genuine = server.grants.getValue(v to bob.userId)
+        val wrap = selfWrapOf(server, bob, v, swappedKey)
+        val grant = sealedGrantOf(alice, alice, bob, v, grantIdAt(server, v, 1), swappedKey)
+        for ((what, row) in listOf("grant and wrap" to (grant to AdoptionRefusal.GRANT_REFUSED), "wrap alone" to (null to AdoptionRefusal.KEY_COMMIT_MISMATCH))) {
+            serveRow(server, v, genuine, wrap, row.first)
+            val sends = Sends(server)
+            repeat(2) { pull ->
+                assertIs<VaultLogStatus.Withheld>(b.refresh(v, null, null, force = true), "$what, pull $pull")
+                assertEquals(Adoption.Refused(v, row.second), b.adoption(v), "$what, pull $pull")
+            }
+            assertNothingTaken(what, b, v, sends, k)
+            assertFalse(b.writeAllowed(v), what)
+            assertEquals(record, bobState.doc.vaults[v], "$what: the record is never lowered")
+            // A restart on the same device, offline: the swapped wrap reopens nothing.
+            val cold = StoredVaultLogs(bob.userId, bob.sign, bob.box, bob.uvk, silentClient, crypto, device, bobState,
+                Host(server, bob, emptyMap()), { now }, { null })
+            assertEquals(Adoption.Refused(v, AdoptionRefusal.KEY_COMMIT_MISMATCH), cold.reopenAdopted(v), what)
+            assertNull(cold.keyFor(v), what)
+            assertIs<VaultLogStatus.Withheld>(cold.status(v), what)
+            assertFalse(cold.writeAllowed(v), what)
+            assertEquals(record, bobState.doc.vaults[v], "$what: the record is never lowered")
+        }
+        serveShape(server, v, genuine, null)
+        val cold = StoredVaultLogs(bob.userId, bob.sign, bob.box, bob.uvk, silentClient, crypto, device, bobState,
+            Host(server, bob, emptyMap()), { now }, { null })
+        assertEquals(Adoption.Adopted(v, KeySource.SELF_WRAP), cold.reopenAdopted(v), "the genuine wrap reopens the key read-only")
+        assertContentEquals(k, cold.keyFor(v))
+        assertFalse(cold.writeAllowed(v))
+        server.serveOnly = null
+    }
+
+    // Engine twin of SignedGrantEngineTest:628.
+    @Test fun onColdStartAVouchedLegacyKeyIsNotReplacedByADifferentV2Key() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        val record = h.bobState.doc.vaults[h.v]
+        val wrap = selfWrapOf(server, bob, h.v, swappedKey)
+        val grant = sealedGrantOf(alice, alice, bob, h.v, grantIdAt(server, h.v, 1), swappedKey)
+        fun cold() = StoredVaultLogs(bob.userId, bob.sign, bob.box, bob.uvk, silentClient, crypto, h.device, h.bobState,
+            Host(server, bob, emptyMap()), { now }, { null })
+        for ((what, g) in listOf("wrap alone" to null, "grant and wrap" to grant)) {
+            serveRow(server, h.v, genuine, wrap, g)
+            val c = cold()
+            assertEquals(Adoption.Refused(h.v, AdoptionRefusal.KEY_COMMIT_MISMATCH), c.reopenAdopted(h.v), what)
+            assertNull(c.keyFor(h.v), what)
+        }
+        // Online after the restart: the swapped grant and wrap are refused too.
+        val e = engine(server, bob, h.bobState, mapOf(alice.userId to alice.pub), h.device)
+        val sends = Sends(server)
+        assertIs<VaultLogStatus.Verified>(e.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.GRANT_REFUSED), e.adoption(h.v))
+        assertNothingTaken("after the restart", e, h.v, sends)
+        assertEquals(record, h.bobState.doc.vaults[h.v])
+        serveShape(server, h.v, genuine, null)
+        val c = cold()
+        assertEquals(Adoption.Adopted(h.v, KeySource.SELF_WRAP), c.reopenAdopted(h.v), "the genuine wrap reopens the vault's own key")
+        assertContentEquals(h.k, c.keyFor(h.v))
+    }
+
+    // Engine twin of SignedGrantEngineTest:674.
+    @Test fun aVouchWithAStrippedSealRefusesADifferentKeyV2Grant() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        val record = h.bobState.doc.vaults[h.v]
+        // The wrap is stripped from the row; only an owner-signed grant of the swapped key is served.
+        serveRow(server, h.v, genuine, "", sealedGrantOf(alice, alice, bob, h.v, grantIdAt(server, h.v, 1), swappedKey))
+        val b2 = engine(server, bob, h.bobState, mapOf(alice.userId to alice.pub))
+        val sends = Sends(server)
+        assertIs<VaultLogStatus.Verified>(b2.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.GRANT_REFUSED), b2.adoption(h.v))
+        assertNothingTaken("stripped wrap", b2, h.v, sends)
+        assertEquals(record, h.bobState.doc.vaults[h.v])
+    }
+
+    // Engine twin of SignedGrantEngineTest:785.
+    @Test fun theVouchGateHoldsForEveryRowShapeInEveryOrder() = runBlocking<Unit> {
+        for (acceptedElsewhere in listOf(false, true)) {
+            val server = Server()
+            val held = if (acceptedElsewhere) bobHolds(server) else null
+            val v = held?.v ?: vaultWithBob(server).second
+            val bobState = held?.bobState ?: SharedState()
+            val record = bobState.doc.vaults[v]
+            val accepted = bobState.doc.accepted[v]
+            val genuine = server.grants.getValue(v to bob.userId)
+            for (shape in swapShapes(server, v)) {
+                val what = "${shape.name}, accepted elsewhere: $acceptedElsewhere"
+                serveShape(server, v, genuine, shape)
+                val e = engine(server, bob, bobState, if (shape.connected) mapOf(alice.userId to alice.pub) else emptyMap())
+                val sends = Sends(server)
+                repeat(2) { pull ->
+                    assertIs<VaultLogStatus.Verified>(e.refresh(v, null, null, force = true), "$what, pull $pull")
+                    assertEquals(Adoption.Refused(v, shape.refusal), e.adoption(v), "$what, pull $pull")
+                }
+                assertNothingTaken(what, e, v, sends)
+                assertEquals(record, bobState.doc.vaults[v], "$what: the vault record")
+                assertEquals(accepted, bobState.doc.accepted[v], "$what: the answer")
+            }
+            // The genuine row after every swapped one: asked about, or (accepted elsewhere) adopted with the vault's own key.
+            serveShape(server, v, genuine, null)
+            val e = engine(server, bob, bobState, mapOf(alice.userId to alice.pub))
+            assertIs<VaultLogStatus.Verified>(e.refresh(v, null, null, force = true))
+            if (held != null) {
+                assertEquals(Adoption.Adopted(v, KeySource.SELF_WRAP), e.adoption(v))
+                assertContentEquals(held.k, e.keyFor(v))
+            } else {
+                assertIs<Adoption.AskAccept>(e.adoption(v))
+            }
+        }
+    }
+
+    // Engine twin of SignedGrantEngineTest:812.
+    @Test fun theVouchGateHoldsOnAWarmSessionToo() = runBlocking<Unit> {
+        val server = Server()
+        val (_, v) = vaultWithBob(server)
+        val genuine = server.grants.getValue(v to bob.userId)
+        val bobState = SharedState()
+        val contacts = mutableMapOf(alice.userId to alice.pub)
+        val b = engine(server, bob, bobState, contacts)
+        assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        val ask = assertIs<Adoption.AskAccept>(b.adoption(v))
+        for (shape in swapShapes(server, v)) {
+            val what = shape.name
+            serveShape(server, v, genuine, shape)
+            if (!shape.connected) contacts.clear()
+            val sends = Sends(server)
+            repeat(2) { pull ->
+                assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true), "$what, pull $pull")
+                assertEquals(Adoption.Refused(v, shape.refusal), b.adoption(v), "$what, pull $pull")
+            }
+            assertEquals(Adoption.Refused(v, shape.refusal), b.answerIncoming(ask, accept = true), "$what: an accept of the earlier question takes nothing")
+            assertNothingTaken(what, b, v, sends)
+            assertNull(bobState.doc.vaults[v], what)
+            assertNull(bobState.doc.accepted[v], what)
+            contacts[alice.userId] = alice.pub
+            serveShape(server, v, genuine, null)
+            assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true), what)
+            assertEquals(ask.addSeq, assertIs<Adoption.AskAccept>(b.adoption(v), "$what: the genuine grant is asked about again").addSeq)
+        }
+    }
+
+    // Engine twin of SignedGrantEngineTest:865.
+    @Test fun ruleTwoAgainstTheVouchAlsoFlagsVkMismatch() = runBlocking<Unit> {
+        val server = Server()
+        val (_, v) = vaultWithBob(server)
+        val own = server.grants.getValue(v to alice.userId)
+        // The owner's own wrap under her UVK, with the genesis AD, carries the swapped key.
+        server.grants[v to alice.userId] = own.copy(wrappedVk = selfWrapOf(server, alice, v, swappedKey))
+        val aliceState = SharedState()
+        val a2 = engine(server, alice, aliceState, emptyMap())
+        val sends = Sends(server)
+        assertIs<VaultLogStatus.Verified>(a2.refresh(v, null, null, force = true))
+        assertEquals(Adoption.Refused(v, AdoptionRefusal.KEY_COMMIT_MISMATCH), a2.adoption(v))
+        assertNothingTaken("the owner's own wrap", a2, v, sends)
+        assertNull(aliceState.doc.vaults[v])
+        server.grants[v to alice.userId] = own
+        assertEquals(Adoption.Adopted(v, KeySource.OWNER_WRAP), a2.adoption(v))
+    }
+
+    // Engine twin of SignedGrantEngineTest:878.
+    @Test fun aV2AdoptedVaultServedWithAnotherKeyIsFlaggedWarmAndRefusedAfterARestart() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        val record = h.bobState.doc.vaults[h.v]
+        serveRow(server, h.v, genuine, selfWrapOf(server, bob, h.v, swappedKey), sealedGrantOf(alice, alice, bob, h.v, grantIdAt(server, h.v, 1), swappedKey))
+        val warm = Sends(server)
+        assertIs<VaultLogStatus.Verified>(h.b.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.GRANT_REFUSED), h.b.adoption(h.v))
+        assertNothingTaken("warm", h.b, h.v, warm, h.k)
+        // A new engine on the same device: the swapped key is never adopted.
+        val e = engine(server, bob, h.bobState, mapOf(alice.userId to alice.pub), h.device)
+        val cold = Sends(server)
+        assertIs<VaultLogStatus.Verified>(e.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.GRANT_REFUSED), e.adoption(h.v))
+        assertNothingTaken("after the restart", e, h.v, cold)
+        assertEquals(record, h.bobState.doc.vaults[h.v])
+    }
+
+    // Engine twin of SignedGrantEngineTest:908.
+    @Test fun aWrapAdoptedVaultServedWithAnotherKeyIsRefusedAfterARestart() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        val record = h.bobState.doc.vaults[h.v]
+        // Bob's second device adopted through the self-wrap.
+        val device2 = MemoryDeviceState()
+        val b2 = engine(server, bob, h.bobState, emptyMap(), device2)
+        assertIs<VaultLogStatus.Verified>(b2.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Adopted(h.v, KeySource.SELF_WRAP), b2.adoption(h.v))
+        assertContentEquals(h.k, b2.keyFor(h.v))
+        val wrap = selfWrapOf(server, bob, h.v, swappedKey)
+        val grant = sealedGrantOf(alice, alice, bob, h.v, grantIdAt(server, h.v, 1), swappedKey)
+        for (row in listOf(Shape("the swapped wrap", wrap, null, AdoptionRefusal.KEY_COMMIT_MISMATCH), Shape("the swapped grant", "", grant, AdoptionRefusal.GRANT_REFUSED))) {
+            serveShape(server, h.v, genuine, row)
+            val coldSends = Sends(server)
+            val cold = StoredVaultLogs(bob.userId, bob.sign, bob.box, bob.uvk, silentClient, crypto, device2, h.bobState,
+                Host(server, bob, emptyMap()), { now }, { null })
+            val reopened = cold.reopenAdopted(h.v)
+            if (row.grant == null) {
+                // A wrap of the swapped key opens under the UVK and passes every other condition; only the check that
+                // the key matches the genesis commitment refuses it, with this code.
+                assertEquals(Adoption.Refused(h.v, AdoptionRefusal.KEY_COMMIT_MISMATCH), reopened, row.name)
+            } else {
+                // A reopen reads only the row's wrap, never its grant: a row with no wrap answers NO_KEY whether or not
+                // the grant's key is checked. So what this half shows is that the swapped key was never stored: no key
+                // is offered and nothing was posted.
+                assertEquals(Adoption.Refused(h.v, AdoptionRefusal.NO_KEY), reopened, row.name)
+            }
+            assertNothingTaken("${row.name}, reopened cold", cold, h.v, coldSends)
+            val e = engine(server, bob, h.bobState, emptyMap(), device2)
+            val sends = Sends(server)
+            assertIs<VaultLogStatus.Verified>(e.refresh(h.v, null, null, force = true), row.name)
+            assertEquals(Adoption.Refused(h.v, row.refusal), e.adoption(h.v), row.name)
+            assertNothingTaken(row.name, e, h.v, sends)
+            assertEquals(record, h.bobState.doc.vaults[h.v], row.name)
+        }
+    }
+
+    // Engine twin of SignedGrantEngineTest:977.
+    @Test fun aUvkWrapForAnotherKeyThanTheVouchIsUsedButFlagged() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        val record = h.bobState.doc.vaults[h.v]
+        // Another device's self-wrap of the swapped key, under Bob's UVK with the genesis AD; no grant served.
+        serveRow(server, h.v, genuine, selfWrapOf(server, bob, h.v, swappedKey), null)
+        val b2 = engine(server, bob, h.bobState, emptyMap())
+        val sends = Sends(server)
+        assertIs<VaultLogStatus.Verified>(b2.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.KEY_COMMIT_MISMATCH), b2.adoption(h.v))
+        assertNothingTaken("a new device", b2, h.v, sends)
+        assertEquals(record, h.bobState.doc.vaults[h.v])
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.KEY_COMMIT_MISMATCH), h.b.adoption(h.v))
+        assertNothingTaken("the device that accepted", h.b, h.v, sends, h.k)
+    }
+
+    /** Alice removes Bob from [h]'s vault (seq 2) and adds him again (seq 3). */
+    private suspend fun removeAndReAdd(h: BobHolds) {
+        now += 1000
+        assertIs<AppendOutcome.Appended>(h.a.append(h.v, LogAction.Remove(bob.userId)))
+        now += 1000
+        assertIs<AppendOutcome.Appended>(h.a.append(h.v, LogAction.Add(bob.userId, "writer")))
+    }
+
+    // Engine twin of SignedGrantEngineTest:1161.
+    @Test fun anAnomalyRemovalThenAReAddWithAnotherKeyIsRefused() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        val seqs = mutableListOf(h.bobState.doc.vaults.getValue(h.v).seq)
+        removeAndReAdd(h)
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        serveRow(server, h.v, genuine, selfWrapOf(server, bob, h.v, swappedKey), sealedGrantOf(alice, alice, bob, h.v, grantIdAt(server, h.v, 3), swappedKey))
+        // Past the record's batching interval, so this read writes the record at the head it verifies.
+        now += VaultRecordBatching.INTERVAL_MS
+        val sends = Sends(server)
+        assertIs<VaultLogStatus.Verified>(h.b.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.GRANT_REFUSED), h.b.adoption(h.v))
+        // The removal takes K out of use and keeps it for copy-out; the re-add with the swapped key is refused, so the
+        // one key this device offers is still exactly K.
+        assertNothingTaken("re-added", h.b, h.v, sends, h.k)
+        val record = h.bobState.doc.vaults.getValue(h.v)
+        assertEquals(3L to hashAt(server, h.v, 3), record.seq to record.hash, "the record follows the verified genuine head")
+        seqs += record.seq
+        assertEquals(seqs.sorted(), seqs, "the record's seq never goes down")
+    }
+
+    // Engine twin of SignedGrantEngineTest:1171.
+    // The new device's read of the honest chain may move the account's vault record up to the verified head (seq 3):
+    // the record follows the genuine chain, never a replayed or swapped head, and its seq never goes down.
+    @Test fun aReplayDeniedRemovalThenAReAddWithAnotherKeyIsRefused() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        removeAndReAdd(h)
+        assertIs<VaultLogStatus.Verified>(h.b.refresh(h.v, null, null, force = true))
+        val ask = assertIs<Adoption.AskAccept>(h.b.adoption(h.v))
+        assertEquals(3, ask.addSeq)
+        assertEquals(Adoption.Adopted(h.v, KeySource.GRANT), h.b.answerIncoming(ask, accept = true))
+        val seqs = mutableListOf(h.bobState.doc.vaults.getValue(h.v).seq)
+        val accepted = h.bobState.doc.accepted[h.v]
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        serveRow(server, h.v, genuine, selfWrapOf(server, bob, h.v, swappedKey), sealedGrantOf(alice, alice, bob, h.v, grantIdAt(server, h.v, 3), swappedKey))
+        // A newly linked device replays the removal from the genesis, with the accept of the re-add recorded.
+        val b2 = engine(server, bob, h.bobState, mapOf(alice.userId to alice.pub))
+        val sends = Sends(server)
+        assertIs<VaultLogStatus.Verified>(b2.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.GRANT_REFUSED), b2.adoption(h.v))
+        assertNothingTaken("a new device", b2, h.v, sends)
+        assertNeverSwapped("a new device", b2, h.v, h.k)
+        assertContentEquals(h.k, h.b.keyFor(h.v), "the held key stays")
+        val record = h.bobState.doc.vaults.getValue(h.v)
+        assertEquals(3L to hashAt(server, h.v, 3), record.seq to record.hash, "the record follows the verified genuine head")
+        seqs += record.seq
+        assertEquals(accepted, h.bobState.doc.accepted[h.v])
+        assertIs<VaultLogStatus.Verified>(h.b.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.GRANT_REFUSED), h.b.adoption(h.v))
+        assertNothingTaken("the device that accepted", h.b, h.v, sends, h.k)
+        seqs += h.bobState.doc.vaults.getValue(h.v).seq
+        assertEquals(seqs.sorted(), seqs, "the record's seq never goes down")
+    }
+
+    // Engine twin of SignedGrantEngineTest:1187.
+    @Test fun aResyncDropThenAReAddWithAnotherKeyIsRefused() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        val seqs = mutableListOf(h.bobState.doc.vaults.getValue(h.v).seq)
+        // The server drops the log back to its genesis, below what Bob's device verified.
+        server.serveOnly = 1
+        assertIs<VaultLogStatus.Withheld>(h.b.refresh(h.v, null, null, force = true))
+        seqs += h.bobState.doc.vaults.getValue(h.v).seq
+        server.serveOnly = null
+        removeAndReAdd(h)
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        serveRow(server, h.v, genuine, selfWrapOf(server, bob, h.v, swappedKey), sealedGrantOf(alice, alice, bob, h.v, grantIdAt(server, h.v, 3), swappedKey))
+        // Past the record's batching interval, so this read writes the record at the head it verifies.
+        now += VaultRecordBatching.INTERVAL_MS
+        val sends = Sends(server)
+        assertIs<VaultLogStatus.Verified>(h.b.refresh(h.v, null, null, force = true))
+        assertEquals(Adoption.Refused(h.v, AdoptionRefusal.GRANT_REFUSED), h.b.adoption(h.v))
+        // The drop removes nothing this device holds; the removal read after it takes K out of use and keeps it for
+        // copy-out, and the re-add with the swapped key is refused, so the one key this device offers is still exactly K.
+        assertNothingTaken("after the drop", h.b, h.v, sends, h.k)
+        val record = h.bobState.doc.vaults.getValue(h.v)
+        assertEquals(3L to hashAt(server, h.v, 3), record.seq to record.hash, "the record follows the verified genuine head")
+        seqs += record.seq
+        assertEquals(seqs.sorted(), seqs, "the record's seq never goes down")
+    }
+
+    // Engine twin of SignedGrantEngineTest:1214.
+    @Test fun aSelfInitiatedLeaveThenAReAddWithANewKeyIsAdopted() = runBlocking<Unit> {
+        val server = Server()
+        val h = bobHolds(server)
+        now += 1000
+        assertIs<AppendOutcome.Appended>(h.b.append(h.v, LogAction.Leave))
+        now += 1000
+        assertIs<VaultLogStatus.Verified>(h.a.refresh(h.v, null, null, force = true))
+        assertIs<AppendOutcome.Appended>(h.a.append(h.v, LogAction.Add(bob.userId, "writer")))
+        val genuine = server.grants.getValue(h.v to bob.userId)
+        val accepted = h.bobState.doc.accepted[h.v]
+        val wrap = selfWrapOf(server, bob, h.v, swappedKey)
+        val grant = sealedGrantOf(alice, alice, bob, h.v, grantIdAt(server, h.v, 3), swappedKey)
+        for (row in listOf(Shape("the re-add's grant", "", grant, AdoptionRefusal.GRANT_REFUSED), Shape("the row's wrap", wrap, null, AdoptionRefusal.KEY_COMMIT_MISMATCH))) {
+            serveShape(server, h.v, genuine, row)
+            for ((who, e) in listOf("the device that left" to h.b, "a new device" to engine(server, bob, h.bobState, mapOf(alice.userId to alice.pub)))) {
+                val what = "${row.name}, $who"
+                val sends = Sends(server)
+                assertIs<VaultLogStatus.Verified>(e.refresh(h.v, null, null, force = true), what)
+                assertEquals(Adoption.Refused(h.v, row.refusal), e.adoption(h.v), "$what: never asked, never adopted")
+                assertNeverSwapped(what, e, h.v, h.k)
+                assertEquals(0, sends.wraps, what)
+                assertEquals(0, sends.appends, what)
+                assertEquals(accepted, h.bobState.doc.accepted[h.v], what)
+            }
+        }
+        serveShape(server, h.v, genuine, null)
+        assertEquals(3, assertIs<Adoption.AskAccept>(h.b.adoption(h.v), "the genuine re-add is asked about").addSeq)
+    }
+
+    // Engine twin of SignedGrantEngineTest:1231.
+    @Test fun aServerChosenFirstSealDoesNotBlockTheGenuineKey() = runBlocking<Unit> {
+        val server = Server()
+        val (a, v) = vaultWithBob(server)
+        val k = assertNotNull(a.keyFor(v))
+        val genuine = server.grants.getValue(v to bob.userId)
+        val bobState = SharedState()
+        val b = engine(server, bob, bobState, mapOf(alice.userId to alice.pub))
+        val wrap = selfWrapOf(server, bob, v, swappedKey)
+        val grant = sealedGrantOf(alice, alice, bob, v, grantIdAt(server, v, 1), swappedKey)
+        for (row in listOf(Shape("the swapped grant", "", grant, AdoptionRefusal.GRANT_REFUSED), Shape("the swapped wrap", wrap, null, AdoptionRefusal.KEY_COMMIT_MISMATCH))) {
+            serveShape(server, v, genuine, row)
+            val sends = Sends(server)
+            assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true), row.name)
+            assertEquals(Adoption.Refused(v, row.refusal), b.adoption(v), row.name)
+            assertNothingTaken(row.name, b, v, sends)
+            assertNull(bobState.doc.vaults[v], "${row.name}: no record")
+            assertNull(bobState.doc.accepted[v], "${row.name}: no answer")
+        }
+        serveShape(server, v, genuine, null)
+        assertIs<VaultLogStatus.Verified>(b.refresh(v, null, null, force = true))
+        assertEquals(Adoption.Adopted(v, KeySource.GRANT), b.answerIncoming(assertIs<Adoption.AskAccept>(b.adoption(v)), accept = true))
+        assertContentEquals(k, b.keyFor(v))
+        assertNotNull(bobState.doc.vaults[v])
+        assertContentEquals(k, rowWrapKey(server, bob, v), "the self-wrap posted carries the vault's own key")
     }
 }

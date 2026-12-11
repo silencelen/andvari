@@ -61,8 +61,8 @@ object ResponseCaps {
     /** `GET /items/deleted`: one short row per tombstoned item in every vault the account reads. */
     const val ITEMS_DELETED: Long = 8 * MIB
 
-    /** `GET` and `PUT /account/state`, `PUT /account/recovery`: a sealed state of at most 1 MiB of base64 (§3) with its frame. */
-    const val ACCOUNT_STATE: Long = 2 * MIB
+    /** `GET` and `PUT /account/state`, `PUT /account/recovery`: a sealed state of at most 4 MiB of base64 (§3) with its frame. */
+    const val ACCOUNT_STATE: Long = 5 * MIB
 
     /** `GET /usage`: a sealed ledger of at most 512 KiB (§3) with its frame. */
     const val USAGE: Long = 1 * MIB

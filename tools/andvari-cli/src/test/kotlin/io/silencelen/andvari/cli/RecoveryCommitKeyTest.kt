@@ -62,7 +62,7 @@ class RecoveryCommitKeyTest {
                         val seed = crypto.randomBytes(32)
                         val q = crypto.boxKeypairFromSeed(seed).publicKey
                         val vault = keys["personalWrap"]!!.jsonObject["vaultId"]!!.jsonPrimitive.content
-                        val genesis = AccountGenesis.sign(crypto, crypto.signKeypairFromSeed(seed), GenesisFields(u, Bytes.toB64(q), instanceId, vault, s.now()))
+                        val genesis = AccountGenesis.sign(crypto, crypto.signKeypairFromSeed(seed), GenesisFields(u, Bytes.toB64(q), AccountGenesis.kemKeyOf(crypto, io.silencelen.andvari.core.crypto.AccountKem.fromIdentitySeed(crypto, seed).publicKey), instanceId, vault, s.now()))
                         val other = JsonObject(keys + mapOf(
                             "encryptedIdentitySeed" to JsonPrimitive(Bytes.toB64(Envelope.seal(crypto, uvk!!, seed, Ad.idkey(u)))),
                             "identityPub" to JsonPrimitive(Bytes.toB64(q)),

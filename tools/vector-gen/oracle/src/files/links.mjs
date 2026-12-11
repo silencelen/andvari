@@ -13,7 +13,32 @@ import { assembleFrame } from '../frame.mjs';
 import { ZERO_HASH } from '../vaultlog.mjs';
 import { findEqualLinkCodes } from '../powsearch.mjs';
 import { nearZeroKey } from '../keyfloor.mjs';
-import { signed, signedRaw, tokens, withToken, rawStatement, nameOf } from '../build.mjs';
+import { signed, signedRaw, withToken, rawStatement, nameOf } from '../build.mjs';
+import { signedV, tokensOfV } from '../versioned.mjs';
+import { ekOfSeed } from '../accountkem.mjs';
+import { sha256 } from '../prims.mjs';
+import { MAGIC } from '../frame.mjs';
+
+/** A link offer or answer: always the version-3 template (spec 01 §5.1). */
+const signedLink = (purpose, signer, values) => signedV(purpose, 3, signer, values);
+/** Each account's ML-KEM-768 key from its own seed (spec 01 §5.6), and its hash as a statement names it. */
+const ekOf = (a) => ekOfSeed(a.seed);
+/** a's ML-KEM key with its first 12-bit coefficient set to 4,095 (0xFFF, above q = 3,329): FIPS 203 §7.2's modulus check refuses it. */
+const ekFailingTheModulusCheck = (a) => { const ek = ekOf(a).slice(); ek[0] = 0xff; ek[1] |= 0x0f; return ek; };
+const kemOf = (a) => hex(sha256(ekOf(a)));
+const kemOfB64 = (ekB64) => hex(sha256(mustUnb64u(ekB64)));
+const concat = (a, b) => {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a);
+  out.set(b, a.length);
+  return out;
+};
+const startsWithMagic = (bytes) => bytes.length >= 4 && MAGIC.every((x, i) => bytes[i] === x);
+/**
+ * A sealed link plaintext: a signed frame gets `ek` appended (frame ‖ ek, spec 03 §15); anything
+ * else (host JSON, garbage, a frame of another format) is sealed as it is. `{ raw }` is sealed as given.
+ */
+const keyedPlain = (plaintext, ek) => (plaintext.raw ? plaintext.raw : startsWithMagic(plaintext) ? concat(plaintext, ek) : plaintext);
 import { alice, bob, carol, eve, operator, operator2, ids, fixed, T0, MINUTE, DAY, describe } from '../cast.mjs';
 
 export const file = 'links.json';
@@ -29,14 +54,14 @@ const nonce24 = (label) => fixed('links/envelope-nonce/' + label, 24);
 const EQUAL_CODES_LABEL = 'links/nonce-b/equal/';
 /**
  * The cap on a link's offer (and answer) envelope, in characters of its unpadded base64url text
- * (§6.6, spec 03 §15.1), and the same cap in bytes of envelope (§6.3: 2,732 characters are 2,049
- * bytes). An envelope is its plaintext and 42 bytes more (spec 02 §2: two header bytes, a 24-byte
- * nonce, a 16-byte tag).
+ * (spec 03 §15), and the same cap in bytes of envelope (4,311 characters are 3,233 bytes). An
+ * envelope is its plaintext and 42 bytes more (spec 02 §2: two header bytes, a 24-byte nonce, a
+ * 16-byte tag).
  */
 const OFFER_MAX_CHARS = LINK_ENVELOPE_MAX_CHARS;
-const OFFER_MAX_BYTES = 2049;
+const OFFER_MAX_BYTES = 3233;
 const ENVELOPE_OVERHEAD = 42;
-if (Math.ceil((OFFER_MAX_BYTES * 4) / 3) !== OFFER_MAX_CHARS || Math.ceil(((OFFER_MAX_BYTES + 1) * 4) / 3) <= OFFER_MAX_CHARS) throw new Error('links: 2,049 bytes are the most that fit in 2,732 characters');
+if (Math.ceil((OFFER_MAX_BYTES * 4) / 3) !== OFFER_MAX_CHARS || Math.ceil(((OFFER_MAX_BYTES + 1) * 4) / 3) <= OFFER_MAX_CHARS) throw new Error('links: 3,233 bytes are the most that fit in 4,311 characters');
 
 function cardChain(owner, nameText) {
   const card0 = signed('instance-card', owner, {
@@ -58,14 +83,14 @@ function fixtures() {
   const nonceB = fixed('links/nonce-b');
   const offerValues = {
     linkId: d.linkId, kind: 'connect', origin: X, instanceId: ids.instance, cardHash: cards[1].hash, from: alice.userId,
-    fromKey: alice.key, name: nameOf('Alice'), commit: codeCommit(nonceA), expiresAt: at(15), issuedAt: at(0),
+    fromKey: alice.key, fromKem: kemOf(alice), fromPqSig: 'none', name: nameOf('Alice'), commit: codeCommit(nonceA), expiresAt: at(15), issuedAt: at(0),
   };
-  const offer = signed('link-offer', alice, offerValues);
+  const offer = signedLink('link-offer', alice, offerValues);
   const answerValues = {
-    linkId: d.linkId, offerHash: offer.hash, to: alice.userId, toKey: alice.key, from: bob.userId, fromKey: bob.key,
-    name: nameOf('Bob'), nonce: b64u(nonceB), issuedAt: at(2),
+    linkId: d.linkId, offerHash: offer.hash, to: alice.userId, toKey: alice.key, toKem: kemOf(alice), toPqSig: 'none',
+    from: bob.userId, fromKey: bob.key, fromKem: kemOf(bob), fromPqSig: 'none', name: nameOf('Bob'), nonce: b64u(nonceB), issuedAt: at(2),
   };
-  const answer = signed('link-answer', bob, answerValues);
+  const answer = signedLink('link-answer', bob, answerValues);
 
   // The public instance as a store build bakes it (§0.3, §4.4): its own chain, and what else its
   // address could serve.
@@ -99,7 +124,7 @@ function fixtures() {
   };
   return {
     cards, otherCards, movedCards, publicCards, baked, chains, secret, d, nonceA, nonceB, offerValues, offer, answerValues, answer,
-    f: creatorFingerprint(alice.identityPub),
+    f: creatorFingerprint(alice.identityPub, ekOf(alice)),
   };
 }
 
@@ -124,7 +149,10 @@ function deriveRows(fx) {
 }
 
 function fingerprintRows() {
-  return [alice, bob, eve].map((a) => ({ why: `the creator fingerprint of ${a.name}'s identity key`, identityPubB64: b64u(a.identityPub), f: creatorFingerprint(a.identityPub) }));
+  return [alice, bob, eve].map((a) => ({
+    why: `the creator fingerprint of ${a.name}'s identity key and ML-KEM key (F3, spec 01 §6.9)`,
+    identityPubB64: b64u(a.identityPub), ekB64: b64u(ekOf(a)), ekSha256Hex: kemOf(a), f: creatorFingerprint(a.identityPub, ekOf(a)),
+  }));
 }
 
 // ---- the committed codes: one per side ----
@@ -378,16 +406,18 @@ function urlRows(fx) {
 function envelopeRows(fx) {
   const d = fx.d;
   const other = deriveLink(fixed('links/secret/other'));
-  const offerEnvelope = envelopeSeal(d.offerKey, nonce24('offer'), d.offerAd, fx.offer.frame);
-  const answerEnvelope = envelopeSeal(d.answerKey, nonce24('answer'), d.answerAd, fx.answer.frame);
+  const offerPlain = concat(fx.offer.frame, ekOf(alice));
+  const answerPlain = concat(fx.answer.frame, ekOf(bob));
+  const offerEnvelope = envelopeSeal(d.offerKey, nonce24('offer'), d.offerAd, offerPlain);
+  const answerEnvelope = envelopeSeal(d.answerKey, nonce24('answer'), d.answerAd, answerPlain);
   const setupJson = buildStatement('setup-offer', { linkId: d.linkId, origin: X, instanceId: ids.instance, name: nameOf('Example Vault'), kind: 'private', recoveryFp: 'none', expiresAt: at(0) + DAY });
   const enrolJson = buildStatement('enrol-offer', { linkId: d.linkId, origin: X, instanceId: ids.instance, cardHash: fx.cards[1].hash, email: b64u(utf8('carol@example.com')), expiresAt: at(0) + DAY });
   const setupEnvelope = envelopeSeal(d.offerKey, nonce24('setup'), d.offerAd, utf8(setupJson));
   const enrolEnvelope = envelopeSeal(d.offerKey, nonce24('enrol'), d.offerAd, utf8(enrolJson));
 
   const seal = [
-    { name: 'connect-offer', why: 'Envelope(offerKey, the signed 0x06 frame, AD = "andvari/v2|link-offer|" + linkId)', keyB64: b64u(d.offerKey), nonceB64: b64u(nonce24('offer')), adUtf8: d.offerAd, plaintextB64: b64u(fx.offer.frame), envelopeB64: b64u(offerEnvelope) },
-    { name: 'answer', why: 'Envelope(answerKey, the signed 0x07 frame, AD = "andvari/v2|link-answer|" + linkId)', keyB64: b64u(d.answerKey), nonceB64: b64u(nonce24('answer')), adUtf8: d.answerAd, plaintextB64: b64u(fx.answer.frame), envelopeB64: b64u(answerEnvelope) },
+    { name: 'connect-offer', why: 'Envelope(offerKey, the signed 0x06 frame followed by alice\'s 1,184-byte ML-KEM key, AD = "andvari/v2|link-offer|" + linkId)', keyB64: b64u(d.offerKey), nonceB64: b64u(nonce24('offer')), adUtf8: d.offerAd, plaintextB64: b64u(offerPlain), envelopeB64: b64u(offerEnvelope) },
+    { name: 'answer', why: 'Envelope(answerKey, the signed 0x07 frame followed by bob\'s 1,184-byte ML-KEM key, AD = "andvari/v2|link-answer|" + linkId)', keyB64: b64u(d.answerKey), nonceB64: b64u(nonce24('answer')), adUtf8: d.answerAd, plaintextB64: b64u(answerPlain), envelopeB64: b64u(answerEnvelope) },
     { name: 'setup-offer', why: 'the setup offer: canonical JSON with no frame and no signature, authenticated only by the AEAD', keyB64: b64u(d.offerKey), nonceB64: b64u(nonce24('setup')), adUtf8: d.offerAd, plaintextB64: b64u(utf8(setupJson)), plaintextUtf8: setupJson, envelopeB64: b64u(setupEnvelope) },
     { name: 'enrol-offer', why: 'an enrol offer bound to an address', keyB64: b64u(d.offerKey), nonceB64: b64u(nonce24('enrol')), adUtf8: d.offerAd, plaintextB64: b64u(utf8(enrolJson)), plaintextUtf8: enrolJson, envelopeB64: b64u(enrolEnvelope) },
   ];
@@ -422,7 +452,7 @@ function recipientRows(fx, env) {
     creatorUserId: alice.userId, creatorIdentityPub: alice.key, reveal: null, ...overrides,
   });
   const hostBody = (kind, envelope, expiresAt = at(0) + DAY) => ({ kind, offer: b64u(envelope), expiresAt, state: 'open', creatorUserId: null, creatorIdentityPub: null, reveal: null });
-  const sealOffer = (label, plaintext, key = d.offerKey, ad = d.offerAd) => b64u(envelopeSeal(key, nonce24('recipient/' + label), ad, plaintext));
+  const sealOffer = (label, plaintext, key = d.offerKey, ad = d.offerAd) => b64u(envelopeSeal(key, nonce24('recipient/' + label), ad, keyedPlain(plaintext, ekOf(alice))));
   const flip = (frame) => {
     const out = frame.slice();
     out[37 + 10] ^= 0x01;
@@ -451,7 +481,7 @@ function recipientRows(fx, env) {
     // `baked` is written only on the rows that give it: the others open a link to an origin no build bakes.
     rows.push({ name, why, link: full.link, now: full.now, server: full.server, cards: chainName, pin: full.pin, ...(full.baked ? { baked: full.baked } : {}), contacts: full.contacts, expect });
   };
-  const offerWith = (signer, overrides) => signed('link-offer', signer, { ...fx.offerValues, ...overrides });
+  const offerWith = (signer, overrides) => signedLink('link-offer',signer, { ...fx.offerValues, ...overrides });
   const served = (label, frameOrBytes, bodyOverrides = {}) => ({ server: { status: 200, body: body({ offer: sealOffer(label, frameOrBytes), ...bodyOverrides }) } });
 
   // ---- accepted ----
@@ -490,7 +520,16 @@ function recipientRows(fx, env) {
   // ---- the parse ----
   add('answer-frame-as-the-offer', 'bad_frame', 'The envelope opens to a signed 0x07 frame: a signed frame here must be purpose 0x06.', served('answer-frame', fx.answer.frame));
   add('offer-not-canonical', 'non_canonical', 'A signed offer with a space after a colon.', served('space', signedRaw(OFFER, alice, fx.offer.statement.replace('"kind":', '"kind": ')).frame));
-  add('offer-version-3', 'bad_statement', 'A signed, canonical offer with "v":3.', served('v3', signedRaw(OFFER, alice, rawStatement(withToken(tokens('link-offer', fx.offerValues), 'v', '3'))).frame));
+  add('offer-version-4', 'bad_statement', 'A signed offer with the version-3 fields and "v":4.', served('v4', signedRaw(OFFER, alice, rawStatement(withToken(tokensOfV('link-offer', 3, fx.offerValues), 'v', '4'))).frame));
+  const { fromKem: _ok, fromPqSig: _op, ...offerV2Values } = fx.offerValues;
+  add('offer-version-2', 'bad_statement', 'An honest, canonical version-2 offer (no fromKem, no fromPqSig), validly signed by alice and carrying her key: a device reads only the version-3 link offer (spec 03 §15).', served('v2', signed('link-offer', alice, offerV2Values).frame));
+  add('offer-needs-newer-andvari', 'needs_newer_andvari', 'alice\'s offer with fromPqSig filled ("mldsa:x" in place of "none"): a post-quantum signature this version cannot check. Decided right after the parse, before kind and the key.', served('pqsig', offerWith(alice, { fromPqSig: 'mldsa:x', kind: 'register' }).frame));
+  add('offer-kem-mismatch', 'kem_mismatch', 'alice\'s offer followed by eve\'s ML-KEM key: SHA-256 of the carried key is not the offer\'s fromKem.', served('kem', { raw: concat(fx.offer.frame, ekOf(eve)) }));
+  { const badEk = ekFailingTheModulusCheck(alice); add('offer-kem-fails-the-modulus-check', 'kem_mismatch', 'alice\'s offer whose fromKem is the SHA-256 of the key it carries, and that key is her ML-KEM key with its first 12-bit coefficient set to 4,095, above q = 3,329: the hash matches, but FIPS 203 §7.2\'s modulus check refuses the key, so kem_mismatch.', served('kem-modulus', { raw: concat(offerWith(alice, { fromKem: hex(sha256(badEk)) }).frame, badEk) })); }
+  add('offer-keyed-plaintext-too-short', 'bad_frame', 'alice\'s offer frame with only 1,183 bytes of her key after it: a keyed plaintext shorter than 103 + 1,184 bytes cannot hold a frame and a key.', served('short', { raw: concat(fx.offer.frame.slice(0, 102), ekOf(alice)).slice(0, 103 + 1183) }));
+  add('offer-old-fingerprint', 'creator_mismatch', 'A link whose F is the old form, b64url(SHA-256(identityPub)[0..16]) of alice\'s key: F is now F3 of her identity key and ML-KEM key, so the old form never matches.', { link: composeLink({ origin: X, secret: fx.secret, f: b64u(sha256(alice.identityPub).slice(0, 16)) }) });
+  add('order-kem-before-creator', 'kem_mismatch', 'eve\'s offer under her own key, carrying alice\'s ML-KEM key: kem_mismatch comes before creator_mismatch.', served('order-kem', { raw: concat(offerWith(eve, { from: eve.userId, fromKey: eve.key, fromKem: kemOf(eve) }).frame, ekOf(alice)) }, { creatorUserId: eve.userId, creatorIdentityPub: eve.key }));
+  add('order-own-kind-before-kem', 'kind_mismatch', 'A register offer on a connect link, carrying eve\'s ML-KEM key: kind_mismatch comes before kem_mismatch.', served('order-kind-kem', { raw: concat(registerOffer.frame, ekOf(eve)) }));
   add('host-json-not-canonical', 'non_canonical', 'An enrol offer with a space after a colon.', { link: hostLink, server: { status: 200, body: { ...hostBody('enrol', utf8('')), offer: sealOffer('json-space', utf8(env.enrolJson.replace('"origin":', '"origin": '))) } } });
   add('host-json-purpose-is-a-number', 'non_canonical', 'VR-15: a JSON object whose purpose is not a string.', { link: hostLink, server: { status: 200, body: { ...hostBody('enrol', utf8('')), offer: sealOffer('json-purpose-number', utf8('{"v":2,"purpose":7}')) } } });
   add('host-json-is-not-json', 'non_canonical', 'A plaintext that starts with { but is not JSON.', { link: hostLink, server: { status: 200, body: { ...hostBody('enrol', utf8('')), offer: sealOffer('json-broken', utf8('{"v":2,"purpose":"enrol-offer"')) } } });
@@ -526,7 +565,7 @@ function recipientRows(fx, env) {
   add('offer-under-another-key', 'creator_mismatch', 'T-B6: someone who learned the secret swapped in an offer under their own key (eve\'s, validly signed, calling herself Alice). The offer\'s fromKey does not hash to the link\'s F.', served('eve', evesOffer.frame, { creatorUserId: eve.userId, creatorIdentityPub: eve.key }));
   add('signed-offer-on-a-link-without-f', 'creator_mismatch', 'A connect offer behind a link whose F is "-": a signed offer needs a fingerprint.', { link: hostLink });
   add('host-json-on-a-link-with-f', 'creator_mismatch', 'An enrol offer behind a link that carries a creator fingerprint: F must be "-" for host-minted links.', { server: { status: 200, body: hostBody('enrol', env.enrolEnvelope) } });
-  add('offer-signed-by-another-key', 'signer_not_pinned_key', 'The offer names alice and her key (which matches F), but eve signed it: the signer does not map to fromKey.', served('eve-signs', signed('link-offer', eve, fx.offerValues).frame));
+  add('offer-signed-by-another-key', 'signer_not_pinned_key', 'The offer names alice and her key (which matches F), but eve signed it: the signer does not map to fromKey.', served('eve-signs', signedLink('link-offer',eve, fx.offerValues).frame));
   add('offer-signature-flipped', 'bad_signature', 'alice\'s offer with one signature bit flipped.', served('flipped', flip(fx.offer.frame)));
   const changedName = fx.offer.statement.replace(nameOf('Alice'), nameOf('Alicf'));
   add('offer-changed-after-signing', 'bad_signature', 'The name changed after signing (still canonical).', served('changed', assembleFrame(OFFER, fx.offer.signerPub, fx.offer.signature, utf8(changedName))));
@@ -562,7 +601,7 @@ function recipientRows(fx, env) {
   add('order-parse-before-own-kind', 'non_canonical', 'A register offer that is not canonical, on a connect link.', served('order-2', signedRaw(OFFER, alice, registerOffer.statement.replace('"kind":', '"kind": ')).frame));
   add('order-own-kind-before-creator', 'kind_mismatch', 'eve\'s register offer on alice\'s connect link.', served('order-3', offerWith(eve, { kind: 'register', from: eve.userId, fromKey: eve.key }).frame));
   add('order-creator-before-signer', 'creator_mismatch', 'An offer that names eve\'s key and was signed by carol.', served('order-4', offerWith(carol, { from: eve.userId, fromKey: eve.key }).frame));
-  add('order-signer-before-signature', 'signer_not_pinned_key', 'Signed by eve, with the signature broken as well.', served('order-5', flip(signed('link-offer', eve, fx.offerValues).frame)));
+  add('order-signer-before-signature', 'signer_not_pinned_key', 'Signed by eve, with the signature broken as well.', served('order-5', flip(signedLink('link-offer',eve, fx.offerValues).frame)));
   add('order-signature-before-fields', 'bad_signature', 'The helper\'s checks run before the field checks: another linkId under a broken signature.', served('order-6', flip(offerWith(alice, { linkId: other.linkId }).frame)));
   add('order-link-before-origin', 'link_mismatch', 'Another linkId and another origin.', served('order-7', offerWith(alice, { linkId: other.linkId, origin: 'https://other.example.org' }).frame));
   add('order-origin-before-expiry', 'origin_mismatch', 'Another origin, and expired.', { ...served('order-8', offerWith(alice, { origin: 'https://other.example.org' }).frame), now: fx.offerValues.expiresAt + 1 });
@@ -633,19 +672,19 @@ function recipientRows(fx, env) {
     if (arrays + 1 <= HOST_JSON_MAX_DEPTH) throw new Error(`links recipient "${name}": not deeper than the limit`);
     const input = hostJson(name, deepText(prefix, arrays));
     const offer = input.server.body.offer;
-    // The envelope is 2,048 bytes, 2,731 characters: one byte and one character under the cap of
-    // 2,049 bytes and 2,732 characters (§6.3, §6.6), and one more array would add two bytes.
+    // The envelope is 3,232 bytes, 4,310 characters: one byte and one character under the cap of
+    // 3,233 bytes and 4,311 characters (spec 03 §15), and one more array would add two bytes.
     if (mustUnb64u(offer).length !== OFFER_MAX_BYTES - 1 || offer.length !== OFFER_MAX_CHARS - 1) throw new Error(`links recipient "${name}": the envelope must be as large as this text can make it under the cap`);
     add(name, 'non_canonical', why, input);
   };
   const foreignPrefix = '{"v":2,"purpose":"other-offer","x":';
   if (deepText(foreignPrefix, 31) !== nest(31)) throw new Error('links: the deep host offer must be the text of the nest-32 and nest-33 rows');
-  deepRow('host-json-nest-986', foreignPrefix, 985,
-    'The text of host-json-nest-32 and host-json-nest-33 with 986 containers open at once (the outer object and 985 arrays inside one another): as deep as that text can go in an offer, whose envelope is then exactly 2,048 bytes, 2,731 of the 2,732 characters allowed. It is refused for its depth, on the bytes or by a parser that stops at the limit, before any general JSON parser sees it: a parser that recurses once per level can be made to overflow its stack by this text, and that is a crash, not a verdict. (A parser that read all of it would find a purpose the client does not recognise and answer unknown_format.)');
-  deepRow('host-json-nest-986-enrol-offer', '{"v":2,"purpose":"enrol-offer","x":', 985,
-    'The same depth behind a purpose the client recognises: {"v":2,"purpose":"enrol-offer","x": and then 985 arrays inside one another, on a link the server reports as enrol. Still non_canonical: a recognisable purpose at the front does not carry a text past the depth limit, and no look-ahead for the purpose may hand this text to a general JSON parser either.');
-  deepRow('host-json-nest-1001-no-purpose', '{"x":', 1000,
-    'A thousand open brackets: {"x": and then 1,000 arrays inside one another, so 1,001 containers open at once, and no purpose anywhere. non_canonical, for the depth alone and before anything looks for a purpose. With a key this short the envelope holds exactly a thousand arrays.');
+  deepRow('host-json-nest-1578', foreignPrefix, 1577,
+    'The text of host-json-nest-32 and host-json-nest-33 with 1,578 containers open at once (the outer object and 1,577 arrays inside one another): as deep as that text can go in an offer, whose envelope is then exactly 3,232 bytes, 4,310 of the 4,311 characters allowed. It is refused for its depth, on the bytes or by a parser that stops at the limit, before any general JSON parser sees it: a parser that recurses once per level can be made to overflow its stack by this text, and that is a crash, not a verdict. (A parser that read all of it would find a purpose the client does not recognise and answer unknown_format.)');
+  deepRow('host-json-nest-1578-enrol-offer', '{"v":2,"purpose":"enrol-offer","x":', 1577,
+    'The same depth behind a purpose the client recognises: {"v":2,"purpose":"enrol-offer","x": and then 1,577 arrays inside one another, on a link the server reports as enrol. Still non_canonical: a recognisable purpose at the front does not carry a text past the depth limit, and no look-ahead for the purpose may hand this text to a general JSON parser either.');
+  deepRow('host-json-nest-1593-no-purpose', '{"x":', 1592,
+    'About fifteen hundred open brackets: {"x": and then 1,592 arrays inside one another, so 1,593 containers open at once, and no purpose anywhere. non_canonical, for the depth alone and before anything looks for a purpose. With a key this short the envelope holds exactly 1,592 arrays.');
 
   // ---- a connect, register or setup link to the public instance, opened by a build that bakes it.
   //      At the baked origin the baked root always comes first, whatever the kind of link (§4.4,
@@ -659,7 +698,7 @@ function recipientRows(fx, env) {
   const publicConnectLink = composeLink({ origin: P, secret: fx.secret, f: fx.f });
   const publicOfferValues = { ...fx.offerValues, origin: P, instanceId: fx.baked.instanceId, cardHash: fx.publicCards[1].hash };
   const publicRegisterValues = { ...publicOfferValues, kind: 'register', expiresAt: at(0) + 3 * DAY };
-  const sealedPublic = (label, values, bodyOverrides = {}) => ({ status: 200, body: body({ offer: sealOffer('public/' + label, signed('link-offer', alice, values).frame), ...bodyOverrides }) });
+  const sealedPublic = (label, values, bodyOverrides = {}) => ({ status: 200, body: body({ offer: sealOffer('public/' + label, signedLink('link-offer',alice, values).frame), ...bodyOverrides }) });
   const registerBody = { kind: 'register', expiresAt: at(0) + 3 * DAY };
   // The offers these rows are served: one sealed envelope each, shared by the rows that use it.
   const publicConnect = sealedPublic('connect', publicOfferValues);
@@ -758,9 +797,9 @@ function recipientRows(fx, env) {
   // it would answer, and that the cap itself is allowed.
   const overCap = paddedEnvelope('recipient/over-the-cap', d.offerKey, d.offerAd, fx.offer.frame, OFFER_MAX_BYTES + 1);
   const atCap = paddedEnvelope('recipient/at-the-cap', d.offerKey, d.offerAd, fx.offer.frame, OFFER_MAX_BYTES);
-  add('offer-envelope-over-the-cap', 'unopenable', `The offer envelope is ${overCap.chars} characters (${overCap.bytes} bytes), above the cap of 2,732 characters (§6.6): unopenable, refused before any key is derived. It is otherwise a good envelope: sealed under this link's offerKey with its AD, it opens, to alice's connect offer frame (that of \`link\`) followed by ${overCap.padding} zero bytes. No offer frame alone can make an envelope this large (a frame is at most 1,125 bytes), so the padding is inside the seal. An engine that skipped the cap would open it and answer bad_frame, as the row offer-envelope-at-the-cap does. (2,733 characters is not a length unpadded base64url can have, so 2,734 is the smallest envelope above the cap.)`,
+  add('offer-envelope-over-the-cap', 'unopenable', `The offer envelope is ${overCap.chars} characters (${overCap.bytes} bytes), above the cap of 4,311 characters (3,233 bytes; §6.6, spec 03 §15): unopenable, refused before any key is derived. It is otherwise a good envelope: sealed under this link's offerKey with its AD, it opens, to alice's connect offer frame (that of \`link\`) followed by ${overCap.padding} zero bytes. No offer frame and key can make an envelope this large (a frame is at most 1,125 bytes and the key 1,184), so the padding is inside the seal. An engine that skipped the cap would open it and answer bad_frame, as the row offer-envelope-at-the-cap does. (One byte more than the cap is ${overCap.chars} characters, the smallest envelope above it.)`,
     { server: { status: 200, body: body({ offer: b64u(overCap.envelope) }) } });
-  add('offer-envelope-at-the-cap', 'bad_frame', `The same construction one byte smaller: ${atCap.bytes} bytes, exactly ${atCap.chars} characters, which the cap allows (an envelope is refused only when it is LARGER than 2,732 characters). It opens, to alice's connect offer frame followed by ${atCap.padding} zero bytes: a signed frame of ${atCap.plain} bytes, longer than 1,125, so bad_frame.`,
+  add('offer-envelope-at-the-cap', 'bad_frame', `The same construction one byte smaller: ${atCap.bytes} bytes, exactly ${atCap.chars} characters, which the cap allows (an envelope is refused only when it is LARGER than 4,311 characters). It opens, to alice's connect offer frame followed by ${atCap.padding} zero bytes: ${atCap.plain} bytes, which split into a frame of ${atCap.framePart} bytes and a key of 1,184; a frame longer than 1,125 bytes is bad_frame.`,
     { server: { status: 200, body: body({ offer: b64u(atCap.envelope) }) } });
 
   // kind_mismatch from a host offer's own purpose, right after it is recognised; a host offer that is
@@ -823,7 +862,7 @@ function paddedEnvelope(label, key, ad, frame, envelopeBytes) {
   const opened = envelopeOpen(key, ad, envelope);
   if (envelope.length !== envelopeBytes || opened === null || b64u(opened) !== b64u(plaintext)) throw new Error('links: a padded envelope must open');
   const n = (x) => x.toLocaleString('en-US');
-  return { envelope, padding: n(plaintext.length - frame.length), bytes: n(envelope.length), chars: n(b64u(envelope).length), plain: n(plaintext.length) };
+  return { envelope, padding: n(plaintext.length - frame.length), bytes: n(envelope.length), chars: n(b64u(envelope).length), plain: n(plaintext.length), framePart: n(plaintext.length - 1184) };
 }
 
 // ---- the creator ----
@@ -836,7 +875,7 @@ function creatorRows(fx, env) {
   const now = at(3);
   const record = { secretB64: b64u(fx.secret), nonceAB64: b64u(fx.nonceA), kind: 'connect', offerHash: fx.offer.hash, expiresAt: fx.offerValues.expiresAt, shares: [] };
   const toInternal = (records) => Object.fromEntries(Object.entries(records).map(([id, r]) => [id, { secret: mustUnb64u(r.secretB64), nonceA: mustUnb64u(r.nonceAB64), kind: r.kind, offerHash: r.offerHash, expiresAt: r.expiresAt }]));
-  const sealAnswer = (label, plaintext, key = d.answerKey, ad = d.answerAd) => b64u(envelopeSeal(key, nonce24('creator/' + label), ad, plaintext));
+  const sealAnswer = (label, plaintext, key = d.answerKey, ad = d.answerAd) => b64u(envelopeSeal(key, nonce24('creator/' + label), ad, keyedPlain(plaintext, ekOf(bob))));
   const flip = (frame) => {
     const out = frame.slice();
     out[37 + 10] ^= 0x01;
@@ -845,7 +884,7 @@ function creatorRows(fx, env) {
 
   const add = (name, verdict, why, input, expectExtra = {}) => {
     const full = { now, records: { [d.linkId]: record }, served: { linkId: d.linkId, answer: b64u(env.answerEnvelope), answererUserId: bob.userId, answeredAt: at(2) }, contacts: {}, ...input };
-    const result = processAnswer({ me: alice, records: toInternal(full.records), now: full.now, served: full.served, contacts: full.contacts });
+    const result = processAnswer({ me: { userId: alice.userId, identityPub: alice.identityPub, ek: ekOf(alice) }, records: toInternal(full.records), now: full.now, served: full.served, contacts: full.contacts });
     if (result.verdict !== verdict) throw new Error(`links creator "${name}": the design says ${verdict}, the oracle says ${result.verdict}`);
     if (names.has(name)) throw new Error('links: duplicate creator row ' + name);
     names.add(name);
@@ -853,7 +892,7 @@ function creatorRows(fx, env) {
     for (const [k, v] of Object.entries(expectExtra)) if (expect[k] !== v) throw new Error(`links creator "${name}": expected ${k} = ${v}`);
     rows.push({ name, why, me: 'alice', now: full.now, records: full.records, served: full.served, contacts: full.contacts, expect });
   };
-  const answerWith = (signer, overrides) => signed('link-answer', signer, { ...fx.answerValues, ...overrides });
+  const answerWith = (signer, overrides) => signedLink('link-answer',signer, { ...fx.answerValues, ...overrides });
   const served = (label, frame, overrides = {}) => ({ served: { linkId: d.linkId, answer: sealAnswer(label, frame), answererUserId: bob.userId, answeredAt: at(2), ...overrides } });
 
   add('answer', 'ok', 'alice\'s creating device processes bob\'s answer: it pins bob with compared = false, then reveals nonceA. code.shows is the creator code, which her screen shows; code.accepts is the answerer code, the only typed input her app accepts, which bob\'s screen shows and hers never does.', {}, { keyChanged: false });
@@ -871,10 +910,17 @@ function creatorRows(fx, env) {
 
   add('offer-frame-as-the-answer', 'bad_frame', 'The envelope opens to a signed 0x06 frame.', served('offer-frame', fx.offer.frame));
   add('answer-not-canonical', 'non_canonical', 'A signed answer with a space after a colon.', served('space', signedRaw(ANSWER, bob, fx.answer.statement.replace('"to":', '"to": ')).frame));
-  add('answer-version-3', 'bad_statement', 'A signed, canonical answer with "v":3.', served('v3', signedRaw(ANSWER, bob, rawStatement(withToken(tokens('link-answer', fx.answerValues), 'v', '3'))).frame));
+  add('answer-version-4', 'bad_statement', 'A signed answer with the version-3 fields and "v":4.', served('v4', signedRaw(ANSWER, bob, rawStatement(withToken(tokensOfV('link-answer', 3, fx.answerValues), 'v', '4'))).frame));
+  { const { toKem: _a, toPqSig: _b, fromKem: _c, fromPqSig: _d, ...v2 } = fx.answerValues; add('answer-version-2', 'bad_statement', 'An honest, canonical version-2 answer (no toKem, fromKem or post-quantum places), validly signed by bob and carrying his key: a device reads only the version-3 link answer (spec 03 §15).', served('v2', signed('link-answer', bob, v2).frame)); }
+  add('answer-needs-newer-andvari', 'needs_newer_andvari', 'bob\'s answer with fromPqSig filled ("mldsa:x" in place of "none"): decided right after the parse.', served('pqsig-from', answerWith(bob, { fromPqSig: 'mldsa:x' }).frame));
+  add('answer-to-pq-signature-needs-newer-andvari', 'needs_newer_andvari', 'bob\'s answer with toPqSig filled: a filled toPqSig is needs_newer_andvari as well.', served('pqsig-to', answerWith(bob, { toPqSig: 'mldsa:x' }).frame));
+  add('answer-kem-mismatch', 'kem_mismatch', 'bob\'s answer followed by eve\'s ML-KEM key: SHA-256 of the carried key is not the answer\'s fromKem.', served('kem', { raw: concat(fx.answer.frame, ekOf(eve)) }));
+  { const badEk = ekFailingTheModulusCheck(bob); add('answer-kem-fails-the-modulus-check', 'kem_mismatch', 'bob\'s answer whose fromKem is the SHA-256 of the key it carries, and that key is his ML-KEM key with its first 12-bit coefficient set to 4,095, above q = 3,329: the hash matches, but FIPS 203 §7.2\'s modulus check refuses the key, so kem_mismatch.', served('kem-modulus', { raw: concat(answerWith(bob, { fromKem: hex(sha256(badEk)) }).frame, badEk) })); }
+  add('answer-to-another-kem', 'misaddressed', 'The answer\'s toKem is carol\'s key hash, not alice\'s.', served('tokem-carol', answerWith(bob, { toKem: kemOf(carol) }).frame));
+  add('order-kem-before-signer', 'kem_mismatch', 'eve signed bob\'s answer, and it carries eve\'s ML-KEM key: kem_mismatch comes before signer_not_pinned_key.', served('order-kem', { raw: concat(signedLink('link-answer', eve, fx.answerValues).frame, ekOf(eve)) }));
   add('answer-is-plain-json', 'unknown_format', 'The envelope opens to a bare JSON statement, not a frame.', served('json', utf8(fx.answer.statement)));
 
-  add('answer-signed-by-another-key', 'signer_not_pinned_key', 'The answer names bob and his key, but eve signed it: the signer must map to the answer\'s own fromKey.', served('eve-signs', signed('link-answer', eve, fx.answerValues).frame));
+  add('answer-signed-by-another-key', 'signer_not_pinned_key', 'The answer names bob and his key, but eve signed it: the signer must map to the answer\'s own fromKey.', served('eve-signs', signedLink('link-answer',eve, fx.answerValues).frame));
   add('answer-signature-flipped', 'bad_signature', 'bob\'s answer with one signature bit flipped.', served('flipped', flip(fx.answer.frame)));
   add('answer-names-another-link', 'link_mismatch', 'bob signed an answer whose linkId is another link\'s; it sits in this link\'s envelope.', served('other-link-id', answerWith(bob, { linkId: other.linkId }).frame));
   add('answer-to-another-offer', 'offer_mismatch', 'The answer\'s offerHash is not the hash of the offer this device made: bob was shown another offer.', served('other-offer', answerWith(bob, { offerHash: fx.answer.hash }).frame));
@@ -882,7 +928,7 @@ function creatorRows(fx, env) {
   add('answer-to-another-key', 'misaddressed', 'The answer\'s toKey is not alice\'s key.', served('tokey-carol', answerWith(bob, { toKey: carol.key }).frame));
   add('server-reports-another-answerer', 'reported_answerer_mismatch', 'The server reports another answererUserId than the answer\'s from: nothing is pinned.', { served: { linkId: d.linkId, answer: b64u(env.answerEnvelope), answererUserId: eve.userId, answeredAt: at(2) } });
 
-  add('order-signer-before-signature', 'signer_not_pinned_key', 'Signed by eve, with the signature broken as well.', served('order-1', flip(signed('link-answer', eve, fx.answerValues).frame)));
+  add('order-signer-before-signature', 'signer_not_pinned_key', 'Signed by eve, with the signature broken as well.', served('order-1', flip(signedLink('link-answer',eve, fx.answerValues).frame)));
   add('order-signature-before-link', 'bad_signature', 'Another linkId under a broken signature.', served('order-2', flip(answerWith(bob, { linkId: other.linkId }).frame)));
   add('order-link-before-offer', 'link_mismatch', 'Another linkId and another offerHash.', served('order-3', answerWith(bob, { linkId: other.linkId, offerHash: fx.answer.hash }).frame));
   add('order-offer-before-addressing', 'offer_mismatch', 'Another offerHash, addressed to carol.', served('order-4', answerWith(bob, { offerHash: fx.answer.hash, to: carol.userId }).frame));
@@ -892,9 +938,9 @@ function creatorRows(fx, env) {
   //      "Processing an answer", §6.6), padded inside the seal as the recipient's offer is ----
   const overCap = paddedEnvelope('creator/over-the-cap', d.answerKey, d.answerAd, fx.answer.frame, OFFER_MAX_BYTES + 1);
   const atCap = paddedEnvelope('creator/at-the-cap', d.answerKey, d.answerAd, fx.answer.frame, OFFER_MAX_BYTES);
-  add('answer-envelope-over-the-cap', 'unopenable', `The answer envelope is ${overCap.chars} characters (${overCap.bytes} bytes), above the cap of 2,732 characters (§6.6, FI-R6): unopenable, refused before any key is derived. It is otherwise a good envelope: sealed under this link's answerKey with its AD, it opens, to bob's answer frame (that of \`link\`) followed by ${overCap.padding} zero bytes. No answer frame alone can make an envelope this large (a frame is at most 1,125 bytes), so the padding is inside the seal. An engine that skipped the cap would open it and answer bad_frame, as the row answer-envelope-at-the-cap does.`,
+  add('answer-envelope-over-the-cap', 'unopenable', `The answer envelope is ${overCap.chars} characters (${overCap.bytes} bytes), above the cap of 4,311 characters (3,233 bytes; §6.6, FI-R6, spec 03 §15): unopenable, refused before any key is derived. It is otherwise a good envelope: sealed under this link's answerKey with its AD, it opens, to bob's answer frame (that of \`link\`) followed by ${overCap.padding} zero bytes. No answer frame and key can make an envelope this large (a frame is at most 1,125 bytes and the key 1,184), so the padding is inside the seal. An engine that skipped the cap would open it and answer bad_frame, as the row answer-envelope-at-the-cap does.`,
     { served: { linkId: d.linkId, answer: b64u(overCap.envelope), answererUserId: bob.userId, answeredAt: at(2) } });
-  add('answer-envelope-at-the-cap', 'bad_frame', `The same construction one byte smaller: ${atCap.bytes} bytes, exactly ${atCap.chars} characters, which the cap allows. It opens, to bob's answer frame followed by ${atCap.padding} zero bytes: a signed frame of ${atCap.plain} bytes, longer than 1,125, so bad_frame.`,
+  add('answer-envelope-at-the-cap', 'bad_frame', `The same construction one byte smaller: ${atCap.bytes} bytes, exactly ${atCap.chars} characters, which the cap allows. It opens, to bob's answer frame followed by ${atCap.padding} zero bytes: ${atCap.plain} bytes, which split into a frame of ${atCap.framePart} bytes and a key of 1,184; a frame longer than 1,125 bytes is bad_frame.`,
     { served: { linkId: d.linkId, answer: b64u(atCap.envelope), answererUserId: bob.userId, answeredAt: at(2) } });
   return rows;
 }
@@ -919,17 +965,18 @@ export function build() {
       'Changed on 2026-11-15: the design gave each side of a link its own code (it first had one code, shown on both screens), and the rows for an enrol link to the public instance were written. (1) code: a row had `inputUtf8`, `digestHex` and `code` at its top level; these three are gone, and the row has `creator` and `answerer` instead, each {inputUtf8, digestHex, shows, accepts}. The side literal is new in every inputUtf8, so every digest and every six digits changed, and each `why` was reworded; the inputs of the first seven rows did not change, and the zero-padding row has another nonceB (both of its codes are below 100000). (2) typedCode is new. (3) creator: on the three ok rows expect.code was a six-digit string and is now {shows, accepts}, this device\'s two codes: shows is the creator code and accepts the answerer code. The `why` of the row `answer` was reworded; no verdict and no other field of a creator row changed. (4) recipient: the 88 rows that were there are unchanged byte for byte; twelve rows are new, at the end, each with a `baked` input; cardChains has five more chains (public-*), and the four that were there are unchanged. accounts, link, derive, fingerprint, commit, reveal, url and envelopes are unchanged byte for byte.',
       'Changed on 2026-11-15, second batch, with three rules written into the design: §6.11 ("Typed input", "A wrong code is not a verdict", "Equal codes"), §4.4 ("At the baked origin the baked root always comes first") and §2.4 (the depth of a host offer is decided before any general JSON parser sees it). (1) code: one row is new, the last, code[8], whose two codes are equal; the eight rows that were there are unchanged byte for byte. (2) typedCode: twenty rows are new, after the eight that were there, which are unchanged byte for byte. The shape of a row is the same, but two things a reader could rely on before no longer hold: a row\'s five inputs are not always those of code[0], and `typed` is not always six ASCII digits. (3) recipient: eighteen rows are new, at the end: three very deep host offers (host-json-nest-986, host-json-nest-986-enrol-offer, host-json-nest-1001-no-purpose), thirteen connect, register and setup links to the origin the build bakes (the rows whose names begin connect-public-instance, register-public-instance or setup-public-instance, and order-baked-root-before-the-offer-root) and two links to another origin on a build that bakes (connect-another-origin-on-a-build-that-bakes, setup-another-origin-on-a-build-that-bakes). expect.pinRoot is a new field, present only on the ok rows of a link to the baked origin: on the two new ones (connect-public-instance, register-public-instance) and on two that were there, enrol-public-instance and enrol-public-instance-chain-extends-the-pin, which gained that one field and nothing else. The other 98 recipient rows that were there are unchanged byte for byte, and so are cardChains, creator and every other section.',
       'Changed on 2026-11-15, third batch, with rules written into design §2.4 and §4.4. Every row that was there is unchanged byte for byte, and so are cardChains and every section but recipient and creator. (1) recipient: thirteen rows are new, at the end. An offer envelope above the cap of 2,732 characters is unopenable, refused before any key is derived (offer-envelope-over-the-cap: 2,734 characters, the smallest above the cap, of an envelope that opens under the link\'s key to the connect offer frame followed by zero bytes, since no offer frame alone makes an envelope that large), and the envelope at the cap is not (offer-envelope-at-the-cap: bad_frame, from the padded frame). kind_mismatch from a host offer\'s own purpose (enrol-offer-on-a-setup-link), and non_canonical first for a host offer that is not recognised, whatever kind it seems to name (host-json-too-deep-names-the-other-kind, host-json-trailing-comma-names-the-other-kind); kind_mismatch from the form for the two kinds the earlier rows did not use (signed-frame-on-a-setup-link, host-json-on-a-register-link). Under an existing Trust Gate pin at the baked origin (enrol-public-instance-raises-a-trust-gate-pin: ok, pinRoot baked; enrol-public-instance-trust-gate-pin-on-another-card-0: card0_mismatch; order-pin-before-the-baked-root-under-a-trust-gate-pin: fork). A setup link at the baked origin whose chain fails the baked checks on its instanceId (setup-public-instance-id-differs: instance_mismatch). `pin.root` is a new, optional field of a row\'s pin, present only on the three Trust Gate rows. (2) creator: two rows are new, at the end: answer-envelope-over-the-cap (unopenable) and answer-envelope-at-the-cap (bad_frame), built as the recipient\'s. (3) An offer or answer of a row may now be longer than 2,732 characters, on those two rows only.',
+      'Changed on 2026-12-10, with the version-3 contact links (spec 01 §6.9, spec 03 §15). A signed link plaintext is the frame followed by the signer\'s ML-KEM-768 key (1,184 bytes); the offer names fromKem and fromPqSig after fromKey, the answer toKem and toPqSig after toKey and fromKem and fromPqSig after fromKey; F is the F3 link form of the creator\'s identity key and ML-KEM key; and the envelope cap is 4,311 characters (3,233 bytes) on both sides. So every row that carries a signed link was rebuilt, and new rows give kem_mismatch (a carried key whose SHA-256 is not the named one, and one whose SHA-256 is named but which fails FIPS 203 §7.2\'s modulus check: offer-kem-fails-the-modulus-check, answer-kem-fails-the-modulus-check), needs_newer_andvari (a filled post-quantum signature place), bad_statement for an honest version-2 link and for "v":4, bad_frame for a keyed plaintext too short to hold the key, creator_mismatch for the old F, and the order rows of these checks. A version newer than 3 is bad_statement, not needs_newer_andvari. The answer is read in the order unknown_format, then the key split (bad_frame), as the offer is.',
       'Changed on 2026-11-15, fourth batch, with the dot-atom and domain rule of emailNorm (spec 01 §5.5), which the email_b64n type of an enrol offer uses: two recipient rows are new, at the end, enrol-offer-email-with-an-uppercase-letter and enrol-offer-email-in-a-display-name-form (carol<carol@example.com>: lower case, one @, printable ASCII, refused only by the dot-atom rule), both non_canonical. Every other row is unchanged byte for byte, and every address the file already carried (carol@example.com in the enrol offer, alice@example.com) is its own emailNorm.',
       'url.compose: https://andvaripass.com/l#v2.<O>.<S>.<F>, O = b64url(UTF-8 origin), S = b64url(s), F the creator fingerprint or "-". url.parse: total parsing; expect.verdict ok with the three values, or bad_link. White space (space, tab, CR and LF, and nothing else: a form feed or a vertical tab stays and makes the link malformed) is removed first, wherever it stands; the input is the whole URL or only the fragment, with or without its #; nothing before the # is checked; exactly four parts; O must be canonical base64url of an origin of §2.2; S canonical and 32 bytes; F "-" or canonical and 16 bytes; at most 512 characters once the white space is removed.',
       'envelopes: seal rows are byte-exact (spec 02 §2 envelope, fixed nonce). open rows say whether an envelope opens under a key and AD.',
-      'recipient: opening a link (§6.8). Inputs: the link text, `now`, the answer of GET /links/{linkId} (`server.status`, `server.body`), the card chain the origin serves (`cards` names an entry of `cardChains`), this device\'s pin for that origin (`pin`, or null), the account\'s contacts (userId -> pinned identity key) and, on the rows that have it, `baked`: what this build bakes, PUBLIC_INSTANCE = {origin, instanceId, card0Hash, kind} (§0.3; spec/public-instance.json holds placeholders until the cut-over, so each such row carries the constants it is graded with). A row without `baked` opens a link to an origin that no build bakes, and reads the same on every build. The first failure is the verdict, in §2.4\'s order: bad_link; link_unknown (404), link_expired (410), link_used (200, state answered); unopenable (the envelope does not open under offerKey with its AD, or `server.body.offer` is longer than 2,732 characters, which is refused before any key is derived); unknown_format, and kind_mismatch from the form alone; for a signed offer the parse verdicts, kind_mismatch (its own kind), creator_mismatch, signer_not_pinned_key, bad_signature; for host JSON non_canonical unless it is printable JSON with a string purpose (RFC 8259 exactly, with at most 32 containers open at once: the depth is decided on the bytes, or by a parser that stops at the limit, before any general JSON parser sees the text, so the three host-json-nest rows of about a thousand containers are non_canonical and must not overflow a stack), unknown_format for another purpose, kind_mismatch when the purpose names the other host kind (known before the template is parsed; a host offer that is not recognised is non_canonical or unknown_format first, whatever kind it seems to name), the template\'s parse, and creator_mismatch when F is not "-"; then link_mismatch, origin_mismatch (the offer\'s origin is not the link\'s), offer_expired (expiresAt > now must hold), reported_creator_mismatch; then the pinning step. Pinning: if this device holds a pin for the origin, the served chain is compared with it first and anything but ok stops (fork, withheld). Then, for a signed offer, the link-offer root of §2.4\'s pinning row: withheld for an empty chain, origin_mismatch when the chain\'s newest card names another origin than the link\'s, card_not_in_chain, instance_mismatch. For a setup offer: already_set_up when the instance serves any card. For an enrol offer, which is not a root: the typed-address root (withheld, origin_mismatch), after which the Trust Gate shows. At the origin the build bakes (the link\'s origin is `baked.origin`) the baked root always comes first, whatever the kind of link (§4.4, §6.8 step 5), after the comparison with an existing pin as for every root: withheld for an empty chain, origin_mismatch, card0_mismatch (card 0 does not hash to baked.card0Hash), instance_mismatch (baked.instanceId), in that order. Then the link adds its own check on top: a connect or register link, card_not_in_chain and instance_mismatch (the offer\'s cardHash must be in the chain under the offer\'s instanceId); an enrol link, nothing more, and no Trust Gate; a setup link is refused, already_set_up for every served chain that passed the baked checks (an empty one was withheld, so nothing is signed). A link to any other origin gets the same answer whether or not the row has `baked`. On ok, keyChanged says whether the key_changed prompt is due: a known contact with another key. expect.pinRoot stands on the ok rows of a link to the baked origin, and on no other row: it is the root that the pin for that origin records, in the words of passwordgate.json\'s `root`, and it is `baked` whatever kind of link was opened (a password pin: the build, not the link, vouches for the instance; an enrol link there leaves `baked`, not `enrol`, and a connect or register link `baked`, not `link_offer`). A row\'s `pin` is {card0Hash, seq, hash} or null, and may also carry `root`, the root that existing pin records, in passwordgate.json\'s words (baked, kit, setup, trust_gate, link_offer, enrol). `root` is optional: where it is absent the reader gives the pin its own default, as before this field existed. Three rows carry it, all `trust_gate`. It changes no verdict: under an existing pin at the baked origin the pin is compared first, as always, and the baked checks then run on the same chain (§4.4, "Under an existing pin at the baked origin"): when they pass, the pin\'s root becomes baked whatever it was (expect.pinRoot), and a pinned chain whose card 0 is not the baked one is card0_mismatch. On the one row with pinRoot whose pin has no `root` (enrol-public-instance-chain-extends-the-pin), that pin was itself made through the baked root, as every first pin at the baked origin is on a build that bakes it: a harness gives it the root `baked`, and it stays `baked`. On the rows without pinRoot this file does not state the root.',
-      'creator: processing an answer on the creating device (§6.8). Inputs: the device\'s link records by linkId, `now`, and the served row {linkId, answer, answererUserId}. Order: unknown_link (no record, or now >= the record\'s expiresAt: expiry is exclusive); unopenable (the envelope does not open, or `served.answer` is longer than 2,732 characters, which is refused before any key is derived); the parse verdicts; signer_not_pinned_key (the signer must map to the answer\'s own fromKey); bad_signature; link_mismatch; offer_mismatch; misaddressed; reported_answerer_mismatch. On ok, answerHash = H(the answer frame) and `code` holds this device\'s two codes, named as in the code rows: code.shows is the creator code, which its screen shows, and code.accepts is the answerer code, the only typed input it accepts and one it never displays.',
+      'recipient: opening a link (§6.8). Inputs: the link text, `now`, the answer of GET /links/{linkId} (`server.status`, `server.body`), the card chain the origin serves (`cards` names an entry of `cardChains`), this device\'s pin for that origin (`pin`, or null), the account\'s contacts (userId -> pinned identity key) and, on the rows that have it, `baked`: what this build bakes, PUBLIC_INSTANCE = {origin, instanceId, card0Hash, kind} (§0.3; spec/public-instance.json holds placeholders until the cut-over, so each such row carries the constants it is graded with). A row without `baked` opens a link to an origin that no build bakes, and reads the same on every build. The first failure is the verdict, in §2.4\'s order: bad_link; link_unknown (404), link_expired (410), link_used (200, state answered); unopenable (the envelope does not open under offerKey with its AD, or `server.body.offer` is longer than 4,311 characters, which is refused before any key is derived); unknown_format, and kind_mismatch from the form alone; for a signed offer (frame ‖ ek, spec 03 §15) bad_frame when the plaintext is too short to hold a frame and the 1,184-byte key, then the parse verdicts of the frame, needs_newer_andvari (fromPqSig is not "none"), kind_mismatch (its own kind), kem_mismatch (SHA-256 of the carried key is not fromKem, or FIPS 203 §7.2 refuses the key), creator_mismatch (F is not the F3 link form of the offer\'s fromKey and the carried key), signer_not_pinned_key, bad_signature; for host JSON non_canonical unless it is printable JSON with a string purpose (RFC 8259 exactly, with at most 32 containers open at once: the depth is decided on the bytes, or by a parser that stops at the limit, before any general JSON parser sees the text, so the three host-json-nest rows of about a thousand containers are non_canonical and must not overflow a stack), unknown_format for another purpose, kind_mismatch when the purpose names the other host kind (known before the template is parsed; a host offer that is not recognised is non_canonical or unknown_format first, whatever kind it seems to name), the template\'s parse, and creator_mismatch when F is not "-"; then link_mismatch, origin_mismatch (the offer\'s origin is not the link\'s), offer_expired (expiresAt > now must hold), reported_creator_mismatch; then the pinning step. Pinning: if this device holds a pin for the origin, the served chain is compared with it first and anything but ok stops (fork, withheld). Then, for a signed offer, the link-offer root of §2.4\'s pinning row: withheld for an empty chain, origin_mismatch when the chain\'s newest card names another origin than the link\'s, card_not_in_chain, instance_mismatch. For a setup offer: already_set_up when the instance serves any card. For an enrol offer, which is not a root: the typed-address root (withheld, origin_mismatch), after which the Trust Gate shows. At the origin the build bakes (the link\'s origin is `baked.origin`) the baked root always comes first, whatever the kind of link (§4.4, §6.8 step 5), after the comparison with an existing pin as for every root: withheld for an empty chain, origin_mismatch, card0_mismatch (card 0 does not hash to baked.card0Hash), instance_mismatch (baked.instanceId), in that order. Then the link adds its own check on top: a connect or register link, card_not_in_chain and instance_mismatch (the offer\'s cardHash must be in the chain under the offer\'s instanceId); an enrol link, nothing more, and no Trust Gate; a setup link is refused, already_set_up for every served chain that passed the baked checks (an empty one was withheld, so nothing is signed). A link to any other origin gets the same answer whether or not the row has `baked`. On ok, keyChanged says whether the key_changed prompt is due: a known contact with another key. expect.pinRoot stands on the ok rows of a link to the baked origin, and on no other row: it is the root that the pin for that origin records, in the words of passwordgate.json\'s `root`, and it is `baked` whatever kind of link was opened (a password pin: the build, not the link, vouches for the instance; an enrol link there leaves `baked`, not `enrol`, and a connect or register link `baked`, not `link_offer`). A row\'s `pin` is {card0Hash, seq, hash} or null, and may also carry `root`, the root that existing pin records, in passwordgate.json\'s words (baked, kit, setup, trust_gate, link_offer, enrol). `root` is optional: where it is absent the reader gives the pin its own default, as before this field existed. Three rows carry it, all `trust_gate`. It changes no verdict: under an existing pin at the baked origin the pin is compared first, as always, and the baked checks then run on the same chain (§4.4, "Under an existing pin at the baked origin"): when they pass, the pin\'s root becomes baked whatever it was (expect.pinRoot), and a pinned chain whose card 0 is not the baked one is card0_mismatch. On the one row with pinRoot whose pin has no `root` (enrol-public-instance-chain-extends-the-pin), that pin was itself made through the baked root, as every first pin at the baked origin is on a build that bakes it: a harness gives it the root `baked`, and it stays `baked`. On the rows without pinRoot this file does not state the root.',
+      'creator: processing an answer on the creating device (§6.8). Inputs: the device\'s link records by linkId, `now`, and the served row {linkId, answer, answererUserId}. Order: unknown_link (no record, or now >= the record\'s expiresAt: expiry is exclusive); unopenable (the envelope does not open, or `served.answer` is longer than 4,311 characters, which is refused before any key is derived); unknown_format (the plaintext does not start with the frame magic: decided before the key is split off); bad_frame (too short to hold a frame and the 1,184-byte key); the parse verdicts of the frame; needs_newer_andvari (toPqSig or fromPqSig is not "none"); kem_mismatch (SHA-256 of the carried key is not fromKem, or FIPS 203 §7.2 refuses the key); signer_not_pinned_key (the signer must map to the answer\'s own fromKey); bad_signature; link_mismatch; offer_mismatch; misaddressed; reported_answerer_mismatch. On ok, answerHash = H(the answer frame) and `code` holds this device\'s two codes, named as in the code rows: code.shows is the creator code, which its screen shows, and code.accepts is the answerer code, the only typed input it accepts and one it never displays.',
       'No row, because they are flow rules and not verdicts: a move met while a link is opened under an existing pin (handled as a move first, and the link is opened again afterwards), and an answer of GET /links other than 200, 404 or 410 (a flow stop). No row has a field for the Trust Gate: whether it shows is in each row\'s `why`, and for a link to the baked origin it never shows.',
       'The extension handles no links and grades none of these rows (§17).',
     ],
     origin: X,
     instanceId: ids.instance,
-    accounts: { alice: describe(alice), bob: describe(bob), carol: describe(carol), eve: describe(eve) },
+    accounts: Object.fromEntries(Object.entries({ alice, bob, carol, eve }).map(([n, a]) => [n, { ...describe(a), ekB64: b64u(ekOf(a)), ekSha256Hex: kemOf(a) }])),
     link: {
       secretB64: b64u(fx.secret), linkId: fx.d.linkId, f: fx.f, url: composeLink({ origin: X, secret: fx.secret, f: fx.f }),
       nonceAB64: b64u(fx.nonceA), nonceBB64: b64u(fx.nonceB),
@@ -964,7 +1011,7 @@ export function grade(doc) {
     expect(d.linkId === row.linkId && b64u(d.offerKey) === row.offerKeyB64 && d.offerAd === row.offerAdUtf8 && b64u(d.answerKey) === row.answerKeyB64
       && d.answerAd === row.answerAdUtf8 && d.registerToken === row.registerToken && d.tokenHash === row.tokenHash, 'derive: ' + row.why);
   }
-  for (const row of doc.fingerprint) expect(creatorFingerprint(mustUnb64u(row.identityPubB64)) === row.f, 'fingerprint: ' + row.why);
+  for (const row of doc.fingerprint) expect(creatorFingerprint(mustUnb64u(row.identityPubB64), mustUnb64u(row.ekB64)) === row.f && kemOfB64(row.ekB64) === row.ekSha256Hex, 'fingerprint: ' + row.why);
   for (const row of doc.commit) expect(codeCommit(mustUnb64u(row.nonceB64)) === row.commit && row.inputUtf8 === 'andvari/v2|code-commit|' + row.nonceB64, 'commit ' + row.nonceB64);
   for (const row of doc.reveal) expect(checkReveal(row.commit, mustUnb64u(row.revealB64)) === row.expect.verdict, 'reveal: ' + row.why);
   const inputsOf = (row) => ({ linkId: row.linkId, offerHash: row.offerHash, answerHash: row.answerHash, nonceA: mustUnb64u(row.nonceAB64), nonceB: mustUnb64u(row.nonceBB64) });
@@ -1029,7 +1076,7 @@ export function grade(doc) {
     // pinRoot: `baked` on the ok rows of a link to the origin the build bakes, and on no other row.
     const toBakedOrigin = row.baked !== undefined && parseLink(row.link)?.origin === row.baked.origin;
     expect((row.expect.pinRoot === 'baked') === (row.expect.verdict === 'ok' && toBakedOrigin) && (row.expect.pinRoot === undefined || row.expect.pinRoot === 'baked'), `recipient ${row.name}: pinRoot`);
-    // An offer larger than the cap of 2,732 characters (§6.6) is unopenable, and the rows that serve
+    // An offer larger than the cap of 4,311 characters (§6.6, spec 03 §15) is unopenable, and the rows that serve
     // one serve an envelope that would open under the link's key: its size is its only fault.
     if (row.server.body && row.server.body.offer !== undefined && row.server.body.offer.length > OFFER_MAX_CHARS) {
       const linkKeys = deriveLink(parseLink(row.link).secret);
@@ -1042,7 +1089,7 @@ export function grade(doc) {
   for (const kind of ['connect', 'setup', 'enrol']) {
     expect(recipientExpect(`${kind}-another-origin-on-a-build-that-bakes`) === recipientExpect(kind) && recipientExpect(kind) !== undefined, `recipient: the ${kind} link to another origin on a build that bakes`);
   }
-  const me = { userId: doc.accounts.alice.userId, identityPub: mustUnb64u(doc.accounts.alice.identityPubB64) };
+  const me = { userId: doc.accounts.alice.userId, identityPub: mustUnb64u(doc.accounts.alice.identityPubB64), ek: mustUnb64u(doc.accounts.alice.ekB64) };
   for (const row of doc.creator) {
     const records = Object.fromEntries(Object.entries(row.records).map(([id, r]) => [id, { secret: mustUnb64u(r.secretB64), nonceA: mustUnb64u(r.nonceAB64), kind: r.kind, offerHash: r.offerHash, expiresAt: r.expiresAt }]));
     const result = processAnswer({ me, records, now: row.now, served: row.served, contacts: row.contacts });

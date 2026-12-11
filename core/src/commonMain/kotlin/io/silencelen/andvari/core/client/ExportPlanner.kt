@@ -73,7 +73,21 @@ data class AttachmentPlan(
     val included: List<PlannedAttachment>,
     val totalBytes: Long,
     val overCap: List<String>,
+    /** The references the plan does not take for a reason other than the cap, each named with its item and why. */
+    val leftOut: List<PlanLeftOut> = emptyList(),
 )
+
+/** Why a plan does not take one reference of an item, other than the cap. */
+enum class PlanLeftOutReason {
+    /** The server binds the file to no item of this one's (its served row does not list it): never fetched for it. */
+    OTHER_VAULT,
+
+    /** The item's document names the file again: the file goes in once. */
+    DUPLICATE,
+}
+
+/** One reference a plan left out: the item's id, the file's name as the document gives it, and why. */
+data class PlanLeftOut(val itemId: String, val fileName: String, val reason: PlanLeftOutReason)
 
 object ExportPlanner {
     /**
@@ -126,20 +140,43 @@ object ExportPlanner {
      *  2026-10). A claim of zero or less, or one that would overflow the running total, is
      *  skipped like an over-cap one; [SyncEngine.downloadAttachment] refuses any body that
      *  contradicts the claim, so the planned total is the plaintext the backup actually holds. */
-    fun planAttachments(items: List<VaultItem>): AttachmentPlan {
+    fun planAttachments(items: List<VaultItem>): AttachmentPlan = planAttachments(items, null)
+
+    /**
+     * The plan over [items] where [bound] gives, per item id, the file ids the server binds to that item (its served
+     * row's `attachmentIds`, and the files this device set aside for a save of it); null takes every reference, as
+     * before. Each (item, file) is taken once: a document naming a file again is named [PlanLeftOutReason.DUPLICATE].
+     * A file is taken only under an item it is bound to: a document of a co-member can name a file of another vault
+     * (the server never reads documents), and that reference is named [PlanLeftOutReason.OTHER_VAULT], never fetched
+     * for it. Neither counts against the cap.
+     */
+    fun planAttachments(items: List<VaultItem>, bound: ((String) -> Set<String>)?): AttachmentPlan {
         val included = ArrayList<PlannedAttachment>()
         val overCap = ArrayList<String>()
+        val leftOut = ArrayList<PlanLeftOut>()
         var total = 0L
-        for (item in items) for (ref in item.doc.attachments) {
-            // Overflow-safe: compared against the headroom, never summed first.
-            if (ref.size <= 0 || ref.size > Backup.MAX_TOTAL_ATTACHMENT_PLAINTEXT - total) {
-                overCap.add(io.silencelen.andvari.core.app.AttachmentRules.safeFileName(ref.name))
-            } else {
-                included.add(PlannedAttachment(item, ref))
-                total += ref.size
+        for (item in items) {
+            val seen = HashSet<String>()
+            val mine = bound?.invoke(item.itemId)
+            for (ref in item.doc.attachments) {
+                if (!seen.add(ref.id)) {
+                    leftOut.add(PlanLeftOut(item.itemId, ref.name, PlanLeftOutReason.DUPLICATE))
+                    continue
+                }
+                if (mine != null && ref.id !in mine) {
+                    leftOut.add(PlanLeftOut(item.itemId, ref.name, PlanLeftOutReason.OTHER_VAULT))
+                    continue
+                }
+                // Overflow-safe: compared against the headroom, never summed first.
+                if (ref.size <= 0 || ref.size > Backup.MAX_TOTAL_ATTACHMENT_PLAINTEXT - total) {
+                    overCap.add(io.silencelen.andvari.core.app.AttachmentRules.safeFileName(ref.name))
+                } else {
+                    included.add(PlannedAttachment(item, ref))
+                    total += ref.size
+                }
             }
         }
-        return AttachmentPlan(included, total, overCap)
+        return AttachmentPlan(included, total, overCap, leftOut)
     }
 
     /**

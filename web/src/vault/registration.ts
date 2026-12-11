@@ -6,7 +6,9 @@ import { assertServerKdfParams, authKey as deriveAuthKey, type KdfParams, master
 import { sealUvkV3 } from "../crypto/escrow";
 import { generate as generateMemberRecovery } from "../crypto/member-recovery";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
-import { signGenesis } from "../crypto/trust/genesis";
+import { AccountKem } from "../crypto/identityf3";
+import { kemKeyOf, signGenesis } from "../crypto/trust/genesis";
+import { accountIdOfKeys } from "./accountopen";
 import { emailNorm } from "../crypto/trust/grammar";
 import type { WebPin } from "./pinstore";
 
@@ -30,6 +32,8 @@ export interface Registration {
   readonly uvk: Uint8Array;
   /** The kit secret, to show and confirm before the vault opens (§10); the caller wipes it after. */
   readonly recoverySecret: Uint8Array;
+  /** The new account's ID (F3's short form), handed on with the kit when the outcome cannot be checked. */
+  readonly accountId: string;
 }
 
 function uuidv4(): string {
@@ -68,27 +72,47 @@ export async function buildRegistration(params: {
   let wrapKey: Uint8Array;
   try {
     authKey = await deriveAuthKey(mk);
-    wrapKey = await deriveWrapKey(mk);
+    try {
+      wrapKey = await deriveWrapKey(mk);
+    } catch (e) {
+      authKey.fill(0);
+      throw e;
+    }
   } finally {
     mk.fill(0);
   }
-  const uvk = randomBytes(32);
-  const seed = randomBytes(32);
-  const vk = randomBytes(32);
+  let uvk: Uint8Array | null = null;
+  let seed: Uint8Array | null = null;
+  let vk: Uint8Array | null = null;
+  let identitySecret: Uint8Array | null = null;
   let signingSecret: Uint8Array | null = null;
+  let recoverySecret: Uint8Array | null = null;
+  // The UVK and the kit secret go to the caller only on success; every other exit wipes them. The keys are drawn
+  // inside the try, so a failing draw wipes the password's keys and every key drawn before it.
+  let handedOver = false;
   try {
+    uvk = randomBytes(32);
+    seed = randomBytes(32);
+    vk = randomBytes(32);
     const identity = boxKeypairFromSeed(seed);
+    identitySecret = identity.privateKey;
     const signing = signKeypairFromSeed(seed);
     signingSecret = signing.privateKey;
     identity.privateKey.fill(0);
+    // Spec 01 §5.6: the account's ML-KEM key from its seed, named in the genesis by its one maker.
+    const kem = await AccountKem.fromIdentitySeed(seed);
+    kem.privateKey.fill(0);
+    const accountId = await accountIdOfKeys(identity.publicKey, kem.publicKey);
     const genesis = signGenesis(signing, {
       userId,
       identityKey: toB64(identity.publicKey),
+      kemKey: kemKeyOf(kem.publicKey),
       instanceId: params.pin.instanceId,
       personalVaultId,
       createdAt: params.nowMs,
     });
     const recovery = await generateMemberRecovery(userId, uvk);
+    recoverySecret = recovery.recoverySecret;
     let escrow: EscrowUpload | null = null;
     if (params.operatorEscrow) {
       try {
@@ -134,13 +158,19 @@ export async function buildRegistration(params: {
       ageConfirmed: params.ageConfirmed,
       device: params.device,
     };
-    return { request, userId, personalVaultId, uvk, recoverySecret: recovery.recoverySecret };
+    handedOver = true;
+    return { request, userId, personalVaultId, uvk, recoverySecret: recovery.recoverySecret, accountId };
   } finally {
+    if (!handedOver) {
+      uvk?.fill(0);
+      recoverySecret?.fill(0);
+    }
+    identitySecret?.fill(0);
     signingSecret?.fill(0);
     authKey.fill(0);
     wrapKey.fill(0);
-    seed.fill(0);
-    vk.fill(0);
+    seed?.fill(0);
+    vk?.fill(0);
   }
 }
 

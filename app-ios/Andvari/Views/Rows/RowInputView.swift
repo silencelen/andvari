@@ -76,11 +76,10 @@ struct RowInputView: View {
 
     var body: some View {
         let id = RowNames.id(row)
-        let hidden = !row.lines && (row.eye || RowKeys.isHidden(row.kind)) && !desk.isRevealed(id)
         VStack(alignment: .leading, spacing: 6) {
             RowWords(text: row.label, font: .subheadline, color: Palette.inkDim)
             HStack(spacing: 8) {
-                field(id: id, hidden: hidden)
+                field(id: id)
                     .padding(.vertical, 11)
                 if row.eye && !row.lines {
                     Button {
@@ -135,24 +134,42 @@ struct RowInputView: View {
     }
 
     /// The field of the input: for an input of many lines, the app's field for a secret of several lines, which lets
-    /// the keyboard learn nothing and whose return key makes a new line. A field of one line draws nothing inside
-    /// while it is empty and carries the row's label for VoiceOver only.
+    /// the keyboard learn nothing and whose return key makes a new line; for one line, [RowLineField], which draws
+    /// nothing inside while it is empty and carries the row's label for VoiceOver only.
     @ViewBuilder
-    private func field(id: String, hidden: Bool) -> some View {
-        let keys = RowKeys(row.kind)
+    private func field(id: String) -> some View {
         let text = binding(id: id)
-        let words = Text(verbatim: RowNames.words(row.label))
         if row.lines {
             SecretTextEditor(text: text, monospaced: row.mono, identifier: id, label: RowNames.words(row.label))
                 .frame(minHeight: 96)
-        } else if hidden {
-            SecureField("", text: text)
-                .accessibilityLabel(words)
-                .modifier(RowFieldLook(id: id, row: row, keys: keys, ctx: ctx, desk: desk))
         } else {
-            TextField("", text: text)
-                .accessibilityLabel(words)
-                .modifier(RowFieldLook(id: id, row: row, keys: keys, ctx: ctx, desk: desk))
+            RowLineField(
+                kind: row.kind,
+                eye: row.eye,
+                revealed: desk.isRevealed(id),
+                text: text,
+                identifier: id,
+                label: RowNames.words(row.label),
+                monospaced: row.mono,
+                focus: ctx.focus,
+                returns: returns,
+                onSubmit: { returned() }
+            )
+        }
+    }
+
+    /// What the return key does: moves to the input the row names (next), presses the press it names (go), or ends.
+    private var returns: RowReturn {
+        guard let target = row.returnKey else { return .done }
+        return ctx.shape.presses[target] != nil ? .go : .next
+    }
+
+    private func returned() {
+        guard let target = row.returnKey else { return }
+        if ctx.shape.resets[target] != nil {
+            ctx.focus.wrappedValue = target
+        } else if let press = ctx.shape.presses[target] {
+            desk.press(press, shape: ctx.shape)
         }
     }
 
@@ -176,42 +193,103 @@ struct RowInputView: View {
     }
 }
 
-/// What a text field and a hidden field of an input share: the keyboard of its kind, the fixed-width face where the
-/// row asks for it, the focus, and the return key.
-struct RowFieldLook: ViewModifier {
+/// What the return key of a one-line input says and does.
+enum RowReturn {
+    case done
+    case next
+    case go
+
+    var label: SubmitLabel {
+        switch self {
+        case .done: return .done
+        case .next: return .next
+        case .go: return .go
+        }
+    }
+
+    var key: UIReturnKeyType {
+        switch self {
+        case .done: return .done
+        case .next: return .next
+        case .go: return .go
+        }
+    }
+}
+
+/// The field of an input of ONE line, the only one the rows draw for it. A secret kind, and any input while it is
+/// hidden, is typed into the app's hardened field for a secret of one line ([SecretTextField]): secure entry exactly
+/// while hidden, and with the eye pressed the keyboard still neither rewrites what is typed (a smart quote or dash in a
+/// password is a different password, and a master password typed so would not open the vault on another device) nor
+/// learns it. Its content type stays its kind's through a press of the eye. Only a kind that holds no secret is a
+/// SwiftUI text field, with its kind's keyboard. The accessibility identifier, the label, the focus and the return key
+/// are on the field itself, where the UI tests find it by the row's id. [focus] is the screen's; with none (a test
+/// that draws the field alone) the field takes no part in a page's focus.
+struct RowLineField: View {
+    let kind: IphoneInputKind
+    let eye: Bool
+    let revealed: Bool
+    @Binding var text: String
+    let identifier: String
+    let label: String
+    var monospaced = false
+    var focus: FocusState<String?>.Binding? = nil
+    var returns: RowReturn = .done
+    var onSubmit: () -> Void = {}
+
+    var body: some View {
+        let keys = RowKeys(kind)
+        let hidden = (eye || RowKeys.isHidden(kind)) && !revealed
+        if RowNames.isSecret(kind) || hidden {
+            SecretTextField(
+                text: $text,
+                secure: hidden,
+                monospaced: monospaced,
+                keyboard: keys.keyboard,
+                contentType: keys.content,
+                returnKey: returns.key,
+                focused: focus?.wrappedValue == identifier,
+                onFocusChange: { on in
+                    guard let focus = focus else { return }
+                    if on {
+                        focus.wrappedValue = identifier
+                    } else if focus.wrappedValue == identifier {
+                        focus.wrappedValue = nil
+                    }
+                },
+                onSubmit: { onSubmit() },
+                identifier: identifier,
+                label: label,
+                // Done and Go let go of the keyboard, as the SwiftUI field of a plain row does; Next moves the focus.
+                resignOnReturn: returns != .next
+            )
+        } else {
+            TextField("", text: $text)
+                .accessibilityLabel(Text(verbatim: label))
+                .font(monospaced ? .body.monospaced() : .body)
+                .foregroundStyle(Palette.ink)
+                .keyboardType(keys.keyboard)
+                .textContentType(keys.content)
+                .textInputAutocapitalization(keys.capitals)
+                .autocorrectionDisabled(keys.noCorrection)
+                .modifier(RowLineFocus(focus: focus, id: identifier))
+                .submitLabel(returns.label)
+                .onSubmit { onSubmit() }
+                .accessibilityIdentifier(identifier)
+        }
+    }
+}
+
+/// The screen's focus on a field that holds no secret, where the screen gives one.
+private struct RowLineFocus: ViewModifier {
+    let focus: FocusState<String?>.Binding?
     let id: String
-    let row: IphoneRow.Input
-    let keys: RowKeys
-    let ctx: RowContext
-    let desk: RowDesk
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .font(row.mono ? .body.monospaced() : .body)
-            .foregroundStyle(Palette.ink)
-            .keyboardType(keys.keyboard)
-            .textContentType(keys.content)
-            .textInputAutocapitalization(keys.capitals)
-            .autocorrectionDisabled(keys.noCorrection)
-            .focused(ctx.focus, equals: id)
-            .submitLabel(submit)
-            .onSubmit {
-                returned()
-            }
-            .accessibilityIdentifier(id)
-    }
-
-    private var submit: SubmitLabel {
-        guard let target = row.returnKey else { return .done }
-        return ctx.shape.presses[target] != nil ? .go : .next
-    }
-
-    private func returned() {
-        guard let target = row.returnKey else { return }
-        if ctx.shape.resets[target] != nil {
-            ctx.focus.wrappedValue = target
-        } else if let press = ctx.shape.presses[target] {
-            desk.press(press, shape: ctx.shape)
+        if let focus = focus {
+            content.focused(focus, equals: id)
+        } else {
+            content
         }
     }
 }

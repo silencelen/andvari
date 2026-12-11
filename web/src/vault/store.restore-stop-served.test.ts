@@ -9,6 +9,7 @@ import type { QuotaUse } from "../api/wire";
 import { WireApi } from "../api/wireclient";
 import { randomBytes } from "../crypto/provider";
 import { Account } from "./account";
+import { accountIdOfSeed } from "./accountopen";
 import { type ItemWire, ReadOnlyCopyError, ServerCounterJumpedError, SyncIntegrityError, VaultStore } from "./store";
 
 /**
@@ -161,7 +162,7 @@ async function overTheRealWire(userId: string, answers: string[]) {
     }),
   );
   const p = person(userId);
-  const account = Account.fromOpened({ userId, uvk: p.uvk, identity: p.identity, signing: p.signing, genesis: null as never, personalVaultId: crypto.randomUUID(), personalVk: randomBytes(32) }, null);
+  const account = Account.fromOpened({ userId, uvk: p.uvk, identity: p.identity, signing: p.signing, genesis: null as never, personalVaultId: crypto.randomUUID(), personalVk: randomBytes(32), accountId: await accountIdOfSeed(p.seed) }, null);
   const client = new ApiClient("http://server", { accessToken: "a", refreshToken: "r" });
   const cache = await openVaultCache(userId);
   const store = new VaultStore(client, account, cache, undefined, new WireApi(client) as unknown as ItemWire);

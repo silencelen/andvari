@@ -6,6 +6,7 @@ import { toB64 } from "../crypto/bytes";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
 import { initSodium } from "../crypto/sodium";
 import { Account } from "../vault/account";
+import { accountIdOfSeed } from "../vault/accountopen";
 import { type ItemWire, NoPersonalVaultError, OfflineNotSavedError, VaultNotOpenError, VaultStore } from "../vault/store";
 import * as C from "./copy";
 import { saveErrorText } from "./saveerror";
@@ -15,11 +16,12 @@ import { saveErrorText } from "./saveerror";
  * server gone): each refusal the store names carries its own sentence; only an unexpected failure is generic.
  */
 
-function session(upload: () => Promise<never> = async () => { throw new TypeError("Failed to fetch"); }) {
+async function session(upload: () => Promise<never> = async () => { throw new TypeError("Failed to fetch"); }) {
   const seed = randomBytes(32);
   const personalVaultId = crypto.randomUUID();
+  const accountId = await accountIdOfSeed(seed);
   const account = Account.fromOpened(
-    { userId: crypto.randomUUID(), uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId, personalVk: randomBytes(32) },
+    { userId: crypto.randomUUID(), uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId, personalVk: randomBytes(32), accountId },
     null,
   );
   const sent: string[] = [];
@@ -49,7 +51,7 @@ describe("the save screen's sentences", () => {
   });
 
   it("with the server gone and no offline copy in this browser, the save is refused as such and nothing stays", async () => {
-    const { store } = session();
+    const { store } = await session();
     const e = await store.save(null, { type: "note", name: "n", notes: "x" }).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(OfflineNotSavedError);
     expect((e as OfflineNotSavedError).reason).toBe("no_offline_copy");
@@ -58,7 +60,7 @@ describe("the save screen's sentences", () => {
   });
 
   it("a file can't go up with the server gone: refused before the item is written", async () => {
-    const { store, sent } = session();
+    const { store, sent } = await session();
     const id = crypto.randomUUID();
     const e = await store
       .save(null, { type: "note", name: "n", notes: "x", attachments: [{ id, name: "a.txt", size: 1, fileKey: toB64(randomBytes(32)) }] }, [{ id, data: new Uint8Array([1]) }])
@@ -70,7 +72,7 @@ describe("the save screen's sentences", () => {
 
   it("an upload a limit ended (no answer, or its answer cut off) is said as not saved, never as may-or-may-not", async () => {
     for (const ended of [new NoAnswerInTimeError("stalled", 30_000), new AnswerCutOffError(200, new AnswerLimitError("stalled", 30_000))]) {
-      const { store, sent } = session(async () => {
+      const { store, sent } = await session(async () => {
         throw ended;
       });
       const id = crypto.randomUUID();
@@ -103,7 +105,7 @@ describe("the save screen's sentences", () => {
       const wire = new WireApi(client);
       const seed = randomBytes(32);
       const account = Account.fromOpened(
-        { userId: crypto.randomUUID(), uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId: crypto.randomUUID(), personalVk: randomBytes(32) },
+        { userId: crypto.randomUUID(), uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId: crypto.randomUUID(), personalVk: randomBytes(32), accountId: await accountIdOfSeed(seed) },
         null,
       );
       const store = new VaultStore(client, account, undefined, undefined, wire as unknown as ItemWire);
@@ -128,7 +130,7 @@ describe("the save screen's sentences", () => {
   });
 
   it("the personal vault named with no key held (after an anomaly) is refused before anything is sealed or sent", async () => {
-    const { account, store, sent, personalVaultId } = session();
+    const { account, store, sent, personalVaultId } = await session();
     (account as unknown as { vaultKeys: Map<string, Uint8Array> }).vaultKeys.delete(personalVaultId);
     expect(account.personalVaultId).toBe(personalVaultId);
     const e = await store.save(null, { type: "note", name: "n", notes: "x" }).catch((x: unknown) => x);

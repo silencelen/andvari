@@ -115,7 +115,7 @@ class RestoredSecondRunTest {
     /** A Java process of its own on this test's class path, running [main] with [args]. */
     private fun javaChild(main: String, vararg args: String): ProcessBuilder {
         val java = File(System.getProperty("java.home"), "bin/java").path
-        return ProcessBuilder(listOf(java, "-cp", System.getProperty("java.class.path"), main) + args).redirectErrorStream(true)
+        return ProcessBuilder(listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), main) + args).redirectErrorStream(true)
     }
 
     /**

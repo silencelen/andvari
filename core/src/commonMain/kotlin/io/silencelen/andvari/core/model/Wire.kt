@@ -720,6 +720,8 @@ data class AdminEscrowDownload(
     val encryptedIdentitySeed: String,
     val identityPub: String,
     val legacySealed: String? = null,
+    /** The account's stored genesis (`users.genesis`, base64url): the anchor's account ID comes from it (spec 04 §4 step 2). */
+    val genesis: String? = null,
 )
 
 /** One account the offline fleet drill proved recoverable: [sealedSha256] = hex SHA-256 of the drilled blob bytes. */

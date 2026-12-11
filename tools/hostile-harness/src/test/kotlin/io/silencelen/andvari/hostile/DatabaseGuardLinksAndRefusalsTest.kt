@@ -70,7 +70,7 @@ class DatabaseGuardLinksAndRefusalsTest {
     /** The server's own program in a process of its own, as the image runs it, on [env]: its exit code and what it said. */
     private fun serverStart(env: File): Pair<Int, String> {
         val javaBin = File(System.getProperty("java.home"), "bin/java").path
-        val pb = ProcessBuilder(listOf(javaBin, "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.server.MainKt"))
+        val pb = ProcessBuilder(listOf(javaBin, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.server.MainKt"))
             .redirectErrorStream(true)
         pb.environment().putAll(HostCli.readEnvFile(env))
         pb.environment()["ANDVARI_PORT"] = java.net.ServerSocket(0).use { it.localPort }.toString()

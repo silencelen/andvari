@@ -76,10 +76,10 @@ sealed class RestoreOpening {
     class Opened(val file: RestoreFile) : RestoreOpening()
 
     /**
-     * The container did not open: [code] is the [BackupException]'s. Or it opened and its attached files are arranged
-     * as no andvari writer arranges them, so the whole file is refused before anything is shown or written:
-     * `truncated` when an entry names a part the file does not hold (a file cut short at the edge of a part),
-     * `bad_payload` for the other arrangements ([BackupRestore.open]).
+     * The container did not open: [code] is the [BackupException]'s. Or it opened and an entry of its attached files
+     * names a part the file does not hold (a file cut short at the edge of a part), so the whole file is refused as
+     * `truncated` before anything is shown or written ([BackupRestore.open]). The other arrangements no andvari writer
+     * makes are left out entry by entry ([RestoreFileLeftOut]); the rest of the file restores.
      */
     class NotOpened(val code: String) : RestoreOpening()
 
@@ -174,6 +174,34 @@ data class RestoreLeftOut(
     val none: Boolean get() = this == RestoreLeftOut()
 }
 
+/** Why a restore left one attached file's entry out while it restored the rest of the file. */
+enum class RestoreFileLeftOutReason {
+    /** The file names the same item and file more than once: every entry of that pair is left out. */
+    DUPLICATE,
+
+    /** One file id is carried under items of two vaults: every entry of that file is left out, under each vault. */
+    OTHER_VAULT,
+
+    /** An entry under an item whose document does not name that file. */
+    NOT_NAMED_BY_ITEM,
+
+    /** An entry naming no part of the file (a part number below 1). */
+    NO_SECTION,
+}
+
+/**
+ * One attached file's entry a restore leaves out: the item's id as the file gives it, the file's name as the item's
+ * document gives it (else as the entry does), the entry's part number, and why; [itemName] the item's name as the file
+ * gives it (empty where it gives none). Its item is restored without the file.
+ */
+data class RestoreFileLeftOut(
+    val itemId: String,
+    val fileName: String?,
+    val section: Int?,
+    val reason: RestoreFileLeftOutReason,
+    val itemName: String = "",
+)
+
 /** An item of the file the server refused: its id in the file, its name as the file gives it, its vault, the reason. */
 data class RefusedItem(val itemId: String, val name: String, val vaultId: String, val reason: String?)
 
@@ -204,6 +232,8 @@ class RestorePreview(
      * device's record): the items a restore puts beside.
      */
     val accountItemsBeside: Int = accountItems,
+    /** The attached files' entries a restore leaves out, one by one, with why (of every vault of the file). */
+    val filesLeftOut: List<RestoreFileLeftOut> = emptyList(),
 ) {
     /** The vaults of [ticked] that can be chosen ([RestoreVaultLine.choosable]), with what is left of each: no other. */
     fun choose(ticked: Set<String>): RestoreChoice {
@@ -292,6 +322,8 @@ sealed class RestoreResult {
         val stripped: Int,
         /** What of the file was left out (as the preview said). */
         val leftOut: RestoreLeftOut,
+        /** The attached files' entries left out, one by one, with why: those of the vaults this run was for. */
+        val filesLeftOut: List<RestoreFileLeftOut> = emptyList(),
     ) : RestoreResult()
 
     /** The account has no room: [limits] each limit it would pass. Nothing was written. */
@@ -369,40 +401,66 @@ class BackupRestore(private val host: RestoreHost) {
                 return RestoreOpening.NotOpened(e.code)
             }
             if (!FILE_ID.matches(opened.header.fileId)) return RestoreOpening.IdRefused
-            arrangementRefusal(opened)?.let { return RestoreOpening.NotOpened(it) }
+            cutShort(opened)?.let { return RestoreOpening.NotOpened(it) }
             return RestoreOpening.Opened(RestoreFile(opened, Bytes.toHexLower(crypto.sha256(bytes)).take(32)))
         }
 
         /**
-         * The code a whole file is refused with when its attached files are arranged as no andvari writer arranges
-         * them; null when none is. The shared and the web writer, at 0.30.0 and since, make one entry and one part per
-         * attached file of each item, only after the file was fetched, only for a reference of that item's own
-         * document, each of an item's references once; one file named by two items (an item and its conflict copy) lies
-         * in one vault. So:
-         *
-         * - an entry whose part the file does not hold is a file cut short at the edge of a part: `truncated`, as a cut
-         *   inside a part is (otherwise the cut file would restore its items without their files, and the whole file,
-         *   whose bytes and so whose record differ, would afterwards store every item a second time);
-         * - an entry naming no part (a number below 1), the same entry twice under one item, an entry under an item the
-         *   restore takes whose document does not name that file, and one file id carried under items of two vaults:
-         *   `bad_payload`.
-         *
-         * An entry under an item the restore does not take stays one it leaves out and says ([RestoreLeftOut]).
+         * The code a whole file is refused with for how its attached files are laid out: an entry whose part the file
+         * does not hold is a file cut short at the edge of a part, `truncated`, as a cut inside a part is (otherwise the
+         * cut file would restore its items without their files, and the whole file, whose bytes and so whose record
+         * differ, would afterwards store every item a second time). Every other arrangement no andvari writer makes is
+         * left out entry by entry, named, and the rest of the file restores ([RestoreFileLeftOut]).
          */
-        private fun arrangementRefusal(file: Backup.OpenedBackup): String? {
-            val entries = file.payload.attachments
-            if (entries.any { it.section > file.attachmentSectionCount }) return Backup.ERR_TRUNCATED
-            if (entries.any { it.section < 1 }) return Backup.ERR_BAD_PAYLOAD
-            val pairs = HashSet<Pair<String, String>>()
-            if (!entries.all { pairs.add(it.itemId to it.attachmentId) }) return Backup.ERR_BAD_PAYLOAD
-            val taken = Content(file).items.associateBy { it.itemId }
-            val vaultOfFile = HashMap<String, String>()
-            for (e in entries) {
-                val item = taken[e.itemId] ?: continue
-                if (item.doc.attachments.none { it.id == e.attachmentId }) return Backup.ERR_BAD_PAYLOAD
-                if (vaultOfFile.getOrPut(e.attachmentId) { item.vaultId } != item.vaultId) return Backup.ERR_BAD_PAYLOAD
+        private fun cutShort(file: Backup.OpenedBackup): String? =
+            if (file.payload.attachments.any { it.section > file.attachmentSectionCount }) Backup.ERR_TRUNCATED else null
+
+        /**
+         * A writer's own check of a file it made, before it says the file was saved: null when the restore takes every
+         * entry of it, else the code of the first arrangement no andvari writer makes. The shared and the web writer
+         * make one entry and one part per attached file of each item, only after the file was fetched, only for a
+         * reference of that item's own document, each of an item's references once; one file named by two items (an
+         * item and its conflict copy) lies in one vault. So an entry whose part the file does not hold is `truncated`;
+         * an entry naming no part (a number below 1), the same entry twice under one item, an entry under an item whose
+         * document does not name that file, and one file id carried under items of two vaults are `bad_payload`.
+         */
+        fun arrangementProblem(file: Backup.OpenedBackup): String? {
+            cutShort(file)?.let { return it }
+            val p = file.payload
+            return if (arranged(p.items, p.attachments).isNotEmpty()) Backup.ERR_BAD_PAYLOAD else null
+        }
+
+        /**
+         * The entries of [entries] no andvari writer makes, over [items] (each item id once, the first), each with why;
+         * an entry under an item [items] does not hold is not judged here. Each entry is named once, by the first reason
+         * that holds of: no part, not named by its item's document, its pair twice, its file under two vaults. Which
+         * vaults carry a file is judged only over the entries no other of these reasons leaves out, and the entries of a
+         * pair named twice, so a stray entry left out for its own reason never takes a good entry of the file with it, and
+         * a file named under two vaults is left out under both however often one of them names it.
+         */
+        internal fun arranged(items: List<BackupItem>, entries: List<BackupAttachmentEntry>): List<IndexedValue<Pair<BackupAttachmentEntry, RestoreFileLeftOutReason>>> {
+            val byId = HashMap<String, BackupItem>()
+            for (it in items) byId.getOrPut(it.itemId) { it }
+            val judged = entries.withIndex().filter { it.value.itemId in byId }
+            val pairs = judged.groupingBy { it.value.itemId to it.value.attachmentId }.eachCount()
+            val first = judged.map { (i, e) ->
+                val item = byId.getValue(e.itemId)
+                val why = when {
+                    e.section < 1 -> RestoreFileLeftOutReason.NO_SECTION
+                    item.doc.attachments.none { it.id == e.attachmentId } -> RestoreFileLeftOutReason.NOT_NAMED_BY_ITEM
+                    (pairs[e.itemId to e.attachmentId] ?: 0) > 1 -> RestoreFileLeftOutReason.DUPLICATE
+                    else -> null
+                }
+                Triple(i, e, why)
             }
-            return null
+            val vaultsOf = HashMap<String, HashSet<String>>()
+            for ((_, e, why) in first) if (why == null || why == RestoreFileLeftOutReason.DUPLICATE) vaultsOf.getOrPut(e.attachmentId) { HashSet() }.add(byId.getValue(e.itemId).vaultId)
+            val out = ArrayList<IndexedValue<Pair<BackupAttachmentEntry, RestoreFileLeftOutReason>>>()
+            for ((i, e, why) in first) {
+                val reason = why ?: if ((vaultsOf[e.attachmentId]?.size ?: 0) > 1) RestoreFileLeftOutReason.OTHER_VAULT else null
+                if (reason != null) out.add(IndexedValue(i, e to reason))
+            }
+            return out
         }
 
         private fun reasonOf(f: ItemFailure): String = when (f) {
@@ -471,6 +529,13 @@ class BackupRestore(private val host: RestoreHost) {
         val entries: List<BackupAttachmentEntry>
         val leftOut: RestoreLeftOut
 
+        /** The entries left out one by one, with why ([arranged]), and the vault of each one's item, in the same order. */
+        val files: List<RestoreFileLeftOut>
+        private val vaultOfFiles: List<String>
+
+        /** Of [files], those under items of [vaults]. */
+        fun filesOf(vaults: Set<String>): List<RestoreFileLeftOut> = files.filterIndexed { i, _ -> vaultOfFiles[i] in vaults }
+
         init {
             val p = file.payload
             val vaultIds = HashSet<String>()
@@ -480,13 +545,24 @@ class BackupRestore(private val host: RestoreHost) {
             items = once.filter { it.vaultId in vaultIds }
             val listed = items.mapTo(HashSet()) { it.itemId }
             val sections = 1..file.attachmentSectionCount
-            entries = p.attachments.filter { it.itemId in listed }
+            val underListed = p.attachments.filter { it.itemId in listed }
+            // An arrangement no andvari writer makes is left out entry by entry, named; the rest of the file restores.
+            val bad = arranged(items, underListed)
+            val dropped = bad.mapTo(HashSet()) { it.index }
+            entries = underListed.filterIndexed { i, _ -> i !in dropped }
+            val byItem = items.associateBy { it.itemId }
+            files = bad.map { (_, v) ->
+                val (e, why) = v
+                val name = byItem[e.itemId]?.doc?.attachments?.firstOrNull { it.id == e.attachmentId }?.name ?: e.name
+                RestoreFileLeftOut(e.itemId, name, e.section, why, byItem[e.itemId]?.doc?.name.orEmpty())
+            }
+            vaultOfFiles = bad.map { byItem.getValue(it.value.first.itemId).vaultId }
             val named = p.attachments.mapTo(HashSet()) { it.section }.count { it in sections }
             leftOut = RestoreLeftOut(
                 vaultsTwice = p.vaults.size - vaults.size,
                 itemsTwice = p.items.size - once.size,
                 itemsUnderNoVault = once.size - items.size,
-                filesUnderNoItem = p.attachments.size - entries.size,
+                filesUnderNoItem = p.attachments.size - underListed.size,
                 sectionsUnnamed = file.attachmentSectionCount - named,
             )
         }
@@ -596,6 +672,7 @@ class BackupRestore(private val host: RestoreHost) {
             refused = plan?.refused.orEmpty().mapNotNull { (id, why) -> byId[id]?.let { RefusedItem(id, it.doc.name, it.vaultId, why) } },
             leftOut = content.leftOut,
             accountItemsBeside = mine.count { it.itemId !in fromFile },
+            filesLeftOut = content.files,
         )
     }
 
@@ -680,7 +757,7 @@ class BackupRestore(private val host: RestoreHost) {
         }
         val chosen = content.vaults.filter { it.vaultId in choice.vaults }
         // Nothing of the chosen vaults is left: nothing is sent, written or started.
-        if (chosen.isEmpty()) return RestoreResult.Done(0, 0, emptyList(), 0, 0, content.leftOut)
+        if (chosen.isEmpty()) return RestoreResult.Done(0, 0, emptyList(), 0, 0, content.leftOut, content.filesOf(emptySet()))
         var plan = existing
             ?: Plan(fileId, host.origin, host.userId, items = content.items.associate { it.itemId to Bytes.uuidV4FromBytes(crypto.randomBytes(16)) })
         // The refusals of this file's items are this restore's while it runs: a sync of the vault's content meanwhile (the
@@ -727,7 +804,10 @@ class BackupRestore(private val host: RestoreHost) {
                 // Spec 07 §3: each attachment the file carries is re-encrypted under a fresh key and uploaded first,
                 // bound to the item's new id; one the file does not carry (over the cap, or not fetched) is counted.
                 val refs = ArrayList<AttachmentRef>()
+                val carriedHere = HashSet<String>()
                 for (ref in item.doc.attachments) {
+                    // A document naming one file twice comes back naming its new file once.
+                    if (!carriedHere.add(ref.id)) continue
                     val entry = content.entries.firstOrNull { it.attachmentId == ref.id && it.itemId == item.itemId }
                     // Not carried: the item is stored without it, and the end counts it over the record.
                     if (entry == null) continue
@@ -822,7 +902,10 @@ class BackupRestore(private val host: RestoreHost) {
                 touched += v.vaultId
             }
         }
-        return RestoreResult.Done(stored, chosen.size, refused, carried, notCarriedOverRecord(content, plan, touched), content.leftOut)
+        return RestoreResult.Done(
+            stored, chosen.size, refused, carried, notCarriedOverRecord(content, plan, touched), content.leftOut,
+            content.filesOf(chosen.mapTo(HashSet()) { it.vaultId }),
+        )
     }
 
     private class Failure(val why: ItemFailure?)

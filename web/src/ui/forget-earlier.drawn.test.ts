@@ -74,6 +74,23 @@ describe("the offer to forget the earlier account, drawn", () => {
       expect(focused(), n).not.toBe(b);
     }
   };
+  /**
+   * The second step is drawn once the first click's count of the copy has answered: a database request, which on a loaded
+   * machine can outlast the click's settle. Its own button, drawn, is what tells.
+   */
+  const secondStepDrawn = (page: HTMLElement) => vi.waitFor(() => expect(buttonsNamed(page, REMADE_ACCOUNT_CONFIRM_FORGET)).toHaveLength(1), { timeout: 10_000, interval: 10 });
+  /**
+   * A sign-in's refusal is drawn once that try has read this browser's copy (a database request) and the sign-in has
+   * answered, which on a loaded machine can outlast Enter's settle: the try counted and the offer's title drawn.
+   */
+  const refusalDrawn = (page: HTMLElement, tries: number) =>
+    vi.waitFor(
+      () => {
+        expect(signIn).toHaveBeenCalledTimes(tries);
+        expect(page.textContent).toContain(REMADE_ACCOUNT_TITLE);
+      },
+      { timeout: 10_000, interval: 10 },
+    );
 
   it("two steps: neither is passed by Enter, neither button is a default, and only the click on the second forgets", async () => {
     const onDone = vi.fn();
@@ -88,6 +105,7 @@ describe("the offer to forget the earlier account, drawn", () => {
     expect(page.textContent).not.toContain(REMADE_ACCOUNT_CONFIRM_TITLE);
     // The first click shows the second step, counted then.
     await click(buttonNamed(page, REMADE_ACCOUNT_FORGET));
+    await secondStepDrawn(page);
     expect(page.textContent).toContain(REMADE_ACCOUNT_CONFIRM_TITLE);
     noDefault(page, [REMADE_ACCOUNT_CONFIRM_FORGET, GATE_CANCEL]);
     expect(buttonsNamed(page, REMADE_ACCOUNT_FORGET)).toEqual([]);
@@ -116,6 +134,7 @@ describe("the offer to forget the earlier account, drawn", () => {
     };
     evenRow([REMADE_ACCOUNT_FORGET, GATE_CANCEL]);
     await click(buttonNamed(page, REMADE_ACCOUNT_FORGET));
+    await secondStepDrawn(page);
     expect(page.textContent).toContain(REMADE_ACCOUNT_CONFIRM_TITLE);
     evenRow([REMADE_ACCOUNT_CONFIRM_FORGET, GATE_CANCEL]);
     // The rule that makes them equal: the same height (stretched) and the same share of the row's width.
@@ -139,6 +158,7 @@ describe("the offer to forget the earlier account, drawn", () => {
     await type(email as HTMLInputElement, EMAIL);
     await type(password as HTMLInputElement, "the earlier password");
     await pressEnter(password);
+    await refusalDrawn(page, 1);
     expect(signIn).toHaveBeenCalledTimes(1);
     // The refusal: the offer's own lines, and no plate (the identity fault's line) anywhere above or beside it.
     expect(page.textContent).toContain(REMADE_ACCOUNT_TITLE);
@@ -148,11 +168,14 @@ describe("the offer to forget the earlier account, drawn", () => {
     // The form's own default is its Sign in button, and the offer is outside the form.
     expect(page.querySelector("form button[type=submit], form button:not([type])")?.textContent).toBe(SIGN_IN);
     await click(buttonNamed(page, REMADE_ACCOUNT_FORGET));
+    await secondStepDrawn(page);
     expect(page.textContent).toContain(REMADE_ACCOUNT_CONFIRM_TITLE);
     noDefault(page, [REMADE_ACCOUNT_CONFIRM_FORGET]);
     // Enter in the password field submits the sign-in form (a new try), never the second step.
     await type(password as HTMLInputElement, "the earlier password");
     await pressEnter(password);
+    // The new try takes the offer away at once, so its title is drawn again only by this try's own refusal.
+    await refusalDrawn(page, 2);
     expect(signIn).toHaveBeenCalledTimes(2);
     expect(page.textContent).not.toContain(REMADE_ACCOUNT_CONFIRM_TITLE);
     expect(page.textContent).toContain(REMADE_ACCOUNT_TITLE); // the same refusal raised the offer again, at its first step

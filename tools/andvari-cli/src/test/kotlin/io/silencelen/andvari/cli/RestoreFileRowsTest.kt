@@ -92,16 +92,17 @@ class RestoreFileRowsTest {
         }
     }
 
-    @Test fun anAttachedFileWhoseEntryPointsAtAnotherItemRefusesTheWholeFile() {
+    @Test fun anAttachedFileWhoseEntryPointsAtAnotherItemIsLeftOutNamedAndTheRestRestores() {
         TestServer().use { s ->
             val w = CliWorld(s)
             val me = w.account("me@example.org")
-            // The entry lies under Mail, whose document names no file: no andvari writer makes that.
+            // The entry lies under Mail, whose document names no file: no andvari writer makes that. It is left out and
+            // named by the item it lies under, in the preview and at the end; both items restore.
             val file = RestoreFiles.write(w.tmp, "f.andvari", withFile({ it.copy(itemId = RestoreFiles.itemId(2)) }))
             val run = restore(w, me, file)
-            assertEquals(1, run.code, run.out + run.err)
-            assertTrue(run.err.contains("the backup does not open: bad_payload"), run.err)
-            assertEquals(0, items(w, me).size)
+            assertEquals(0, run.code, run.out + run.err)
+            assertEquals(2, run.out.lines().count { "“Mail”" in it }, run.out)
+            assertEquals(2, items(w, me).size)
         }
     }
 

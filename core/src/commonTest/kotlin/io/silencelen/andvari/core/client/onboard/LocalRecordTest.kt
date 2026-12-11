@@ -4,7 +4,7 @@ import io.silencelen.andvari.core.client.AccountWipedException
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.Hkdf
 import io.silencelen.andvari.core.crypto.createCryptoProvider
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.VerifiedGenesis
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -21,7 +21,7 @@ class LocalRecordTest {
     private fun account(uvkByte: Int = 1, seedByte: Int = 4): OpenedAccount {
         val seed = ByteArray(32) { seedByte.toByte() }
         val identity = crypto.boxKeypairFromSeed(seed)
-        val genesis = VerifiedGenesis(GenesisFields("u1", Bytes.toB64(identity.publicKey), "instance", "v-personal", 0), "00".repeat(32))
+        val genesis = VerifiedGenesis(GenesisFieldsRig.of("u1", Bytes.toB64(identity.publicKey), "instance", "v-personal", 0), "00".repeat(32))
         return OpenedAccount("u1", ByteArray(32) { uvkByte.toByte() }, identity, crypto.signKeypairFromSeed(seed), genesis, null, null)
     }
 

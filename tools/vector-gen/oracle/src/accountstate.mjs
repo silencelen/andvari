@@ -125,8 +125,11 @@ function mergeMap(a, b, both) {
   return sortKeys(out);
 }
 
-/** The limits of §5.4. A merge takes them as an input, so the cap rules can be graded on small documents. */
-export const LIMITS = { contacts: 1000, tombstones: 1000, sealedChars: 1048576 };
+/**
+ * The limits of §5.4. A merge takes them as an input, so the cap rules can be graded on small documents.
+ * sealedChars is ACCOUNT_STATE_SEALED_MAX, 4 MiB of base64 since the version-3 contact links (spec 03 §3).
+ */
+export const LIMITS = { contacts: 1000, tombstones: 1000, sealedChars: 4194304 };
 
 /**
  * The length of the sealed state as it is sent: unpadded base64url of the envelope (2 + 24 bytes of

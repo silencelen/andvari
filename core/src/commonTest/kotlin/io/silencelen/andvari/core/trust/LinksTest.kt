@@ -5,6 +5,7 @@ import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.Envelope
 import io.silencelen.andvari.core.crypto.Hkdf
+import io.silencelen.andvari.core.crypto.IdentityF3
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -41,11 +42,12 @@ class LinksTest {
         offerOrigin: String = origin,
         from: Party = alice,
         fromKey: String = from.key,
+        fromKem: String = from.kem,
         expiresAt: Long = now + 600_000,
-    ) = LinkOfferFields(linkId, kind, offerOrigin, Ids.INSTANCE, cardHash, from.userId, fromKey, "Alice", CodeCommit.commit(crypto, nonceA), expiresAt, now)
+    ) = LinkOfferFields(linkId, kind, offerOrigin, Ids.INSTANCE, cardHash, from.userId, fromKey, fromKem, "Alice", CodeCommit.commit(crypto, nonceA), expiresAt, now)
 
     private fun link(creator: Party? = alice): ParsedLink =
-        assertNotNull(LinkUrl.parse(assertNotNull(LinkUrl.compose(origin, secret, creator?.let { LinkUrl.creatorFingerprint(crypto, it.box.publicKey) }))))
+        assertNotNull(LinkUrl.parse(assertNotNull(LinkUrl.compose(origin, secret, creator?.let { LinkUrl.creatorFingerprint(crypto, it.box.publicKey, it.ek) }))))
 
     private fun served(kind: String = "connect", creator: Party? = alice) = ServedLink(kind, creator?.userId, creator?.key)
 
@@ -53,6 +55,10 @@ class LinksTest {
         assertIs<Checked.Refused<LinkVerdict>>(LinkOffer.open(crypto, link, envelope, served, nowMs)).verdict
 
     private fun sealed(frameOrJson: ByteArray) = LinkOffer.seal(crypto, keys, frameOrJson)
+
+    /** A signed offer [frame] sealed with [ek] after it, as a sender would; no check of the pair, so a wrong one can be built. */
+    private fun keyed(frame: ByteArray, ek: ByteArray = alice.ek, under: LinkKeys = keys) =
+        Envelope.seal(crypto, under.offerKey, frame + ek, Ad.linkOffer(under.linkId))
 
     /** The statement of [frame], signed again by [by]: a forgery that names a key its signer does not hold. No builder makes one. */
     private fun resign(frame: ByteArray, by: Party, purpose: TrustPurpose): ByteArray =
@@ -62,9 +68,9 @@ class LinksTest {
 
     @Test
     fun url_composesAndParsesBothForms() {
-        val f = LinkUrl.creatorFingerprint(crypto, alice.box.publicKey)
+        val f = LinkUrl.creatorFingerprint(crypto, alice.box.publicKey, alice.ek)
         assertEquals(22, f.length)
-        assertEquals(Bytes.toB64(crypto.sha256(alice.box.publicKey).copyOf(16)), f)
+        assertEquals(IdentityF3.linkF(IdentityF3.ofEmptyPlace(crypto, alice.box.publicKey, alice.ek)), f)
 
         val url = assertNotNull(LinkUrl.compose(origin, secret, f))
         assertEquals("https://andvaripass.com/l#v2." + Bytes.toB64(origin.encodeToByteArray()) + "." + Bytes.toB64(secret) + "." + f, url)
@@ -84,7 +90,7 @@ class LinksTest {
     fun url_parseIsTotalAndStrict() {
         val o = Bytes.toB64(origin.encodeToByteArray())
         val s = Bytes.toB64(secret)
-        val f = LinkUrl.creatorFingerprint(crypto, alice.box.publicKey)
+        val f = LinkUrl.creatorFingerprint(crypto, alice.box.publicKey, alice.ek)
         val bad = listOf(
             "", "#", "v2", "https://andvaripass.com/l", "v2.$o.$s", "v2.$o.$s.$f.extra", "v1.$o.$s.$f", "V2.$o.$s.$f",
             "v2.$o=.$s.$f", // padding
@@ -260,7 +266,7 @@ class LinksTest {
     @Test
     fun aConnectOfferOpensForItsRecipient() {
         val frame = LinkOffer.sign(crypto, alice.sign, offer())
-        val opened = assertIs<Checked.Ok<OpenedOffer>>(LinkOffer.open(crypto, link(), sealed(frame), served(), now)).value
+        val opened = assertIs<Checked.Ok<OpenedOffer>>(LinkOffer.open(crypto, link(), LinkOffer.sealKeyed(crypto, keys, frame, alice.ek), served(), now)).value
         val signedOffer = assertIs<OpenedOffer.Signed>(opened)
         assertEquals(offer(), signedOffer.fields)
         assertEquals(SignedFrame.hash(crypto, frame), signedOffer.offerHash)
@@ -268,7 +274,7 @@ class LinksTest {
         assertEquals(origin, opened.origin)
         // A register offer is the same statement with another kind, and the server must report that kind.
         val register = LinkOffer.sign(crypto, alice.sign, offer(kind = LinkKind.REGISTER))
-        assertIs<Checked.Ok<OpenedOffer>>(LinkOffer.open(crypto, link(), sealed(register), served("register"), now))
+        assertIs<Checked.Ok<OpenedOffer>>(LinkOffer.open(crypto, link(), LinkOffer.sealKeyed(crypto, keys, register, alice.ek), served("register"), now))
     }
 
     @Test
@@ -279,8 +285,8 @@ class LinksTest {
 
         // The envelope: another link's key, a tampered byte, or this key under another link's AD.
         val otherKeys = Links.deriveKeys(crypto, ByteArray(32) { 5 })
-        assertEquals(LinkVerdict.UNOPENABLE, verdict(LinkOffer.seal(crypto, otherKeys, good)))
-        assertEquals(LinkVerdict.UNOPENABLE, verdict(sealed(good).also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }))
+        assertEquals(LinkVerdict.UNOPENABLE, verdict(keyed(good, under = otherKeys)))
+        assertEquals(LinkVerdict.UNOPENABLE, verdict(keyed(good).also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }))
         assertEquals(LinkVerdict.UNOPENABLE, verdict(Envelope.seal(crypto, keys.offerKey, good, Ad.linkOffer(otherKeys.linkId))), "the AD binds the link id")
         assertEquals(LinkVerdict.UNOPENABLE, verdict(Envelope.seal(crypto, keys.offerKey, good, Ad.linkAnswer(keys.linkId))), "an answer envelope is not an offer")
         assertEquals(LinkVerdict.UNOPENABLE, verdict(ByteArray(5)))
@@ -290,58 +296,58 @@ class LinksTest {
         assertEquals(LinkVerdict.UNKNOWN_FORMAT, verdict(sealed(ByteArray(0))))
 
         // kind_mismatch from the form alone: a signed frame where the server reported a host-minted kind.
-        assertEquals(LinkVerdict.KIND_MISMATCH, verdict(sealed(good), served = served("setup")))
-        assertEquals(LinkVerdict.KIND_MISMATCH, verdict(sealed(good), served = served("enrol")))
-        assertEquals(LinkVerdict.KIND_MISMATCH, verdict(sealed(good), served = served("nonsense")))
+        assertEquals(LinkVerdict.KIND_MISMATCH, verdict(keyed(good), served = served("setup")))
+        assertEquals(LinkVerdict.KIND_MISMATCH, verdict(keyed(good), served = served("enrol")))
+        assertEquals(LinkVerdict.KIND_MISMATCH, verdict(keyed(good), served = served("nonsense")))
 
         // The parse.
         val answerFrame = SignedFrame.sign(crypto, alice.sign, TrustPurpose.LINK_ANSWER, statement.encodeToByteArray())
-        assertEquals(LinkVerdict.BAD_FRAME, verdict(sealed(answerFrame)), "a frame of another purpose")
-        assertEquals(LinkVerdict.BAD_FRAME, verdict(sealed(good.copyOf(60))), "truncated")
-        assertEquals(LinkVerdict.NON_CANONICAL, verdict(sealed(signedRaw(statement.replace("\"v\":2", "\"v\": 2")))))
-        assertEquals(LinkVerdict.NON_CANONICAL, verdict(sealed(signedRaw(statement.replace("\"connect\"", "\"setup\"")))), "the listed kinds are a type")
-        assertEquals(LinkVerdict.BAD_STATEMENT, verdict(sealed(signedRaw(statement.replace("\"v\":2", "\"v\":3")))))
+        assertEquals(LinkVerdict.BAD_FRAME, verdict(keyed(answerFrame)), "a frame of another purpose")
+        assertEquals(LinkVerdict.BAD_FRAME, verdict(keyed(good.copyOf(60))), "truncated")
+        assertEquals(LinkVerdict.NON_CANONICAL, verdict(keyed(signedRaw(statement.replace("\"v\":3", "\"v\": 3")))))
+        assertEquals(LinkVerdict.NON_CANONICAL, verdict(keyed(signedRaw(statement.replace("\"connect\"", "\"setup\"")))), "the listed kinds are a type")
+        assertEquals(LinkVerdict.BAD_STATEMENT, verdict(keyed(signedRaw(statement.replace("\"v\":3", "\"v\":4")))))
 
         // kind_mismatch from the statement's own kind, right after the parse.
-        assertEquals(LinkVerdict.KIND_MISMATCH, verdict(sealed(good), served = served("register")))
+        assertEquals(LinkVerdict.KIND_MISMATCH, verdict(keyed(good), served = served("register")))
 
         // The link's F: another creator's fingerprint, or none at all.
-        assertEquals(LinkVerdict.CREATOR_MISMATCH, verdict(sealed(good), link = link(mallory)))
-        assertEquals(LinkVerdict.CREATOR_MISMATCH, verdict(sealed(good), link = link(null)))
+        assertEquals(LinkVerdict.CREATOR_MISMATCH, verdict(keyed(good), link = link(mallory)))
+        assertEquals(LinkVerdict.CREATOR_MISMATCH, verdict(keyed(good), link = link(null)))
 
         // The signer is handed fromKey once it passed F: mallory signs a statement that names alice's key.
         val forged = resign(LinkOffer.sign(crypto, alice.sign, offer()), mallory, TrustPurpose.LINK_OFFER)
-        assertEquals(LinkVerdict.SIGNER_NOT_PINNED_KEY, verdict(sealed(forged)))
-        assertEquals(LinkVerdict.BAD_SIGNATURE, verdict(sealed(good.copyOf().also { it[70] = (it[70].toInt() xor 2).toByte() })))
+        assertEquals(LinkVerdict.SIGNER_NOT_PINNED_KEY, verdict(keyed(forged)))
+        assertEquals(LinkVerdict.BAD_SIGNATURE, verdict(keyed(good.copyOf().also { it[70] = (it[70].toInt() xor 2).toByte() })))
 
         // The field checks.
-        assertEquals(LinkVerdict.LINK_MISMATCH, verdict(sealed(LinkOffer.sign(crypto, alice.sign, offer(linkId = Ids.id16(8))))))
-        assertEquals(LinkVerdict.ORIGIN_MISMATCH, verdict(sealed(LinkOffer.sign(crypto, alice.sign, offer(offerOrigin = "https://other.example.org")))))
-        assertEquals(LinkVerdict.OFFER_EXPIRED, verdict(sealed(LinkOffer.sign(crypto, alice.sign, offer(expiresAt = now)))), "expiresAt must be after now")
-        assertEquals(LinkVerdict.OFFER_EXPIRED, verdict(sealed(good), nowMs = now + 600_000))
-        assertEquals(LinkVerdict.REPORTED_CREATOR_MISMATCH, verdict(sealed(good), served = ServedLink("connect", Ids.BOB, alice.key)))
-        assertEquals(LinkVerdict.REPORTED_CREATOR_MISMATCH, verdict(sealed(good), served = ServedLink("connect", Ids.ALICE, bob.key)))
-        assertEquals(LinkVerdict.REPORTED_CREATOR_MISMATCH, verdict(sealed(good), served = ServedLink("connect", null, null)))
-        assertEquals(LinkVerdict.REPORTED_CREATOR_MISMATCH, verdict(sealed(good), served = ServedLink("connect", Ids.ALICE, "not base64")))
+        assertEquals(LinkVerdict.LINK_MISMATCH, verdict(keyed(LinkOffer.sign(crypto, alice.sign, offer(linkId = Ids.id16(8))))))
+        assertEquals(LinkVerdict.ORIGIN_MISMATCH, verdict(keyed(LinkOffer.sign(crypto, alice.sign, offer(offerOrigin = "https://other.example.org")))))
+        assertEquals(LinkVerdict.OFFER_EXPIRED, verdict(keyed(LinkOffer.sign(crypto, alice.sign, offer(expiresAt = now)))), "expiresAt must be after now")
+        assertEquals(LinkVerdict.OFFER_EXPIRED, verdict(keyed(good), nowMs = now + 600_000))
+        assertEquals(LinkVerdict.REPORTED_CREATOR_MISMATCH, verdict(keyed(good), served = ServedLink("connect", Ids.BOB, alice.key)))
+        assertEquals(LinkVerdict.REPORTED_CREATOR_MISMATCH, verdict(keyed(good), served = ServedLink("connect", Ids.ALICE, bob.key)))
+        assertEquals(LinkVerdict.REPORTED_CREATOR_MISMATCH, verdict(keyed(good), served = ServedLink("connect", null, null)))
+        assertEquals(LinkVerdict.REPORTED_CREATOR_MISMATCH, verdict(keyed(good), served = ServedLink("connect", Ids.ALICE, "not base64")))
     }
 
     @Test
     fun offer_theHelperChecksComeBeforeTheFieldChecks() {
         // Expired, for another origin, under another link id AND forged: the signer verdict comes first (VR-14).
         val everythingWrong = resign(LinkOffer.sign(crypto, alice.sign, offer(linkId = Ids.id16(8), offerOrigin = "https://other.example.org", expiresAt = 1)), mallory, TrustPurpose.LINK_OFFER)
-        assertEquals(LinkVerdict.SIGNER_NOT_PINNED_KEY, verdict(sealed(everythingWrong)))
+        assertEquals(LinkVerdict.SIGNER_NOT_PINNED_KEY, verdict(keyed(everythingWrong)))
         // F before the signer: mallory's own offer through alice's link.
         val mallorys = LinkOffer.sign(crypto, mallory.sign, offer(from = mallory, expiresAt = 1))
-        assertEquals(LinkVerdict.CREATOR_MISMATCH, verdict(sealed(mallorys)))
+        assertEquals(LinkVerdict.CREATOR_MISMATCH, verdict(keyed(mallorys, mallory.ek)))
         // The statement's kind before F.
-        assertEquals(LinkVerdict.KIND_MISMATCH, verdict(sealed(mallorys), served = served("register")))
+        assertEquals(LinkVerdict.KIND_MISMATCH, verdict(keyed(mallorys, mallory.ek), served = served("register")))
         // Then the fields in their order: link, origin, expiry, the reported creator.
         val fields = LinkOffer.sign(crypto, alice.sign, offer(linkId = Ids.id16(8), offerOrigin = "https://other.example.org", expiresAt = 1))
-        assertEquals(LinkVerdict.LINK_MISMATCH, verdict(sealed(fields), served = served(creator = bob)))
+        assertEquals(LinkVerdict.LINK_MISMATCH, verdict(keyed(fields), served = served(creator = bob)))
         val originAndLater = LinkOffer.sign(crypto, alice.sign, offer(offerOrigin = "https://other.example.org", expiresAt = 1))
-        assertEquals(LinkVerdict.ORIGIN_MISMATCH, verdict(sealed(originAndLater), served = served(creator = bob)))
+        assertEquals(LinkVerdict.ORIGIN_MISMATCH, verdict(keyed(originAndLater), served = served(creator = bob)))
         val expiredAndReported = LinkOffer.sign(crypto, alice.sign, offer(expiresAt = 1))
-        assertEquals(LinkVerdict.OFFER_EXPIRED, verdict(sealed(expiredAndReported), served = served(creator = bob)))
+        assertEquals(LinkVerdict.OFFER_EXPIRED, verdict(keyed(expiredAndReported), served = served(creator = bob)))
     }
 
     @Test
@@ -350,7 +356,7 @@ class LinksTest {
         assertFailsWith<IllegalArgumentException> { LinkOffer.sign(crypto, alice.sign, offer(kind = LinkKind.SETUP)) }
         assertFailsWith<IllegalArgumentException> { LinkOffer.sign(crypto, alice.sign, offer().copy(name = "")) }
         assertFailsWith<IllegalArgumentException> { LinkOffer.sign(crypto, alice.sign, offer(offerOrigin = "http://10.0.0.1")) }
-        assertFailsWith<IllegalArgumentException> { LinkOffer.seal(crypto, keys, ByteArray(2100)) } // over 2 KiB
+        assertFailsWith<IllegalArgumentException> { LinkOffer.seal(crypto, keys, ByteArray(3300)) } // over the 3,233-byte bound
     }
 
     // ---- §6.4 host-minted offers -------------------------------------------------------------------
@@ -404,12 +410,14 @@ class LinksTest {
         linkId: String = keys.linkId,
         to: Party = alice,
         toKey: String = to.key,
+        toKem: String = to.kem,
         from: Party = bob,
         fromKey: String = from.key,
-    ) = LinkAnswerFields(linkId, offerHash, to.userId, toKey, from.userId, fromKey, "Bob", Bytes.toB64(nonceB), now + 5)
+        fromKem: String = from.kem,
+    ) = LinkAnswerFields(linkId, offerHash, to.userId, toKey, toKem, from.userId, fromKey, fromKem, "Bob", Bytes.toB64(nonceB), now + 5)
 
     private fun answerVerdict(envelope: ByteArray, offerHash: String, me: Party = alice, reported: String = Ids.BOB): LinkVerdict =
-        assertIs<Checked.Refused<LinkVerdict>>(LinkAnswer.open(crypto, secret, offerHash, me.userId, me.box.publicKey, envelope, reported)).verdict
+        assertIs<Checked.Refused<LinkVerdict>>(LinkAnswer.open(crypto, secret, offerHash, me.userId, me.box.publicKey, crypto.sha256(me.ek), envelope, reported)).verdict
 
     @Test
     fun theWholeExchange_eachSideComputesBothCodesAlike() {
@@ -417,11 +425,11 @@ class LinksTest {
         val offerFrame = LinkOffer.sign(crypto, alice.sign, offer())
         val offerHash = SignedFrame.hash(crypto, offerFrame)
         // B opens it and answers, with its nonce in the open.
-        val opened = assertIs<OpenedOffer.Signed>(assertIs<Checked.Ok<OpenedOffer>>(LinkOffer.open(crypto, link(), sealed(offerFrame), served(), now)).value)
+        val opened = assertIs<OpenedOffer.Signed>(assertIs<Checked.Ok<OpenedOffer>>(LinkOffer.open(crypto, link(), LinkOffer.sealKeyed(crypto, keys, offerFrame, alice.ek), served(), now)).value)
         val answerFrame = LinkAnswer.sign(crypto, bob.sign, answer(opened.offerHash))
-        val answerEnvelope = LinkAnswer.seal(crypto, keys, answerFrame)
+        val answerEnvelope = LinkAnswer.sealKeyed(crypto, keys, answerFrame, bob.ek)
         // A processes the answer.
-        val processed = assertIs<Checked.Ok<OpenedAnswer>>(LinkAnswer.open(crypto, secret, offerHash, Ids.ALICE, alice.box.publicKey, answerEnvelope, Ids.BOB)).value
+        val processed = assertIs<Checked.Ok<OpenedAnswer>>(LinkAnswer.open(crypto, secret, offerHash, Ids.ALICE, alice.box.publicKey, crypto.sha256(alice.ek), answerEnvelope, Ids.BOB)).value
         assertEquals(answer(offerHash), processed.fields)
         assertEquals(SignedFrame.hash(crypto, answerFrame), processed.answerHash)
         // A reveals nonceA; B checks it against the offer's commitment before it computes anything.
@@ -438,13 +446,16 @@ class LinksTest {
     fun answer_eachCheckHasItsVerdict_inOrder() {
         val offerHash = SignedFrame.hash(crypto, LinkOffer.sign(crypto, alice.sign, offer()))
         val good = LinkAnswer.sign(crypto, bob.sign, answer(offerHash))
-        fun seal(frame: ByteArray) = LinkAnswer.seal(crypto, keys, frame)
+        // A frame with the answerer's key after it, sealed as a sender would, with no check of the pair.
+        fun seal(frame: ByteArray, ek: ByteArray = bob.ek, sealKeys: LinkKeys = keys) =
+            Envelope.seal(crypto, sealKeys.answerKey, frame + ek, Ad.linkAnswer(sealKeys.linkId))
 
-        assertEquals(LinkVerdict.UNOPENABLE, answerVerdict(sealed(good), offerHash), "sealed under the offer key")
-        assertEquals(LinkVerdict.UNOPENABLE, answerVerdict(LinkAnswer.seal(crypto, Links.deriveKeys(crypto, ByteArray(32) { 5 }), good), offerHash))
-        // The frame parse of §2.4: shorter than the magic is bad_frame; another magic is unknown_format.
-        assertEquals(LinkVerdict.BAD_FRAME, answerVerdict(seal("{}".encodeToByteArray()), offerHash))
-        assertEquals(LinkVerdict.UNKNOWN_FORMAT, answerVerdict(seal("{\"v\":2}".encodeToByteArray()), offerHash))
+        assertEquals(LinkVerdict.UNOPENABLE, answerVerdict(keyed(good, bob.ek), offerHash), "sealed under the offer key")
+        assertEquals(LinkVerdict.UNOPENABLE, answerVerdict(seal(good, sealKeys = Links.deriveKeys(crypto, ByteArray(32) { 5 })), offerHash))
+        // The frame parse of §2.4: a keyed seal of "{}" carries no frame magic, so it is unknown_format,
+        // which comes before the frame || ek split; another magic is unknown_format too.
+        assertEquals(LinkVerdict.UNKNOWN_FORMAT, answerVerdict(seal("{}".encodeToByteArray()), offerHash))
+        assertEquals(LinkVerdict.UNKNOWN_FORMAT, answerVerdict(seal("{\"v\":2}".padEnd(400).encodeToByteArray()), offerHash))
         assertEquals(LinkVerdict.BAD_FRAME, answerVerdict(seal(LinkOffer.sign(crypto, alice.sign, offer())), offerHash), "an offer frame is not an answer")
 
         // Proof of possession of the answer's own fromKey.
@@ -493,9 +504,9 @@ class LinksTest {
     @Test
     fun anEnvelopeAboveTheBound_isUnopenable_beforeAKeyIsDerivedOrAByteOpened() {
         val max = Links.MAX_ENVELOPE_BYTES
-        // §6.3: 2,732 base64url characters as sent, which is 2,049 bytes of envelope (it was 2,048 here once).
-        assertEquals(2049, max)
-        assertEquals(2732, Bytes.toB64(ByteArray(max)).length)
+        // §6.3: 4,311 base64url characters as sent, which is 3,233 bytes of envelope (a frame and its ML-KEM key).
+        assertEquals(3233, max)
+        assertEquals(4311, Bytes.toB64(ByteArray(max)).length)
         val overhead = Envelope.seal(crypto, keys.offerKey, ByteArray(0), Ad.linkOffer(keys.linkId)).size
         // Real envelopes under the link's own keys and ADs, of a size no builder makes (`seal` refuses
         // them): the bound is all that stands between such an envelope and the opener.
@@ -505,7 +516,7 @@ class LinksTest {
         val counting = Counting(crypto)
         fun openOffer(envelope: ByteArray) = assertIs<Checked.Refused<LinkVerdict>>(LinkOffer.open(counting, link(), envelope, served(), now)).verdict
         fun openAnswer(envelope: ByteArray) =
-            assertIs<Checked.Refused<LinkVerdict>>(LinkAnswer.open(counting, secret, offerHash, Ids.ALICE, alice.box.publicKey, envelope, Ids.BOB)).verdict
+            assertIs<Checked.Refused<LinkVerdict>>(LinkAnswer.open(counting, secret, offerHash, Ids.ALICE, alice.box.publicKey, crypto.sha256(alice.ek), envelope, Ids.BOB)).verdict
 
         // At the bound an envelope is opened, and what is inside decides.
         assertEquals(max, offerOf(max).size)
@@ -530,7 +541,8 @@ class LinksTest {
         }
         // The builders stop at the same size.
         assertFailsWith<IllegalArgumentException> { LinkOffer.seal(crypto, keys, ByteArray(max + 1 - overhead)) }
-        assertFailsWith<IllegalArgumentException> { LinkAnswer.seal(crypto, keys, ByteArray(max + 1 - overhead)) }
+        // This proves the parse refusal (zeros are no frame): with frames of at most 1,125 bytes the size branch cannot be reached.
+        assertFailsWith<IllegalArgumentException> { LinkAnswer.sealKeyed(crypto, keys, ByteArray(max + 1 - overhead - Links.EK_BYTES), bob.ek) }
         assertEquals(max, LinkOffer.seal(crypto, keys, ByteArray(max - overhead)).size)
     }
 }

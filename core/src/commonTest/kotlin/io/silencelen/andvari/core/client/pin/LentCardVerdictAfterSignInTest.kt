@@ -29,7 +29,7 @@ class LentCardVerdictAfterSignInTest {
         val seed = ByteArray(32) { seedByte.toByte() }
         val identity = crypto.boxKeypairFromSeed(seed)
         val genesis = io.silencelen.andvari.core.trust.VerifiedGenesis(
-            io.silencelen.andvari.core.trust.GenesisFields(userId, Bytes.toB64(identity.publicKey), inst, "v-personal", 0), "00".repeat(32))
+            io.silencelen.andvari.core.trust.GenesisFieldsRig.of(userId, Bytes.toB64(identity.publicKey), inst, "v-personal", 0), "00".repeat(32))
         return io.silencelen.andvari.core.client.onboard.OpenedAccount(userId, ByteArray(32) { 1 }, identity, crypto.signKeypairFromSeed(seed), genesis, null, null)
     }
 

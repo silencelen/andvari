@@ -218,6 +218,46 @@ val PASSKEYS_ENABLED = when (passkeysForTestingGiven) {
     else -> throw GradleException("-Pandvari.passkeysForTesting takes true or false, not '$passkeysForTestingGiven'")
 }
 
+// The closed-test bundle for Google Play's closed test: the release app bundle with the passkey provider on and, beside
+// the switch, the resource bool closed_test_build = true, which no other build carries. scripts/passkeys-switch.sh
+// refuses any file holding that mark in its plain check (the one every release road runs), and its closed-test form
+// passes only such a bundle. The decision below reads the build's own command line alone; the tests hold a twin of the
+// marked text (src/test/.../passkey/ClosedTestPasskeysDecision.kt) and call it. A command line that names the mode in
+// any other way stops the build here, before any task runs.
+// BEGIN closedTestPasskeysDecision
+/**
+ * The closed-test mode's answer for one command line: [closedTestBundle] when the command line asks for the closed-test
+ * app bundle (the passkey provider on, and the closed-test mark beside the switch, in the release variant only),
+ * [refusal] (one line) when it names the mode in any other way, neither when it does not name the mode at all.
+ */
+class ClosedTestPasskeysAnswer(val closedTestBundle: Boolean, val refusal: String?)
+
+/**
+ * The closed-test mode, decided from the build's own command line alone: [projectProperties] (the -P properties),
+ * [taskNames] (the tasks asked for) and [excludedTaskNames] (the tasks left out with -x). It makes the closed-test
+ * bundle only when the mode's property, with the value true, is the one -P of the command line, the one task is the
+ * release bundle of this app spelt in full, and nothing is left out. Every other command line that names the property
+ * is refused, so the mode never rides along with the testers' property, another task or a skipped check.
+ */
+fun closedTestPasskeysDecision(
+    projectProperties: Map<String, String>,
+    taskNames: List<String>,
+    excludedTaskNames: Set<String>,
+): ClosedTestPasskeysAnswer {
+    val mode = "andvari.closedTestPasskeys"
+    val task = ":app-android:bundleRelease"
+    if (!projectProperties.containsKey(mode)) return ClosedTestPasskeysAnswer(false, null)
+    val alone = projectProperties.size == 1 && projectProperties[mode] == "true"
+    if (alone && taskNames == listOf(task) && excludedTaskNames.isEmpty()) return ClosedTestPasskeysAnswer(true, null)
+    return ClosedTestPasskeysAnswer(
+        false,
+        "-P$mode=true makes the closed-test app bundle only: give it as the one -P, with exactly the task $task and no -x",
+    )
+}
+// END closedTestPasskeysDecision
+val closedTestPasskeys = closedTestPasskeysDecision(gradle.startParameter.projectProperties, gradle.startParameter.taskNames, gradle.startParameter.excludedTaskNames)
+closedTestPasskeys.refusal?.let { throw GradleException(it) }
+
 // For the tests only: the release variant's resource values (defaults and build type together, as the release build
 // would generate them), written to a file by a task that runs no release task, so PasskeyProviderManifestTest can read
 // them without starting the release build or its checks.
@@ -324,6 +364,11 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = if (keystoreProps.isNotEmpty()) signingConfigs.getByName("release") else null
+            // The closed-test bundle only (see closedTestPasskeys above): the passkey provider on, and the mark.
+            if (closedTestPasskeys.closedTestBundle) {
+                resValue("bool", "passkeys_switch", "true")
+                resValue("bool", "closed_test_build", "true")
+            }
         }
     }
 

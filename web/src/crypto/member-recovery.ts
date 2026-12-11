@@ -66,10 +66,23 @@ export interface MemberRecoveryPiece {
  */
 export async function generate(userId: string, uvk: Uint8Array): Promise<MemberRecoveryPiece> {
   const recoverySecret = randomBytes(SECRET_BYTES);
-  const wrapKey = await recoveryWrapKey(recoverySecret);
-  const recoveryWrappedUvk = toB64(seal(wrapKey, uvk, adRecovery(userId)));
-  const recoveryAuthKeyB64 = toB64(await recoveryAuthKey(recoverySecret));
-  return { recoverySecret, recoveryWrappedUvk, recoveryAuthKey: recoveryAuthKeyB64 };
+  // The wrap key and the raw auth key bytes are wiped on every exit; the secret leaves only inside the piece, so any
+  // failure wipes it too.
+  let wrapKey: Uint8Array | null = null;
+  let authKeyBytes: Uint8Array | null = null;
+  try {
+    wrapKey = await recoveryWrapKey(recoverySecret);
+    const recoveryWrappedUvk = toB64(seal(wrapKey, uvk, adRecovery(userId)));
+    authKeyBytes = await recoveryAuthKey(recoverySecret);
+    const recoveryAuthKeyB64 = toB64(authKeyBytes);
+    return { recoverySecret, recoveryWrappedUvk, recoveryAuthKey: recoveryAuthKeyB64 };
+  } catch (e) {
+    recoverySecret.fill(0);
+    throw e;
+  } finally {
+    wrapKey?.fill(0);
+    authKeyBytes?.fill(0);
+  }
 }
 
 /**
@@ -84,8 +97,13 @@ export async function openUvk(
   userId: string,
 ): Promise<Uint8Array> {
   const wrapKey = await recoveryWrapKey(recoverySecret);
-  // Core Account.recover twin: a recovery copy that opens to zeros recovers nothing (DamagedKeyError, fail-closed).
-  return openKey(wrapKey, fromB64(recoveryWrappedUvkB64), adRecovery(userId), "the recovery copy");
+  try {
+    // Core Account.recover twin: a recovery copy that opens to zeros recovers nothing (DamagedKeyError, fail-closed).
+    return openKey(wrapKey, fromB64(recoveryWrappedUvkB64), adRecovery(userId), "the recovery copy");
+  } finally {
+    // The wrap key is wiped whether the copy opens or not; the opened UVK is a key of its own.
+    wrapKey.fill(0);
+  }
 }
 
 /**

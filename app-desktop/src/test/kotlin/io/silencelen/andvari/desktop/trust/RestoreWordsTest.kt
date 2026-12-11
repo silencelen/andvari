@@ -80,7 +80,8 @@ internal class RestoreWordsTest : RestoreTestKit() {
     @Test
     fun aFileThatDoesNotOpenSaysWhichWayAndACodeIsDrawnClean() {
         val w = world("words-not-opened")
-        // An entry under an item whose document does not name that file: refused whole, `bad_payload`.
+        // An entry under an item whose document does not name that file: no longer refused whole; the file opens
+        // and its preview names the entry it leaves out by its item.
         val key = crypto.randomBytes(32)
         val plain = ByteArray(10) { 1 }
         val kept = BackupItem(id(), personal.vaultId, 1, 0, doc("Kept"))
@@ -93,7 +94,7 @@ internal class RestoreWordsTest : RestoreTestKit() {
         )
         val bad = flow(w, misnamed)
         open(bad)
-        has(page(w, bad), ph(Placeholder.RESTORE_NOT_OPENED, Backup.ERR_BAD_PAYLOAD))
+        has(page(w, bad), ph(Placeholder.RESTORE_FILE_LEFT_OUT_NOT_NAMED, "Kept", "stray.pdf"))
         // A first part over 64 KiB: the file's header says so before anything is read, `too_large`.
         val big = backup(1)
         val headerLen = 70_000

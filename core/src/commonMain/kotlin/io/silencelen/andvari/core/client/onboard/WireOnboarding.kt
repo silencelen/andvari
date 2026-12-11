@@ -20,6 +20,7 @@ import io.silencelen.andvari.core.client.state.AccountMerge
 import io.silencelen.andvari.core.client.state.AccountStateWrite
 import io.silencelen.andvari.core.client.state.RecoveryRecord
 import io.silencelen.andvari.core.client.state.StoredAccountState
+import io.silencelen.andvari.core.crypto.AccountKem
 import io.silencelen.andvari.core.crypto.Ad
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoException
@@ -349,13 +350,21 @@ class WireOnboarding(
         val uvk = crypto.randomBytes(32)
         val seed = crypto.randomBytes(32)
         val vk = crypto.randomBytes(32)
+        // Every key derived so far, so that any throw on the way wipes it before it leaves.
+        var identityMade: KeyPairBytes? = null
+        var signingMade: KeyPairBytes? = null
         val identity: KeyPairBytes
         val signing: KeyPairBytes
+        val kem: KeyPairBytes
         try {
-            identity = crypto.boxKeypairFromSeed(seed)
-            signing = crypto.signKeypairFromSeed(seed)
-        } catch (e: CryptoException) {
+            identity = crypto.boxKeypairFromSeed(seed).also { identityMade = it }
+            signing = crypto.signKeypairFromSeed(seed).also { signingMade = it }
+            // Spec 01 §5.6: the new account's ML-KEM pair, from the seed and before anything is sent.
+            kem = AccountKem.fromIdentitySeed(crypto, seed)
+        } catch (e: Throwable) {
             seed.fill(0); uvk.fill(0); vk.fill(0)
+            identityMade?.privateKey?.fill(0)
+            signingMade?.privateKey?.fill(0)
             throw e
         }
         var piece: MemberRecovery.Piece? = null
@@ -367,9 +376,9 @@ class WireOnboarding(
             val identityB64 = Bytes.toB64(identity.publicKey)
             // Asked again with nothing more to wait for before the registration is sent.
             keeperRefusal(emailNorm, userId, identity.publicKey)?.let { return it }
-            val wireAuth = target.auth(NewIdentity(userId, identity.publicKey, signing, form.displayName)) ?: return Registration.Refused(BAD_ANSWER)
+            val wireAuth = target.auth(NewIdentity(userId, identity.publicKey, signing, form.displayName, kem.publicKey)) ?: return Registration.Refused(BAD_ANSWER)
             // §5.2: the one genesis this account ever has, signed here and nowhere else.
-            val genesis = AccountGenesis.sign(crypto, signing, GenesisFields(userId, identityB64, target.instanceId, personalVaultId, now))
+            val genesis = AccountGenesis.sign(crypto, signing, GenesisFields(userId, identityB64, AccountGenesis.kemKeyOf(crypto, kem.publicKey), target.instanceId, personalVaultId, now))
             val p = MemberRecovery.generate(crypto, userId, uvk)
             piece = p
             val recovery = if (operator != null) {
@@ -456,6 +465,7 @@ class WireOnboarding(
             // The session holds its own derivations (AccountOpen opened the echoed seed); these were the registration's.
             identity.privateKey.fill(0)
             signing.privateKey.fill(0)
+            kem.privateKey.fill(0)
         }
     }
 

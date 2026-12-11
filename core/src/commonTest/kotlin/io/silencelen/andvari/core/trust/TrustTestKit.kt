@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.trust
 
+import io.silencelen.andvari.core.crypto.AccountKem
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.KeyPairBytes
@@ -13,6 +14,12 @@ internal class Party(crypto: CryptoProvider, val userId: String, seedByte: Int) 
 
     /** The identity key as `b64_32` text. */
     val key: String = Bytes.toB64(box.publicKey)
+
+    /** The account's own ML-KEM-768 encapsulation key, derived from the same seed. */
+    val ek: ByteArray = AccountKem.fromIdentitySeed(crypto, seed).publicKey
+
+    /** The `kem` field naming [ek]: hex of its SHA-256. */
+    val kem: String = Bytes.toHexLower(crypto.sha256(ek))
 }
 
 internal object Ids {

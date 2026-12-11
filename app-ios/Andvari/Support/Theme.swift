@@ -324,8 +324,10 @@ extension View {
     }
 }
 
+#if DEBUG
 /// A labelled text field in the treasury style. Passwords use secure entry, and every field says what it
-/// holds so iOS can fill andvari's own sign-in.
+/// holds so iOS can fill andvari's own sign-in. Only the debug build's old screens use it (each of them is debug-only),
+/// so a release build has no SwiftUI secure field: its secrets are typed into the rows' hardened fields.
 struct InputField<Focus: Hashable>: View {
     private let label: String
     @Binding private var text: String
@@ -448,6 +450,7 @@ struct InputField<Focus: Hashable>: View {
         }
     }
 }
+#endif
 
 // MARK: - Messages
 

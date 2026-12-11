@@ -31,6 +31,13 @@ internal enum class FieldType {
     /** `email_b64` (spec 01 §5.1): the `email_b64n` grammar without the literal `none`, so always an address. */
     EMAIL_B64,
 
+    /**
+     * The `pqsig` place (spec 01 §5.1, §5.6): a quoted run of 1 to 200 printable characters with no
+     * escape. Only `none` is read today; any other value is decided by the owning section as a newer
+     * version's statement, never as an empty place.
+     */
+    PQSIG,
+
     /** One of the ten log kinds (§3.1). */
     LOG_KIND,
 
@@ -158,15 +165,35 @@ internal object StatementCodec {
         "personalVaultId" to FieldType.UUID, "createdAt" to FieldType.MS,
     )
 
-    /** §6.3. */
+    /** §5.1, version 3: the only genesis a reader of 0x05 accepts; it names the account's ML-KEM key by its hash. */
+    private val GENESIS_V3 = t(
+        *HEAD, "userId" to FieldType.UUID, "identityKey" to FieldType.B64_32, "kemKey" to FieldType.HEX64,
+        "pqSig" to FieldType.PQSIG, "instanceId" to FieldType.UUID, "personalVaultId" to FieldType.UUID, "createdAt" to FieldType.MS,
+    )
+
+    /** Spec 01 §5.1, version 3: the only link offer a reader of 0x06 accepts; it names the creator's ML-KEM key by its hash. */
     private val LINK_OFFER = t(
+        *HEAD, "linkId" to FieldType.B64_16, "kind" to FieldType.LINK_KIND, "origin" to FieldType.ORIGIN,
+        "instanceId" to FieldType.UUID, "cardHash" to FieldType.HEX64, "from" to FieldType.UUID, "fromKey" to FieldType.B64_32, "fromKem" to FieldType.HEX64, "fromPqSig" to FieldType.PQSIG,
+        "name" to FieldType.NAME, "commit" to FieldType.HEX64, "expiresAt" to FieldType.MS, "issuedAt" to FieldType.MS,
+    )
+
+    /** Spec 01 §5.1, version 3: the only link answer a reader of 0x07 accepts; it names both accounts' ML-KEM keys by their hashes. */
+    private val LINK_ANSWER = t(
+        *HEAD, "linkId" to FieldType.B64_16, "offerHash" to FieldType.HEX64, "to" to FieldType.UUID, "toKey" to FieldType.B64_32, "toKem" to FieldType.HEX64, "toPqSig" to FieldType.PQSIG,
+        "from" to FieldType.UUID, "fromKey" to FieldType.B64_32, "fromKem" to FieldType.HEX64, "fromPqSig" to FieldType.PQSIG, "name" to FieldType.NAME, "nonce" to FieldType.B64_32,
+        "issuedAt" to FieldType.MS,
+    )
+
+    /** The link offer before version 3: read only to name it `bad_statement`, never written. */
+    private val LINK_OFFER_V2 = t(
         *HEAD, "linkId" to FieldType.B64_16, "kind" to FieldType.LINK_KIND, "origin" to FieldType.ORIGIN,
         "instanceId" to FieldType.UUID, "cardHash" to FieldType.HEX64, "from" to FieldType.UUID, "fromKey" to FieldType.B64_32,
         "name" to FieldType.NAME, "commit" to FieldType.HEX64, "expiresAt" to FieldType.MS, "issuedAt" to FieldType.MS,
     )
 
-    /** §6.5. */
-    private val LINK_ANSWER = t(
+    /** The link answer before version 3: read only to name it `bad_statement`, never written. */
+    private val LINK_ANSWER_V2 = t(
         *HEAD, "linkId" to FieldType.B64_16, "offerHash" to FieldType.HEX64, "to" to FieldType.UUID, "toKey" to FieldType.B64_32,
         "from" to FieldType.UUID, "fromKey" to FieldType.B64_32, "name" to FieldType.NAME, "nonce" to FieldType.B64_32,
         "issuedAt" to FieldType.MS,
@@ -229,6 +256,7 @@ internal object StatementCodec {
         FieldType.ROLE -> TrustGrammar.isRole(raw)
         FieldType.EMAIL_B64N -> TrustGrammar.isEmailB64n(raw)
         FieldType.EMAIL_B64 -> TrustGrammar.decodeEmail(raw) is TrustGrammar.Email.Of
+        FieldType.PQSIG -> raw.length in 1..200 && raw.none { it == '\\' }
         FieldType.LOG_KIND -> raw in LOG_KINDS
         FieldType.INSTANCE_KIND -> raw == "public" || raw == "private"
         FieldType.LINK_KIND -> raw == "connect" || raw == "register"
@@ -382,6 +410,8 @@ internal object StatementCodec {
         if (purpose == TrustPurpose.ESCROW_UVK) return Checked.Refused(FrameVerdict.BAD_FRAME)
         require(version == 2 || (version == 3 && purpose == TrustPurpose.ASSISTED_RECOVERY)) { "no version-$version template for ${purpose.literal}" }
         if (!isPrintableAscii(statement)) return Checked.Refused(FrameVerdict.NON_CANONICAL)
+        if (purpose == TrustPurpose.ACCOUNT_GENESIS) return parseGenesis(statement, storedVersion2 = false)
+        if (purpose == TrustPurpose.LINK_OFFER || purpose == TrustPurpose.LINK_ANSWER) return parseLink(statement, purpose)
         if (version == 3) {
             // Spec 04 §7 step 4: only the version-3 answer; one canonical under the old template is an old version.
             val raw = matchWhole(statement, ASSISTED_V3, TrustPurpose.LITERALS)
@@ -406,6 +436,61 @@ internal object StatementCodec {
      * refused frame leaves nothing behind (what it held may still have been a key); when it accepts,
      * they are the caller's, who wipes them if the statement holds a secret ([FrameParts.wipe]).
      */
+    /**
+     * §5.1 for 0x05: only the version-3 template is a genesis; one canonical under the version-2
+     * template (or either key set under the other's `v`) is `bad_statement`. [storedVersion2] also
+     * takes a canonical version-2 genesis, for the one reader that may (§5.7, the operator account's
+     * stored genesis read for its signer only).
+     */
+    private fun parseGenesis(statement: ByteArray, storedVersion2: Boolean): Checked<RawStatement, FrameVerdict> {
+        val v3 = matchWhole(statement, GENESIS_V3, TrustPurpose.LITERALS)
+        if (v3 != null) {
+            if (v3.str("v") != "3" || v3.str("purpose") != TrustPurpose.ACCOUNT_GENESIS.literal) return Checked.Refused(FrameVerdict.BAD_STATEMENT)
+            return Checked.Ok(v3)
+        }
+        val v2 = matchWhole(statement, GENESIS, TrustPurpose.LITERALS) ?: return Checked.Refused(FrameVerdict.NON_CANONICAL)
+        if (storedVersion2 && v2.str("v") == "2" && v2.str("purpose") == TrustPurpose.ACCOUNT_GENESIS.literal) return Checked.Ok(v2)
+        return Checked.Refused(FrameVerdict.BAD_STATEMENT)
+    }
+
+    /**
+     * Spec 01 §5.1 for 0x06 and 0x07: only the version-3 template is a link offer or answer; one canonical
+     * under the version-2 template, or the version-3 key set under another `v`, is `bad_statement`.
+     */
+    private fun parseLink(statement: ByteArray, purpose: TrustPurpose): Checked<RawStatement, FrameVerdict> {
+        val v3 = if (purpose == TrustPurpose.LINK_OFFER) LINK_OFFER else LINK_ANSWER
+        val raw = matchWhole(statement, v3, TrustPurpose.LITERALS)
+        if (raw == null) {
+            val v2 = if (purpose == TrustPurpose.LINK_OFFER) LINK_OFFER_V2 else LINK_ANSWER_V2
+            return Checked.Refused(if (matchWhole(statement, v2, TrustPurpose.LITERALS) != null) FrameVerdict.BAD_STATEMENT else FrameVerdict.NON_CANONICAL)
+        }
+        if (raw.str("v") != "3" || raw.str("purpose") != purpose.literal) return Checked.Refused(FrameVerdict.BAD_STATEMENT)
+        if (!sectionRulesHold(purpose, raw)) return Checked.Refused(FrameVerdict.BAD_STATEMENT)
+        return Checked.Ok(raw)
+    }
+
+    /** The §2 parse of a STORED genesis frame that also takes version 2; for [AccountGenesis.signerOf] only. */
+    fun parseStoredGenesisFrame(frame: ByteArray): Checked<ParsedFrame, FrameVerdict> {
+        val parts = when (val split = SignedFrame.split(frame)) {
+            is Checked.Ok -> split.value
+            is Checked.Refused -> return split
+        }
+        val statement = parts.statementRaw()
+        val raw = when {
+            parts.purpose != TrustPurpose.ACCOUNT_GENESIS -> Checked.Refused(FrameVerdict.BAD_FRAME)
+            statement.size !in SignedFrame.MIN_STATEMENT_BYTES..SignedFrame.MAX_STATEMENT_BYTES -> Checked.Refused(FrameVerdict.BAD_FRAME)
+            !isPrintableAscii(statement) -> Checked.Refused(FrameVerdict.NON_CANONICAL)
+            else -> parseGenesis(statement, storedVersion2 = true)
+        }
+        return when (raw) {
+            is Checked.Ok -> Checked.Ok(ParsedFrame(parts, raw.value))
+            is Checked.Refused -> {
+                parts.wipe()
+                raw
+            }
+        }
+    }
+
     fun parseFrame(frame: ByteArray, purpose: TrustPurpose, version: Int = 2): Checked<ParsedFrame, FrameVerdict> {
         val parts = when (val split = SignedFrame.split(frame)) {
             is Checked.Ok -> split.value
@@ -477,10 +562,14 @@ internal object StatementCodec {
             purpose == TrustPurpose.VAULT_LOG -> LOG[kind] ?: throw IllegalArgumentException("unknown log kind")
             purpose == TrustPurpose.ESCROW_UVK -> throw IllegalArgumentException("escrow statements are built by crypto.Escrow")
             version == 3 && purpose == TrustPurpose.ASSISTED_RECOVERY -> ASSISTED_V3
+            purpose == TrustPurpose.ACCOUNT_GENESIS -> GENESIS_V3
+            purpose == TrustPurpose.LINK_OFFER -> LINK_OFFER
+            purpose == TrustPurpose.LINK_ANSWER -> LINK_ANSWER
             version != 2 -> throw IllegalArgumentException("no version-$version template for ${purpose.literal}")
             else -> templateOf(purpose) ?: throw IllegalArgumentException("no template for ${purpose.literal}")
         }
-        val bytes = render(template, purpose.literal, fields, secrets, version)
+        val written = if (purpose == TrustPurpose.ACCOUNT_GENESIS || purpose == TrustPurpose.LINK_OFFER || purpose == TrustPurpose.LINK_ANSWER) 3 else version
+        val bytes = render(template, purpose.literal, fields, secrets, written)
         val back = parse(purpose, bytes, version)
         if (back !is Checked.Ok) {
             bytes.fill(0)

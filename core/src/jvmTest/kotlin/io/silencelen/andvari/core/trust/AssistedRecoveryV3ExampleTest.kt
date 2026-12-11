@@ -42,8 +42,9 @@ class AssistedRecoveryV3ExampleTest {
             """{"v":3,"purpose":"escrow-uvk","userId":"$userId","email":"YWxpY2VAZXhhbXBsZS5vcmc","identityKey":"${Bytes.toB64(identity.publicKey)}","recoveryFp":"$recoveryFp","issuedAt":$issuedAt,"key":"${Bytes.toB64(uvk)}"}""",
             escrowStatement,
         )
-        val check = IdentityCheck(Envelope.sealB64(crypto, uvk, identitySeed, Ad.idkey(userId)), Bytes.toB64(identity.publicKey))
-        val opened = Escrow.openForAssist(crypto, recovery, escrowSealed, userId, email, Escrow.fingerprint(crypto, identity.publicKey), check)
+        // The account's identity file with its stored genesis, and its own account ID as the anchor.
+        val check = io.silencelen.andvari.core.crypto.EscrowAnchorRig.check(crypto, identitySeed, userId, Envelope.sealB64(crypto, uvk, identitySeed, Ad.idkey(userId)))
+        val opened = Escrow.openForAssist(crypto, recovery, escrowSealed, userId, email, io.silencelen.andvari.core.crypto.EscrowAnchorRig.accountF3(crypto, identitySeed), check)
         assertEquals(EscrowFormat.V3, opened.format)
 
         val instanceId = "5d1f0c2e-7a3b-4c4d-9e5f-6a7b8c9d0e1f"

@@ -684,7 +684,7 @@ class ServerBackupHolderTest {
         val held = File(newFolder("held"), "held")
         Files.createFile(held.toPath())
         val pb = ProcessBuilder(
-            File(System.getProperty("java.home"), "bin/java").path, BackupFixture.sqliteFlag(), "-cp", System.getProperty("java.class.path"), HolderOfALock::class.java.name, held.path,
+            File(System.getProperty("java.home"), "bin/java").path, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), BackupFixture.sqliteFlag(), "-cp", System.getProperty("java.class.path"), HolderOfALock::class.java.name, held.path,
         ).redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
         val holder = pb.start()
         try {
@@ -889,7 +889,7 @@ class ServerBackupHolderTest {
 
     /** A helper process of these tests ([main] and its arguments), from this test's own classes and libraries. */
     private fun helper(main: String, vararg args: String): Process =
-        ProcessBuilder(listOf(File(System.getProperty("java.home"), "bin/java").path, BackupFixture.sqliteFlag(), "-cp", System.getProperty("java.class.path"), main) + args)
+        ProcessBuilder(listOf(File(System.getProperty("java.home"), "bin/java").path, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), BackupFixture.sqliteFlag(), "-cp", System.getProperty("java.class.path"), main) + args)
             .redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))).start()
 
     /** [HolderOfALock] on [f] with [mode] ("first", "second" or both parts), returned once it holds what it takes. */

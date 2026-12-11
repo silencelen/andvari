@@ -32,7 +32,7 @@ class RestoreDescriptionToolTest {
 
     private fun ref(n: Int, name: String) = AttachmentRef("44444444-4444-4444-8444-%012d".format(n), name, 20, Bytes.toB64(crypto.randomBytes(32)))
 
-    @Test fun aDocumentThatNamesOneFileTwiceCountsNoFileWhenTheServerRefusesItsItem() {
+    @Test fun aDocumentThatNamesOneFileTwiceIsStoredWithTheFileOnce_nothingRefused_andOneAttachmentCarried() {
         TestServer().use { s ->
             val w = CliWorld(s)
             val me = w.account("dup@example.org")
@@ -44,8 +44,10 @@ class RestoreDescriptionToolTest {
             val f = RestoreFiles.write(w.tmp, "dup.andvari", bytes)
             val run = w.run(me, "restore", "--backup", f.path, env = { env[it] })
             println("TOOL|dup: code=${run.code} out=${run.out.trim().lines().takeLast(3)} err=${run.err.trim()}")
-            assertTrue(run.out.contains("“Dup”"), "the server refused Dup, listed by name: ${run.out}")
-            assertFalse(run.out.contains("carried"), "no file is in the account: ${run.out}")
+            // The client sends the file's reference once, so the server (whose own duplicate refusal is unchanged) stores Dup with it.
+            assertEquals(0, run.code, "nothing refused: ${run.err}")
+            assertFalse(run.out.contains("“Dup”"), "the server refused nothing, so Dup is not listed by name: ${run.out}")
+            assertTrue(run.out.contains("restored 2 items into 1 vault; 1 attachment carried"), "Dup stored with the file once: ${run.out}")
         }
     }
 

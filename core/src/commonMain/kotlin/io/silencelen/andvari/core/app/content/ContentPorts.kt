@@ -27,6 +27,7 @@ import io.silencelen.andvari.core.client.CalendarDay
 import io.silencelen.andvari.core.client.CsvImport
 import io.silencelen.andvari.core.client.ExportCsv
 import io.silencelen.andvari.core.client.ExportPlanner
+import io.silencelen.andvari.core.client.restore.BackupRestore
 import io.silencelen.andvari.core.client.ExportVault
 import io.silencelen.andvari.core.client.PlannedAttachment
 import io.silencelen.andvari.core.client.Strength
@@ -426,7 +427,7 @@ internal class ContentPorts(
                 return null
             }
             s.made = made.first
-            return ExportFile("andvari-backup-${exportDate()}.andvari", made.second)
+            return ExportFile("andvari-backup-${exportDate()}.andvari", made.second, made.first.leftOut)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -446,7 +447,8 @@ internal class ContentPorts(
             ExportKind.CSV -> ContentCopy.csvSaved(fileName, folder, made.logins)
             ExportKind.BACKUP -> ContentCopy.backupSaved(fileName, folder, made.items, made.vaults, made.files) +
                 ContentCopy.backupUnopened(made.unopened) +
-                (if (made.skipped.isEmpty()) "" else " " + ExportCopy.filesSkipped(made.skipped))
+                (if (made.skipped.isEmpty()) "" else " " + ExportCopy.filesSkipped(made.skipped)) +
+                ExportCopy.filesNotAttachedLine(made.leftOut)
         }
     }
 
@@ -476,7 +478,15 @@ internal class ContentPorts(
                 .map { BackupSkippedItem(it.itemId, it.vaultId, it.formatVersion) } +
                 whole.leftOut.map { BackupSkippedItem(it.itemId, it.vaultId, formatVersions[it.itemId] ?: 1) }
             ).distinctBy { it.itemId }
-        val plan = if (s.includeAttachments) ExportPlanner.planAttachments(items) else AttachmentPlan(emptyList(), 0L, emptyList())
+        // A file goes in only under an item the server binds it to (its served row lists it), or one a kept save of this
+        // device set aside for that item: a co-member's document can name another vault's file, which is never fetched.
+        val rows = source.envelopes().filter { !it.deleted }.associate { it.itemId to it.attachmentIds.toSet() }
+        val keptFiles = kept?.bound.orEmpty()
+        val plan = if (s.includeAttachments) {
+            ExportPlanner.planAttachments(items) { id -> rows[id].orEmpty() + keptFiles[id].orEmpty() }
+        } else {
+            AttachmentPlan(emptyList(), 0L, emptyList())
+        }
         val fetched = ArrayList<Pair<PlannedAttachment, ByteArray>>()
         val fetchFailed = ArrayList<String>()
         try {
@@ -526,7 +536,8 @@ internal class ContentPorts(
                     file.fill(0)
                     throw BackupVerifyException()
                 }
-                if (opened.payload != payload) {
+                // The restore's own check of how the files are arranged, too: a file a restore would not take is not saved.
+                if (opened.payload != payload || BackupRestore.arrangementProblem(opened) != null) {
                     file.fill(0)
                     throw BackupVerifyException()
                 }
@@ -539,7 +550,7 @@ internal class ContentPorts(
                         throw BackupVerifyException()
                     }
                 }
-                ExportMade(0, items.size, lines.size, manifest.size, plan.overCap + fetchFailed, undecryptable.size) to file
+                ExportMade(0, items.size, lines.size, manifest.size, plan.overCap + fetchFailed, undecryptable.size, plan.leftOut) to file
             }
         } finally {
             fetched.forEach { it.second.fill(0) }
@@ -560,4 +571,9 @@ internal class ContentPorts(
  * that cannot be read now). A copy stopped at a jump of the server's change counter fetches no file from the server, so
  * these are what keeps a save made there in the file the person makes before the copy's end.
  */
-internal class KeptForBackup(val items: List<VaultItem>, val file: (String) -> ByteArray?)
+internal class KeptForBackup(
+    val items: List<VaultItem>,
+    /** Per item id, the ids of the files the kept saves of that item set aside: bound to it as the server binds a row's. */
+    val bound: Map<String, Set<String>> = emptyMap(),
+    val file: (String) -> ByteArray?,
+)

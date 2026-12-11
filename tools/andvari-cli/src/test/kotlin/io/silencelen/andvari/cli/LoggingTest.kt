@@ -37,7 +37,7 @@ class LoggingTest {
         try {
             val out = File(dir, "out")
             val err = File(dir, "err")
-            val p = ProcessBuilder(listOf(java, "-cp", classpath.joinToString(File.pathSeparator), main) + args)
+            val p = ProcessBuilder(listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", classpath.joinToString(File.pathSeparator), main) + args)
                 .redirectOutput(out).redirectError(err).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))).start()
             check(p.waitFor(120, TimeUnit.SECONDS)) { "$main did not finish" }
             return Ran(p.exitValue(), out.readText(), err.readText())

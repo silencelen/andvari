@@ -43,7 +43,7 @@ import {
 import type { ClientStateStore } from "./accountstatesync";
 import { type Roster, type SharedLogSession, vaultNameUnder } from "./sharedlogs";
 import { itemLogHead, stampLogHead } from "./itemhead";
-import { docAcrossVaults, passkeyKey } from "./passkey-boundary";
+import { deadPasskeyRule, docAcrossVaults, passkeyKey, withoutDeadPasskey } from "./passkey-boundary";
 import { estimateStrength } from "../ui/strength";
 import { type ItemMarks, closeItemDoc, editFormOf, markOf, newMarkKey, noteWords, withKeptFields, wordMark } from "./itemclosed";
 import type { AppendOpts, AppendOutcome, HeldChange, HeldKnown, LogAction, LogStatus, MoveRecord, ResendOutcome, WatchFinding } from "./logstore";
@@ -88,6 +88,30 @@ export interface VaultItem {
    * Set on every item the store keeps; an item made by hand for a pure check (a whole document) has none.
    */
   sealed?: string;
+  /**
+   * The file ids the server binds to this item: its served row's list (or the list this device sent with its own save).
+   * A backup writes a file only under an item that lists it; a document can name any id, the server never reads one.
+   */
+  attachmentIds?: readonly string[];
+  /**
+   * Set only where [attachmentIds] is the list the server served for this item's row (a pull, or the kept row a pull
+   * wrote), or the list of this device's own save or move that the server took. A backup binds files only from a list so
+   * marked. Every other road (an edit not yet taken, an undo, a held copy, a kept row of an older build) leaves it unset,
+   * and the item then binds no file until its row is served again.
+   */
+  listServed?: true;
+}
+
+/** [it] without the mark that its file list was served: an item put back from a copy binds no file until it is served again. */
+function unmarked(it: VaultItem): VaultItem {
+  if (it.listServed === undefined) return it; // the same item, so a put-back is still known as the one it put back
+  const { listServed: _served, ...rest } = it;
+  return rest;
+}
+
+/** Whether two file lists hold the same ids in the same order. */
+function sameList(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  return a !== undefined && a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
 /** A vault we hold the key for — for pickers, badges, and the Sharing view. */
@@ -1113,6 +1137,8 @@ export class VaultStore {
   /** The wire rows behind missingVkById: a key the log adopts later (an answered ask, a sender who became current)
    *  makes these readable without a re-pull. Memory only; every entry is ciphertext. */
   private missingVkWire = new Map<string, WireItem>();
+  /** The ids of missingVkWire whose row came from a pull (or a kept row a pull marked): applied later, still served. */
+  private missingVkServed = new Set<string>();
   private _lastSyncAt: number | null = null;
   private _recoveryRequestsCounted = -1;
 
@@ -2206,7 +2232,7 @@ export class VaultStore {
       const doc = this.account.decryptHeldItem(w, vk);
       this.missingVkById.delete(w.itemId);
       this.missingVkWire.delete(w.itemId);
-      this.keepItem({ itemId: w.itemId, vaultId: w.vaultId, rev: w.rev, updatedAt: w.updatedAt, formatVersion: w.formatVersion }, doc, w.blob!);
+      this.keepItem({ itemId: w.itemId, vaultId: w.vaultId, rev: w.rev, updatedAt: w.updatedAt, formatVersion: w.formatVersion, attachmentIds: w.attachmentIds }, doc, w.blob!);
     } catch {
       /* it stays sealed as it was held; the held copy is made without it, as an item that cannot be read is */
     }
@@ -3082,7 +3108,7 @@ export class VaultStore {
       }
       // A key adopted after its vault's items arrived (an answered ask, a sender who became current): a delta never
       // re-sends those rows, so the retained ones apply now. A newer row in this pull still applies after them.
-      for (const w of [...this.missingVkWire.values()]) if (this.missingVkById.has(w.itemId) && this.account.hasVault(w.vaultId) && !refused.has(w.vaultId)) this.applyWireItem(w);
+      for (const w of [...this.missingVkWire.values()]) if (this.missingVkById.has(w.itemId) && this.account.hasVault(w.vaultId) && !refused.has(w.vaultId)) this.applyWireItem(w, undefined, this.missingVkServed.has(w.itemId));
     }
     for (const delivered of resp.vaults) {
       if (refused.has(delivered.vaultId)) continue; // the log decided: never applied
@@ -3133,8 +3159,8 @@ export class VaultStore {
       // the VK is missing or the decrypt fails (everything at rest is ciphertext; hydrate
       // re-runs the same tri-state below, retrying undecryptables — §D.4).
       if (item.deleted) ops.push((b) => b.deleteItem(item.itemId));
-      else ops.push((b) => b.upsertItem(item));
-      this.applyWireItem(item, conflictsToMaterialize);
+      else ops.push((b) => b.upsertItem(item, true));
+      this.applyWireItem(item, conflictsToMaterialize, true);
     }
     await this.chaseItemHeads(resp.items.filter((i) => !refused.has(i.vaultId)));
     // The rule asked again after the chase, which can move a log on (heads first read only now, of a vault adopted in
@@ -3193,7 +3219,7 @@ export class VaultStore {
       for (const wi of held.items) {
         if (this.itemsById.has(wi.itemId) || this.undecryptableById.has(wi.itemId) || this.serverTombstoned.has(wi.itemId) || deletedServedOf(held).includes(wi.itemId) || !this.admitHome(wi)) continue;
         try {
-          this.keepItem({ itemId: wi.itemId, vaultId, rev: wi.rev, updatedAt: wi.updatedAt, formatVersion: wi.formatVersion }, this.account.decryptItem(wi), wi.blob!);
+          this.keepItem({ itemId: wi.itemId, vaultId, rev: wi.rev, updatedAt: wi.updatedAt, formatVersion: wi.formatVersion, attachmentIds: wi.attachmentIds }, this.account.decryptItem(wi), wi.blob!);
           ops.push((b) => b.upsertItem(wi)); // back into the live rows on disk too
         } catch {
           /* superseded by backfill or undecryptable — skip */
@@ -3596,11 +3622,26 @@ export class VaultStore {
         if (this.sendsWatched.has(m.mutationId)) this.sendsWatched.set(m.mutationId, true); // taken, whatever comes later
         await this.cache.dequeue(m.mutationId); // applied / duplicate / handled conflict — definitive
         this.pendingSyncItemIds.delete(m.itemId);
+        this.markTakenSave(m);
         this.preEditByMutation.delete(m.mutationId); // committed — the C2 snapshot is obsolete
       }
       progressed = true;
     }
     return progressed;
+  }
+
+  /**
+   * The server took [m]: where the item still shows m's own optimistic apply (its snapshot's revision and time, and the
+   * file list m sent), its file list is now the one the server binds, and it is marked so. Anything else (no snapshot, a
+   * newer row, another list) is left as it is, to be marked when its row is served.
+   */
+  private markTakenSave(m: Mutation): void {
+    if (m.op !== "put" || m.item === undefined) return;
+    const snap = this.preEditByMutation.get(m.mutationId);
+    const cur = this.itemsById.get(m.itemId);
+    if (snap === undefined || cur === undefined || cur.vaultId !== m.vaultId) return;
+    if (cur.rev !== snap.optimisticRev || cur.updatedAt !== snap.optimisticUpdatedAt || !sameList(cur.attachmentIds, m.item.attachmentIds)) return;
+    this.itemsById.set(m.itemId, { ...cur, listServed: true });
   }
 
   /**
@@ -3744,7 +3785,7 @@ export class VaultStore {
    * rows for materialization on the pull path only (hydrate is offline by contract —
    * materializing pushes).
    */
-  private applyWireItem(item: WireItem, conflicts?: WireItem[]): void {
+  private applyWireItem(item: WireItem, conflicts?: WireItem[], served = false): void {
     // M1: record every SERVER tombstone this session applies (and un-record on a live
     // row — an undelete/restore re-delivers one) so a denied local delete of the same
     // item never resurrects it from its C2 snapshot. Kept OUTSIDE the tri-state below:
@@ -3769,6 +3810,8 @@ export class VaultStore {
       } else {
         this.missingVkById.set(item.itemId, { itemId: item.itemId, vaultId: item.vaultId, formatVersion: item.formatVersion });
         this.missingVkWire.set(item.itemId, item);
+        if (served) this.missingVkServed.add(item.itemId);
+        else this.missingVkServed.delete(item.itemId);
       }
       return;
     }
@@ -3784,7 +3827,11 @@ export class VaultStore {
     }
     try {
       const doc = this.account.decryptItem(item);
-      this.keepItem({ itemId: item.itemId, vaultId: item.vaultId, rev: item.rev, updatedAt: item.updatedAt, formatVersion: item.formatVersion }, doc, item.blob!);
+      this.keepItem(
+        { itemId: item.itemId, vaultId: item.vaultId, rev: item.rev, updatedAt: item.updatedAt, formatVersion: item.formatVersion, attachmentIds: item.attachmentIds, ...(served ? { listServed: true as const } : {}) },
+        doc,
+        item.blob!,
+      );
       this.undecryptableById.delete(item.itemId); // became decryptable (e.g. rewritten at v1)
       this.homeApplied(item); // A9 (L-1): applied, so the first such row is the home
       if (item.conflict) conflicts?.push(item);
@@ -3942,10 +3989,13 @@ export class VaultStore {
     for (const h of await this.cache.itemHomes()) this.homes.set(h.itemId, h.vaultId);
     for (const q of await this.cache.quarantined()) this.quarantinedRows.set(q.itemId, q);
     const atRest = new Map<string, WireItem>();
+    // A kept row's file list counts as served only where a pull wrote the row (its mark names this very revision).
+    const servedAtRest = await this.cache.servedLists().catch(() => new Map<string, { rev: number; updatedAt: number }>());
     for (const item of cachedRows.value.items) {
       if (!this.admitHome(item)) continue;
       atRest.set(item.itemId, item);
-      this.applyWireItem(item);
+      const mark = servedAtRest.get(item.itemId);
+      this.applyWireItem(item, undefined, mark !== undefined && mark.rev === item.rev && mark.updatedAt === item.updatedAt);
     }
     // A held vault's key went with its removal and the persisted record has no plaintext name (A2), so a reload shows
     // the placeholder; no retained grant row is opened to re-derive it.
@@ -4034,6 +4084,7 @@ export class VaultStore {
                   rev: p.pre.rev,
                   updatedAt: p.pre.updatedAt,
                   formatVersion: p.pre.formatVersion,
+                  attachmentIds: p.pre.attachmentIds, // the served list the snapshot was sealed with
                   doc: closeItemDoc(
                     this.account.decryptItem({
                       itemId: r.itemId,
@@ -4538,7 +4589,9 @@ export class VaultStore {
   private sealFor(provenance: SealProvenance, itemId: string, doc: ItemDoc): ItemUpload {
     const home = this.homes.get(itemId);
     if (sealDecision(home, provenance.vaultId) === "refuse") throw new ItemChangedVaultsError();
-    const upload = this.account.sealItem(provenance, itemId, doc);
+    // Every pushed item leaves out a passkey record that cannot sign (a move, a copy, a restore); the local re-seals of
+    // what this device already holds do not come here.
+    const upload = this.account.sealItem(provenance, itemId, withoutDeadPasskey(doc));
     if (home === undefined) this.recordHome(itemId, provenance.vaultId);
     return upload;
   }
@@ -5047,7 +5100,7 @@ export class VaultStore {
           rev: pre.rev,
           updatedAt: pre.updatedAt,
           formatVersion: up.formatVersion, // the AD-bound fv of THIS seal — what hydrate must decrypt against
-          attachmentIds: pre.doc.attachments?.map((a) => a.id) ?? [],
+          attachmentIds: [...(pre.attachmentIds ?? [])], // the served list, never the document's: none known binds none
           blob: up.blob,
         },
         optimisticRev,
@@ -5140,7 +5193,7 @@ export class VaultStore {
   private async revertOptimisticSave(id: string, existing: VaultItem | undefined): Promise<void> {
     this.pendingSyncItemIds.delete(id);
     if (existing) {
-      this.itemsById.set(id, existing);
+      this.itemsById.set(id, unmarked(existing));
       // L1: an itemId lives in exactly ONE of the three tri-state maps — a pull may have
       // parked this id as undecryptable/missing-VK meanwhile, and re-entering the live map
       // without clearing the others would double-enumerate it in backups.
@@ -5157,7 +5210,7 @@ export class VaultStore {
           deleted: false,
           conflict: false,
           formatVersion: up.formatVersion,
-          attachmentIds: existing.doc.attachments?.map((a) => a.id) ?? [],
+          attachmentIds: [...(existing.attachmentIds ?? [])], // the served list, never the document's: none known binds none
           blob: up.blob,
         });
       } catch {
@@ -5211,7 +5264,11 @@ export class VaultStore {
     }
     // An editor's copy names the hidden fields it held closed: each one left empty is taken from the item's own sealed
     // envelope here, so the screen never held it.
-    doc = withKeptFields(doc, existing === undefined ? undefined : this.openKept(existing));
+    const stored = existing === undefined ? undefined : this.openKept(existing);
+    doc = withKeptFields(doc, stored);
+    // A passkey record that cannot sign is never added and no passkey is changed into one (refused here, before any
+    // upload or queue); one the stored item already holds is dropped.
+    doc = deadPasskeyRule(doc, stored);
     // INV-EDIT / INV-SEAL (root cause A §5.1, A1b; core saveWithUploads twin). An EDIT is sealed under the vault its
     // editor was bound to when it OPENED (`vaultId`, provenance (b)); it is never looked up by itemId here. If the item's
     // home is another vault now, the save is refused ("reopen it"), never re-targeted. A NEW item goes to the
@@ -5281,7 +5338,10 @@ export class VaultStore {
       // holds — reverting to a draft the user never confirmed would leave the refused edit half
       // standing. (optimisticRev / optimisticUpdatedAt stay THIS save's: they are the guard that
       // the live row is still ours to revert.)
-      preEdit = folded ? folded.pre : (existing ?? null);
+      // Kept without the served mark: a revert puts back this very item, so the check after a refused send below
+      // (the page still shows what the drain's revert put back) holds.
+      const pre = folded ? folded.pre : (existing ?? null);
+      preEdit = pre === null ? null : unmarked(pre);
       // Enqueue durably BEFORE the send (D4: a retry converges on server dedup — the fresh-
       // mutationId non-idempotent retry is gone). On NullCache this is a no-op (mayQueue already
       // false there), so the direct flushChunk branch below sends m instead. M2: the pre-edit
@@ -5303,7 +5363,7 @@ export class VaultStore {
       // GENUINE denial, surfaceStagedDenials restores exactly this (memory + disk) so the
       // refused value cannot outlive its refusal.
       this.preEditByMutation.set(m.mutationId, { pre: preEdit, op: "put", optimisticRev, optimisticUpdatedAt: committedAt });
-      this.keepItem({ itemId: id, vaultId: targetVaultId, rev: optimisticRev, updatedAt: committedAt, formatVersion: m.item!.formatVersion }, doc, m.item!.blob);
+      this.keepItem({ itemId: id, vaultId: targetVaultId, rev: optimisticRev, updatedAt: committedAt, formatVersion: m.item!.formatVersion, attachmentIds: m.item!.attachmentIds }, doc, m.item!.blob);
       this.undecryptableById.delete(id); // it decrypts by construction — we wrote it
       this.pendingSyncItemIds.add(id);
       await this.persistEnvelope(id, targetVaultId, committedAt, optimisticRev, m);
@@ -5774,13 +5834,13 @@ export class VaultStore {
    *  reject): restore the item to the live view + re-seal its pre-delete envelope on disk. */
   private async restoreRemoved(itemId: string, existing: VaultItem): Promise<void> {
     this.pendingSyncItemIds.delete(itemId);
-    this.itemsById.set(itemId, existing);
+    this.itemsById.set(itemId, unmarked(existing));
     // L1: tri-state mutual exclusion — same rule as revertOptimisticSave above.
     this.undecryptableById.delete(itemId);
     this.missingVkById.delete(itemId);
     try {
       const up = this.account.resealLocal(existing.vaultId, itemId, this.openKept(existing)); // local, never pushed
-      await this.cache.upsertItem({ itemId, vaultId: existing.vaultId, rev: existing.rev, createdAt: 0, updatedAt: existing.updatedAt, deleted: false, conflict: false, formatVersion: up.formatVersion, attachmentIds: existing.doc.attachments?.map((a) => a.id) ?? [], blob: up.blob });
+      await this.cache.upsertItem({ itemId, vaultId: existing.vaultId, rev: existing.rev, createdAt: 0, updatedAt: existing.updatedAt, deleted: false, conflict: false, formatVersion: up.formatVersion, attachmentIds: [...(existing.attachmentIds ?? [])], blob: up.blob }); // the served list, never the document's
     } catch {
       /* best-effort — the next successful pull re-delivers the true row */
     }
@@ -6417,7 +6477,7 @@ export class VaultStore {
     }
     if (this.account.hasVault(g.targetVaultId)) {
       this.keepItem(
-        { itemId: g.newItemId, vaultId: g.targetVaultId, rev: copyResult?.newItemRev ?? 1, updatedAt: Date.now(), formatVersion: copyUpload.formatVersion },
+        { itemId: g.newItemId, vaultId: g.targetVaultId, rev: copyResult?.newItemRev ?? 1, updatedAt: Date.now(), formatVersion: copyUpload.formatVersion, attachmentIds: newDoc.attachments?.map((a) => a.id) ?? [], listServed: true },
         newDoc,
         copyUpload.blob,
       );

@@ -5,6 +5,7 @@ import { toB64, utf8 } from "../crypto/bytes";
 import { seal } from "../crypto/envelope";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
 import { Account } from "./account";
+import { accountIdOfSeed } from "./accountopen";
 import type { AppendOutcome, HeldChange, LogAction, LogStatus, ResendOutcome } from "./logstore";
 import type { SharedLogSession } from "./sharedlogs";
 import type { VaultStore } from "./store";
@@ -282,10 +283,11 @@ export class FakeSharedLogs {
 }
 
 /** A throwaway account (no KDF): the session's own account in a store test, or the other member who wrote an item. */
-export function testAccount(userId: string = crypto.randomUUID(), personalVaultId: string | null = null): Account {
+export async function testAccount(userId: string = crypto.randomUUID(), personalVaultId: string | null = null): Promise<Account> {
   const seed = randomBytes(32);
+  const accountId = await accountIdOfSeed(seed);
   return Account.fromOpened(
-    { userId, uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId, personalVk: personalVaultId ? randomBytes(32) : null },
+    { userId, uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId, personalVk: personalVaultId ? randomBytes(32) : null, accountId },
     null,
   );
 }
@@ -309,10 +311,10 @@ export function vaultMadeBy(account: Account, name: string): { vaultId: string; 
 }
 
 /** A shared vault as the server serves it, with its key: the row, and items another member sealed under the key. */
-export function sharedVaultFixture(name = "Family") {
+export async function sharedVaultFixture(name = "Family") {
   const vaultId = crypto.randomUUID();
   const vk = randomBytes(32);
-  const writer = testAccount();
+  const writer = await testAccount();
   writer.logKeyRing().set(vaultId, vk.slice());
   writer.attachLogRoles(() => "owner", () => true);
   const vault: WireVault = { vaultId, type: "shared", rev: 2, metaBlob: toB64(seal(vk, utf8(JSON.stringify({ name })), adVaultMeta(vaultId))), createdAt: 0 };

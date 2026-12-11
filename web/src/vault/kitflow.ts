@@ -9,7 +9,7 @@ import { deriveAuthKey as recoveryAuthKeyOf, generate as generateMemberRecovery,
 import { boxKeypairFromSeed, randomBytes } from "../crypto/provider";
 import { emailNorm, fromB64Exact } from "../crypto/trust/grammar";
 import { type Kit, parseKitQr, parseTypedSecret } from "../crypto/trust/recoverykit";
-import { type AccountOpenResult, accountId, openAccount, type OpenedAccount, SELF_IDENTITY_MISMATCH } from "./accountopen";
+import { type AccountOpenResult, accountIdOfSeed, openAccount, type OpenedAccount, SELF_IDENTITY_MISMATCH } from "./accountopen";
 import { outcomeOfThrow, type UnknownWhy, unknownWhy } from "./afterstore";
 import { decide, gatePinsOf, type GateDecision } from "./passwordgate";
 import type { PinStore, WebPin } from "./pinstore";
@@ -152,6 +152,8 @@ export interface KitVerified {
   readonly uvk: Uint8Array;
   readonly identityPub: Uint8Array;
   readonly pin: WebPin;
+  /** The account ID of the seed the kit opened (F3's short form), handed on with a new kit that cannot be checked. */
+  readonly accountId: string;
 }
 
 export function abandonKit(v: KitVerified): void {
@@ -225,6 +227,15 @@ export async function verifyKit(params: {
       return { kind: "identity_fault", reason: "seed_unopenable" };
     }
     const pair = boxKeypairFromSeed(seed);
+    let seedAccountId: string;
+    try {
+      seedAccountId = await accountIdOfSeed(seed);
+    } catch (e) {
+      seed.fill(0);
+      uvk.fill(0);
+      pair.privateKey.fill(0);
+      throw e;
+    }
     seed.fill(0);
     pair.privateKey.fill(0);
     const servedPub = fromB64Exact(served.identityPub, 32);
@@ -249,7 +260,7 @@ export async function verifyKit(params: {
       uvk.fill(0);
       return { kind: "identity_fault", reason: SELF_IDENTITY_MISMATCH, servedUserId: served.userId };
     }
-    return { kind: "verified", verified: { email, userId: served.userId, ticket: served.recoveryTicket, uvk, identityPub: pair.publicKey, pin } };
+    return { kind: "verified", verified: { email, userId: served.userId, ticket: served.recoveryTicket, uvk, identityPub: pair.publicKey, pin, accountId: seedAccountId } };
   } finally {
     secret.fill(0);
   }
@@ -334,14 +345,14 @@ export async function commitKitRecovery(params: {
     const kit: FreshKit = { secret: kitSecret!, pieceId: null };
     kitSecret = null;
     v.uvk.fill(0);
-    return { kind: "stored_unchecked", reason, kit, accountId: accountId(v.identityPub) };
+    return { kind: "stored_unchecked", reason, kit, accountId: v.accountId };
   };
   // It may be stored: the new kit is handed on to be shown and kept beside the old one, never wiped unseen.
   const untold = (error: unknown, why: UnknownWhy): KitCommitResult => {
     const kit: FreshKit = { secret: kitSecret!, pieceId: null };
     kitSecret = null;
     v.uvk.fill(0);
-    return { kind: "unknown", error, why, kit, accountId: accountId(v.identityPub) };
+    return { kind: "unknown", error, why, kit, accountId: v.accountId };
   };
   try {
     ak = await deriveAuthKey(mk);
@@ -387,7 +398,7 @@ export async function commitKitRecovery(params: {
       v.uvk.fill(0);
       return { kind: "operator" };
     }
-    const opened: AccountOpenResult = openAccount(v.userId, v.uvk, session.accountKeys, v.pin.instanceId, v.identityPub);
+    const opened: AccountOpenResult = await openAccount(v.userId, v.uvk, session.accountKeys, v.pin.instanceId, v.identityPub);
     if (opened.kind === "identity_fault") return storedUnchecked(opened.reason);
     const kit: FreshKit = { secret: kitSecret, pieceId: session.recoveryPieceId };
     kitSecret = null;

@@ -26,7 +26,7 @@ import io.silencelen.andvari.core.model.wire.WireErrors
 import io.silencelen.andvari.core.model.wire.WireJson
 import io.silencelen.andvari.core.model.wire.WireRoute
 import io.silencelen.andvari.core.trust.Checked
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.KnownHashes
 import io.silencelen.andvari.core.trust.LogEntry
 import io.silencelen.andvari.core.trust.VaultLog
@@ -60,7 +60,7 @@ class SecondDeviceTest {
         /** A fresh opened account of this person, as each device holds its own (its wipe zeroes only its own copies). */
         fun opened(): OpenedAccount {
             val box = crypto.boxKeypairFromSeed(ByteArray(32) { seed })
-            val genesis = VerifiedGenesis(GenesisFields(userId, Bytes.toB64(box.publicKey), "instance", personalVaultId, 0), "00".repeat(32))
+            val genesis = VerifiedGenesis(GenesisFieldsRig.of(userId, Bytes.toB64(box.publicKey), "instance", personalVaultId, 0), "00".repeat(32))
             return OpenedAccount(userId, ByteArray(32) { (seed + 1).toByte() }, box, crypto.signKeypairFromSeed(ByteArray(32) { seed }), genesis, personalVaultId, ByteArray(32) { (seed + 2).toByte() })
         }
     }

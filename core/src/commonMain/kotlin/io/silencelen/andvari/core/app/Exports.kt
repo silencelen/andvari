@@ -49,14 +49,29 @@ data class ExportVaultView(
     val included: Boolean,
 )
 
-/** The file an export made, in memory, for the folder the person chose. [bytes] are the caller's to zero once written. */
-class ExportFile(val fileName: String, val bytes: ByteArray)
+/**
+ * The file an export made, in memory, for the folder the person chose. [bytes] are the caller's to zero once written.
+ * [leftOut]: the references of items a backup's plan did not take, other than for the cap, each with its item and why.
+ */
+class ExportFile(
+    val fileName: String,
+    val bytes: ByteArray,
+    val leftOut: List<io.silencelen.andvari.core.client.PlanLeftOut> = emptyList(),
+)
 
 /**
  * What a made file holds, for the line that says it was saved. [unopened]: the items of the chosen vaults this device
  * can't open, which a backup file only lists (its `skipped.undecryptable`).
  */
-internal class ExportMade(val logins: Int, val items: Int, val vaults: Int, val files: Int, val skipped: List<String>, val unopened: Int = 0)
+internal class ExportMade(
+    val logins: Int,
+    val items: Int,
+    val vaults: Int,
+    val files: Int,
+    val skipped: List<String>,
+    val unopened: Int = 0,
+    val leftOut: List<io.silencelen.andvari.core.client.PlanLeftOut> = emptyList(),
+)
 
 /** The export screen while it is open. Holds no plaintext: the CSV is made when the folder is chosen. */
 internal class ExportSession(val kind: ExportKind, val lines: List<ExportVault>, val personalId: String) {
@@ -155,6 +170,21 @@ object ExportCopy {
 
     fun filesSkipped(names: List<String>): String =
         "Files not in the backup (too large together, or they would not download): " + names.joinToString(", ") { "“${safeName(it)}”" } + "."
+
+    /**
+     * Files named on an item that the server doesn't hold for that item, so the backup left them out
+     * ([io.silencelen.andvari.core.client.PlanLeftOutReason.OTHER_VAULT]), by name as [filesSkipped] names them.
+     */
+    fun filesNotAttached(names: List<String>): String =
+        "These files are named on an item, but the server doesn't hold them for that item, so they aren't in the backup with it: " + names.joinToString(", ") { "“${safeName(it)}”" } + ". A file goes in the backup only with the item it's attached to."
+
+    /**
+     * The done line's sentence on the files a backup's plan left out as another vault's ([filesNotAttached]), with its
+     * leading space; empty when none was. A file left out as named twice gets no sentence: it goes in once.
+     */
+    fun filesNotAttachedLine(leftOut: List<io.silencelen.andvari.core.client.PlanLeftOut>): String =
+        leftOut.filter { it.reason == io.silencelen.andvari.core.client.PlanLeftOutReason.OTHER_VAULT }.map { it.fileName }
+            .let { if (it.isEmpty()) "" else " " + filesNotAttached(it) }
 
     /** A name someone else may have chosen, on one line: control characters escaped, as every app shows one. */
     fun safeName(name: String): String = TerminalText.escape(name)

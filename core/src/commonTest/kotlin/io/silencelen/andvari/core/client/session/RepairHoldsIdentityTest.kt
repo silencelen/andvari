@@ -24,7 +24,7 @@ import io.silencelen.andvari.core.model.wire.AccountKeys
 import io.silencelen.andvari.core.model.wire.PersonalWrap
 import io.silencelen.andvari.core.model.wire.WireJson
 import io.silencelen.andvari.core.trust.AccountGenesis
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -131,7 +131,7 @@ class RepairHoldsIdentityTest {
             val idB64 = Bytes.toB64(identity.publicKey)
             account.encryptedIdentitySeed = Envelope.sealB64(plain, uvk, seed, Ad.idkey(userId))
             account.identityPub = idB64
-            account.genesis = Bytes.toB64(AccountGenesis.sign(plain, signing, GenesisFields(userId, idB64, server.instanceId, pvid, server.now)))
+            account.genesis = Bytes.toB64(AccountGenesis.sign(plain, signing, GenesisFieldsRig.ofSeed(plain, seed, userId, idB64, server.instanceId, pvid, server.now)))
             account.personalWrap = PersonalWrap(pvid, Envelope.sealB64(plain, uvk, vk, Ad.vkPersonal(pvid, userId)))
             return identity.publicKey.copyOf()
         } finally {

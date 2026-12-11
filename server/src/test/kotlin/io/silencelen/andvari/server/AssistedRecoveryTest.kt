@@ -17,6 +17,7 @@ import kotlin.test.Test
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
@@ -164,9 +165,11 @@ class AssistedRecoveryTest {
      */
     @Test
     fun theMailsAboutARecoveryRequest_carryNoAccountId_andEveryOtherMailKeepsIt() = app { f ->
-        val id = Mail.accountId(f.me.identity.identityPubB64)
+        val id = f.s.db.tx { accountIdOf(it, f.me.userId) }!!
         val other = Flow.member(f.c, f.s, "private@example.com")
-        val otherId = Mail.accountId(other.identity.identityPubB64)
+        val otherId = f.s.db.tx { accountIdOf(it, other.userId) }!!
+        assertNotEquals(Mail.NO_ACCOUNT_ID, id)
+        assertNotEquals(Mail.NO_ACCOUNT_ID, otherId)
         Flow.sink(f.s)
         val seen = HashMap<String, MutableList<String>>()
         fun take() { for ((t, _, text) in Flow.sink(f.s)) seen.getOrPut(t) { ArrayList() } += text; File(f.s.config.mailSinkDir!!).listFiles()?.forEach { it.delete() } }
@@ -215,9 +218,11 @@ class AssistedRecoveryTest {
      */
     @Test
     fun theNoticesOfAnAssistedReset_andTheCopysDownload_carryNoAccountId() = app { f ->
-        val id = Mail.accountId(f.me.identity.identityPubB64)
+        val id = f.s.db.tx { accountIdOf(it, f.me.userId) }!!
         val other = Flow.member(f.c, f.s, "private@example.com")
-        val otherId = Mail.accountId(other.identity.identityPubB64)
+        val otherId = f.s.db.tx { accountIdOf(it, other.userId) }!!
+        assertNotEquals(Mail.NO_ACCOUNT_ID, id)
+        assertNotEquals(Mail.NO_ACCOUNT_ID, otherId)
         for (u in listOf(f.me, other)) f.s.db.tx { it.exec("UPDATE users SET requireLink=1, totpSecret='JBSWY3DPEHPK3PXP' WHERE userId=?", u.userId) }
         Flow.sink(f.s)
         val seen = HashMap<String, MutableList<String>>()

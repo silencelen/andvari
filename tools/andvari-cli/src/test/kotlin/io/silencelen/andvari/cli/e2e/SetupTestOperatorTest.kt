@@ -31,7 +31,9 @@ class SetupTestOperatorTest {
         try {
             val out = File(dir, "out")
             val err = File(dir, "err")
-            val p = ProcessBuilder(listOf(installed) + args).redirectOutput(out).redirectError(err).start()
+            val pb = ProcessBuilder(listOf(installed) + args).redirectOutput(out).redirectError(err)
+            pb.environment()["JAVA_OPTS"] = listOfNotNull(pb.environment()["JAVA_OPTS"], "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir")).joinToString(" ")
+            val p = pb.start()
             p.outputStream.use { it.write(stdin.toByteArray()) }
             check(p.waitFor(180, TimeUnit.SECONDS)) { "andvari-cli ${args.take(3)} did not finish" }
             return Ran(p.exitValue(), out.readText(), err.readText())

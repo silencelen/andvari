@@ -1,11 +1,13 @@
 package io.silencelen.andvari.core.trust
 
+import io.silencelen.andvari.core.crypto.AccountKem
 import io.silencelen.andvari.core.crypto.Ad
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.Envelope
 import io.silencelen.andvari.core.crypto.Hkdf
+import io.silencelen.andvari.core.crypto.IdentityF3
 import io.silencelen.andvari.core.crypto.KeyPairBytes
 
 /** The kinds of link (design 2026-11-15 §6, §6.4). `SETUP` and `ENROL` are minted on the host and carry no signature. */
@@ -99,14 +101,14 @@ object LinkUrl {
     }
 
     /**
-     * The creator fingerprint `F = b64url(SHA-256(raw 32 bytes of the creator's identityPub)[0..16])`
-     * (§2.3, T-B6). It ties a link to the key of the person who made it: whoever learns `s` some other
-     * way cannot swap in an offer under their own key.
+     * The creator fingerprint `F`: base64url of the first 16 bytes of the creator's F3 with the empty
+     * place (spec 01 §5.6), over its identity key and its full ML-KEM-768 key [ek]. It ties a link to
+     * the keys of the person who made it: whoever learns `s` some other way cannot swap in an offer
+     * under their own keys. Refuses (`CryptoException`) keys of the wrong length and an [ek] that
+     * FIPS 203 refuses: no `F` is made of a key no engine may encapsulate to.
      */
-    fun creatorFingerprint(crypto: CryptoProvider, identityPub: ByteArray): String {
-        require(identityPub.size == 32) { "identity key must be 32 bytes" }
-        return Bytes.toB64(crypto.sha256(identityPub).copyOf(16))
-    }
+    fun creatorFingerprint(crypto: CryptoProvider, identityPub: ByteArray, ek: ByteArray): String =
+        IdentityF3.linkF(IdentityF3.ofEmptyPlace(crypto, identityPub, ek))
 }
 
 /** What `/l` and `/d` links share (§6.1, §8.1): the fragment's shape, and how `O` carries an origin. */
@@ -155,13 +157,57 @@ class LinkKeys internal constructor(val linkId: String, offerKey: ByteArray, ans
 /** The derivations of a link (§2.3, §6.2). */
 object Links {
     /**
-     * §6.3 and §6.5: "at most 2,732 characters as sent (that is 2,049 bytes of envelope)", the offer
-     * and the answer alike (FI-R6). An envelope is refused above this size by its builder
-     * ([LinkOffer.seal], [LinkAnswer.seal]) and by its reader ([LinkOffer.open], [LinkAnswer.open]),
-     * which answers `unopenable` before it derives a key or opens a byte. An envelope of exactly this
-     * size is opened, and what is inside decides.
+     * Spec 01 §6.9: at most 4,311 characters as sent (3,233 bytes of envelope: the frame's room plus
+     * the 1,184-byte ML-KEM key it carries), the offer and the answer alike. An envelope is refused
+     * above this size by its builders ([LinkOffer.seal], [LinkOffer.sealKeyed],
+     * [LinkAnswer.sealKeyed]) and by its readers ([LinkOffer.open], [LinkAnswer.open]), which answer
+     * `unopenable` before they derive a key or open a byte. An envelope of exactly this size is
+     * opened, and what is inside decides.
      */
-    const val MAX_ENVELOPE_BYTES = 2049
+    const val MAX_ENVELOPE_BYTES = 3233
+
+    /** The ML-KEM-768 key a signed offer or answer carries after its frame (spec 03 §15.1). */
+    internal const val EK_BYTES = AccountKem.EK_BYTES
+
+    /**
+     * Splits a signed link plaintext `frame ‖ ek` at exactly [EK_BYTES] from the end, or null when it is
+     * shorter than the smallest frame plus the key (`bad_frame`).
+     */
+    internal fun splitKeyed(plaintext: ByteArray): Pair<ByteArray, ByteArray>? {
+        if (plaintext.size < SignedFrame.STATEMENT_OFFSET + SignedFrame.MIN_STATEMENT_BYTES + EK_BYTES) return null
+        val cut = plaintext.size - EK_BYTES
+        return plaintext.copyOfRange(0, cut) to plaintext.copyOfRange(cut, plaintext.size)
+    }
+
+    /** True when `hexLower(SHA-256(ek))` is [kemHex] and FIPS 203 takes [ek] (`kem_mismatch` otherwise). */
+    internal fun ekMatches(crypto: CryptoProvider, ek: ByteArray, kemHex: String): Boolean =
+        ek.size == EK_BYTES && Bytes.toHexLower(crypto.sha256(ek)) == kemHex && AccountKem.ekPasses(ek)
+
+    /**
+     * `Envelope(key, frame ‖ ek, ad)` for a signed frame of [purpose], refusing (`IllegalArgumentException`)
+     * a frame that is not a version-3 frame of [purpose], a frame whose `fromPqSig` (and, for an answer,
+     * `toPqSig`) is not `none`, as the readers refuse it, an [ek] that is not the one its `kemField`
+     * names or that FIPS 203 refuses, and a result above [MAX_ENVELOPE_BYTES]. Nothing is sealed on a refusal.
+     */
+    internal fun sealKeyed(crypto: CryptoProvider, key: ByteArray, purpose: TrustPurpose, frame: ByteArray, ek: ByteArray, ad: ByteArray): ByteArray {
+        try {
+            val parsed = StatementCodec.parseFrame(frame, purpose)
+            require(parsed is Checked.Ok) { "a link frame is a version-3 frame of its own purpose" }
+            val pqSigPlaces = if (purpose == TrustPurpose.LINK_ANSWER) listOf("toPqSig", "fromPqSig") else listOf("fromPqSig")
+            require(pqSigPlaces.all { parsed.value.raw.str(it) == "none" }) { "a link's post-quantum signature places are none" }
+            require(ekMatches(crypto, ek, parsed.value.raw.str("fromKem"))) { "a link carries the key its frame names" }
+            val plaintext = frame + ek
+            try {
+                val envelope = Envelope.seal(crypto, key, plaintext, ad)
+                require(envelope.size <= MAX_ENVELOPE_BYTES) { "a link envelope is at most 3,233 bytes" }
+                return envelope
+            } finally {
+                plaintext.fill(0)
+            }
+        } finally {
+            key.fill(0)
+        }
+    }
 
     /**
      * From `s` (32 bytes), HKDF-SHA-256 with an empty salt:
@@ -332,6 +378,8 @@ object ComparisonCode {
  * `REGISTER`. [fromKey] is the creator's X25519 identity key (`b64_32`), [name] the creator's display
  * name as they chose it (decoded; show it "as they call themselves"), [cardHash] the hash of the
  * newest card the creator's device verified, [commit] the commitment to the creator's code nonce.
+ * [fromKem] is `hexLower(SHA-256(ek))` of the creator's ML-KEM-768 key, which the sealed offer carries
+ * after its frame; the frame's `fromPqSig` is always `none`.
  */
 data class LinkOfferFields(
     val linkId: String,
@@ -341,6 +389,7 @@ data class LinkOfferFields(
     val cardHash: String,
     val from: String,
     val fromKey: String,
+    val fromKem: String,
     val name: String,
     val commit: String,
     val expiresAt: Long,
@@ -383,8 +432,14 @@ sealed class OpenedOffer {
     abstract val instanceId: String
     abstract val expiresAt: Long
 
-    /** A connect or register offer, signed by its creator. [offerHash] is `H(offer frame)`, which the answer repeats. */
-    class Signed internal constructor(val fields: LinkOfferFields, val offerHash: String) : OpenedOffer() {
+    /**
+     * A connect or register offer, signed by its creator. [offerHash] is `H(offer frame)` over the frame
+     * alone, which the answer repeats; [ek] is the creator's ML-KEM-768 key the offer carried, handed out
+     * as a copy.
+     */
+    class Signed internal constructor(val fields: LinkOfferFields, val offerHash: String, ek: ByteArray) : OpenedOffer() {
+        private val ekBytes = ek.copyOf()
+        val ek: ByteArray get() = ekBytes.copyOf()
         override val kind get() = fields.kind
         override val linkId get() = fields.linkId
         override val origin get() = fields.origin
@@ -466,6 +521,12 @@ enum class LinkVerdict(val code: String) {
 
     /** The revealed nonce does not open the offer's commitment (§6.11 pass 3). */
     BAD_REVEAL("bad_reveal"),
+
+    /** The ML-KEM key carried after the frame is not the one its kem field names, or FIPS 203 refuses it. */
+    KEM_MISMATCH("kem_mismatch"),
+
+    /** The statement names a signature kind other than `none`, which this version does not read. */
+    NEEDS_NEWER_ANDVARI("needs_newer_andvari"),
 }
 
 /** Offers (§6.3, §6.4) and the recipient's checks on them (§6.8). */
@@ -484,12 +545,22 @@ object LinkOffer {
             TrustPurpose.LINK_OFFER,
             mapOf(
                 "linkId" to offer.linkId, "kind" to offer.kind.literal, "origin" to offer.origin, "instanceId" to offer.instanceId,
-                "cardHash" to offer.cardHash, "from" to offer.from, "fromKey" to offer.fromKey, "name" to name, "commit" to offer.commit,
+                "cardHash" to offer.cardHash, "from" to offer.from, "fromKey" to offer.fromKey, "fromKem" to offer.fromKem,
+                "fromPqSig" to "none", "name" to name, "commit" to offer.commit,
                 "expiresAt" to offer.expiresAt.toString(), "issuedAt" to offer.issuedAt.toString(),
             ),
         )
         return SignedFrame.sign(crypto, signer, TrustPurpose.LINK_OFFER, statement)
     }
+
+    /**
+     * `Envelope(offerKey, frame ‖ ek, AD = Ad.linkOffer(linkId))` for a signed offer [frame] (§6.3).
+     * Refuses (`IllegalArgumentException`) a frame whose `fromPqSig` is not `none`, an [ek] that is not the
+     * one the frame's `fromKem` names, and a result above [Links.MAX_ENVELOPE_BYTES]. A signed offer is
+     * never sealed without its key.
+     */
+    fun sealKeyed(crypto: CryptoProvider, keys: LinkKeys, frame: ByteArray, ek: ByteArray): ByteArray =
+        Links.sealKeyed(crypto, keys.offerKey, TrustPurpose.LINK_OFFER, frame, ek, Ad.linkOffer(keys.linkId))
 
     /** The canonical JSON of a setup offer (§6.4), for `andvari setup`. */
     fun encodeSetup(offer: SetupOfferFields): ByteArray {
@@ -518,13 +589,16 @@ object LinkOffer {
 
     /**
      * `Envelope(offerKey, plaintext, AD = "andvari/v2|link-offer|" + linkId)` (§6.3, §6.4), for a
-     * signed offer frame or a host offer's JSON. Refuses a result above [Links.MAX_ENVELOPE_BYTES].
+     * host offer's JSON (a setup or enrol offer). Refuses (`IllegalArgumentException`, nothing sealed) a plaintext that
+     * starts with the frame magic: a signed offer is sealed only with its key, by [Links.sealKeyed]. Refuses a result
+     * above [Links.MAX_ENVELOPE_BYTES].
      */
     fun seal(crypto: CryptoProvider, keys: LinkKeys, plaintext: ByteArray): ByteArray {
+        require(!SignedFrame.hasMagic(plaintext)) { "a signed offer is sealed only with its key" }
         val key = keys.offerKey
         try {
             val envelope = Envelope.seal(crypto, key, plaintext, Ad.linkOffer(keys.linkId))
-            require(envelope.size <= Links.MAX_ENVELOPE_BYTES) { "an offer envelope is at most 2,049 bytes" }
+            require(envelope.size <= Links.MAX_ENVELOPE_BYTES) { "an offer envelope is at most 3,233 bytes" }
             return envelope
         } finally {
             key.fill(0)
@@ -553,9 +627,11 @@ object LinkOffer {
      * 3. `kind_mismatch` from the FORM alone, before any parse: a signed frame where [served]`.kind`
      *    is `setup` or `enrol`, host JSON where it is `connect` or `register`, or host JSON of the
      *    other host kind.
-     * 4. **A signed offer:** a frame of purpose 0x06 (`bad_frame`) and the strict parse
-     *    (`non_canonical`, `bad_statement`); its own `kind` is [served]`.kind` (`kind_mismatch`);
-     *    `fromKey` hashes to the link's `F` (`creator_mismatch`, also when `F` is `-`); the signer maps
+     * 4. **A signed offer:** the plaintext is `frame ‖ ek` (`bad_frame` when too short for both), a
+     *    frame of purpose 0x06 (`bad_frame`) and the strict parse (`non_canonical`, `bad_statement`);
+     *    its `fromPqSig` is `none` (`needs_newer_andvari`); its own `kind` is [served]`.kind`
+     *    (`kind_mismatch`); the carried key is the one `fromKem` names (`kem_mismatch`);
+     *    `fromKey` and that key give the link's `F` (`creator_mismatch`, also when `F` is `-`); the signer maps
      *    to `fromKey` (`signer_not_pinned_key`); the signature verifies (`bad_signature`).
      *    **Host JSON:** the template's strict parse (`non_canonical`, `bad_statement`); the link's `F`
      *    is `-` (`creator_mismatch`).
@@ -614,22 +690,30 @@ object LinkOffer {
         crypto: CryptoProvider,
         link: ParsedLink,
         linkId: String,
-        frame: ByteArray,
+        plaintext: ByteArray,
         servedKind: LinkKind,
         served: ServedLink,
         nowMs: Long,
     ): Checked<OpenedOffer, LinkVerdict> {
-        // 4. The helper's checks: the parse, the kind, F, the signer, the signature.
+        // 4. The helper's checks: the split, the parse, the signature kind, the kind, the key, F, the signer, the signature.
+        val (frame, ek) = Links.splitKeyed(plaintext) ?: return refuse(LinkVerdict.BAD_FRAME)
         val parsed = when (val p = StatementCodec.parseFrame(frame, TrustPurpose.LINK_OFFER)) {
             is Checked.Ok -> p.value
             is Checked.Refused -> return refuse(frameVerdict(p.verdict))
         }
         val raw = parsed.raw
+        if (raw.str("fromPqSig") != "none") return refuse(LinkVerdict.NEEDS_NEWER_ANDVARI)
         val kind = LinkKind.fromLiteral(raw.str("kind")) ?: return refuse(LinkVerdict.NON_CANONICAL)
         if (kind != servedKind) return refuse(LinkVerdict.KIND_MISMATCH)
+        if (!Links.ekMatches(crypto, ek, raw.str("fromKem"))) return refuse(LinkVerdict.KEM_MISMATCH)
         val fromKey = Bytes.fromB64Exact(raw.str("fromKey"), 32) ?: return refuse(LinkVerdict.NON_CANONICAL)
-        // The link's F ties it to the key of the person who made it (T-B6). A host-minted link has none.
-        if (link.creatorFp == null || LinkUrl.creatorFingerprint(crypto, fromKey) != link.creatorFp) return refuse(LinkVerdict.CREATOR_MISMATCH)
+        // The link's F ties it to the keys of the person who made it (T-B6). A host-minted link has none.
+        val f = try {
+            LinkUrl.creatorFingerprint(crypto, fromKey, ek)
+        } catch (e: CryptoException) {
+            null
+        }
+        if (link.creatorFp == null || f == null || f != link.creatorFp) return refuse(LinkVerdict.CREATOR_MISMATCH)
         // The helper is handed fromKey only now that it passed F (§2.4).
         if (!SignedFrame.signerMapsTo(crypto, parsed.parts, fromKey)) return refuse(LinkVerdict.SIGNER_NOT_PINNED_KEY)
         if (!SignedFrame.signatureValid(crypto, parsed.parts)) return refuse(LinkVerdict.BAD_SIGNATURE)
@@ -644,10 +728,10 @@ object LinkOffer {
         val name = TrustGrammar.decodeName(raw.str("name")) ?: return refuse(LinkVerdict.NON_CANONICAL)
         val fields = LinkOfferFields(
             linkId = raw.str("linkId"), kind = kind, origin = raw.str("origin"), instanceId = raw.str("instanceId"),
-            cardHash = raw.str("cardHash"), from = raw.str("from"), fromKey = raw.str("fromKey"), name = name, commit = raw.str("commit"),
-            expiresAt = raw.long("expiresAt"), issuedAt = raw.long("issuedAt"),
+            cardHash = raw.str("cardHash"), from = raw.str("from"), fromKey = raw.str("fromKey"), fromKem = raw.str("fromKem"),
+            name = name, commit = raw.str("commit"), expiresAt = raw.long("expiresAt"), issuedAt = raw.long("issuedAt"),
         )
-        return Checked.Ok(OpenedOffer.Signed(fields, SignedFrame.hash(crypto, frame)))
+        return Checked.Ok(OpenedOffer.Signed(fields, SignedFrame.hash(crypto, frame), ek))
     }
 
     private fun openHost(link: ParsedLink, linkId: String, json: ByteArray, servedKind: LinkKind, nowMs: Long): Checked<OpenedOffer, LinkVerdict> {
@@ -702,22 +786,33 @@ object LinkOffer {
 /**
  * A link answer as its statement says it (§6.5, purpose 0x07). [to] and [toKey] are the offer's
  * `from` and `fromKey`; [from] and [fromKey] the answering account; [nonce] the answerer's code nonce
- * `nonceB` (`b64_32`), sent in the open inside the sealed answer.
+ * `nonceB` (`b64_32`), sent in the open inside the sealed answer. [toKem] is the offer's `fromKem`;
+ * [fromKem] is `hexLower(SHA-256(ek))` of the answering account's ML-KEM-768 key, which the sealed
+ * answer carries after its frame. The frame's `toPqSig` and `fromPqSig` are always `none`.
  */
 data class LinkAnswerFields(
     val linkId: String,
     val offerHash: String,
     val to: String,
     val toKey: String,
+    val toKem: String,
     val from: String,
     val fromKey: String,
+    val fromKem: String,
     val name: String,
     val nonce: String,
     val issuedAt: Long,
 )
 
-/** An answer that passed the creator's checks 2 to 5 of §6.8. [answerHash] is `H(answer frame)`, an input of the comparison code. */
-class OpenedAnswer internal constructor(val fields: LinkAnswerFields, val answerHash: String)
+/**
+ * An answer that passed the creator's checks 2 to 5 of §6.8. [answerHash] is `H(answer frame)` over the
+ * frame alone, an input of the comparison code; [ek] is the answerer's ML-KEM-768 key the answer
+ * carried, handed out as a copy.
+ */
+class OpenedAnswer internal constructor(val fields: LinkAnswerFields, val answerHash: String, ek: ByteArray) {
+    private val ekBytes = ek.copyOf()
+    val ek: ByteArray get() = ekBytes.copyOf()
+}
 
 /** Answers (§6.5) and the creator's checks on them (§6.8). */
 object LinkAnswer {
@@ -733,24 +828,22 @@ object LinkAnswer {
             TrustPurpose.LINK_ANSWER,
             mapOf(
                 "linkId" to answer.linkId, "offerHash" to answer.offerHash, "to" to answer.to, "toKey" to answer.toKey,
-                "from" to answer.from, "fromKey" to answer.fromKey, "name" to name, "nonce" to answer.nonce,
+                "toKem" to answer.toKem, "toPqSig" to "none", "from" to answer.from, "fromKey" to answer.fromKey,
+                "fromKem" to answer.fromKem, "fromPqSig" to "none", "name" to name, "nonce" to answer.nonce,
                 "issuedAt" to answer.issuedAt.toString(),
             ),
         )
         return SignedFrame.sign(crypto, signer, TrustPurpose.LINK_ANSWER, statement)
     }
 
-    /** `Envelope(answerKey, frame, AD = "andvari/v2|link-answer|" + linkId)` (§6.5). Refuses a result above [Links.MAX_ENVELOPE_BYTES]. */
-    fun seal(crypto: CryptoProvider, keys: LinkKeys, frame: ByteArray): ByteArray {
-        val key = keys.answerKey
-        try {
-            val envelope = Envelope.seal(crypto, key, frame, Ad.linkAnswer(keys.linkId))
-            require(envelope.size <= Links.MAX_ENVELOPE_BYTES) { "an answer envelope is at most 2,049 bytes" }
-            return envelope
-        } finally {
-            key.fill(0)
-        }
-    }
+    /**
+     * `Envelope(answerKey, frame ‖ ek, AD = Ad.linkAnswer(linkId))` (§6.5). Refuses
+     * (`IllegalArgumentException`) a frame whose `toPqSig` or `fromPqSig` is not `none`, an [ek] that is
+     * not the one the frame's `fromKem` names, and a result above [Links.MAX_ENVELOPE_BYTES]. An answer is
+     * never sealed without its key.
+     */
+    fun sealKeyed(crypto: CryptoProvider, keys: LinkKeys, frame: ByteArray, ek: ByteArray): ByteArray =
+        Links.sealKeyed(crypto, keys.answerKey, TrustPurpose.LINK_ANSWER, frame, ek, Ad.linkAnswer(keys.linkId))
 
     /**
      * The creating device's checks on an answer (§6.8 creator steps 2 to 5), in §2.4's order; the
@@ -760,14 +853,16 @@ object LinkAnswer {
      *
      * 1. The envelope is at most [Links.MAX_ENVELOPE_BYTES] (§6.5), checked before a key is derived or
      *    a byte is opened, and opens under `answerKey` with the AD (`unopenable` for either).
-     * 2. A frame of purpose 0x07 (`unknown_format`, `bad_frame`) and the strict parse (`non_canonical`,
-     *    `bad_statement`).
+     * 2. The plaintext is `frame ‖ ek` (`bad_frame` when it is too short for both), the frame is of
+     *    purpose 0x07 (`unknown_format`, `bad_frame`) and passes the strict parse (`non_canonical`,
+     *    `bad_statement`); its `toPqSig` and `fromPqSig` are `none` (`needs_newer_andvari`); the
+     *    carried key is the one `fromKem` names and FIPS 203 takes it (`kem_mismatch`).
      * 3. The signer maps to the answer's own `fromKey` (`signer_not_pinned_key`) and the signature
      *    verifies (`bad_signature`). This is proof of possession only: the comparison code is what
      *    authenticates the answerer later.
      * 4. `linkId` is the derived one (`link_mismatch`); `offerHash` is [offerHash] (`offer_mismatch`);
-     *    `to` is [myUserId] and `toKey` is [myIdentityPub] (`misaddressed`); `from` is
-     *    [servedAnswererUserId] (`reported_answerer_mismatch`).
+     *    `to` is [myUserId], `toKey` is [myIdentityPub] and `toKem` is `hexLower(`[myEkSha256]`)`
+     *    (`misaddressed`); `from` is [servedAnswererUserId] (`reported_answerer_mismatch`).
      */
     fun open(
         crypto: CryptoProvider,
@@ -775,6 +870,7 @@ object LinkAnswer {
         offerHash: String,
         myUserId: String,
         myIdentityPub: ByteArray,
+        myEkSha256: ByteArray,
         envelope: ByteArray,
         servedAnswererUserId: String,
     ): Checked<OpenedAnswer, LinkVerdict> {
@@ -784,17 +880,22 @@ object LinkAnswer {
         val answerKey = keys.answerKey
         try {
             // 1. The envelope.
-            val frame = try {
+            val plaintext = try {
                 Envelope.open(crypto, answerKey, envelope, Ad.linkAnswer(keys.linkId))
             } catch (e: CryptoException) {
                 return LinkOffer.refuse(LinkVerdict.UNOPENABLE)
             }
-            // 2. The frame and the strict parse.
+            // 2. The form first (no frame magic is unknown_format, as for the offer), then the split, the frame and
+            // the strict parse, the signature kinds, the carried key.
+            if (!SignedFrame.hasMagic(plaintext)) return LinkOffer.refuse(LinkVerdict.UNKNOWN_FORMAT)
+            val (frame, ek) = Links.splitKeyed(plaintext) ?: return LinkOffer.refuse(LinkVerdict.BAD_FRAME)
             val parsed = when (val p = StatementCodec.parseFrame(frame, TrustPurpose.LINK_ANSWER)) {
                 is Checked.Ok -> p.value
                 is Checked.Refused -> return LinkOffer.refuse(LinkOffer.frameVerdict(p.verdict))
             }
             val raw = parsed.raw
+            if (raw.str("toPqSig") != "none" || raw.str("fromPqSig") != "none") return LinkOffer.refuse(LinkVerdict.NEEDS_NEWER_ANDVARI)
+            if (!Links.ekMatches(crypto, ek, raw.str("fromKem"))) return LinkOffer.refuse(LinkVerdict.KEM_MISMATCH)
             // 3. Proof of possession of the answer's own fromKey.
             val fromKey = Bytes.fromB64Exact(raw.str("fromKey"), 32) ?: return LinkOffer.refuse(LinkVerdict.NON_CANONICAL)
             if (!SignedFrame.signerMapsTo(crypto, parsed.parts, fromKey)) return LinkOffer.refuse(LinkVerdict.SIGNER_NOT_PINNED_KEY)
@@ -803,14 +904,19 @@ object LinkAnswer {
             if (raw.str("linkId") != keys.linkId) return LinkOffer.refuse(LinkVerdict.LINK_MISMATCH)
             if (raw.str("offerHash") != offerHash) return LinkOffer.refuse(LinkVerdict.OFFER_MISMATCH)
             val toKey = Bytes.fromB64Exact(raw.str("toKey"), 32)
-            if (raw.str("to") != myUserId || toKey == null || !Bytes.ctEquals(toKey, myIdentityPub)) return LinkOffer.refuse(LinkVerdict.MISADDRESSED)
+            if (raw.str("to") != myUserId || toKey == null || !Bytes.ctEquals(toKey, myIdentityPub) ||
+                raw.str("toKem") != Bytes.toHexLower(myEkSha256)
+            ) {
+                return LinkOffer.refuse(LinkVerdict.MISADDRESSED)
+            }
             if (raw.str("from") != servedAnswererUserId) return LinkOffer.refuse(LinkVerdict.REPORTED_ANSWERER_MISMATCH)
             val name = TrustGrammar.decodeName(raw.str("name")) ?: return LinkOffer.refuse(LinkVerdict.NON_CANONICAL)
             val fields = LinkAnswerFields(
                 linkId = raw.str("linkId"), offerHash = raw.str("offerHash"), to = raw.str("to"), toKey = raw.str("toKey"),
-                from = raw.str("from"), fromKey = raw.str("fromKey"), name = name, nonce = raw.str("nonce"), issuedAt = raw.long("issuedAt"),
+                toKem = raw.str("toKem"), from = raw.str("from"), fromKey = raw.str("fromKey"), fromKem = raw.str("fromKem"),
+                name = name, nonce = raw.str("nonce"), issuedAt = raw.long("issuedAt"),
             )
-            return Checked.Ok(OpenedAnswer(fields, SignedFrame.hash(crypto, frame)))
+            return Checked.Ok(OpenedAnswer(fields, SignedFrame.hash(crypto, frame), ek))
         } finally {
             answerKey.fill(0)
             keys.wipe()

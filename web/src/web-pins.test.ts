@@ -117,7 +117,8 @@ describe("web source pins (design §13)", () => {
     expect(files.filter((f) => /["']grant-anomaly["']|["']key-unreadable["']/.test(f.text)).map((f) => f.rel)).toEqual([]);
     const account = files.find((f) => f.rel === "vault/account.ts")!.text;
     expect(account).not.toMatch(/\bsealedVk\b|\bsignedGrant\b/);
-    expect(files.find((f) => f.rel === "crypto/fingerprint.ts")!.text).toMatch(/^export async function identityFingerprint\(/m);
+    // The old SHA-256 identity fingerprint is gone: the account ID is F3's (identityf3.ts).
+    expect(files.find((f) => f.rel === "crypto/fingerprint.ts")!.text).not.toMatch(/^export async function identityFingerprint\(/m);
   });
 
   it("the v1 seal's wire field and the unsigned shared-vault create are gone: a shared vault is made only through its signed log (design §3)", () => {

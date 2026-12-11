@@ -1,4 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractJvmToolOperationTask
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.kotlinJvm)
@@ -122,6 +125,75 @@ tasks.matching { it.name.startsWith("package") || it.name.contains("Distributabl
 // The same tasks refuse while any line a person reads still waits for its approved words (the root's
 // checkReleaseWording, gradle/release-wording.gradle.kts). Compiling, running and testing the app do not.
 tasks.matching { it.name.startsWith("package") || it.name.contains("Distributable") }.configureEach { dependsOn(":checkReleaseWording") }
+
+// The Java runtime the installers bundle is pinned in release-jdk.properties: vendor Eclipse Adoptium (Temurin) and one
+// exact runtime version. Compose packages the JDK named by compose.desktop.application.javaHome, which is the JVM that
+// runs Gradle unless it is set. So when a package or distributable task is in the build, javaHome becomes the Eclipse
+// Adoptium JDK 17 that Gradle's toolchains find, and checkReleaseRuntime runs the pin's check with that JDK. Gradle
+// ranks the JVM it runs on first, so the build scripts run Gradle on the folder named by ANDVARI_RELEASE_JDK (as
+// JAVA_HOME) and also name it with -Porg.gradle.java.installations.paths=<its folder>.
+// Compiling and testing keep jvmToolchain(17) of any vendor: a build host that only compiles and tests has no Temurin
+// and downloads no toolchain, and a vendor demand on the compile toolchain would stop every compile there.
+val releaseJdkPin: File = project.file("release-jdk.properties")
+val releaseJdkCheck: File = project.file("release-jdk-check/CheckReleaseRuntime.java")
+gradle.taskGraph.whenReady {
+    val packaging = allTasks.any { it.project == project && (it.name.startsWith("package") || it.name.contains("Distributable")) }
+    if (packaging) {
+        val launcher = try {
+            javaToolchains.launcherFor {
+                languageVersion.set(JavaLanguageVersion.of(17))
+                vendor.set(JvmVendorSpec.ADOPTIUM)
+            }.get()
+        } catch (e: Exception) {
+            throw GradleException(
+                "release packaging needs an Eclipse Adoptium JDK 17 and Gradle found none: set ANDVARI_RELEASE_JDK to its folder for scripts/build-windows.ps1 or scripts/build-linux.sh (or pass -Porg.gradle.java.installations.paths=<dir>)",
+            )
+        }
+        compose.desktop.application.javaHome = launcher.metadata.installationPath.asFile.absolutePath
+    }
+}
+// Runs CheckReleaseRuntime.java with the packaging JDK against the pin and any further arguments; its one line is the
+// build's error when it refuses.
+fun runReleaseRuntimeCheck(vararg more: String) {
+    val bin = File(File(compose.desktop.application.javaHome), "bin")
+    val java = File(bin, if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java")
+    val proc = ProcessBuilder(listOf(java.path, releaseJdkCheck.path, releaseJdkPin.path) + more).redirectErrorStream(true).start()
+    val out = proc.inputStream.bufferedReader().readText()
+    if (proc.waitFor() != 0) {
+        throw GradleException(out.lines().lastOrNull { it.isNotBlank() } ?: "the release runtime check failed")
+    }
+}
+fun releaseJdkPinValue(key: String): Provider<String> = providers.provider {
+    val p = Properties()
+    releaseJdkPin.inputStream().use { p.load(it) }
+    p.getProperty(key).orEmpty().trim()
+}
+val checkReleaseRuntime = tasks.register("checkReleaseRuntime") {
+    inputs.file(releaseJdkPin)
+    inputs.file(releaseJdkCheck)
+    doLast { runReleaseRuntimeCheck() }
+}
+tasks.matching { it.name.startsWith("package") || it.name.contains("Distributable") }.configureEach { dependsOn(checkReleaseRuntime) }
+
+// What the installers bundle is the runtime image jlink made (createRuntimeImage), not the JDK itself, and Gradle reuses
+// that image while its inputs are unchanged. The packaging JDK's folder and the pin's vendor and runtime version are
+// inputs of jlink and jpackage, so another JDK or another pin makes the image and the installers anew (the vendor is
+// proven by checkReleaseRuntime on that JDK). checkBundledRuntime, after the image is made and before any package or
+// distributable, refuses an image whose release file has no JAVA_VERSION equal to the pinned version, which jlink
+// writes there from the image's own java.base: one left from a JDK of another version is refused.
+tasks.withType<AbstractJvmToolOperationTask>().configureEach {
+    inputs.property("packagingJdkHome", javaHome)
+    inputs.property("runtimePinVendor", releaseJdkPinValue("vendor"))
+    inputs.property("runtimePinVersion", releaseJdkPinValue("runtimeVersion"))
+}
+val checkBundledRuntime = tasks.register("checkBundledRuntime") {
+    val images = tasks.withType<AbstractJLinkTask>()
+    dependsOn(images)
+    inputs.file(releaseJdkPin)
+    inputs.file(releaseJdkCheck)
+    doLast { images.forEach { runReleaseRuntimeCheck(it.destinationDir.get().asFile.path) } }
+}
+tasks.matching { it.name.startsWith("package") || it.name.contains("Distributable") }.configureEach { dependsOn(checkBundledRuntime) }
 
 // The JVM the app runs in, packaged and from the run task. The attach mechanism is off (no
 // `jcmd <pid> GC.heap_dump` of an open vault by another program of the same user), and a crash leaves no core dump with

@@ -67,7 +67,7 @@ class LinksVectorTest {
     @Test
     fun fingerprint_ofEachCreatorKey() {
         gradeEvery("links.fingerprint", v.rows("fingerprint")) { r ->
-            assertEquals(r.s("f"), LinkUrl.creatorFingerprint(crypto, r.b64("identityPubB64")), r.s("why"))
+            assertEquals(r.s("f"), LinkUrl.creatorFingerprint(crypto, r.b64("identityPubB64"), r.b64("ekB64")), r.s("why"))
         }
     }
 
@@ -173,20 +173,20 @@ class LinksVectorTest {
         val of = offer.o("fields")
         val offerFields = LinkOfferFields(
             of.s("linkId"), assertNotNull(LinkKind.fromLiteral(of.s("kind"))), of.s("origin"), of.s("instanceId"), of.s("cardHash"),
-            of.s("from"), of.s("fromKey"), assertNotNull(TrustGrammar.decodeName(of.s("name"))), of.s("commit"), of.l("expiresAt"), of.l("issuedAt"),
+            of.s("from"), of.s("fromKey"), of.s("fromKem"), assertNotNull(TrustGrammar.decodeName(of.s("name"))), of.s("commit"), of.l("expiresAt"), of.l("issuedAt"),
         )
         val offerFrame = LinkOffer.sign(crypto, alice, offerFields)
         assertContentEquals(offer.b64("frameB64"), offerFrame)
         assertEquals(offer.s("statementUtf8"), assertIs<Checked.Ok<FrameParts>>(SignedFrame.split(offerFrame)).value.statement.decodeToString())
         assertEquals(offer.s("offerHash"), SignedFrame.hash(crypto, offerFrame))
         assertEquals(link.s("linkId"), Links.deriveKeys(crypto, link.b64("secretB64")).linkId)
-        assertEquals(link.s("f"), LinkUrl.creatorFingerprint(crypto, accounts.o("alice").b64("identityPubB64")))
+        assertEquals(link.s("f"), LinkUrl.creatorFingerprint(crypto, accounts.o("alice").b64("identityPubB64"), accounts.o("alice").b64("ekB64")))
         assertEquals(of.s("commit"), CodeCommit.commit(crypto, link.b64("nonceAB64")))
 
         val answer = link.o("answer")
         val af = answer.o("fields")
         val answerFields = LinkAnswerFields(
-            af.s("linkId"), af.s("offerHash"), af.s("to"), af.s("toKey"), af.s("from"), af.s("fromKey"),
+            af.s("linkId"), af.s("offerHash"), af.s("to"), af.s("toKey"), af.s("toKem"), af.s("from"), af.s("fromKey"), af.s("fromKem"),
             assertNotNull(TrustGrammar.decodeName(af.s("name"))), af.s("nonce"), af.l("issuedAt"),
         )
         val answerFrame = LinkAnswer.sign(crypto, bob, answerFields)
@@ -340,7 +340,7 @@ class LinksVectorTest {
         // Every verdict of §2.4's "Opening a link" row that a recipient can meet is in the corpus.
         val named = listOf(
             "bad_link", "link_unknown", "link_expired", "link_used", "unopenable", "unknown_format", "kind_mismatch", "bad_frame",
-            "non_canonical", "bad_statement", "creator_mismatch", "signer_not_pinned_key", "bad_signature", "link_mismatch",
+            "non_canonical", "bad_statement", "needs_newer_andvari", "kem_mismatch", "creator_mismatch", "signer_not_pinned_key", "bad_signature", "link_mismatch",
             "origin_mismatch", "offer_expired", "reported_creator_mismatch", "card0_mismatch", "card_not_in_chain", "instance_mismatch", "fork",
             "withheld", "already_set_up", "ok",
         )
@@ -366,7 +366,7 @@ class LinksVectorTest {
         val record = r.o("records").oOrNull(served.s("linkId")) ?: return Processing.Refused(LinkVerdict.UNKNOWN_LINK.code)
         if (r.l("now") >= record.l("expiresAt")) return Processing.Refused(LinkVerdict.UNKNOWN_LINK.code)
         val secret = record.b64("secretB64")
-        val opened = LinkAnswer.open(crypto, secret, record.s("offerHash"), me.s("userId"), me.b64("identityPubB64"), served.b64("answer"), served.s("answererUserId"))
+        val opened = LinkAnswer.open(crypto, secret, record.s("offerHash"), me.s("userId"), me.b64("identityPubB64"), crypto.sha256(me.b64("ekB64")), served.b64("answer"), served.s("answererUserId"))
         val answer = when (opened) {
             is Checked.Refused -> return Processing.Refused(opened.verdict.code)
             is Checked.Ok -> opened.value
@@ -410,7 +410,7 @@ class LinksVectorTest {
             seen += expect.s("verdict")
         }
         val named = listOf(
-            "unknown_link", "unopenable", "unknown_format", "bad_frame", "non_canonical", "bad_statement", "signer_not_pinned_key",
+            "unknown_link", "unopenable", "unknown_format", "bad_frame", "non_canonical", "bad_statement", "needs_newer_andvari", "kem_mismatch", "signer_not_pinned_key",
             "bad_signature", "link_mismatch", "offer_mismatch", "misaddressed", "reported_answerer_mismatch", "ok",
         )
         for (verdict in named) assertTrue(verdict in seen, "no row for $verdict")

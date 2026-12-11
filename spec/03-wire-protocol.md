@@ -11,7 +11,7 @@ Every binary field is unpadded base64url unless its row says otherwise. Request 
 quota-checked, §9) and these per-route ceilings: `POST /sync/push` and `POST /items/{id}/restore`
 **8 MiB** (a CSV import batch arrives as one body; a restore re-uploads that item's blob, which push
 accepted at up to 8 MiB); `PUT /usage` **512 KiB plus framing headroom**, so an oversized ledger
-reaches §3's `bad_usage_blob` check; `PUT /account/state` and `PUT /account/recovery` **1 MiB plus
+reaches §3's `bad_usage_blob` check; `PUT /account/state` and `PUT /account/recovery` **4 MiB plus
 64 KiB of framing headroom**, so a full account-state blob (§3) reaches its own check;
 `POST /account/delete` **1 MiB** (up to 500 leave frames, §13).
 
@@ -3482,9 +3482,10 @@ for register, setup and enrol links `registerToken` (`b64_32`), stored by the se
 **Keyed frame.** A signed offer or answer carries its signer's full ML-KEM-768 key beside the frame:
 the envelope's plaintext is `frame ‖ ek`, where `ek` is the last 1,184 bytes and the frame everything
 before them. The frame's version-3 statement names the key's hash (`fromKem`, spec 01 §5.1), and a
-reader checks `SHA-256(ek)` against it (`kem_mismatch`) before it uses the key. The key travels here
-because the other side needs the whole key to seal to it later (a grant), the statement can hold only
-its hash, and the server keeps no directory of keys.
+reader checks `SHA-256(ek)` against it and runs the FIPS 203 §7.2 modulus check (spec 01 §6.8)
+before it uses the key; either failing is `kem_mismatch`. The key travels here because the other side
+needs the whole key to seal to it later (a grant), the statement can hold only its hash, and the server
+keeps no directory of keys.
 
 **Offer.** A connect or register offer is a keyed 0x06 frame, version 3 (spec 01 §5.1), sealed as
 `Envelope(offerKey, frame ‖ ek, AD = "andvari/v2|link-offer|" + linkId)`, at most 4,311 characters. A
@@ -3653,7 +3654,7 @@ The web client never creates, opens, answers or processes a link (spec 05 T6).
    the reverse); a host offer that is not recognised is `non_canonical` or `unknown_format` first;
 5. for a signed offer (connect, register): the parse verdicts (spec 01 §5.1, `needs_newer_andvari`
    for a filled `fromPqSig` among them); `kind_mismatch` (the frame's `kind` is not the server's);
-   `kem_mismatch` (the carried key does not hash to `fromKem`); `creator_mismatch` (F3 of `fromKey`,
+   `kem_mismatch` (the carried key does not hash to `fromKem`, or fails the FIPS 203 modulus check); `creator_mismatch` (F3 of `fromKey`,
    `fromKem` and `fromPqSig` does not begin with `F`); `signer_not_pinned_key`; `bad_signature`. For host JSON (setup,
    enrol): printable ASCII and a JSON object with a string `purpose` (RFC 8259 exactly, as spec 01
    §5.1 defines it), else `non_canonical`; a `purpose`
@@ -3677,8 +3678,8 @@ anything sent.
 **Creator**, processing `GET /links/answers`, in order: `unknown_link` (no device-state record for
 `linkId`: a record dropped at expiry or revocation means the answer is ignored, whatever the server
 says); `unopenable` (the answer does not open under `answerKey`); the parse verdicts (a filled
-`fromPqSig` or `toPqSig` is `needs_newer_andvari`); `kem_mismatch` (the carried key does not hash to
-`fromKem`); `signer_not_pinned_key` (the signer against the answer's own `fromKey`); `bad_signature`;
+`fromPqSig` or `toPqSig` is `needs_newer_andvari`); `kem_mismatch` (the carried key does not hash to `fromKem`, or fails
+the FIPS 203 modulus check); `signer_not_pinned_key` (the signer against the answer's own `fromKey`); `bad_signature`;
 `link_mismatch`; `offer_mismatch` (`offerHash` against the record's); `misaddressed` (`to`, `toKey` or
 `toKem` is not this account's); `reported_answerer_mismatch` (`from` against the server's `answererUserId`). Then
 the `key_changed` check, pin with `compared = false`, post the reveal, release attached shares only once

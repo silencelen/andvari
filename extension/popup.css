@@ -13,6 +13,8 @@
   --bg-input: #262119;
   --edge: #38311f;
   --edge-strong: #4a3f28;
+  /* A field's edge (inputs): 3:1 at least against --bg-raised and --bg-input. */
+  --field-edge: #80714f;
   --ink: #ede4d0;
   --ink-dim: #a79c85;
   /* a11y 7a: raised from #6f6752 (≈3.3:1) to meet WCAG AA on faint text — 5.00:1 on --bg,
@@ -47,6 +49,7 @@
     --bg-input: #fff;
     --edge: #e0d8c5;
     --edge-strong: #c9bfa2;
+    --field-edge: #857857;
     --ink: #2c2517;
     --ink-dim: #6b6047;
     /* a11y 7a: raised from #9a8f74 (≈2.8:1) — 4.51:1 on --bg, 4.88:1 on --bg-raised. In sync with web. */
@@ -85,6 +88,7 @@
   --bg-input: #fff;
   --edge: #e0d8c5;
   --edge-strong: #c9bfa2;
+  --field-edge: #857857;
   --ink: #2c2517;
   --ink-dim: #6b6047;
   --ink-faint: #786c50;
@@ -110,6 +114,7 @@
   --bg-input: #262119;
   --edge: #38311f;
   --edge-strong: #4a3f28;
+  --field-edge: #80714f;
   --ink: #ede4d0;
   --ink-dim: #a79c85;
   --ink-faint: #8d8370;
@@ -175,7 +180,10 @@ body {
 body:has(> .pop-head) { display: flex; flex-direction: column; max-height: 600px; }
 body:has(> .pop-head) > * { flex: none; }
 body:has(> .pop-head) > .pop-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-.pop-scroll { display: flex; flex-direction: column; position: relative; }
+/* The scroll region clips. Every field in it already stands 10 px or more from its sides at rest; when focus scrolls a
+   field into view, scroll-padding keeps at least 4 px between the field and the region's edge, the room the focus ring
+   takes. It is 5 px because the region scrolls by whole pixels: at 4 px a field could land up to a pixel closer. */
+.pop-scroll { display: flex; flex-direction: column; position: relative; scroll-padding: 5px; }
 .pop-scroll > * { flex: none; }
 /* A message under the sign-in form (link_required is long): the decorative hero gives its room to it. */
 body:has(#msg:not([hidden])) #locked .hero { display: none; }
@@ -256,10 +264,11 @@ label { display: block; font-size: 11px; text-transform: uppercase; letter-spaci
 .field { margin-bottom: 12px; }
 input {
   width: 100%; font: inherit; color: var(--ink);
-  background: var(--bg-input); border: 1px solid var(--edge); border-radius: var(--radius);
+  background: var(--bg-input); border: 1px solid var(--field-edge); border-radius: var(--radius);
   padding: 9px 11px; transition: border-color 0.15s, box-shadow 0.15s;
 }
-input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px rgba(208, 169, 74, 0.14); }
+/* A field takes the same focus ring as every press (button:focus-visible below), web parity. */
+input:focus, textarea:focus, select:focus { outline: 2px solid var(--focus); outline-offset: 2px; border-color: var(--focus); }
 /* Cut A: buttons/links had no focus indicator at all; one ≥3:1 ring (web parity). */
 button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* a11y 7b: placeholders carried faint (≈2.8:1); bump to --ink-dim (≈6.3:1 dark, higher light).
@@ -302,7 +311,7 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
    the dark gold instead of the light one. `color-mix(… <token> N%, transparent)` premultiplies, so
    it yields exactly "token at N% alpha" — the same composite the literals were hand-computed for in
    dark mode, and the RIGHT one in light. Deliberately NOT converted: the decorative warm glows (the
-   body vignette, the sigil text/drop shadows, the focus box-shadow wash) — those are a fixed light-
+   body vignette, the sigil text/drop shadows) — those are a fixed light-
    catching-gold effect rather than a semantic surface, and they read the same in both themes.
    contrast.test.ts composites these plates from the tokens and gates them at AA in BOTH themes. */
 .msg { font-size: 12.5px; padding: 8px 10px; border-radius: var(--radius); margin-top: 10px; }

@@ -482,6 +482,17 @@ describe("a Settings-made kit's check across a lock", () => {
     }
   });
 
+  it("drawn: the Settings card draws the new-kit line, then the check line, and says once that the current kit stops working", async () => {
+    const a = await draw(createElement(RotateKitCard, { settings: sessionFor("u27") }));
+    try {
+      const lines = [...(a.page.querySelector("form")?.querySelectorAll("p.muted") ?? [])].map((p) => p.textContent);
+      expect(lines.slice(0, 2)).toEqual(["Lost your kit? Make a new one: your current kit stops working in andvari as soon as you do. If someone saw your kit, a new one isn't enough, because with an old copy of the server's data it could still open your vault. To be safe, start a new account.", KIT_NEW_VOIDS_OLD]);
+      expect(lines.join(" ").split("stops working").length - 1).toBe(1);
+    } finally {
+      await a.unmount();
+    }
+  });
+
   it("drawn: a kit replaced elsewhere when it is confirmed is never drawn again, while the new kit is made or when it is not made", async () => {
     const a = await draw(createElement(RotateKitCard, { settings: sessionFor("u19") }));
     let release: () => void = () => {};

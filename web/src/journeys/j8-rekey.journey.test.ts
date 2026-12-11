@@ -8,7 +8,8 @@ import { fromB64, toB64 } from "../crypto/bytes";
 import { seal } from "../crypto/envelope";
 import { authKey as deriveAuthKey, masterKey, wrapKey } from "../crypto/keys";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
-import { signGenesis } from "../crypto/trust/genesis";
+import { AccountKem } from "../crypto/identityf3";
+import { kemKeyOf, signGenesis } from "../crypto/trust/genesis";
 import { cachedAccountKeys, copyAtUnlock, enterVault, knownIdentity } from "../ui/opensession";
 import { cachedPendingWraps } from "../ui/session";
 import { openVaultCache } from "../vault/idbcache";
@@ -426,7 +427,9 @@ async function anotherKeySet(userId: string, instanceId: string, password: strin
   const identity = boxKeypairFromSeed(seed);
   const signing = signKeypairFromSeed(seed);
   const personalVaultId = "e0000000-0000-4000-8000-000000000001";
-  const genesis = signGenesis(signing, { userId, identityKey: toB64(identity.publicKey), instanceId, personalVaultId, createdAt: Date.now() });
+  const kem = await AccountKem.fromIdentitySeed(seed);
+  kem.privateKey.fill(0);
+  const genesis = signGenesis(signing, { userId, identityKey: toB64(identity.publicKey), kemKey: kemKeyOf(kem.publicKey), instanceId, personalVaultId, createdAt: Date.now() });
   const wrap = await wrapUnder(userId, uvk, password);
   return {
     ...wrap,

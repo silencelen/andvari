@@ -136,7 +136,7 @@ beforeAll(async () => {
           // "as given" (the oracle: "takes the anchor as given (32..64 lowercase hex, else bad_anchor)").
           expectedIdentityFpPrefix: input.noIdentityAnchor === true ? null : ((input.identityFp as string | null | undefined) ?? ""),
           unanchoredAcknowledgment: (input.unanchoredAck as string | null | undefined) ?? null,
-          identityCheck: file === null ? null : { encryptedIdentitySeedB64: file.encryptedIdentitySeedB64, identityPubB64: file.identityPubB64 },
+          identityCheck: file === null ? null : { encryptedIdentitySeedB64: file.encryptedIdentitySeedB64, identityPubB64: file.identityPubB64, genesisB64: file.genesisB64 ?? null },
         });
         got = { verdict: "ok", format: o.format, userId: o.userId, ...(o.email !== null ? { email: o.email } : {}), uvkB64: toB64(o.uvk), identityKeyB64: toB64(o.identityKey), anchored: o.anchored };
       } catch (e) {

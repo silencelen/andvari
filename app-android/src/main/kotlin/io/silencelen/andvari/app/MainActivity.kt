@@ -56,6 +56,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.silencelen.andvari.app.trust.Placeholder
 import io.silencelen.andvari.app.trust.UiText
+import io.silencelen.andvari.app.trust.labelRoom
 import io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERSION
 import io.silencelen.andvari.core.client.Strength
 import kotlinx.coroutines.delay
@@ -332,7 +333,8 @@ internal fun SecretField(
     val showState = revealed ?: remember { mutableStateOf(false) }
     val show = showState.value
     val effAction = imeActionFor(singleLine = true, imeAction = imeAction, onDone = onDone)
-    OutlinedTextField(value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp), label = { Text(label) }, singleLine = true,
+    // The label, in the field's own label style (small once it stands on the box's edge), gets its room when it wraps.
+    OutlinedTextField(value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp).then(labelRoom(label, MaterialTheme.typography.bodySmall)), label = { Text(label) }, singleLine = true,
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
         // Cut E (v2 #4): a masking transformation alone does NOT tell the IME the field is a
         // secret — without KeyboardType.Password the keyboard's suggestion strip and personal

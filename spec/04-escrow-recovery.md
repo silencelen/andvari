@@ -224,8 +224,8 @@ still use, so succession is not lost by it.
    is not an escrow and keeps its own fixed format.)
 
 **Reading an escrow.** `POST /admin/accounts/{userId}/escrow { currentAuthKey }` (spec 03 §18.6)
-answers `{ userId, sealed, encryptedIdentitySeed, identityPub }`: the blob plus the account's identity
-file, all server-supplied and used only as something to check against. It emails the person "the
+answers `{ userId, sealed, encryptedIdentitySeed, identityPub, genesis }`: the blob plus the account's identity
+file and its stored genesis (`users.genesis`, base64url), all server-supplied and used only as something to check against. It emails the person "the
 operator downloaded your recovery copy" and is audited. It is the first step of an assisted recovery
 (§7), never a recovery on its own.
 
@@ -333,7 +333,7 @@ or an out-of-memory error: the limits come before the reading, and anything else
    **Reading the identity file** (before the seed is asked for): it cannot be read, is not strict
    UTF-8, or is not a recovery-copy download `{userId, sealed, encryptedIdentitySeed, identityPub}`:
    `bad_identity_file`. A download is the four fields the server sends; a file with other fields
-   beside them is still a download, and the others are ignored. When a copy is given on the command
+   beside them is still a download, and the others are ignored, except `genesis`, which step 2 reads. When a copy is given on the command
    line in place of the download's, only the copy that is opened is checked: the download's own
    `sealed` is then not read at all, and may be absent; its `userId` is not `--user`: `identity_file_mismatch`; its `identityPub` is
    not 32 bytes of canonical base64url: `identity_check_failed`; the copy it carries (or the one given
@@ -343,8 +343,13 @@ or an out-of-memory error: the limits come before the reading, and anything else
    what remains must be exactly 32 bytes in canonical unpadded base64url (`bad_seed`): padding, the
    other base64 alphabet (`+`, `/`), a no-break space or any other character is `bad_seed`. A seed
    file (the fleet check's) is one line: its line ending, LF or CR LF, is removed, then the same rule;
-2. **anchor**: `hex(SHA-256(identityFile.identityPub))` starts with `--identity-fp`
-   (`identity_fp_mismatch`). The fingerprint MUST come from outside the server: the person's **account
+2. **anchor**: the account's F3 (spec 01 §5.6), in lowercase hex, starts with `--identity-fp`
+   (`identity_fp_mismatch`). F3 is made from the identity file's `identityPub` and the `kemKey` of the
+   download's `genesis`, read only when that genesis is a version-3 genesis with `pqSig` `none`, validly
+   signed by a key whose X25519 image is `identityPub`, and naming `identityPub` as its `identityKey`;
+   never from an ML-KEM key the file hands over. A download with no such genesis gives no F3 and is
+   `identity_fp_mismatch`. The old form, `hex(SHA-256(identityPub))`, is no longer computed: an anchor
+   in the old form is `identity_fp_mismatch`, and nothing accepts either form. The fingerprint MUST come from outside the server: the person's **account
    ID** read out by the person from their own kit (the better source) or from a notice **older than
    the request** (this server sent the emails, and the request's own mails are its word about the
    request), or the operator's or a co-member's own pin of them. A value the console or `andvari-cli`
@@ -424,8 +429,8 @@ refuses that forgery at the next unlock (spec 01 §5 self-identity backstop).
 **Annual drill** (calendar it — an instance with no drill has an untested recovery path): `canary
 verify` from the printed sheet; a fleet `verify <seedFile> <escrowDumpJson>` pass over every escrowed
 account (steps 0–7 above, unanchored, so a copy of the old form FAILs with `no_address`; the dump carries each account's identity columns:
-`SELECT e.userId, e.sealed, e.fingerprint, e.updatedAt, u.encryptedIdentitySeed, u.identityPub FROM
-escrow e LEFT JOIN users u ON u.userId = e.userId`; after a rotation, with `--instance-file` and the
+`SELECT e.userId, e.sealed, e.fingerprint, e.updatedAt, u.encryptedIdentitySeed, u.identityPub, u.genesis FROM
+escrow e LEFT JOIN users u ON u.userId = e.userId`, the genesis only to show each account's ID; after a rotation, with `--instance-file` and the
 server's `GET /api/v1/instance` answer, `--card0-hash` and, while any account is on an outgoing key,
 `--outgoing-sheets`, see "Which key each copy is sealed to" below; a run that ends in exit 2 has not
 checked every copy and is not a passed drill); and a full assisted recovery of a dedicated drill

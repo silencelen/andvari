@@ -103,10 +103,18 @@ if [ "$SKIP_GRADLE" = 0 ]; then
   # release-spec.sh's resolve_one refuse (two matches), and a leftover app-image is the stale
   # build the proof below exists to catch.
   rm -rf "$DEB_DIR" "$IMG_DIR"
+  # The packaging bundles the pinned Eclipse Adoptium JDK 17 (app-desktop/release-jdk.properties) and
+  # refuses any other. Installed outside the places Gradle searches, it is named by
+  # ANDVARI_RELEASE_JDK=<its folder>. Gradle ranks the JVM it runs on above every other JDK it finds, so
+  # that folder is also JAVA_HOME for the Gradle run (only inside it), as in scripts/build-windows.ps1.
+  # Unset, nothing changes.
+  jdk_args=()
+  if [ -n "${ANDVARI_RELEASE_JDK:-}" ]; then jdk_args=("-Porg.gradle.java.installations.paths=$ANDVARI_RELEASE_JDK"); fi
   (
+    if [ -n "${ANDVARI_RELEASE_JDK:-}" ]; then export JAVA_HOME="$ANDVARI_RELEASE_JDK"; fi
     cd "$REPO_DIR"
     GRADLE_OPTS="-Dorg.gradle.daemon=false ${GRADLE_OPTS:-}" \
-      flock "$LOCK" ./gradlew --no-daemon --console=plain \
+      flock "$LOCK" ./gradlew --no-daemon --console=plain ${jdk_args[@]+"${jdk_args[@]}"} \
         :app-desktop:packageDeb :app-desktop:createDistributable
   ) || die "gradle failed"
 fi

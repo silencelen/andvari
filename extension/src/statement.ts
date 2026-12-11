@@ -48,7 +48,9 @@ export type Parsed<T, V extends string> = { ok: true; value: T } | { ok: false; 
 
 type ValueType =
   | "v" | "purpose" | "uuid" | "int" | "ms" | "hex64" | "hex64n" | "b64_16" | "b64_32" | "origin" | "name" | "instance_kind" | "role"
-  | "log_kind";
+  | "log_kind"
+  /** `pqsig` (spec 01 §5.1): 1 to 200 printable ASCII characters with no backslash; only `none` is read as the empty place. */
+  | "pqsig";
 
 /** One field of a template: its key and its value type (§2.2). */
 export type Field = readonly [string, ValueType];
@@ -64,11 +66,34 @@ const TEMPLATES: Readonly<Record<ExtPurpose, readonly Field[]>> = {
     ["name", "name"], ["kind", "instance_kind"], ["operator", "uuid"], ["operatorSignKey", "b64_32"], ["recoveryFp", "hex64n"],
     ["issuedAt", "ms"],
   ],
+  // Spec 01 §5.1 "Version-3 templates": the account's ML-KEM key hash and the post-quantum signature place after
+  // `identityKey`. The only genesis form a reader takes.
   "account-genesis": [
-    ["v", "v"], ["purpose", "purpose"], ["userId", "uuid"], ["identityKey", "b64_32"], ["instanceId", "uuid"],
-    ["personalVaultId", "uuid"], ["createdAt", "ms"],
+    ["v", "v"], ["purpose", "purpose"], ["userId", "uuid"], ["identityKey", "b64_32"], ["kemKey", "hex64"], ["pqSig", "pqsig"],
+    ["instanceId", "uuid"], ["personalVaultId", "uuid"], ["createdAt", "ms"],
   ],
 };
+
+/** The one statement version each purpose is read under: the account genesis under version 3 only, the card under 2. */
+const VERSIONS: Readonly<Record<ExtPurpose, number>> = { "instance-card": 2, "account-genesis": 3 };
+
+/**
+ * The version-2 genesis template, kept only so that a canonical version-2 genesis is told apart from noise: it is read
+ * whole and then refused as `bad_statement` (its version is not the one taken), never accepted.
+ */
+const GENESIS_V2: readonly Field[] = [
+  ["v", "v"], ["purpose", "purpose"], ["userId", "uuid"], ["identityKey", "b64_32"], ["instanceId", "uuid"],
+  ["personalVaultId", "uuid"], ["createdAt", "ms"],
+];
+
+/** The template a statement of `purpose` is read under: for the genesis, the version-3 one when it names `kemKey`. */
+function templateFor(purpose: ExtPurpose, rec: Readonly<Record<string, unknown>>): readonly Field[] {
+  if (purpose === "account-genesis" && !Object.prototype.hasOwnProperty.call(rec, "kemKey")) return GENESIS_V2;
+  return TEMPLATES[purpose];
+}
+
+/** The version a statement read under `fields` carries by its template. */
+const versionOfTemplate = (fields: readonly Field[]): number => (fields === GENESIS_V2 ? 2 : fields === TEMPLATES["account-genesis"] ? 3 : 2);
 
 /** The values of a parsed statement, by field name: numbers as numbers, everything else as its exact text. */
 export type Values = Readonly<Record<string, string | number>>;
@@ -216,6 +241,8 @@ function typed(type: ValueType, v: unknown): boolean {
       return typeof v === "string" && nameText(v) !== null;
     case "instance_kind":
       return v === "public" || v === "private";
+    case "pqsig":
+      return typeof v === "string" && v.length >= 1 && v.length <= 200 && !v.includes("\\");
   }
 }
 
@@ -241,13 +268,16 @@ function render(fields: readonly Field[], obj: Record<string, unknown>): string 
 
 /**
  * The strict parse of a statement under `purpose` (spec 01 §5.1 steps 2–6): {@link parseTemplated} with the
- * purpose's template; then `v` must be 2 and `purpose` must name this purpose (`bad_statement`). Neither
- * template has a further rule of its own section here: card 0's zero `prev` is the chain's `bad_prev`.
+ * purpose's template; then `v` must be the purpose's one version (3 for the account genesis, 2 for the card) and
+ * `purpose` must name this purpose (`bad_statement`). Neither template has a further rule of its own section here:
+ * card 0's zero `prev` is the chain's `bad_prev`.
  */
 export function parseStatement(purpose: ExtPurpose, statement: Uint8Array): Parsed<Values, ParseVerdict> {
-  const parsed = parseTemplated(statement, () => TEMPLATES[purpose]);
+  let picked: readonly Field[] = TEMPLATES[purpose];
+  const parsed = parseTemplated(statement, (rec) => (picked = templateFor(purpose, rec)));
   if (!parsed.ok) return parsed;
-  if (parsed.value.v !== 2 || parsed.value.purpose !== purpose) return { ok: false, verdict: "bad_statement" };
+  const own = versionOfTemplate(picked);
+  if (parsed.value.v !== own || own !== VERSIONS[purpose] || parsed.value.purpose !== purpose) return { ok: false, verdict: "bad_statement" };
   return parsed;
 }
 

@@ -86,6 +86,7 @@ const STORE_TRANSFER = "transferSeq";
  *  (a server-triggered 410 wipes the row stores, never the homes) and die with wipe(). */
 const KV_ITEM_HOME = "itemHome:";
 const KV_QUARANTINE = "quarantine:";
+const KV_SERVED_LIST = "servedList:";
 const KV_LOG_RECORD = "logRecord:";
 
 /** Every §B.2 store — all created in version 1, all spanned by the pull tx. */
@@ -190,7 +191,8 @@ export interface QueuedPreEdit {
 export interface PullBatch {
   setCursor(rev: number): void;
   setLastSyncAt(at: number): void;
-  upsertItem(wire: WireItem): void;
+  /** [served]: the row is the server's own answer, so its file list is the one the server binds ({@link ServedListMark}). */
+  upsertItem(wire: WireItem, served?: boolean): void;
   deleteItem(itemId: string): void;
   upsertGrant(grant: WireGrant): void;
   upsertVault(vault: WireVault): void;
@@ -218,6 +220,16 @@ export interface PullBatch {
   setLogRecord(rec: VaultLogRecord): void;
   /** The record of a vault of which this browser holds nothing any more. */
   removeLogRecord(vaultId: string): void;
+}
+
+/**
+ * The mark beside a kept item row that a pull wrote: its file list is the one the server served for that row. It is kept
+ * in the key-value store under `servedList:<itemId>`, so the row itself stays the exact wire row, and it counts only for
+ * the row of that revision and time. Every other writer of the row takes it out in the same commit.
+ */
+export interface ServedListMark {
+  readonly rev: number;
+  readonly updatedAt: number;
 }
 
 /**
@@ -255,11 +267,15 @@ export interface VaultCache {
   lastSyncAt(): Promise<number | null>;
 
   /** WIRE row only — no decrypted twin at rest (§B.3; A2). Tombstone handling
-   *  (delete vs upsert) is the caller's pull logic, as in core SyncEngine. */
+   *  (delete vs upsert) is the caller's pull logic, as in core SyncEngine. A row written here is not a served one: its
+   *  {@link ServedListMark} goes in the same commit. */
   upsertItem(wire: WireItem): Promise<void>;
   deleteItem(itemId: string): Promise<void>;
   /** All persisted ciphertext envelopes — cold-start rehydration input. */
   envelopes(): Promise<WireItem[]>;
+  /** The {@link ServedListMark} of each kept row a pull wrote, by item id. A row with none (any other writer, or a row
+   *  kept by an older build) is not marked. */
+  servedLists(): Promise<Map<string, ServedListMark>>;
 
   upsertGrant(grant: WireGrant): Promise<void>;
   grants(): Promise<WireGrant[]>;
@@ -1085,8 +1101,9 @@ export class IdbVaultCache implements VaultCache {
   // -- items (wire envelopes only) --
 
   upsertItem(wire: WireItem): Promise<void> {
-    return this.write([STORE_ITEMS], (tx) => {
+    return this.write([STORE_ITEMS, STORE_KV], (tx) => {
       tx.objectStore(STORE_ITEMS).put(wire);
+      tx.objectStore(STORE_KV).delete(`${KV_SERVED_LIST}${wire.itemId}`);
     });
   }
 
@@ -1098,6 +1115,19 @@ export class IdbVaultCache implements VaultCache {
 
   envelopes(): Promise<WireItem[]> {
     return this.read([STORE_ITEMS], [], async (tx) => (await req(tx.objectStore(STORE_ITEMS).getAll())) as WireItem[]);
+  }
+
+  servedLists(): Promise<Map<string, ServedListMark>> {
+    return this.read([STORE_KV], new Map<string, ServedListMark>(), async (tx) => {
+      const rows = (await req(tx.objectStore(STORE_KV).getAll())) as KvRow[];
+      const out = new Map<string, ServedListMark>();
+      for (const r of rows) {
+        if (!r.key.startsWith(KV_SERVED_LIST) || !r.value || typeof r.value !== "object") continue;
+        const v = r.value as Partial<ServedListMark>;
+        if (typeof v.rev === "number" && typeof v.updatedAt === "number") out.set(r.key.slice(KV_SERVED_LIST.length), { rev: v.rev, updatedAt: v.updatedAt });
+      }
+      return out;
+    });
   }
 
   // -- grants + vaults --
@@ -1143,9 +1173,12 @@ export class IdbVaultCache implements VaultCache {
         ops.push((tx) => {
           tx.objectStore(STORE_KV).put({ key: "lastSyncAt", value: at } satisfies KvRow);
         }),
-      upsertItem: (wire) =>
+      upsertItem: (wire, served) =>
         ops.push((tx) => {
           tx.objectStore(STORE_ITEMS).put(wire);
+          const mark = `${KV_SERVED_LIST}${wire.itemId}`;
+          if (served === true) tx.objectStore(STORE_KV).put({ key: mark, value: { rev: wire.rev, updatedAt: wire.updatedAt } } satisfies KvRow);
+          else tx.objectStore(STORE_KV).delete(mark);
         }),
       deleteItem: (itemId) =>
         ops.push((tx) => {
@@ -1561,6 +1594,9 @@ export class NullCache implements VaultCache {
   async deleteItem(_itemId: string): Promise<void> {}
   async envelopes(): Promise<WireItem[]> {
     return [];
+  }
+  async servedLists(): Promise<Map<string, ServedListMark>> {
+    return new Map();
   }
 
   async upsertGrant(_grant: WireGrant): Promise<void> {}

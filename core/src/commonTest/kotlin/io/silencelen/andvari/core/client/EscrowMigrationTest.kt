@@ -5,6 +5,7 @@ import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.Envelope
 import io.silencelen.andvari.core.crypto.Escrow
+import io.silencelen.andvari.core.crypto.EscrowAnchorRig
 import io.silencelen.andvari.core.crypto.EscrowFormat
 import io.silencelen.andvari.core.crypto.EscrowOpenException
 import io.silencelen.andvari.core.crypto.EscrowVerdict
@@ -41,8 +42,10 @@ class EscrowMigrationTest {
         return Member(r.request.userId, keys, r.account) to v1
     }
 
-    private fun anchorOf(m: Member) = Escrow.fingerprint(crypto, m.account.identityPub).take(32)
-    private fun idCheck(m: Member) = IdentityCheck(m.keys.encryptedIdentitySeed, m.keys.identityPub)
+    // The member's own account ID (F3) as the anchor, and its identity file with its stored genesis beside it.
+    private fun seedOf(m: Member) = EscrowAnchorRig.seedOf(crypto, m.account.uvkCopyForPlatformWrap(), m.userId, m.keys.encryptedIdentitySeed)
+    private fun anchorOf(m: Member) = seedOf(m).let { s -> EscrowAnchorRig.accountF3(crypto, s).take(32).also { s.fill(0) } }
+    private fun idCheck(m: Member) = seedOf(m).let { s -> EscrowAnchorRig.check(crypto, s, m.userId, m.keys.encryptedIdentitySeed).also { s.fill(0) } }
 
     /** What `recovery-cli recover` does after a successful open, then the member's sign-in with the temp password. */
     private fun recoverAndUnlock(m: Member, uvk: ByteArray, selfIdentityPub: ByteArray?): Account {

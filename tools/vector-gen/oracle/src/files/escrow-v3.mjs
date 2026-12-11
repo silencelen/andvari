@@ -4,13 +4,17 @@
 // specification text of 2026-11-16 alone, before that day's corrections; corrected to its text as
 // corrected the same day.
 
-import { b64u, unb64u, mustUnb64u, utf8, hex } from '../bytes.mjs';
+import { b64u, unb64u, mustUnb64u, unhex, utf8, hex } from '../bytes.mjs';
+import { kemKeyOfSeed } from '../accountkem.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sha256, boxSeal, boxSealOpen, envelopeSeal } from '../prims.mjs';
 import { emailNorm } from '../grammar.mjs';
 import { PURPOSE_CODES } from '../frame.mjs';
 import { signedRaw, rawStatement, withToken, withoutKey, swapKeys, signed } from '../build.mjs';
 import { signedV, tokensOfV, describeTemplate } from '../versioned.mjs';
-import { sealRecoveryCopy, openRecoveryCopy, openStrictCopy, openSharedCopy, verifyDumpRow, identitySeedAd, emailB64Of, normaliseAnchor, UNANCHORED_ACK } from '../recoverycopy.mjs';
+import { sealRecoveryCopy, openRecoveryCopy, openStrictCopy, openSharedCopy, verifyDumpRow, identitySeedAd, emailB64Of, normaliseAnchor, UNANCHORED_ACK, f3Of, accountF3 } from '../recoverycopy.mjs';
 import { runAssist, commandLine, downloadBytes } from '../assist.mjs';
 import { makeAnswer } from '../answer3.mjs';
 import { requestCode } from '../recovery.mjs';
@@ -34,7 +38,16 @@ const flip = (frame) => {
 const uvkOf = { alice: fixed('recovery/uvk'), bob: fixed('escrow-v3/uvk/bob') };
 const accountOf = { alice, bob };
 const addressOf = { alice: ALICE, bob: BOB };
-const fpOf = (a) => hex(sha256(a.identityPub));
+/** The account's kemKey: hexLower(SHA-256(ek)) of the ML-KEM-768 key of its seed (spec 01 §5.6). */
+const kemKeyOf = (a) => kemKeyOfSeed(a.seed);
+/** The account ID the anchor is a prefix of: F3 with the empty place (spec 01 §5.6, spec 04 §4 step 2). */
+const fpOf = (a) => f3Of(a.identityPub, unhex(kemKeyOf(a)));
+/** The old form, hex(SHA-256(identityPub)): no longer an anchor; rows that type it are refused. */
+const oldFpOf = (a) => hex(sha256(a.identityPub));
+/** The account's honest version-3 genesis frame, as the server keeps it (users.genesis). */
+const genesisOf = (a) => signedV('account-genesis', 3, a, {
+  userId: a.userId, identityKey: b64u(a.identityPub), kemKey: kemKeyOf(a), pqSig: 'none', instanceId: ids.instance, personalVaultId: ids.personalVault, createdAt: T0,
+}).frame;
 
 /** The statement values of a version-3 copy of `who`, before any override. */
 function copyValues(who, overrides = {}) {
@@ -67,6 +80,8 @@ export function build() {
     'alice-pub-with-bob-seed': { why: 'alice\'s identityPub, and an envelope under her UVK that holds bob\'s seed.', key: 'alice', seedOf: 'bob', adOf: 'alice', pubOf: 'alice' },
     'alice-seed-bound-to-bob': { why: 'alice\'s identityPub and seed under her UVK, but sealed with Ad.idkey(bob\'s userId).', key: 'alice', seedOf: 'alice', adOf: 'bob', pubOf: 'alice' },
     'alice-pub-of-31-bytes': { why: 'alice\'s identity file with the last byte of its identityPub left off: a key of 31 bytes.', key: 'alice', seedOf: 'alice', adOf: 'alice', pubOf: 'alice', cut: true },
+    'alice-without-genesis': { why: 'alice\'s identity file with no genesis served: it gives no account ID, so an anchored check refuses it at step 2 (identity_fp_mismatch); unanchored, the genesis is not read.', key: 'alice', seedOf: 'alice', adOf: 'alice', pubOf: 'alice', genesisOf: null },
+    'alice-with-bob-genesis': { why: 'alice\'s identity file served with bob\'s genesis: it is not signed by a key whose X25519 image is alice\'s identityPub, so it gives no account ID.', key: 'alice', seedOf: 'alice', adOf: 'alice', pubOf: 'alice', genesisOf: 'bob' },
   };
   const identityFiles = {};
   const fileBytes = {};
@@ -74,14 +89,18 @@ export function build() {
     const key = f.key === 'other' ? fixed('escrow-v3/uvk/other') : uvkOf[f.key];
     const env = envelopeSeal(key, nonce, identitySeedAd(accountOf[f.adOf].userId), accountOf[f.seedOf].seed);
     const pub = f.cut ? accountOf[f.pubOf].identityPub.slice(0, 31) : accountOf[f.pubOf].identityPub;
-    fileBytes[name] = { encryptedIdentitySeed: env, identityPub: pub };
+    // genesis: the stored genesis served beside the file (users.genesis), the account's own unless the entry names another or none.
+    const gWho = f.genesisOf === undefined ? f.pubOf : f.genesisOf;
+    const genesis = gWho === null ? null : genesisOf(accountOf[gWho]);
+    fileBytes[name] = { encryptedIdentitySeed: env, identityPub: pub, genesis };
     // userId: the account the download is for (its own userId field): the account whose identityPub it carries.
     identityFiles[name] = { why: f.why, userId: accountOf[f.pubOf].userId, encryptedIdentitySeedB64: b64u(env), identityPubB64: b64u(pub) };
+    if (genesis !== null) identityFiles[name].genesisB64 = b64u(genesis);
   }
   // The download a row's identity file stands for, with the copy it carries (spec 04 §4 "Reading an escrow").
   const download = (name, sealed, over = {}) => {
     const f = identityFiles[name];
-    return downloadBytes({ userId: f.userId, sealedB64: b64u(sealed), encryptedIdentitySeedB64: f.encryptedIdentitySeedB64, identityPubB64: f.identityPubB64, ...over });
+    return downloadBytes({ userId: f.userId, sealedB64: b64u(sealed), encryptedIdentitySeedB64: f.encryptedIdentitySeedB64, identityPubB64: f.identityPubB64, genesisB64: f.genesisB64, ...over });
   };
 
   // ---- sealing ----
@@ -235,6 +254,11 @@ export function build() {
   // step 2
   open(N, 'anchor-is-another-account', V('identity_fp_mismatch'), 'The anchor is bob\'s account ID: alice\'s identity file does not start with it.', aliceCopy, { input: { identityFp: fpOf(bob).slice(0, 32) } });
   open(N, 'anchor-31-of-32-right', V('identity_fp_mismatch'), 'The last of 32 hex characters is wrong.', aliceCopy, { input: { identityFp: fpOf(alice).slice(0, 31) + (fpOf(alice)[31] === '0' ? '1' : '0') } });
+  open(N, 'anchor-is-the-old-form-32-hex', V('identity_fp_mismatch'), 'The anchor is the first 32 hex of the old form, hex(SHA-256(identityPub)), of alice\'s own key: the old form is no longer computed, and alice\'s F3 does not start with it.', aliceCopy, { input: { identityFp: oldFpOf(alice).slice(0, 32) } });
+  open(N, 'anchor-is-the-old-form-64-hex', V('identity_fp_mismatch'), 'The whole 64-hex old form of alice\'s own key: refused the same way.', aliceCopy, { input: { identityFp: oldFpOf(alice) } });
+  open(N, 'identity-file-without-genesis', V('identity_fp_mismatch'), 'alice\'s right account ID, and an identity file served with no genesis: no F3 can be made, so the anchor refuses it before the seal is opened.', aliceCopy, { input: { identityFile: 'alice-without-genesis' } });
+  open(N, 'identity-file-with-another-accounts-genesis', V('identity_fp_mismatch'), 'alice\'s right account ID, and her identity file served with bob\'s genesis: it is not signed by alice\'s key, so it gives no F3.', aliceCopy, { input: { identityFile: 'alice-with-bob-genesis' } });
+  open(N, 'unanchored-identity-file-without-genesis', ok('alice', false), 'Unanchored with the acknowledgment, and an identity file with no genesis: only the anchor reads the genesis, so the copy opens.', aliceCopy, { input: { identityFp: null, noIdentityAnchor: true, unanchoredAck: UNANCHORED_ACK, identityFile: 'alice-without-genesis' } });
   open(N, 'unanchored-without-acknowledgment', V('unanchored_not_acknowledged'), '--no-identity-anchor and no acknowledgment.', aliceCopy, { input: { identityFp: null, noIdentityAnchor: true } });
   open(N, 'unanchored-with-another-acknowledgment', V('unanchored_not_acknowledged'), '--no-identity-anchor and "yes" typed.', aliceCopy, { input: { identityFp: null, noIdentityAnchor: true, unanchoredAck: 'yes' } });
   open(N, 'order-anchor-before-the-seal', V('identity_fp_mismatch'), 'The wrong anchor, and a copy sealed to another recovery key.', null, { sealed: sealCopy('step2-seal', aliceCopy.frame, recoveryB.publicKey), input: { identityFp: fpOf(bob).slice(0, 32) } });
@@ -300,7 +324,7 @@ export function build() {
   open(N, 'anchor-grouped-with-dashes', ok('alice', true), 'The anchor in groups of four separated by dashes: the same.', aliceCopy, { input: { identityFp: grouped.join('-') } });
   open(N, 'anchor-grouped-with-tabs', ok('alice', true), 'The anchor in groups separated by tabs, and a space at each end: the tool removes tabs too.', aliceCopy, { input: { identityFp: ' ' + grouped.join('\t') + ' ' } });
   open(N, 'anchor-grouped-in-capitals', V('bad_anchor'), 'The anchor in groups, in upper-case hex: the tool does not change case.', aliceCopy, { input: { identityFp: grouped.join(' ').toUpperCase() } });
-  open(N, 'anchor-grouped-with-a-colon', V('bad_anchor'), 'The anchor in groups separated by colons: only spaces, tabs and dashes are removed.', aliceCopy, { input: { identityFp: grouped.join(':') } });
+  open(N, 'anchor-grouped-with-a-colon', V('bad_anchor'), 'The anchor in groups of eight separated by colons: only spaces, tabs and dashes are removed.', aliceCopy, { input: { identityFp: fpOf(alice).slice(0, 32).match(/.{8}/g).join(':') } });
   open(N, 'order-identity-file-before-email', V('identity_check_required'), 'No identity file and no --email: spec 04 §4 step 0 in its one order.', aliceCopy, { input: { identityFile: null, email: null } });
   open(N, 'order-anchor-before-email', V('bad_anchor'), 'An anchor of 31 hex and no --email.', aliceCopy, { input: { identityFp: fpOf(alice).slice(0, 31), email: null } });
   open(N, 'pre-v2-json-blob', V('unknown_format'), 'The seal opens to a genuine pre-signed JSON copy of alice\'s UVK (v1). The tools read nothing that does not start with the magic (spec 04 §4 step 4). The shared opener still reads the pre-signed form, for recover and escrow-v2.json, which grades it: no expectOpener here.', { frame: utf8(v1Json), statement: v1Json });
@@ -402,6 +426,8 @@ export function build() {
   run('request-code-of-another-key', V('request_code_mismatch'), 'The code of another request key: a server that swapped rPub is caught here.', { args: { requestCode: requestCode(otherRPub).code } });
   run('copy-of-another-address', { verdict: 'email_mismatch', copyEmail: ALICE }, 'bob\'s address typed; the copy is alice\'s.', { args: { email: BOB } });
   run('old-form', V('no_address'), 'alice\'s genuine copy of the old form.', { sealed: sealCopy('assist/old-form', aliceV2.frame) });
+  run('anchor-is-the-old-form', V('identity_fp_mismatch'), 'The anchor is the first 32 hex of the old form of alice\'s key, hex(SHA-256(identityPub)): refused at step 2.', { args: { identityFp: oldFpOf(alice).slice(0, 32) } });
+  run('download-without-genesis', V('identity_fp_mismatch'), 'alice\'s account ID, and a download with no genesis field: no F3, refused at step 2.', { args: { identityFile: 'alice-without-genesis' } });
   run('not-confirmed-another-account', V('not_confirmed'), 'RECOVER and the first 8 characters of bob\'s userId.', { typed: { confirmation: 'RECOVER ' + bob.userId.slice(0, 8) } });
   run('not-confirmed-lower-case', V('not_confirmed'), '"recover 11111111": compared exactly.', { typed: { confirmation: 'recover 11111111' } });
   run('not-confirmed-nothing-typed', V('not_confirmed'), 'An empty line.', { typed: { confirmation: '' } });
@@ -470,19 +496,20 @@ export function build() {
       'Keys: alice and bob are the corpus accounts of cast.mjs (alice\'s seed is the signedstatement.json joint key); the sheet is recovery key A (seed = the first 32 bytes of SHA-256("andvari-vector-oracle|seed/recovery-a")). alice\'s UVK is SHA-256("andvari-vector-oracle|recovery/uvk"), the one recovery.json uses; bob\'s is SHA-256("andvari-vector-oracle|escrow-v3/uvk/bob"). Every other fixed value is the first bytes of SHA-256("andvari-vector-oracle|" + label) for the label named in the source: the identity-seed nonce "escrow-v3/seed-nonce" (24 bytes), each seal\'s ephemeral X25519 secret "escrow-v3/ephemeral/<row>" (seal rows) or "escrow-v3/ephemeral/open/<row name>" (open rows). A real seal draws its ephemeral key at random; here it is fixed so the bytes reproduce. issuedAt is 1763524800000 everywhere.',
       'seal: what a client seals (spec 04 §3): the statement {"v":3,"purpose":"escrow-uvk","userId","email","identityKey","recoveryFp","issuedAt","key"} with email = unpadded base64url of the ASCII bytes of emailNorm(address), signed by the account\'s joint Ed25519 key in the spec 01 §5.1 frame (purpose 0x02), sealed with crypto_box_seal to the recovery public key. Every value is recomputable: statementUtf8, messageHex (M), signatureB64 (RFC 8032, deterministic), frameB64, sealedB64. sealRefuse: an address with no emailNorm seals nothing (the text names no verdict for it).',
       'open: the opener of spec 04 §4, steps in order, the first failure deciding. input.mode is "assist" or "verify" (the fleet verify: no --email, step 8 skipped); input.user = --user; input.identityFp = --identity-fp as typed, or null with input.noIdentityAnchor = true and input.unanchoredAck = what the operator typed; input.identityFile names an entry of identityFiles, or null for no --identity-file; input.email = --email as typed, or null; the sheet seed is sheet.seedB64; input.sealedB64 is the copy. Verdicts: 0 bad_user_id, bad_anchor, identity_check_required, bad_email, then identity_check_failed for an identityPub that is not 32 bytes; 2 identity_fp_mismatch or unanchored_not_acknowledged; 3 unopenable; 4 unknown_format; 5 bad_frame, unknown_format, non_canonical, bad_statement (the strict parse accepts the version-3 template and the old version-2 one, each under its own v), user_mismatch, recovery_fp_mismatch, signer_not_pinned_key, bad_signature, identity_mismatch; 6 identity_check_failed; 7 no_address (a copy that is not version 3); 8 email_mismatch, with expect.copyEmail the address the copy names (the tool says whose copy it is). On ok: userId, email (decoded), emailB64, uvkB64, identityKeyB64, anchored. expectShared, on the five rows where it differs from expect (a grouped anchor, an acknowledgment with space or tab at its ends), is what the shared check answers for the same inputs (see Layers).',
-      'The anchor in unanchored mode is the identity file\'s identityPub (it is what the signer must map to and what the statement must equal); --identity-fp is normalised by the tool by removing spaces, tabs and dashes (case kept), then must be 32..64 lowercase hex and a prefix of hex(SHA-256(identityFile.identityPub)). Step 9 (the operator types RECOVER <first 8>) is interactive and has no rows.',
+      'The anchor in unanchored mode is the identity file\'s identityPub (it is what the signer must map to and what the statement must equal); --identity-fp is normalised by the tool by removing spaces, tabs and dashes (case kept), then must be 32..64 lowercase hex and a prefix of the account\'s F3 (spec 01 §5.6, empty place) made from identityFile.identityPub and the kemKey of identityFile.genesisB64, read only when that genesis is a version-3 genesis with pqSig "none", validly signed by a key whose X25519 image is identityPub, and naming identityPub as its identityKey; an identity file with no such genesis gives no F3 and is identity_fp_mismatch. Step 9 (the operator types RECOVER <first 8>) is interactive and has no rows.',
       'Layers (spec 04 §4 "Two layers" and "Who reads what a person typed"): `expect` is the TOOL\'s whole check (steps 0 to 8 for assist, 0 to 7 for the fleet verify), as the operator typed each argument: the command line removes spaces, tabs and dashes from --identity-fp, refuses --identity-fp given with --no-identity-anchor and removes space and tab from both ends of a typed confirmation. The SHARED check (core\'s openForAssist and openForFleet: the same steps 0 to 8, or 0 to 7) reads nothing a person typed: it takes the anchor as given (32..64 lowercase hex, else bad_anchor) and compares the acknowledgment exactly (else unanchored_not_acknowledged). Where its answer differs from the tool\'s, the row gives it as `expectShared` (five rows: the three grouped anchors, bad_anchor; the two acknowledgments with space or tab at their ends, unanchored_not_acknowledged); everywhere else the shared check answers `expect`. `expectOpener`, on assist rows, is what the SHARED opener answers for the same inputs without --email (steps 0 to 6): the anchor and the acknowledgment as given, as the shared check takes them, and on ok the form it opened (format v3 with its email, or v2). Rows have no expectOpener where the opener cannot take the inputs or the text leaves its answer elsewhere: the fleet verify, both anchors given, and the pre-signed form (escrow-v2.json grades it).',
       'The fleet verify (input.mode "verify") takes --user and the identity file only: it asks for nothing, runs unanchored by design and supplies the acknowledgment itself. Its input is one row of the dump: input.user its userId column, input.sealedB64 its sealed column as text (bad_copy when it is not canonical base64url exactly as given), input.identityFile its two identity columns (null when the dump lacks them: identity_check_required), and input.dumpFingerprint, when present, its fingerprint column: the recovery key the copy is sealed to, recovery_fp_mismatch when it is not this sheet\'s (the text does not say what the fleet check does with that column; the row follows the name the tool gives it).',
       'assist: the whole `recovery-cli assist` run (spec 04 §7 step 3), in this order: the command line as it is read (unknown_option, legacy_refused, more_than_one_copy, whichever comes first; a flag given last with no value is an absent argument); its own three request arguments (bad_instance, bad_request_id, bad_request_key, low_order_request_key), each exactly as given; §4 step 0 in its order, then a copy given on the command line (bad_copy); the request code (request_code_mismatch: spaces, tabs and dashes removed, letters compared without regard to case) and the clock (bad_clock outside 10^12 <= t < 10^13), before anything is read; the identity file as it is read (bad_identity_file: it cannot be read, is not strict UTF-8, or is not a download {userId, sealed, encryptedIdentitySeed, identityPub} with userId a lowercase uuid and encryptedIdentitySeed canonical base64url; identity_file_mismatch: its userId is not --user; identity_check_failed: its identityPub is not 32 bytes; bad_copy: the copy it carries, or the one given in its place, is not canonical base64url); the seed (bad_seed: not 32 bytes of base64url); §4 steps 2 to 8; the typed RECOVER <first 8 of the userId> (space and tab removed from both ends, then exact: not_confirmed); then the answer, which signs the clock checked above. The command line is args in the order --instance, --request, --request-key, --request-code, --user, --identity-fp, --identity-file, --email, each that is not null as its flag and its value; then --no-identity-anchor when args.noIdentityAnchor; then extraArgs, when the row has them, exactly as given (an option, or a copy given on the command line). The identity file at the path args.identityFile is the row\'s identityFileB64 (its exact bytes) when it has one; otherwise, when args.identityFile names an entry of identityFiles, the download {"userId","sealed","encryptedIdentitySeed","identityPub"} of that entry\'s userId, encryptedIdentitySeedB64 and identityPubB64 with the row\'s sealedB64 as its sealed, as JSON text in UTF-8; otherwise the file cannot be read. The seed typed is seedTyped when the row has it, else sheet.seedB64. typed.unanchoredAck and typed.confirmation are the lines the operator types, clock the machine\'s ms, sealedB64 the copy. The request key is recovery.json\'s (rSec = SHA-256("andvari-vector-oracle|recovery/request-secret")); the typed code is requestCode(rPub) of recovery.json. On ok, expect.answer gives the statement\'s values except the commit (a fresh random value), its size, the sealed size and the token\'s head up to the commit hash.',
       'Changed with the specification\'s corrections of 2026-11-16: the six `pending` rows are settled and moved into `open` (the pre-signed form, the anchor as typed, the order of step 0, a plaintext under four bytes); new open rows for the anchor as typed (tabs, capitals, colons), for a plaintext under four bytes (empty plaintext, magic only), for both anchors given, for the fleet verify (it asks for nothing; its rows carry no anchor or acknowledgment), for the acknowledgment trimmed and for the order of steps 0 and 2; `expectOpener` (the shared opener of spec 04 §4 "Two layers"); and the `assist` table.',
       'Changed after the comparison with the code (spec 04 §4 "Who reads what a person typed", "Files", "Every refusal has a name", "Reading the identity file"; §7 step 3.0 and 3.2): expectShared on the five open rows where the shared check differs from the command line, and expectOpener on the two acknowledgment rows (unanchored_not_acknowledged: the opener compares exactly); identityFiles entries carry the userId of their download, and a new entry has an identityPub of 31 bytes; new open rows for the identity file\'s key (identity_check_failed at step 0), an acknowledgment followed by a form feed, and the fleet dump\'s own refusals (recovery_fp_mismatch, bad_copy); the assist rows are read through the whole command line, the identity file and the seed (extraArgs, identityFileB64, seedTyped), and the clock is checked with the arguments, before anything is read; new assist rows for every refusal the text names (unknown_option, legacy_refused, more_than_one_copy, bad_copy, bad_identity_file, identity_file_mismatch, identity_check_failed, bad_seed, a flag given last with no value) and for how a typed request code and a typed confirmation are read.',
+      'Changed on 2026-12-09, with the anchor\'s move to F3 (spec 04 §4 step 2): every identityFiles entry carries genesisB64, the account\'s honest version-3 genesis as the server keeps it (users.genesis), and the download of an entry carries it as `genesis`; accounts.<name> gains kemKey and accountIdF3 (identityFingerprint stays the old form, hex(SHA-256(identityPub)), which no anchor accepts). Every anchor that was a prefix of the old form is now the same prefix of the account\'s F3, so those rows keep their verdicts with new identityFp bytes. New identity files alice-without-genesis and alice-with-bob-genesis; new open rows anchor-is-the-old-form-32-hex and -64-hex, identity-file-without-genesis and identity-file-with-another-accounts-genesis (identity_fp_mismatch), unanchored-identity-file-without-genesis (ok: only the anchor reads the genesis); new assist rows anchor-is-the-old-form and download-without-genesis (identity_fp_mismatch).',
     ],
     templates: { 'escrow-uvk v3': describeTemplate('escrow-uvk', 3), 'escrow-uvk v2': describeTemplate('escrow-uvk', 2) },
     unanchoredAck: UNANCHORED_ACK,
     sheet: { name: 'recoveryA', seedB64: b64u(recoveryA.seed), recoveryPubB64: b64u(recoveryA.publicKey), recoveryFp: recoveryA.fp, otherRecoveryPubB64: b64u(recoveryB.publicKey), otherRecoveryFp: recoveryB.fp },
     accounts: {
-      alice: { ...describe(alice), address: ALICE, identityFingerprint: fpOf(alice), uvkB64: b64u(uvkOf.alice) },
-      bob: { ...describe(bob), address: BOB, identityFingerprint: fpOf(bob), uvkB64: b64u(uvkOf.bob) },
+      alice: { ...describe(alice), address: ALICE, identityFingerprint: oldFpOf(alice), kemKey: kemKeyOf(alice), accountIdF3: fpOf(alice), uvkB64: b64u(uvkOf.alice) },
+      bob: { ...describe(bob), address: BOB, identityFingerprint: oldFpOf(bob), kemKey: kemKeyOf(bob), accountIdF3: fpOf(bob), uvkB64: b64u(uvkOf.bob) },
     },
     identityFiles,
     seal,
@@ -512,7 +539,18 @@ export function grade(doc) {
     const made = sealRecoveryCopy({ account: alice, address: row.address, uvk: new Uint8Array(32).fill(1), recoveryPub: mustUnb64u(doc.sheet.recoveryPubB64), issuedAt: 1, ephemeral: new Uint8Array(32).fill(2) });
     expect(made.sealed === null && row.expect.sealed === false, `sealRefuse ${row.name}`);
   }
-  const files = Object.fromEntries(Object.entries(doc.identityFiles).map(([k, f]) => [k, { encryptedIdentitySeed: mustUnb64u(f.encryptedIdentitySeedB64), identityPub: mustUnb64u(f.identityPubB64) }]));
+  const files = Object.fromEntries(Object.entries(doc.identityFiles).map(([k, f]) => [k, {
+    encryptedIdentitySeed: mustUnb64u(f.encryptedIdentitySeedB64), identityPub: mustUnb64u(f.identityPubB64), genesis: f.genesisB64 === undefined ? null : mustUnb64u(f.genesisB64),
+  }]));
+  // Each account's ID: F3 of its own identity file's genesis, the same as accounts.<name>.accountIdF3, never the old form.
+  for (const [name, a] of Object.entries(doc.accounts)) {
+    expect(accountF3(files[name]) === a.accountIdF3 && a.accountIdF3 === fpOf(acct[name]) && a.kemKey === kemKeyOf(acct[name]) && a.accountIdF3 !== a.identityFingerprint, `accounts ${name}: accountIdF3`);
+  }
+  // F3 as this oracle makes it agrees with f3.json's seed rows (made by another library).
+  const f3doc = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../spec/test-vectors/f3.json'), 'utf8'));
+  const f3rows = f3doc.cases.filter((c) => c.identityPub && c.ekSha256 && c.f3 && (c.place === undefined || c.place === '000000'));
+  expect(f3rows.length > 0, 'f3.json has rows with the empty place');
+  for (const c of f3rows) expect(f3Of(unhex(c.identityPub), unhex(c.ekSha256)) === c.f3, `f3.json ${c.name}: f3`);
   const seed = mustUnb64u(doc.sheet.seedB64);
   for (const row of doc.open) {
     const { sealedB64, ...input } = row.input;
@@ -539,7 +577,7 @@ export function grade(doc) {
     const readFile = (path) => {
       if (row.identityFileB64 !== undefined) return mustUnb64u(row.identityFileB64);
       const f = doc.identityFiles[path];
-      return f ? downloadBytes({ userId: f.userId, sealedB64: row.sealedB64, encryptedIdentitySeedB64: f.encryptedIdentitySeedB64, identityPubB64: f.identityPubB64 }) : null;
+      return f ? downloadBytes({ userId: f.userId, sealedB64: row.sealedB64, encryptedIdentitySeedB64: f.encryptedIdentitySeedB64, identityPubB64: f.identityPubB64, genesisB64: f.genesisB64 }) : null;
     };
     const got = runAssist({
       argv: commandLine(row.args, row.extraArgs ?? []), readFile, seedTyped: row.seedTyped ?? doc.sheet.seedB64,

@@ -8,7 +8,7 @@ import type { AccountKeysV2 } from "../api/wire";
 import { initSodium } from "../crypto/sodium";
 import { vector } from "../crypto/trust/vectors";
 import { EMPTY_DOCUMENT } from "../vault/accountdoc";
-import { browser, FakeSyncServer } from "../vault/fakesyncserver.testkit";
+import { browser, FakeSyncServer, seedOfKeys } from "../vault/fakesyncserver.testkit";
 import { openVaultCache, readWaiting } from "../vault/idbcache";
 import { openFromCopy } from "../vault/onboardflow";
 import { copyIsBeingRemoved, ORG_CACHE_OFF_KEY } from "../vault/policywipe";
@@ -163,7 +163,7 @@ async function copyWithAWaitingChange(): Promise<Course> {
   fake.seedState(reg.userId, a.uvk, EMPTY_DOCUMENT);
   const cache = await openVaultCache(reg.userId);
   expect(await cache.setAccountKeysV2(keys)).toBe(true);
-  const before = await browser(fake, { userId: reg.userId, uvk: a.uvk, identity: a.identity, signing: a.signing }, [], { cache, again: { storage: memoryStorage(), personalVaultId: a.personalVaultId!, personalVk: a.personalVk! } });
+  const before = await browser(fake, { userId: reg.userId, uvk: a.uvk, identity: a.identity, signing: a.signing, seed: seedOfKeys(reg.userId, a.uvk, keys) }, [], { cache, again: { storage: memoryStorage(), personalVaultId: a.personalVaultId!, personalVk: a.personalVk! } });
   for (const name of ["alpha-login", "beta-login"]) await before.store.save(null, login(name));
   await before.store.sync();
   const wire = (before.store as unknown as { wire: { pushMutations: (...a: never[]) => Promise<unknown> } }).wire;

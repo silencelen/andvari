@@ -1,5 +1,5 @@
 import { adIdkey } from "./ad";
-import { ctEquals, fromB64, fromUtf8, toB64, toHexLower, utf8 } from "./bytes";
+import { copyOfBytes, ctEquals, fromB64, fromUtf8, toB64, toHexLower, utf8 } from "./bytes";
 import { requireJsonSafe } from "./canonicaljson";
 import { openKey } from "./envelope";
 import { matchesShort } from "./fingerprint";
@@ -12,7 +12,9 @@ import { buildSignedStatement, claimEscrowVerifier, type EscrowUvkStatement, for
 // once, here, so nothing else can (security review 2026-10, root cause A; core twin: `internal`).
 const verifyEscrowStatement = claimEscrowVerifier();
 import { CryptoError } from "./sodium";
+import { anchorEkSha256 } from "./trust/genesis";
 import { emailNorm } from "./trust/grammar";
+import { IdentityF3 } from "./identityf3";
 
 /** spec 04 §3 — sealed escrow payloads; mirrors core Escrow.kt. */
 export const KEY_TYPE_UVK = "uvk";
@@ -178,6 +180,8 @@ export class EscrowOpenError extends Error {
 export interface IdentityCheck {
   encryptedIdentitySeedB64: string;
   identityPubB64: string;
+  /** The account's stored genesis (base64url frame), from which an anchored open takes the account's F3; null or absent: no F3. */
+  genesisB64?: string | null;
 }
 
 /** A successfully opened escrow blob (twin of core `EscrowOpened`). `userId` is the caller's `expectedUserId`. */
@@ -213,6 +217,29 @@ export async function openEscrow(params: {
   identityCheck: IdentityCheck | null;
   unanchoredAcknowledgment?: string | null;
 }): Promise<EscrowOpened> {
+  // Each byte input is copied once on entry and only the copies are read: the bytes checked are the bytes opened.
+  // The copy of the recovery private key is this call's own and is wiped when it returns or throws.
+  const sealed = copyOfBytes(params.sealed) ?? new Uint8Array(0);
+  const recoveryKeypair: KeyPairBytes = {
+    publicKey: copyOfBytes(params.recoveryKeypair.publicKey) ?? new Uint8Array(0),
+    privateKey: copyOfBytes(params.recoveryKeypair.privateKey) ?? new Uint8Array(0),
+  };
+  try {
+    return await openEscrowOwned({ ...params, sealed, recoveryKeypair });
+  } finally {
+    recoveryKeypair.privateKey.fill(0);
+  }
+}
+
+/** {@link openEscrow} on inputs it owns. */
+async function openEscrowOwned(params: {
+  recoveryKeypair: KeyPairBytes;
+  sealed: Uint8Array;
+  expectedUserId: string;
+  expectedIdentityFpPrefix: string | null;
+  identityCheck: IdentityCheck | null;
+  unanchoredAcknowledgment?: string | null;
+}): Promise<EscrowOpened> {
   const { recoveryKeypair, sealed, expectedUserId, expectedIdentityFpPrefix, identityCheck } = params;
   if (!UUID_RE.test(expectedUserId)) refuse("bad_user_id", "expectedUserId is not a lowercase uuid");
   const anchored = expectedIdentityFpPrefix != null;
@@ -230,8 +257,12 @@ export async function openEscrow(params: {
   }
   if (identityPub == null || identityPub.length !== 32) return refuse("identity_check_failed", "identity file identityPub is not a 32-byte key");
 
-  if (expectedIdentityFpPrefix != null && !(await fingerprint(identityPub)).startsWith(expectedIdentityFpPrefix)) {
-    refuse("identity_fp_mismatch", "identity does not match the fingerprint you were given");
+  if (expectedIdentityFpPrefix != null) {
+    // Spec 04 §4 step 2: the account's F3 from the anchored version-3 genesis; no F3 is a mismatch, before the seal.
+    const anchorF3 = await accountF3Of(identityPub, identityCheck.genesisB64);
+    if (anchorF3 === null || !toHexLower(anchorF3).startsWith(expectedIdentityFpPrefix)) {
+      refuse("identity_fp_mismatch", "identity does not match the fingerprint you were given");
+    }
   }
 
   // The seal: its algorithm id first; another id, or none, is never opened another way.
@@ -331,7 +362,16 @@ export async function openCanary(recoveryKeypair: KeyPairBytes, sealed: Uint8Arr
   if (!ctEquals(key, CANARY_KEY) || toB64(await sha256(key)) !== payload.sha256) throw new CryptoError("canary payload mismatch");
 }
 
-/** spec 04 §1 — lowercase hex SHA-256 of the 32-byte public key. */
+/** The account's F3 from [identityPub] and the `kemKey` of its stored genesis [genesisB64] (empty place), or null. */
+async function accountF3Of(identityPub: Uint8Array, genesisB64: string | null | undefined): Promise<Uint8Array | null> {
+  const ekSha256 = anchorEkSha256(genesisB64, identityPub);
+  if (ekSha256 === null) return null;
+  const f3 = await IdentityF3.fromEkHash(identityPub, ekSha256, EMPTY_PQ_PLACE);
+  return f3.kind === "value" ? f3.f3 : null;
+}
+
+const EMPTY_PQ_PLACE = Uint8Array.of(0, 0, 0);
+
 export async function fingerprint(publicKey: Uint8Array): Promise<string> {
   return toHexLower(await sha256(publicKey));
 }

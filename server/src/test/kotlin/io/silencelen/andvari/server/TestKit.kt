@@ -92,6 +92,13 @@ object TestKit {
 
     /** An Ed25519 identity whose X25519 image is the account's `identityPub` (spec 01 §5). */
     class Identity(seed: ByteArray = crypto.randomBytes(32)) {
+        private val kemSeed = seed.copyOf()
+
+        /** The genesis `kemKey`: hex of SHA-256 of the ML-KEM key the same seed derives (spec 01 §5.4). */
+        val kemKey: String by lazy {
+            val ek = io.silencelen.andvari.core.crypto.AccountKem.fromIdentitySeed(crypto, kemSeed.copyOf()).let { it.privateKey.fill(0); it.publicKey }
+            Bytes.toHexLower(crypto.sha256(ek))
+        }
         val sign = crypto.signKeypairFromSeed(seed)
         val edPub: ByteArray get() = sign.publicKey
         val curvePub: ByteArray = crypto.ed25519PkToCurve25519(sign.publicKey)
@@ -120,7 +127,8 @@ object TestKit {
             val genesis = Bytes.toB64(
                 identity.frame(
                     5,
-                    "{\"v\":2,\"purpose\":\"account-genesis\",\"userId\":\"$userId\",\"identityKey\":\"${identity.identityPubB64}\"," +
+                    "{\"v\":3,\"purpose\":\"account-genesis\",\"userId\":\"$userId\",\"identityKey\":\"${identity.identityPubB64}\"," +
+                        "\"kemKey\":\"${identity.kemKey}\",\"pqSig\":\"none\"," +
                         "\"instanceId\":\"${s.instance.instanceId(c)}\",\"personalVaultId\":\"$pv\",\"createdAt\":1800000000000}",
                 ),
             )

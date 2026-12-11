@@ -8,7 +8,7 @@ import io.silencelen.andvari.core.client.pin.TrustGateWording
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.trust.CardFields
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.InstanceCard
 import io.silencelen.andvari.core.trust.InstanceKind
 import io.silencelen.andvari.core.trust.VerifiedGenesis
@@ -28,7 +28,7 @@ class HostCallsTest {
 
     private fun account(): OpenedAccount {
         val identity = crypto.boxKeypairFromSeed(seed)
-        val genesis = VerifiedGenesis(GenesisFields(me, Bytes.toB64(identity.publicKey), "instance", "v-personal", 0), "00".repeat(32))
+        val genesis = VerifiedGenesis(GenesisFieldsRig.of(me, Bytes.toB64(identity.publicKey), "instance", "v-personal", 0), "00".repeat(32))
         return OpenedAccount(me, ByteArray(32) { 1 }, identity, crypto.signKeypairFromSeed(seed), genesis, null, null)
     }
 

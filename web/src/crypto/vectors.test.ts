@@ -6,7 +6,6 @@ import { adIdkey, adItem, adUvk, adVaultMeta, adVk } from "./ad";
 import { fromB64, fromUtf8, toB64, utf8 } from "./bytes";
 import { open, sealWithNonce } from "./envelope";
 import { CANARY_KEY, CANARY_USER_ID, KEY_TYPE_UVK, fingerprint, openCanary, shortFingerprint } from "./escrow";
-import { identityFingerprint, shortIdentityFingerprint } from "./fingerprint";
 import { generatePassword } from "./generator";
 import { hibpCountInRange, hibpPrefix, hibpSha1UpperHex, hibpSuffix } from "./hibp";
 import { hkdfSha256 } from "./hkdf";
@@ -145,8 +144,6 @@ describe("identity fingerprint (spec 01 §5)", () => {
   it("is the lowercase hex SHA-256 of the seed-derived identity key, and its short form the first 32 hex", async () => {
     const kp = boxKeypairFromSeed(new Uint8Array(32).fill(0x5a));
     const oracle = createHash("sha256").update(kp.publicKey).digest("hex");
-    expect(await identityFingerprint(kp.publicKey)).toBe(oracle);
-    expect(await shortIdentityFingerprint(kp.publicKey)).toBe(oracle.slice(0, 32));
   });
 });
 

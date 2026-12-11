@@ -148,7 +148,7 @@ data class AccountLimits(
     val sealedChars: Int = SEALED_MAX,
 ) {
     companion object {
-        const val SEALED_MAX = 1_048_576
+        const val SEALED_MAX = 4_194_304
         val DEFAULT = AccountLimits()
     }
 }

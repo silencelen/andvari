@@ -7,9 +7,10 @@ import { DamagedKeyError, ENVELOPE_ALG_XCHACHA20POLY1305_IETF, ENVELOPE_VERSION,
 import { KeysGoneError } from "../crypto/keyfloor";
 import { type KdfParams, masterKey, wrapKey } from "../crypto/keys";
 import { openUvk, recoveryWrapKey } from "../crypto/member-recovery";
-import { aeadEncrypt, boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
+import { AccountKem } from "../crypto/identityf3";
+import { aeadEncrypt, boxKeypairFromSeed, randomBytes, sha256Sync, signKeypairFromSeed } from "../crypto/provider";
 import { CryptoError, initSodium } from "../crypto/sodium";
-import { personalWrapInForce, signGenesis, verifyGenesis } from "../crypto/trust/genesis";
+import { kemKeyOf, personalWrapInForce, signGenesis, verifyGenesis } from "../crypto/trust/genesis";
 import { vector } from "../crypto/trust/vectors";
 import { Account, VaultKeyDamagedError } from "./account";
 import { openAccount, SEED_UNOPENABLE, UVK_DAMAGED } from "./accountopen";
@@ -91,13 +92,13 @@ describe("a key of zeros taken out of a sealed structure is damage, never a lock
     expect(e).toBeInstanceOf(VaultKeyDamagedError);
   });
 
-  it("the new line's opening (openAccount): an account key of zeros and a seed of zeros are each refused as damage", () => {
+  it("the new line's opening (openAccount): an account key of zeros and a seed of zeros are each refused as damage", async () => {
     const keys = (seed: Uint8Array, uvk: Uint8Array) =>
       ({ encryptedIdentitySeed: toB64(seed), identityPub: toB64(boxKeypairFromSeed(new Uint8Array(32)).publicKey), genesis: null, personalWrap: null }) as unknown as AccountKeysV2;
     const uvk = randomBytes(32);
     const zeroUvk = new Uint8Array(32);
-    expect(openAccount(USER, zeroUvk, keys(seal(uvk, randomBytes(32), adIdkey(USER)), zeroUvk), "i", null)).toEqual({ kind: "identity_fault", reason: UVK_DAMAGED });
-    const r = openAccount(USER, uvk, keys(sealedZeros(uvk, adIdkey(USER)), uvk), "i", null);
+    expect(await openAccount(USER, zeroUvk, keys(seal(uvk, randomBytes(32), adIdkey(USER)), zeroUvk), "i", null)).toEqual({ kind: "identity_fault", reason: UVK_DAMAGED });
+    const r = await openAccount(USER, uvk, keys(sealedZeros(uvk, adIdkey(USER)), uvk), "i", null);
     expect(r).toEqual({ kind: "identity_fault", reason: SEED_UNOPENABLE });
     expect(uvk.every((b) => b === 0), "the account key is wiped on the refusal").toBe(true);
   });
@@ -108,12 +109,14 @@ describe("a key of zeros taken out of a sealed structure is damage, never a lock
     await expect(openUvk(secret, copy, USER)).rejects.toBeInstanceOf(DamagedKeyError);
   });
 
-  it("a personal wrap of a vault key of zeros does not open, so no personal vault is in force; one non-zero byte still opens", () => {
+  it("a personal wrap of a vault key of zeros does not open, so no personal vault is in force; one non-zero byte still opens", async () => {
     const v = vector("accountgenesis.json");
     const seed = fromB64(v.account.seedB64);
     const signer = signKeypairFromSeed(seed);
-    const fields = { userId: v.account.userId, identityKey: v.account.identityPubB64, instanceId: v.instanceId, personalVaultId: v.personalVaultId, createdAt: 1_763_164_800_000 };
-    const g = verifyGenesis(signGenesis(signer, fields), { signPub: signer.publicKey, identityPub: boxKeypairFromSeed(seed).publicKey, userId: fields.userId, instanceId: fields.instanceId, personalVaultId: fields.personalVaultId });
+    const kem = await AccountKem.fromIdentitySeed(seed);
+    kem.privateKey.fill(0);
+    const fields = { userId: v.account.userId, identityKey: v.account.identityPubB64, kemKey: kemKeyOf(kem.publicKey), instanceId: v.instanceId, personalVaultId: v.personalVaultId, createdAt: 1_763_164_800_000 };
+    const g = verifyGenesis(signGenesis(signer, fields), { signPub: signer.publicKey, identityPub: boxKeypairFromSeed(seed).publicKey, userId: fields.userId, instanceId: fields.instanceId, personalVaultId: fields.personalVaultId, ekSha256: sha256Sync(kem.publicKey) });
     if (!g.ok) throw new Error(g.verdict);
     const uvk = fromB64(v.account.uvkB64);
     const ad = adVkPersonal(fields.personalVaultId, fields.userId);

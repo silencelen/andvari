@@ -343,7 +343,9 @@ data class AdminRecoveryRequest(
 
 /**
  * `POST /admin/accounts/{userId}/escrow` (spec 03 §18.6) → `{userId, sealed, encryptedIdentitySeed, identityPub}`, plus
- * the additive [fingerprint] (2026-11-16): the same value as [AdminRecoveryRequest.escrowFingerprint].
+ * the additive [fingerprint] (2026-11-16): the same value as [AdminRecoveryRequest.escrowFingerprint], and [genesis], the
+ * account's stored genesis (`users.genesis`, base64url), from which the operator's tool reads the account ID it anchors on
+ * (spec 04 §4 step 2).
  */
 @Serializable
 data class AdminEscrowResponse(
@@ -352,6 +354,7 @@ data class AdminEscrowResponse(
     val encryptedIdentitySeed: String,
     val identityPub: String,
     val fingerprint: String? = null,
+    val genesis: String? = null,
 )
 
 /**

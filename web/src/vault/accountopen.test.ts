@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { fromB64 } from "../crypto/bytes";
+import { AccountKem } from "../crypto/identityf3";
 import { boxKeypairFromSeed, signKeypairFromSeed } from "../crypto/provider";
 import { initSodium } from "../crypto/sodium";
-import { gradeEvery, vector } from "../crypto/trust/vectors";
+import { gradeEveryAsync, vector } from "../crypto/trust/vectors";
 import { checkOpened, IDENTITY_PUB_MISMATCH, NO_GENESIS, SELF_IDENTITY_MISMATCH } from "./accountopen";
 
 /**
@@ -21,15 +22,22 @@ describe("accountopen", () => {
     const seed = fromB64(v.account.seedB64);
     return { identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed) };
   };
+  /** The account's own ML-KEM-768 encapsulation key, derived from its seed as an unlock does. */
+  const ekOf = async () => {
+    const pair = await AccountKem.fromIdentitySeed(fromB64(v.account.seedB64));
+    pair.privateKey.fill(0);
+    return pair.publicKey;
+  };
 
-  it("grades accountgenesis.json", () => {
-    gradeEvery("accountgenesis.rows (web unlock)", v.rows, (row: { name: string; genesisB64: string; sessionUserId: string; pinnedInstanceId: string; personalWrap: { vaultId: string; wrappedVkB64: string } | null; expect: { verdict: string; personalVaultInForce?: boolean } }) => {
+  it("grades accountgenesis.json", async () => {
+    await gradeEveryAsync("accountgenesis.rows (web unlock)", v.rows, async (row: { name: string; genesisB64: string; sessionUserId: string; pinnedInstanceId: string; personalWrap: { vaultId: string; wrappedVkB64: string } | null; expect: { verdict: string; personalVaultInForce?: boolean } }) => {
       const { identity, signing } = keys();
-      const r = checkOpened(
+      const r = await checkOpened(
         row.sessionUserId,
         fromB64(v.account.uvkB64),
         identity,
         signing,
+        await ekOf(),
         v.account.identityPubB64,
         row.genesisB64,
         row.personalWrap ? { vaultId: row.personalWrap.vaultId, wrappedVk: row.personalWrap.wrappedVkB64 } : null,
@@ -45,16 +53,16 @@ describe("accountopen", () => {
     });
   });
 
-  it("the served identityPub, a missing genesis and this browser's own record are checked, and keys are wiped on a fault", () => {
+  it("the served identityPub, a missing genesis and this browser's own record are checked, and keys are wiped on a fault", async () => {
     const row = v.rows.find((r: { expect: { verdict: string } }) => r.expect.verdict === "ok");
     const uvk = () => fromB64(v.account.uvkB64);
     let k = keys();
     const other = boxKeypairFromSeed(new Uint8Array(32).fill(7)).publicKey;
-    expect(checkOpened(row.sessionUserId, uvk(), k.identity, k.signing, "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGia", row.genesisB64, null, row.pinnedInstanceId, null)).toEqual({ kind: "identity_fault", reason: IDENTITY_PUB_MISMATCH });
+    expect(await checkOpened(row.sessionUserId, uvk(), k.identity, k.signing, await ekOf(), "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGia", row.genesisB64, null, row.pinnedInstanceId, null)).toEqual({ kind: "identity_fault", reason: IDENTITY_PUB_MISMATCH });
     expect([...k.identity.privateKey].every((b) => b === 0)).toBe(true);
     k = keys();
-    expect(checkOpened(row.sessionUserId, uvk(), k.identity, k.signing, v.account.identityPubB64, null, null, row.pinnedInstanceId, null)).toEqual({ kind: "identity_fault", reason: NO_GENESIS });
+    expect(await checkOpened(row.sessionUserId, uvk(), k.identity, k.signing, await ekOf(), v.account.identityPubB64, null, null, row.pinnedInstanceId, null)).toEqual({ kind: "identity_fault", reason: NO_GENESIS });
     k = keys();
-    expect(checkOpened(row.sessionUserId, uvk(), k.identity, k.signing, v.account.identityPubB64, row.genesisB64, null, row.pinnedInstanceId, other)).toEqual({ kind: "identity_fault", reason: SELF_IDENTITY_MISMATCH });
+    expect(await checkOpened(row.sessionUserId, uvk(), k.identity, k.signing, await ekOf(), v.account.identityPubB64, row.genesisB64, null, row.pinnedInstanceId, other)).toEqual({ kind: "identity_fault", reason: SELF_IDENTITY_MISMATCH });
   });
 });

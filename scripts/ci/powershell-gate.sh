@@ -295,6 +295,16 @@ build_pos=$(grep -n "':tools:update-signer:shadowJar', '--console=plain'" "$P" |
 guard_pos=$(grep -nE 'if \(-not \(Test-Path -LiteralPath \$SignerJar' "$P" | head -1 | cut -d: -f1) || true
 { [ -z "$guard_pos" ] || [ "$guard_pos" -gt "$build_pos" ]; } \
   || fail "$P builds the update-signer only when the jar is missing again: a stale jar would be handed the key (A14 review 3)."
+# The MSI bundles the pinned Eclipse Adoptium JDK 17, which on the signing box is unzipped from the pinned archive
+# outside the places Gradle searches: build-windows.ps1 takes it from ANDVARI_RELEASE_JDK, as build-linux.sh does,
+# and hands it to Gradle as -Porg.gradle.java.installations.paths.
+B=scripts/build-windows.ps1
+grep -qF '$env:ANDVARI_RELEASE_JDK' "$B" && grep -qF -- '"-Porg.gradle.java.installations.paths=$($env:ANDVARI_RELEASE_JDK)"' "$B" \
+  || fail "$B no longer hands ANDVARI_RELEASE_JDK to Gradle as -Porg.gradle.java.installations.paths."
+# Gradle ranks the JVM it runs on above every other JDK it finds, so the same folder is also JAVA_HOME for the Gradle
+# run (a registered Temurin of another patch would win otherwise), and JAVA_HOME is put back after it.
+grep -qF '$env:JAVA_HOME = $env:ANDVARI_RELEASE_JDK' "$B" && grep -qF '$env:JAVA_HOME = $savedJavaHome' "$B" \
+  || fail "$B no longer runs Gradle on the ANDVARI_RELEASE_JDK folder (JAVA_HOME), or no longer puts JAVA_HOME back."
 bash scripts/ci/signandvari-pin.test.sh || fail "the signandvari tag-pin scratch-repo test failed."
 echo "    signandvari.ps1 + prestige-release.ps1 verify the tag against -Commit; release tag fetched alone, unforced;"
 echo "    the release descends from the workstation's last signed commit and is confirmed by a human;"

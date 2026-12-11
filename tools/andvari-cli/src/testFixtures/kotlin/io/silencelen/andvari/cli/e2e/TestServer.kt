@@ -185,7 +185,7 @@ class TestServer(
      */
     fun recoveryCli(args: List<String>, stdin: String): String {
         val java = File(System.getProperty("java.home"), "bin/java").path
-        val p = ProcessBuilder(listOf(java, "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.recovery.MainKt") + args)
+        val p = ProcessBuilder(listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.recovery.MainKt") + args)
             .redirectErrorStream(false).start()
         p.outputStream.use { it.write(stdin.toByteArray()) }
         val out = p.inputStream.bufferedReader().readText()

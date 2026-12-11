@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.client.items
 
 import io.silencelen.andvari.core.client.ItemDoc
+import io.silencelen.andvari.core.client.PasskeyBlankKey
 
 /**
  * What a copy or a move between two vaults does with a login's typed passkey record (spec 08 §10), the one rule every
@@ -19,8 +20,10 @@ internal enum class PasskeyBorder {
     REFUSE;
 
     companion object {
+        // A record that cannot sign ([PasskeyBlankKey]) is no passkey here: such a login crosses like one without, and the
+        // push leaves the record out. A closed form's record is never read as one (its key is left out, not blank).
         fun of(doc: ItemDoc, fromPersonal: Boolean, toPersonal: Boolean): PasskeyBorder = when {
-            doc.login?.passkey == null || fromPersonal == toPersonal -> CARRY
+            doc.login?.passkey == null || PasskeyBlankKey.holdsDead(doc) || fromPersonal == toPersonal -> CARRY
             fromPersonal -> REFUSE
             else -> DROP
         }

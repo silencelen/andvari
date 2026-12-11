@@ -4,6 +4,7 @@ import { b64u } from './bytes.mjs';
 import { boxKeypairFromSeed, signPubFromSeed, envelopeOpen } from './prims.mjs';
 import { parseFrame, signerEquals, signatureValid, PURPOSE_CODES } from './frame.mjs';
 import { personalWrapAd } from './grant.mjs';
+import { parseFrameV, GENESIS_READER } from './versioned.mjs';
 
 /**
  * §5.2 at unlock, after deriving the identity keys from the seed. First failure wins:
@@ -23,6 +24,29 @@ export function verifyGenesis({ frame, seed, sessionUserId, pinnedInstanceId, se
   if (!signerEquals(parsed.signerPub, signPubFromSeed(seed))) return { verdict: 'signer_not_pinned_key' };
   if (!signatureValid(parsed)) return { verdict: 'bad_signature' };
   if (g.identityKey !== b64u(identity)) return { verdict: 'identity_mismatch' };
+  if (g.userId !== sessionUserId) return { verdict: 'user_mismatch' };
+  if (g.instanceId !== pinnedInstanceId) return { verdict: 'instance_mismatch' };
+  if (servedWrapVaultId !== null && servedWrapVaultId !== g.personalVaultId) return { verdict: 'personal_vault_mismatch' };
+  return { verdict: 'ok', genesis: g };
+}
+
+/**
+ * The version-3 genesis at unlock (spec 01 §5.4): the parse reads only the version-3 template (an
+ * honest version-2 genesis is bad_statement); a pqSig other than "none" is needs_newer_andvari,
+ * decided with the parse, before the signer; then §5.2's checks, with kemKey compared after
+ * identityKey: a kemKey that is not hexLower(SHA-256(ek)) of the seed's ML-KEM key is
+ * identity_mismatch. `kemKey` is that hex, derived from the seed by the caller.
+ */
+export function verifyGenesisV3({ frame, seed, kemKey, sessionUserId, pinnedInstanceId, servedWrapVaultId }) {
+  const parsed = parseFrameV(frame, GENESIS_READER);
+  if (parsed.verdict !== 'ok') return { verdict: parsed.verdict };
+  const g = parsed.values;
+  if (g.pqSig !== 'none') return { verdict: 'needs_newer_andvari' };
+  const identity = boxKeypairFromSeed(seed).publicKey;
+  if (!signerEquals(parsed.signerPub, signPubFromSeed(seed))) return { verdict: 'signer_not_pinned_key' };
+  if (!signatureValid(parsed)) return { verdict: 'bad_signature' };
+  if (g.identityKey !== b64u(identity)) return { verdict: 'identity_mismatch' };
+  if (g.kemKey !== kemKey) return { verdict: 'identity_mismatch' };
   if (g.userId !== sessionUserId) return { verdict: 'user_mismatch' };
   if (g.instanceId !== pinnedInstanceId) return { verdict: 'instance_mismatch' };
   if (servedWrapVaultId !== null && servedWrapVaultId !== g.personalVaultId) return { verdict: 'personal_vault_mismatch' };

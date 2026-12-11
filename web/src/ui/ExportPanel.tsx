@@ -25,12 +25,13 @@ import {
   buildPreflight,
   exportFilename,
   orderForExport,
+  arrangementProblem,
   planAttachments,
   writeLastExportAt,
 } from "../export/plan";
 import type { Account } from "../vault/account";
 import type { VaultItem, VaultStore } from "../vault/store";
-import { BACKUP_NOT_MADE_CHANGED, BACKUP_UNOPENED, BACKUP_UNOPENED_ONE, fill } from "./copy";
+import { BACKUP_FILES_NOT_ATTACHED, BACKUP_NOT_MADE_CHANGED, BACKUP_UNOPENED, BACKUP_UNOPENED_ONE, fill } from "./copy";
 import { Field } from "./Field";
 import { answerLimitText } from "./errors";
 import { fmtDate, humanSize } from "./format";
@@ -121,7 +122,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
   // Advisory identity fingerprint for the §2.4 payload (restore preview).
   const [fingerprint, setFingerprint] = useState("");
   useEffect(() => {
-    account.identityFingerprintShort().then(setFingerprint).catch(() => {});
+    account.accountId().then(setFingerprint).catch(() => {});
   }, [account]);
 
   // Per-vault opt-out (shared vaults only; the personal vault always exports).
@@ -146,7 +147,9 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
     [allVaults, excluded],
   );
   const orderedItems = useMemo(() => orderForExport(allItems, includedVaults), [allItems, includedVaults]);
-  const attachmentPlan = useMemo(() => planAttachments(orderedItems), [orderedItems]);
+  // A file goes in only under an item the server binds it to (the item's served list of file ids), each once.
+  // Only a file list the server served (or took with this device's own save) binds a file; an unmarked one binds none.
+  const attachmentPlan = useMemo(() => planAttachments(orderedItems, undefined, (it) => (it.listServed === true ? (it.attachmentIds ?? []) : [])), [orderedItems]);
 
   /** What a file may hold at the moment it is written: the chosen items and vaults that the store's guarded reader still
    *  hands out now (a removal can land while a backup fetches its attachments or seals). */
@@ -174,7 +177,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
   const [err, setErr] = useState("");
   /** The card after a file was written. The files it names are kept with their items, and drawn only while the store's
    *  guarded reader still hands the item out (read at each render): a removal carried out later takes them off. */
-  const [done, setDone] = useState<{ filename: string; overCap: NamedFile[]; fetchFailed: NamedFile[]; fetchLimit: string | null; unopened: number } | null>(null);
+  const [done, setDone] = useState<{ filename: string; overCap: NamedFile[]; fetchFailed: NamedFile[]; notAttached: NamedFile[]; fetchLimit: string | null; unopened: number } | null>(null);
   const stillNamed = (files: readonly NamedFile[]): string[] => files.filter((f) => store.get(f.itemId) !== undefined).map((f) => f.name);
   // A lock unmounts this panel: a backup still sealing when it does writes no file.
   const mounted = useRef(true);
@@ -208,10 +211,11 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
       let fetchLimit: string | null = null;
       const sections: AttachmentSection[] = [];
       const manifest: BackupAttachmentEntry[] = [];
-      // The files over the cap, with their items: every planned file the plan did not include.
-      const planned = new Set(attachmentPlan.included.map((e) => e.ref));
-      const overCap: NamedFile[] = withFiles
-        ? orderedItems.flatMap((item) => (item.doc.attachments ?? []).filter((ref) => !planned.has(ref)).map((ref) => ({ itemId: item.itemId, name: ref.name })))
+      // The files over the cap, with their items.
+      const overCap: NamedFile[] = withFiles ? attachmentPlan.overCapEntries.map((e) => ({ itemId: e.item.itemId, name: e.ref.name })) : [];
+      // The files the plan left out as another vault's (named on an item the server binds them to no item of): never fetched.
+      const notAttached: NamedFile[] = withFiles
+        ? attachmentPlan.leftOut.filter((l) => l.reason === "other_vault").map((l) => ({ itemId: l.itemId, name: l.name }))
         : [];
       if (withFiles) {
         for (const planned of attachmentPlan.included) {
@@ -262,13 +266,17 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
       //    or nothing is left to back up, no file is written and the panel says so.
       let now = handedOutNow();
       let bytes: Uint8Array | null = null;
-      let named = { overCap, fetchFailed };
+      let named = { overCap, fetchFailed, notAttached };
       // How many items of the chosen vaults the sealed file lists as not opened here: the done screen says so.
       let unopened = 0;
       for (let seal = 1; bytes === null; seal++) {
         const kept = new Set(now.items.map((it) => it.itemId));
         const keptSections = manifest.map((m, i) => ({ m, s: sections[i]! })).filter((x) => kept.has(x.m.itemId));
-        named = { overCap: overCap.filter((f) => kept.has(f.itemId)), fetchFailed: fetchFailed.filter((f) => kept.has(f.itemId)) };
+        named = {
+          overCap: overCap.filter((f) => kept.has(f.itemId)),
+          fetchFailed: fetchFailed.filter((f) => kept.has(f.itemId)),
+          notAttached: notAttached.filter((f) => kept.has(f.itemId)),
+        };
         const payload: BackupPayload = {
           v: 1,
           exportedAt: Date.now(),
@@ -305,6 +313,8 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
         keepAutoLockAlive();
         const opened = await openBackup(pw, sealed);
         for (const entry of opened.payload.attachments) opened.readAttachment(entry).fill(0);
+        // The restore's own check of how the files are laid out: a file a restore would not take is never said saved.
+        if (arrangementProblem(opened.payload, opened.attachmentSectionCount) !== null) throw new Error("the backup's files are not laid out as a restore takes them");
 
         // A lock during the seal or the check (the panel unmounted, the store closed) writes no file.
         if (!mounted.current || store.isClosed()) return;
@@ -324,7 +334,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
       const filename = exportFilename("backup");
       downloadBlob([bytes as BlobPart], "application/octet-stream", filename);
       writeLastExportAt(account.userId, Date.now());
-      setDone({ filename, overCap: named.overCap, fetchFailed: named.fetchFailed, fetchLimit, unopened });
+      setDone({ filename, overCap: named.overCap, fetchFailed: named.fetchFailed, notAttached: named.notAttached, fetchLimit, unopened });
       setPw("");
       setConfirm("");
     } catch {
@@ -360,7 +370,7 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
       // UTF-8, no BOM (spec 07 §1) — encode explicitly rather than trusting Blob string handling.
       downloadBlob([utf8(csv) as BlobPart], "text/csv", filename);
       writeLastExportAt(account.userId, Date.now());
-      setDone({ filename, overCap: [], fetchFailed: [], fetchLimit: null, unopened: 0 });
+      setDone({ filename, overCap: [], fetchFailed: [], notAttached: [], fetchLimit: null, unopened: 0 });
     } catch {
       setErr("Export failed — no file was saved.");
     }
@@ -415,6 +425,11 @@ export function ExportPanel({ mode, account, store, policy, onClose }: Props) {
               Could not fetch (skipped after a retry): {stillNamed(done.fetchFailed).join(", ")}. The items
               themselves are in the backup; only these attachment files are missing.
               {done.fetchLimit !== null && <> {done.fetchLimit}</>}
+            </div>
+          )}
+          {stillNamed(done.notAttached).length > 0 && (
+            <div className="msg info" style={{ display: "block" }}>
+              {fill(BACKUP_FILES_NOT_ATTACHED, stillNamed(done.notAttached).map((n) => `“${n}”`).join(", "))}
             </div>
           )}
           <div className="actions">

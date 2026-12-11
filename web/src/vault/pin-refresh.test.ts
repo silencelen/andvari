@@ -7,15 +7,17 @@ import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/
 import { initSodium } from "../crypto/sodium";
 import { memoryClientState } from "./accountstatesync";
 import { Account } from "./account";
+import { accountIdOfSeed } from "./accountopen";
 import { NullCache } from "./idbcache";
 import { type ItemWire, VaultStore } from "./store";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-function store() {
+async function store() {
   const seed = randomBytes(32);
+  const accountId = await accountIdOfSeed(seed);
   const account = Account.fromOpened(
-    { userId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId: null, personalVk: null },
+    { userId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId: null, personalVk: null, accountId },
     null,
   );
   let rev = 0;
@@ -35,7 +37,7 @@ describe("design §4.4: the pin is refreshed during a session, on every sync and
   });
 
   it("each sync waits for the refresh beside it before sending (at most 3 s), one refresh at a time, never on a read-only copy", async () => {
-    const s = store();
+    const s = await store();
     let calls = 0;
     let release: () => void = () => {};
     s.attachPinRefresh(() => {
@@ -73,7 +75,7 @@ describe("design §4.4: the pin is refreshed during a session, on every sync and
   });
 
   it("a refresh that freezes the store ends the sync before it sends anything", async () => {
-    const s = store();
+    const s = await store();
     s.attachPinRefresh(async () => s.freezeAsReadOnlyCopy());
     await s.sync();
     expect(s.pulls.n).toBe(0);

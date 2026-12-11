@@ -9,9 +9,19 @@ import {
 } from '../devicelink.mjs';
 import { compareWithHead } from '../vaultlog.mjs';
 import { emailNorm, EMAIL_LOCAL_MAX } from '../grammar.mjs';
-import { signed, nameOf } from '../build.mjs';
+import { nameOf } from '../build.mjs';
 import { nearZeroKey } from '../keyfloor.mjs';
 import { alice, bob, carol, dave, ids, fixed, T0, describe } from '../cast.mjs';
+import { signedV } from '../versioned.mjs';
+import { kemKeyOfSeed } from '../accountkem.mjs';
+
+/** alice's kemKey: hexLower(SHA-256(ek)) of the ML-KEM-768 key her seed derives (spec 01 §5.6). */
+const KEM_KEY = kemKeyOfSeed(alice.seed);
+
+/** A version-3 account genesis (spec 01 §5.4) signed by `signer`: alice's values unless `overrides` names others. */
+const genesisV3 = (signer, overrides) => signedV('account-genesis', 3, signer, {
+  userId: alice.userId, identityKey: alice.key, kemKey: KEM_KEY, pqSig: 'none', instanceId: ids.instance, personalVaultId: ids.personalVault, createdAt: T0, ...overrides,
+});
 
 export const file = 'devicelink.json';
 
@@ -60,7 +70,7 @@ export function build() {
   const proof = mac(D.macKey, proofInput({ linkId: D.linkId, nPub: claim.nPub }));
   const outer = sealOuter('good', outerText());
   const approveMac = mac(D.macKey, approveMacInput({ linkId: D.linkId, outer }));
-  const genesis = signed('account-genesis', alice, { userId: alice.userId, identityKey: alice.key, instanceId: ids.instance, personalVaultId: ids.personalVault, createdAt: T0 });
+  const genesis = genesisV3(alice, {});
   const pin = { origin: X, instanceId: ids.instance };
 
   // ---- derivations ----
@@ -267,7 +277,7 @@ export function build() {
   const bu = (name, verdict, why, input = {}) => {
     const full = { inner: null, sessionUserId: alice.userId, genesis: genesis.frame, pin, chain: CHAIN, ...input };
     const inner = full.inner ?? sealInner(name, JSON.stringify(full.bundle ?? goodBundle()));
-    const got = openBundle({ inner, uvk: UVK, secret: SECRET, sessionUserId: full.sessionUserId, seed: alice.seed, genesis: full.genesis, pin: full.pin, chain: full.chain });
+    const got = openBundle({ inner, uvk: UVK, secret: SECRET, sessionUserId: full.sessionUserId, seed: alice.seed, kemKey: KEM_KEY, genesis: full.genesis, pin: full.pin, chain: full.chain });
     if (got.verdict !== verdict) throw new Error(`devicelink bundle "${name}": the design says ${verdict}, the oracle says ${got.verdict}`);
     // A row names its session, genesis, pin and verified chain only where they differ from `bundleDefaults`.
     const row = { name, why, innerB64: b64u(inner) };
@@ -348,20 +358,20 @@ export function build() {
   bu('identity-pub-is-not-the-seeds', 'identity_mismatch', 'The bundle\'s identityPub is not the key derived from the unlocked seed.', text('id-key', J({ identityPub: bob.key })));
   bu('personal-vault-is-not-the-genesis', 'identity_mismatch', 'The bundle\'s personalVaultId is not the one the verified genesis names.', text('id-vault', J({ personalVaultId: ids.otherPersonalVault })));
   bu('genesis-signed-by-another-account', 'signer_not_pinned_key', 'The bundle is fine, but the genesis served with the account keys does not verify: a genesis verdict.',
-    { genesis: signed('account-genesis', bob, { userId: alice.userId, identityKey: alice.key, instanceId: ids.instance, personalVaultId: ids.personalVault, createdAt: T0 }).frame });
+    { genesis: genesisV3(bob, {}).frame });
   bu('genesis-of-another-user', 'user_mismatch', 'The genesis is signed by this account\'s key but names another userId than the session: a genesis verdict.',
-    { genesis: signed('account-genesis', alice, { userId: bob.userId, identityKey: alice.key, instanceId: ids.instance, personalVaultId: ids.personalVault, createdAt: T0 }).frame });
+    { genesis: genesisV3(alice, { userId: bob.userId }).frame });
   bu('genesis-truncated', 'bad_frame', 'The served genesis is 60 bytes of a frame: a genesis verdict from the parse.', { genesis: genesis.frame.slice(0, 60) });
   bu('genesis-of-another-instance', 'instance_mismatch', 'The genesis names another instance than the pinned card: a genesis verdict.',
-    { genesis: signed('account-genesis', alice, { userId: alice.userId, identityKey: alice.key, instanceId: ids.otherInstance, personalVaultId: ids.personalVault, createdAt: T0 }).frame });
+    { genesis: genesisV3(alice, { instanceId: ids.otherInstance }).frame });
   bu('bundle-origin-is-not-the-pin', 'pin_mismatch', 'T2-B1: the bundle\'s origin is not the origin this device pinned in step 0. It signs out, removes that pin and shows "This isn\'t the server your other device uses. Nothing was linked."', text('pin-origin', J({ origin: 'https://other.example.org' })));
   bu('bundle-instance-is-not-the-pin', 'pin_mismatch', 'The bundle\'s instanceId is not the pinned card\'s.', text('pin-instance', J({ instanceId: ids.otherInstance })));
   bu('bundle-card-is-another-hash', 'pin_mismatch', 'The bundle\'s card checkpoint names another hash at seq 2 than this device\'s verified chain.', text('pin-card', J({ card: { seq: 2, hash: h('another-card-2') } })));
   bu('bundle-card-is-ahead-of-the-chain', 'pin_mismatch', 'The checkpoint is card 5; after fetching forward this device\'s chain still ends at card 2.', text('pin-ahead', J({ card: { seq: 5, hash: h('card-5') } })));
   bu('order-decode-before-identity', 'bad_bundle', 'An extra key and another userId: bad_bundle comes first.', text('order-1', J({ userId: bob.userId, extra: 1 })));
   bu('order-identity-before-pin', 'identity_mismatch', 'Another userId and another origin: identity_mismatch comes first.', text('order-2', J({ userId: bob.userId, origin: 'https://other.example.org' })));
-  const genesisByBob = signed('account-genesis', bob, { userId: alice.userId, identityKey: alice.key, instanceId: ids.instance, personalVaultId: ids.personalVault, createdAt: T0 }).frame;
-  const genesisElsewhere = signed('account-genesis', alice, { userId: alice.userId, identityKey: alice.key, instanceId: ids.otherInstance, personalVaultId: ids.personalVault, createdAt: T0 }).frame;
+  const genesisByBob = genesisV3(bob, {}).frame;
+  const genesisElsewhere = genesisV3(alice, { instanceId: ids.otherInstance }).frame;
   bu('order-genesis-before-pin', 'signer_not_pinned_key', 'A genesis that does not verify and a bundle for another origin: the genesis verdict comes first.',
     { ...text('order-3', J({ origin: 'https://other.example.org' })), genesis: genesisByBob });
   bu('order-genesis-before-unopenable', 'signer_not_pinned_key', 'A genesis that does not verify and an inner from another link. The genesis is verified at the unlock, before the bundle is touched: its verdict comes first.',
@@ -427,6 +437,7 @@ export function build() {
       'The cap of 1,000 entries in contacts or vaults cannot be exercised on its own: 1,001 entries of the smallest form are already more than 65,536 bytes.',
       'The extension links no devices and grades none of these rows, and neither does the web client, which must not run or approve a device link (§13).',
       'Changed on 2026-11-15, fourth batch, with the dot-atom and domain rule of emailNorm (spec 01 §5.5): outer.email and the bundle\'s email must be emailNorms. One expectation changed: outer row email-with-an-escaped-quote (email a"b@example.com) was ok and is now bad_outer, because a quote is not in the dot-atom; no emailNorm can hold " or a backslash any more, so no valid outer has an escaped character. Two rows are new, each at the end of its section: outer email-in-a-display-name-form (bad_outer) and bundle email-in-a-display-name-form (bad_bundle), both with alice<alice@example.com>. No other row changed.',
+      'Changed on 2026-12-09, with the version-3 genesis (spec 01 §5.4; accountgenesis.json): every served genesis is version 3, {"v":3,"purpose":"account-genesis","userId","identityKey","kemKey","pqSig","instanceId","personalVaultId","createdAt"}, with kemKey = hexLower(SHA-256(ek)) of the ML-KEM-768 key the account\'s seed derives (spec 01 §5.6) and pqSig "none". bundleDefaults.genesisB64 and the genesisB64 of the rows that serve another genesis changed bytes to their version-3 twins; no verdict and no other field changed.',
     ],
     origin: X,
     account: { ...describe(alice), uvkB64: b64u(UVK), email: EMAIL },
@@ -463,6 +474,7 @@ export function grade(doc) {
   const secret = mustUnb64u(doc.link.secretB64);
   const uvk = mustUnb64u(doc.account.uvkB64);
   const seed = mustUnb64u(doc.account.seedB64);
+  const kemKey = kemKeyOfSeed(seed);
   const nPub = mustUnb64u(doc.newDevice.nPubB64);
   const nSec = mustUnb64u(doc.newDevice.nSecB64);
 
@@ -516,7 +528,7 @@ export function grade(doc) {
   }
   for (const row of doc.bundle) {
     const r = { ...doc.bundleDefaults, ...row };
-    const got = openBundle({ inner: mustUnb64u(r.innerB64), uvk, secret, sessionUserId: r.sessionUserId, seed, genesis: mustUnb64u(r.genesisB64), pin: r.pin, chain: r.verifiedChain });
+    const got = openBundle({ inner: mustUnb64u(r.innerB64), uvk, secret, sessionUserId: r.sessionUserId, seed, kemKey, genesis: mustUnb64u(r.genesisB64), pin: r.pin, chain: r.verifiedChain });
     let shown = { verdict: got.verdict };
     if (got.verdict === 'ok' && row.expect.bundle !== undefined) shown = { verdict: 'ok', bundle: got.bundle };
     else if (got.verdict === 'ok') shown = { verdict: 'ok', plaintextBytes: JSON.stringify(got.bundle).length, contacts: got.bundle.contacts.length, vaults: got.bundle.vaults.length };

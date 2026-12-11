@@ -44,7 +44,7 @@ class J7RotationDuringRequestTest {
 
     private fun runTool(args: List<String>, stdin: String): Ran {
         val java = File(System.getProperty("java.home"), "bin/java").path
-        val p = ProcessBuilder(listOf(java, "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.recovery.MainKt") + args).start()
+        val p = ProcessBuilder(listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), "io.silencelen.andvari.recovery.MainKt") + args).start()
         p.outputStream.use { it.write(stdin.toByteArray()) }
         val out = p.inputStream.bufferedReader().readText()
         val err = p.errorStream.bufferedReader().readText()

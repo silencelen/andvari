@@ -9,6 +9,7 @@ import io.silencelen.andvari.core.client.net.WireResult
 import io.silencelen.andvari.core.client.onboard.FakeInstance
 import io.silencelen.andvari.core.client.onboard.KnownDevices
 import io.silencelen.andvari.core.client.pin.GateEntry
+import io.silencelen.andvari.core.crypto.AccountKem
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.KeyPairBytes
 import io.silencelen.andvari.core.crypto.createCryptoProvider
@@ -81,7 +82,8 @@ class DeviceLinkEngineVectorTest {
         val trust = server.instance.pinnedTrust(state)
         val seed = ByteArray(32) { 1 }
         val acct = LinkAccount(origin, "alice@example.com", "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "Alice",
-            ByteArray(32) { 2 }, crypto.boxKeypairFromSeed(seed), crypto.signKeypairFromSeed(seed), MemoryAccountState())
+            ByteArray(32) { 2 }, crypto.boxKeypairFromSeed(seed), crypto.signKeypairFromSeed(seed),
+            AccountKem.fromIdentitySeed(crypto, seed.copyOf()), MemoryAccountState())
         val randoms = ArrayDeque(listOf(secret, nonceE))
         val e = WireDeviceLinks({ server }, trust, state, crypto, { server.instance.now }, { acct }, KnownDevices(state, crypto), { }, { _, _ -> },
             "Laptop", "desktop", random = { n -> randoms.removeFirst().also { require(it.size == n) }.copyOf() })

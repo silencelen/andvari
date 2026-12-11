@@ -595,7 +595,7 @@ export async function enterVault(
   let mode = stoppedAtStart ? "restored_copy" : asked;
   // Design §12.2 rule 7: the pinned card names this account as the operator: nothing of the session is kept.
   if (cardNamesOperator(params.pin, opened.userId) || cardNamesOperator(ctx.pins.pinFor(ctx.origin), opened.userId)) throw new OperatorAccountError();
-  const id = accountId(opened.identity.publicKey);
+  const id = accountId(opened);
   // The shared-vault layer borrows the session's keys before the Account takes ownership of them.
   const parts = { userId: opened.userId, uvk: opened.uvk, identity: opened.identity, signing: opened.signing };
   const account = Account.fromOpened(opened, params.wrap);

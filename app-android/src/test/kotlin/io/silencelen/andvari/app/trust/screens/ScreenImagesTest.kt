@@ -66,7 +66,8 @@ internal const val DRAWN_AT_API = 35
  * for looking at.
  *
  * Each of the eight tests draws every shot in one variant: a small phone (Nexus 5, 360 × 640 dp) or a large one
- * (Pixel 6 Pro, 412 × 892 dp), light or dark, at the normal font scale or the largest the system offers (2.0).
+ * (Pixel 6 Pro, 412 × 892 dp), light or dark, at the normal font scale or the largest the system offers (2.0). A ninth
+ * draws the small phone, light, at 1.5.
  */
 class ScreenImagesTest : ScreenDrawing(fullResolution = false) {
     @Test fun smallLightNormal() = drawAll("small-light-normal")
@@ -84,6 +85,8 @@ class ScreenImagesTest : ScreenDrawing(fullResolution = false) {
     @Test fun largeLightLargest() = drawAll("large-light-largest")
 
     @Test fun largeDarkLargest() = drawAll("large-dark-largest")
+
+    @Test fun smallLightLarger() = drawAll("small-light-larger")
 }
 
 /**
@@ -151,7 +154,7 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
             private val LARGE = DeviceConfig.PIXEL_6_PRO
 
             private fun v(size: String, base: DeviceConfig, widthDp: Int, dark: Boolean, font: Float) = Variant(
-                "$size-${if (dark) "dark" else "light"}-${if (font > 1f) "largest" else "normal"}",
+                "$size-${if (dark) "dark" else "light"}-${if (font >= 2f) "largest" else if (font > 1f) "larger" else "normal"}",
                 base.copy(nightMode = if (dark) NightMode.NIGHT else NightMode.NOTNIGHT, fontScale = font),
                 widthDp,
             )
@@ -160,6 +163,8 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
                 for ((size, base, width) in listOf(Triple("small", SMALL, 360), Triple("large", LARGE, 412))) {
                     for (font in listOf(1f, 2f)) for (dark in listOf(false, true)) add(v(size, base, width, dark, font))
                 }
+                // The small phone, light, at one and a half times the text: where a field's label first wraps.
+                add(v("small", SMALL, 360, dark = false, font = 1.5f))
                 for (dark in listOf(false, true)) add(
                     Variant(
                         "whole-${if (dark) "dark" else "light"}",

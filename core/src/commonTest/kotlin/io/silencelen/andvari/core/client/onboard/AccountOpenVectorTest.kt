@@ -39,6 +39,7 @@ class AccountOpenVectorTest {
             val wrap = (r["personalWrap"] as? JsonObject)?.let { PersonalWrap(str(it, "vaultId")!!, str(it, "wrappedVkB64")!!) }
             val got = AccountOpen.check(
                 crypto, str(r, "sessionUserId")!!, uvk.copyOf(), crypto.boxKeypairFromSeed(seed), crypto.signKeypairFromSeed(seed),
+                io.silencelen.andvari.core.crypto.AccountKem.fromIdentitySeed(crypto, seed),
                 str(account, "identityPubB64")!!, str(r, "genesisB64")!!, wrap, str(r, "pinnedInstanceId")!!, null,
             )
             val expect = r.getValue("expect").jsonObject
@@ -63,6 +64,7 @@ class AccountOpenVectorTest {
         val uvk = ByteArray(32) { 5 }
         fun check(identityPub: String, genesis: String?, known: ByteArray? = null) = AccountOpen.check(
             crypto, str(valid, "sessionUserId")!!, uvk.copyOf(), crypto.boxKeypairFromSeed(seed), crypto.signKeypairFromSeed(seed),
+            io.silencelen.andvari.core.crypto.AccountKem.fromIdentitySeed(crypto, seed),
             identityPub, genesis, null, str(valid, "pinnedInstanceId")!!, known,
         )
         assertEquals("identity_mismatch", (check(Bytes.toB64(ByteArray(32)), str(valid, "genesisB64")) as AccountOpenResult.IdentityFault).reason)

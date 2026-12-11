@@ -1,5 +1,5 @@
-RECOVERY_CANCEL_REQUEST_UNKNOWN	The server says it doesn't know this request, so nothing was canceled. If it's still shown here, ask your admin to stop it.
-RECOVERY_CANCEL_REFUSED	andvari couldn't cancel this request from this browser, so it wasn't canceled. Ask the operator to stop it.
+RECOVERY_CANCEL_REQUEST_UNKNOWN	The server says it doesn't know this request, so nothing was canceled. If it's still shown here, ask the server's admin to stop it.
+RECOVERY_CANCEL_REFUSED	andvari couldn't cancel this request from this browser, so it wasn't canceled. Ask the server's admin to stop it.
 RECOVERY_CANCEL_UPDATE_REQUIRED	This version of andvari is too old for this server, so the request wasn't canceled. Load this page again to update andvari, then cancel it.
 SESSION_NOT_CONFIRMED	andvari couldn't confirm this browser's session with your server in time. It didn't try again, so none of your other sessions was ended. Sign in again on this browser: that also ends the session that couldn't be confirmed.
 UNSENT_LOST_NOT_CONFIRMED	{0} changes made in this browser weren't sent before andvari ended this browser's session, and they are lost.

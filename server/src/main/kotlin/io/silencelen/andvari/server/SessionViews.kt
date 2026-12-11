@@ -55,7 +55,7 @@ fun nextRev(c: Connection, kind: String, entityId: String, vaultId: String?, now
 
 fun currentRev(c: Connection): Long = c.queryOne("SELECT COALESCE(MAX(rev),0) FROM changes") { it.getLong(1) } ?: 0L
 
-/** The account ID of [userId] (the 32-hex short identity fingerprint) for notices. */
+/** The account ID of [userId] for notices: the short form of F3 from the stored genesis ([Mail.accountId]). */
 fun accountIdOf(c: Connection, userId: String): String? =
-    c.queryOne("SELECT identityPub FROM users WHERE userId=?", userId) { Mail.accountId(it.getString(1)) }
+    c.queryOne("SELECT genesis FROM users WHERE userId=?", userId) { Mail.accountId(it.getString(1)) }
 

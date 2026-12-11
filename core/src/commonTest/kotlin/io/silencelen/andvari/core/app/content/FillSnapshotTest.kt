@@ -17,7 +17,7 @@ import io.silencelen.andvari.core.client.onboard.OpenedAccount
 import io.silencelen.andvari.core.client.onboard.VaultKeyReader
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.KdfParams
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.VerifiedGenesis
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -52,7 +52,7 @@ class FillSnapshotTest {
     private fun account(r: ItemRig, seedByte: Byte = 4, userId: String = r.userId, key: ByteArray = uvk): OpenedAccount {
         val seed = ByteArray(32) { seedByte }
         val identity = r.crypto.boxKeypairFromSeed(seed)
-        val genesis = VerifiedGenesis(GenesisFields(userId, Bytes.toB64(identity.publicKey), "instance", r.personal, 0), "00".repeat(32))
+        val genesis = VerifiedGenesis(GenesisFieldsRig.of(userId, Bytes.toB64(identity.publicKey), "instance", r.personal, 0), "00".repeat(32))
         return OpenedAccount(userId, key.copyOf(), identity, r.crypto.signKeypairFromSeed(seed), genesis, r.personal, ByteArray(32) { 7 })
     }
 

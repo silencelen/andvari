@@ -1,3 +1,4 @@
+import { ACCOUNT_STATE_SEALED_MAX } from "../api/wire";
 import { utf8 } from "../crypto/bytes";
 import { INT_CEILING, isB64_32, isHex64, isHex64n, isName, isUuid } from "../crypto/trust/grammar";
 import { boolOf, intOf, type JValue, objOf, parseJValue, strOf, writeJValue } from "./jsonlex";
@@ -79,8 +80,8 @@ export interface AccountDocument {
 export const DOCUMENT_VERSION = 2;
 export const MAX_CONTACTS = 1000;
 export const MAX_TOMBSTONES = 1000;
-/** `ACCOUNT_STATE_SEALED_MAX` (spec 03 §3): the sealed state as sent, 1 MiB of base64. */
-export const SEALED_MAX = 1_048_576;
+/** `ACCOUNT_STATE_SEALED_MAX` (spec 03 §3): the sealed state as sent, the wire reader's own cap. */
+export const SEALED_MAX = ACCOUNT_STATE_SEALED_MAX;
 /** The largest in-blob seq (2^53 − 1): a document at it cannot be advanced. */
 export const MAX_SEQ = INT_CEILING - 1;
 /** Envelope version and suite (2) + nonce (24) + Poly1305 tag (16). */

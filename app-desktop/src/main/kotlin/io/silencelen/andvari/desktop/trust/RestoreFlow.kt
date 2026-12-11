@@ -10,6 +10,8 @@ import io.silencelen.andvari.core.client.items.Shortfall
 import io.silencelen.andvari.core.client.restore.RefusedItem
 import io.silencelen.andvari.core.client.restore.RestoreEvent
 import io.silencelen.andvari.core.client.restore.RestoreFile
+import io.silencelen.andvari.core.client.restore.RestoreFileLeftOut
+import io.silencelen.andvari.core.client.restore.RestoreFileLeftOutReason
 import io.silencelen.andvari.core.client.restore.RestoreLeftOut
 import io.silencelen.andvari.core.client.restore.RestoreOpening
 import io.silencelen.andvari.core.client.restore.RestorePreview
@@ -350,6 +352,7 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
             if (p.accountItemsBeside > 0 && !p.nothingLeft) add(counted(p.accountItemsBeside, Placeholder.RESTORE_ACCOUNT_HOLDS_ONE, Placeholder.RESTORE_ACCOUNT_HOLDS))
             if (p.refused.isNotEmpty()) add(UiText.ph(Placeholder.RESTORE_REFUSED_BEFORE, names(p.refused)))
             addAll(leftOutLines(p.leftOut))
+            addAll(fileLines(p.filesLeftOut))
             add(UiText.ph(Placeholder.RESTORE_ONE_COMPUTER))
         }
 
@@ -365,7 +368,26 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
             l.sectionsUnnamed.takeIf { it > 0 }?.let { UiText.ph(Placeholder.RESTORE_LEFT_OUT_SECTIONS, it.toString()) },
         )
 
-        /** Items by name, as the file gives them, made safe to show. */
+        /**
+         * Each attached file the restore leaves out, one line each with its item's and its file's name (made safe to show)
+         * and why (the entries of one file named twice under one item make one line). An item the file gives no name stands
+         * as [UNTITLED_ITEM], plain words the line does not quote.
+         */
+        fun fileLines(files: List<RestoreFileLeftOut>): List<UiText> = files.distinctBy { Triple(it.itemId, it.fileName, it.reason) }.map { f ->
+            val item = if (f.itemName.isEmpty()) Slot(UNTITLED_ITEM, named = false) else said(safe(f.itemName))
+            val p = when (f.reason) {
+                RestoreFileLeftOutReason.DUPLICATE -> Placeholder.RESTORE_FILE_LEFT_OUT_DUPLICATE
+                RestoreFileLeftOutReason.OTHER_VAULT -> Placeholder.RESTORE_FILE_LEFT_OUT_OTHER_VAULT
+                RestoreFileLeftOutReason.NOT_NAMED_BY_ITEM -> Placeholder.RESTORE_FILE_LEFT_OUT_NOT_NAMED
+                RestoreFileLeftOutReason.NO_SECTION ->
+                    if (f.fileName.isNullOrEmpty()) Placeholder.RESTORE_FILE_LEFT_OUT_NO_SECTION_NO_NAME else Placeholder.RESTORE_FILE_LEFT_OUT_NO_SECTION
+            }
+            UiText.phWith(p, item, said(safe(f.fileName.orEmpty())))
+        }
+
+        /** An item the file gives no name: these words take the whole quoted slot of its name, quotes included. */
+        const val UNTITLED_ITEM = "an item with no name"
+
         fun names(items: List<RefusedItem>): String = items.joinToString(", ") { "“${safe(it.name)}”" }
 
         /** No room: the design's line, then each limit with by how much, in core's own words for it. */
@@ -402,6 +424,7 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
             if (d.stripped > 0) add(UiText.ph(Placeholder.RESTORE_DONE_STRIPPED, d.stripped.toString()))
             if (d.refused.isNotEmpty()) add(UiText.ph(Placeholder.RESTORE_REFUSED, names(d.refused)))
             addAll(leftOutLines(d.leftOut))
+            addAll(fileLines(d.filesLeftOut))
         }
 
         /**

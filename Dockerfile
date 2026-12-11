@@ -89,10 +89,15 @@ RUN sed -i -e '/":app-android"/d' -e '/":app-desktop"/d' \
 # ---------- runtime ----------
 FROM eclipse-temurin:17-jre-jammy@sha256:475d8e96b4b2bfe08999e5e854755c773af1581acdf959a4545d88f0696a2339
 LABEL org.opencontainers.image.source="https://github.com/silencelen/andvari" \
-      org.opencontainers.image.description="andvari — zero-knowledge household password manager (server + web UI + offline recovery-cli)" \
+      org.opencontainers.image.description="andvari server: the server, the web vault and recovery-cli in one image. andvari is a free, open-source password manager." \
       org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later"
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/* \
+# We install no HTTP client here; the base image may carry its own, frozen by its digest above. The
+# HEALTHCHECK below uses none: it is the base's own bash (an essential package of Ubuntu jammy)
+# opening /dev/tcp. The build proves that here: a bash without network redirections answers "No such
+# file or directory" for /dev/tcp, one with them "Connection refused" (nothing listens on port 9).
+# The check needs loopback up and nothing listening on 127.0.0.1:9 inside the build: true on docker's
+# default, none and buildkit networks; a --network=host build on a host serving port 9 fails falsely.
+RUN bash -c 'exec 3<>/dev/tcp/127.0.0.1/9' 2>&1 | grep -q 'Connection refused' \
     && groupadd -g 10001 andvari && useradd -u 10001 -g andvari -M -d /opt/andvari -s /usr/sbin/nologin andvari \
     && mkdir -p /opt/andvari /data
 COPY --from=jars /src/server/build/libs/andvari-server*.jar /opt/andvari/andvari-server.jar
@@ -110,7 +115,11 @@ ENV ANDVARI_HOST=0.0.0.0 \
     ANDVARI_WEB_DIR=/opt/andvari/web
 
 EXPOSE 8080
+# Healthy only when GET /healthz on the server's own port (ANDVARI_PORT, which the server reads; 8080
+# when unset) answers with an HTTP/1.x 200 status line within 4 s; a refused connection, any other
+# status or no answer is unhealthy (exit 1). bash -c because the shell form's /bin/sh has no /dev/tcp.
+# deploy/docker-compose.yml runs the same command.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
+  CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${ANDVARI_PORT:-8080} && printf "GET /healthz HTTP/1.0\r\nHost: 127.0.0.1:%s\r\n\r\n" "${ANDVARI_PORT:-8080}" >&3 && read -r -t 4 status <&3 && [[ $status =~ ^HTTP/1\.[01]\ 200([^0-9]|$) ]]' || exit 1
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["server"]

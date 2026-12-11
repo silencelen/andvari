@@ -114,6 +114,30 @@ command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
 TAG="v$VERSION"
 STAGE="${STAGE:-$REPO_DIR/build/gh-release/$VERSION}"
 
+# The Java runtime the desktop installers bundle, from app-desktop/release-jdk.properties (the
+# packaging checks enforced it on the JDK and on the runtime image that made them). The release
+# notes carry it as one field line. Read here, before anything is created: a real run refuses while
+# any field of the pin is still marked PLACEHOLDER: (the sha256 fields are the record of the JDK
+# archive checked by hand, which the build does not check, so they are filled before a release too);
+# a --dry-run warns in one line and goes on, so a rehearsal works before the pin is filled.
+RUNTIME_PIN="$REPO_DIR/app-desktop/release-jdk.properties"
+pin_value() { grep -E "^$1=" "$RUNTIME_PIN" 2>/dev/null | head -n 1 | cut -d= -f2- || true; }
+PIN_UNSET=""
+for k in vendor runtimeVersion sha256.windows-x64 sha256.linux-x64 \
+         $(grep -oE '^[^#=[:space:]]+=PLACEHOLDER:' "$RUNTIME_PIN" 2>/dev/null | cut -d= -f1 || true); do
+  v="$(pin_value "$k")"
+  if [ -z "$v" ] || [[ "$v" == PLACEHOLDER:* ]]; then
+    case " $PIN_UNSET " in *" $k "*) ;; *) PIN_UNSET="${PIN_UNSET:+$PIN_UNSET }$k" ;; esac
+  fi
+done
+if [ -n "$PIN_UNSET" ]; then
+  [ "$DRY" = 1 ] || die "$RUNTIME_PIN is not filled in yet ($PIN_UNSET): fill every field before a real release"
+  note "--dry-run: WARNING: $RUNTIME_PIN is not filled in yet ($PIN_UNSET); a real run refuses until it is"
+fi
+RUNTIME_VENDOR="$(pin_value vendor)"
+RUNTIME_VERSION="$(pin_value runtimeVersion)"
+RUNTIME_LINE="desktop-runtime: $RUNTIME_VENDOR $RUNTIME_VERSION"
+
 # The release key, by PINNED fingerprint (runbook §3). Same knob and same default as
 # build-linux.sh, so the two scripts cannot disagree about which key signs a release; the override
 # exists for a key-rotation rehearsal only and says so loudly.
@@ -348,24 +372,36 @@ fi
 # The marker goes in as soon as the release exists, not after the upload: an upload that fails
 # half-way still leaves a published release, and one without the marker is one devstore warns about.
 # Idempotent — a re-run finds the line already there and leaves the body alone (so the operator's
-# own notes are never rewritten twice).
+# own notes are never rewritten twice). The desktop runtime field line goes in the same way, on
+# every release.
+body="$(gh release view "$TAG" --json body --jq '.body // ""')" || die "could not read the $TAG release body"
+add_lines=()
 if [ "$NO_ANDROID" = 1 ]; then
-  body="$(gh release view "$TAG" --json body --jq '.body // ""')" || die "could not read the $TAG release body"
   # Anchored, case-insensitive, whole-line: the marker is a machine token, and matching it loosely
   # would let a sentence *about* the marker in someone's release notes count as the marker itself.
   # [[:space:]] covers the CR of GitHub's CRLF bodies.
   if printf '%s\n' "$body" | grep -qiE '^[[:space:]]*android:[[:space:]]*none[[:space:]]*\(deliberate\)[[:space:]]*$'; then
     note "release body already carries: $ANDROID_NONE_MARKER"
   else
-    if [ -n "$body" ]; then
-      printf '%s\n\n%s\n' "$body" "$ANDROID_NONE_MARKER" > "$STAGE/.release-body.md"
-    else
-      printf '%s\n' "$ANDROID_NONE_MARKER" > "$STAGE/.release-body.md"
-    fi
-    gh release edit "$TAG" --notes-file "$STAGE/.release-body.md" >/dev/null \
-      || die "could not write the Android marker into the $TAG release body — devstore will warn about this release until it is there"
-    note "release body now carries: $ANDROID_NONE_MARKER"
+    add_lines+=("$ANDROID_NONE_MARKER")
   fi
+fi
+# Whole-line and exact (a CR at the end allowed): a body that names another runtime gets this line too.
+if printf '%s\n' "${body//$'\r'/}" | grep -qxF "$RUNTIME_LINE"; then
+  note "release body already carries: $RUNTIME_LINE"
+else
+  add_lines+=("$RUNTIME_LINE")
+fi
+if [ "${#add_lines[@]}" -gt 0 ]; then
+  if [ -n "$body" ]; then
+    printf '%s\n\n' "$body" > "$STAGE/.release-body.md"
+  else
+    : > "$STAGE/.release-body.md"
+  fi
+  printf '%s\n' "${add_lines[@]}" >> "$STAGE/.release-body.md"
+  gh release edit "$TAG" --notes-file "$STAGE/.release-body.md" >/dev/null \
+    || die "could not write ${add_lines[*]} into the $TAG release body — devstore warns about a release without the Android marker until it is there"
+  for l in "${add_lines[@]}"; do note "release body now carries: $l"; done
 fi
 
 (cd "$STAGE" && gh release upload "$TAG" "${ASSETS[@]}" --clobber)

@@ -96,9 +96,9 @@ private val AndvariDark = darkColorScheme(
 )
 
 private val AndvariLight = lightColorScheme(
-    // Light primary darkened #9A7420 → #8F6B16 (web --gold-hi parity): white button
-    // labels were 4.29:1 (< AA); on #8F6B16 they're 4.90:1, primary-as-text 4.62:1.
-    primary = Color(0xFF8F6B16),
+    // Light primary #7D5E14 (web --gold-text): text in it reads 4.63:1 on a card
+    // (surfaceContainerHighest), 4.98:1 in a dialog, 5.26:1 on the page; white labels 6.03:1.
+    primary = Color(0xFF7D5E14),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFECDCAE),
     onPrimaryContainer = Color(0xFF3A2B05),
@@ -106,9 +106,9 @@ private val AndvariLight = lightColorScheme(
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFECE2C8),
     onSecondaryContainer = Color(0xFF2C2517),
-    // The success green, also the placeholders' tone: #4F7A3A read 4.38:1 on the light ground #F4EFE4, under the 4.5:1
-    // small text needs; #4C7538 reads 4.69:1 there (5.07:1 on the surface #FBF8F1).
-    tertiary = Color(0xFF4C7538),
+    // The success green, also the placeholders' tone: #42672F reads 5.02:1 on a card (surfaceContainerHighest), 5.40:1
+    // in a dialog, 5.70:1 on the light ground #F4EFE4, above the 4.5:1 small text needs.
+    tertiary = Color(0xFF42672F),
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFD7E6CB),
     onTertiaryContainer = Color(0xFF1C2F12),
@@ -122,10 +122,10 @@ private val AndvariLight = lightColorScheme(
     inverseSurface = Color(0xFF2C2517),
     inverseOnSurface = Color(0xFFEDE4D0),
     inversePrimary = Gold,
-    error = Color(0xFFB3402C),
+    error = Color(0xFFA33A28), // 5.05:1 on a card, 5.43:1 in a dialog, 5.74:1 on the page
     onError = Color.White,
     errorContainer = Color(0xFFF6DED7),
-    onErrorContainer = Color(0xFF5C1F12), // 9.85:1 — error-surface TEXT uses this (error itself is 4.43, < AA)
+    onErrorContainer = Color(0xFF5C1F12), // 9.85:1 — error-surface TEXT uses this
     outline = Color(0xFF857857), // 4.11:1 vs surface — text-field borders visible (was #E0D8C5 ≈ 1.3:1)
     outlineVariant = Color(0xFFE0D8C5),
     scrim = Color(0xFF000000),

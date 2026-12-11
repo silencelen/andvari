@@ -12,6 +12,7 @@ import io.silencelen.andvari.core.client.pin.PinStore
 import io.silencelen.andvari.core.client.pin.TrustCardChainVerifier
 import io.silencelen.andvari.core.client.state.AccountDocument
 import io.silencelen.andvari.core.client.state.ContactRecord
+import io.silencelen.andvari.core.crypto.AccountKem
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.model.wire.InstanceResponse
@@ -63,7 +64,7 @@ class LinksEngineVectorTest {
             id to ContactRecord(id, key.jsonPrimitive.content, TrustGrammar.encodeName("Known")!!, verifiedAt = 1, compared = false, madeOn = "elsewhere")
         })
         return LinkAccount(origin, "$name@example.org", accounts.o(name).s("userId"), "dddddddd-dddd-4ddd-8ddd-dddddddddddd", name,
-            ByteArray(32) { 1 }, identity, signing, MemoryAccountState(doc))
+            ByteArray(32) { 1 }, identity, signing, AccountKem.fromIdentitySeed(crypto, accounts.o(name).b64("seedB64")), MemoryAccountState(doc))
     }
 
     /** A server that answers one row: GET /links/{id} as the row says, GET /instance with the row's chain, and the creator routes. */

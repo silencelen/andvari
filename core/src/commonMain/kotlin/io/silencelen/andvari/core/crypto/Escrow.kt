@@ -84,10 +84,12 @@ class EscrowOpenException(val verdict: EscrowVerdict, detail: String, val copyEm
 
 /**
  * The server-supplied identity file from the admin escrow download (design §2.5): the account's
- * UVK-sealed identity seed and its claimed X25519 identity public key. Never trusted on its own;
- * [Escrow.open] checks it against the out-of-band anchor and the escrowed key.
+ * UVK-sealed identity seed, its claimed X25519 identity public key and the account's STORED genesis
+ * ([genesisB64], base64url as the server keeps it; null when none was served). Never trusted on its own;
+ * [Escrow.open] checks it against the out-of-band anchor and the escrowed key. An anchored open reads the
+ * account ID (F3) from the genesis' `kemKey` only.
  */
-class IdentityCheck(val encryptedIdentitySeedB64: String, val identityPubB64: String)
+class IdentityCheck(val encryptedIdentitySeedB64: String, val identityPubB64: String, val genesisB64: String? = null)
 
 /** The checks [Escrow.open] ran and passed, in order (printed by the recovery CLI). */
 enum class EscrowCheck {
@@ -286,17 +288,19 @@ object Escrow {
      *
      * Inputs that decide trust, all OUT OF BAND or checked here:
      * - [expectedUserId] (REQUIRED, lowercase uuid): the account the admin named. No overload without it.
-     * - [expectedIdentityFpPrefix]: >= 32 lowercase hex of `SHA-256(identityPub)`, from a human (the
-     *   admin's own pin, the member's sheet, a co-member's pin). `null` ONLY in unanchored mode, which
+     * - [expectedIdentityFpPrefix]: >= 32 lowercase hex of the account's F3 (spec 01 §5.6), from a human (the
+     *   account ID on the member's kit, a co-member's pin). `null` ONLY in unanchored mode, which
      *   also needs [unanchoredAcknowledgment] == [UNANCHORED_ACK].
-     * - [identityCheck] (REQUIRED): the server-supplied `{encryptedIdentitySeed, identityPub}` from the
+     * - [identityCheck] (REQUIRED): the server-supplied `{encryptedIdentitySeed, identityPub, genesis}` from the
      *   admin download. It is used only as something to check against: the anchor must vouch for its
-     *   identityPub, and the escrowed UVK must open its seed to that same key.
+     *   identityPub through the genesis' F3, and the escrowed UVK must open its seed to that same key.
      *
      * Order — the first failing step decides the [EscrowVerdict]:
      * 0. inputs: `bad_user_id`, `bad_anchor`, `identity_check_required`, `bad_email` ([openForAssist]),
      *    `identity_check_failed` (identityPub not 32 bytes);
-     * 1. anchor: `hex(SHA-256(identityCheck.identityPub))` starts with the prefix (`identity_fp_mismatch`); unanchored,
+     * 1. anchor: the F3 of `identityPub` and the `kemKey` of the served genesis (version 3, signed by the key whose
+     *    X25519 image is `identityPub`, naming it) starts with the prefix; no such genesis, or another prefix, is
+     *    `identity_fp_mismatch` (the old `SHA-256(identityPub)` form is never computed); unanchored,
      *    the acknowledgment (`unanchored_not_acknowledged`), after every input of step 0 (spec 04 §4 step 2).
      *    This is the ONLY place an identity enters the trust path, and it never comes from the blob;
      * 2. `crypto_box_seal_open` (`unopenable`); 3. format (`unknown_format`);
@@ -383,8 +387,10 @@ object Escrow {
             refuse(EscrowVerdict.UNANCHORED_NOT_ACKNOWLEDGED, "an unanchored recovery needs the typed acknowledgment")
         }
         if (anchored) {
-            if (!fingerprint(crypto, identityPub).startsWith(expectedIdentityFpPrefix!!)) {
-                refuse(EscrowVerdict.IDENTITY_FP_MISMATCH, "identity does not match the fingerprint you were given")
+            val f3 = anchorF3(crypto, identityPub, identityCheck.genesisB64)
+                ?: refuse(EscrowVerdict.IDENTITY_FP_MISMATCH, "the identity file gives no account ID (no version-3 genesis of this identity)")
+            if (!f3.startsWith(expectedIdentityFpPrefix!!)) {
+                refuse(EscrowVerdict.IDENTITY_FP_MISMATCH, "identity does not match the account ID you were given")
             }
             checks += EscrowCheck.IDENTITY_ANCHOR
         } else {
@@ -516,6 +522,25 @@ object Escrow {
     }
 
     private fun refuse(verdict: EscrowVerdict, detail: String): Nothing = throw EscrowOpenException(verdict, detail)
+
+    /**
+     * The anchor's F3 (spec 01 §5.6, spec 04 §4 step 2) as lowercase hex: from [pub] and the `kemKey` of the stored
+     * genesis [genesisB64] ([AccountGenesis.anchorEkSha256]), with the empty place. Null when the file gives none. The
+     * operator's tool shows this, and nothing else, as the account's ID.
+     */
+    fun accountF3Of(crypto: CryptoProvider, check: IdentityCheck): String? {
+        val pub = Bytes.fromB64Exact(check.identityPubB64, 32) ?: return null
+        return anchorF3(crypto, pub, check.genesisB64)
+    }
+
+    private fun anchorF3(crypto: CryptoProvider, pub: ByteArray, genesisB64: String?): String? {
+        val frame = genesisB64?.let { Bytes.fromB64Canonical(it) } ?: return null
+        val ekSha256 = io.silencelen.andvari.core.trust.AccountGenesis.anchorEkSha256(crypto, frame, pub) ?: return null
+        return when (val v = IdentityF3.fromEkHash(crypto, pub, ekSha256, IdentityF3.EMPTY_PLACE)) {
+            is F3Verdict.Value -> Bytes.toHexLower(v.f3)
+            else -> null
+        }
+    }
 
     /** spec 04 §1 — full fingerprint: lowercase hex SHA-256 of the 32-byte public key. */
     fun fingerprint(crypto: CryptoProvider, publicKey: ByteArray): String =

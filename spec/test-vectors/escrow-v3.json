@@ -5,12 +5,13 @@
     "Keys: alice and bob are the corpus accounts of cast.mjs (alice's seed is the signedstatement.json joint key); the sheet is recovery key A (seed = the first 32 bytes of SHA-256(\"andvari-vector-oracle|seed/recovery-a\")). alice's UVK is SHA-256(\"andvari-vector-oracle|recovery/uvk\"), the one recovery.json uses; bob's is SHA-256(\"andvari-vector-oracle|escrow-v3/uvk/bob\"). Every other fixed value is the first bytes of SHA-256(\"andvari-vector-oracle|\" + label) for the label named in the source: the identity-seed nonce \"escrow-v3/seed-nonce\" (24 bytes), each seal's ephemeral X25519 secret \"escrow-v3/ephemeral/<row>\" (seal rows) or \"escrow-v3/ephemeral/open/<row name>\" (open rows). A real seal draws its ephemeral key at random; here it is fixed so the bytes reproduce. issuedAt is 1763524800000 everywhere.",
     "seal: what a client seals (spec 04 \u00a73): the statement {\"v\":3,\"purpose\":\"escrow-uvk\",\"userId\",\"email\",\"identityKey\",\"recoveryFp\",\"issuedAt\",\"key\"} with email = unpadded base64url of the ASCII bytes of emailNorm(address), signed by the account's joint Ed25519 key in the spec 01 \u00a75.1 frame (purpose 0x02), sealed with crypto_box_seal to the recovery public key. Every value is recomputable: statementUtf8, messageHex (M), signatureB64 (RFC 8032, deterministic), frameB64, sealedB64. sealRefuse: an address with no emailNorm seals nothing (the text names no verdict for it).",
     "open: the opener of spec 04 \u00a74, steps in order, the first failure deciding. input.mode is \"assist\" or \"verify\" (the fleet verify: no --email, step 8 skipped); input.user = --user; input.identityFp = --identity-fp as typed, or null with input.noIdentityAnchor = true and input.unanchoredAck = what the operator typed; input.identityFile names an entry of identityFiles, or null for no --identity-file; input.email = --email as typed, or null; the sheet seed is sheet.seedB64; input.sealedB64 is the copy. Verdicts: 0 bad_user_id, bad_anchor, identity_check_required, bad_email, then identity_check_failed for an identityPub that is not 32 bytes; 2 identity_fp_mismatch or unanchored_not_acknowledged; 3 unopenable; 4 unknown_format; 5 bad_frame, unknown_format, non_canonical, bad_statement (the strict parse accepts the version-3 template and the old version-2 one, each under its own v), user_mismatch, recovery_fp_mismatch, signer_not_pinned_key, bad_signature, identity_mismatch; 6 identity_check_failed; 7 no_address (a copy that is not version 3); 8 email_mismatch, with expect.copyEmail the address the copy names (the tool says whose copy it is). On ok: userId, email (decoded), emailB64, uvkB64, identityKeyB64, anchored. expectShared, on the five rows where it differs from expect (a grouped anchor, an acknowledgment with space or tab at its ends), is what the shared check answers for the same inputs (see Layers).",
-    "The anchor in unanchored mode is the identity file's identityPub (it is what the signer must map to and what the statement must equal); --identity-fp is normalised by the tool by removing spaces, tabs and dashes (case kept), then must be 32..64 lowercase hex and a prefix of hex(SHA-256(identityFile.identityPub)). Step 9 (the operator types RECOVER <first 8>) is interactive and has no rows.",
+    "The anchor in unanchored mode is the identity file's identityPub (it is what the signer must map to and what the statement must equal); --identity-fp is normalised by the tool by removing spaces, tabs and dashes (case kept), then must be 32..64 lowercase hex and a prefix of the account's F3 (spec 01 \u00a75.6, empty place) made from identityFile.identityPub and the kemKey of identityFile.genesisB64, read only when that genesis is a version-3 genesis with pqSig \"none\", validly signed by a key whose X25519 image is identityPub, and naming identityPub as its identityKey; an identity file with no such genesis gives no F3 and is identity_fp_mismatch. Step 9 (the operator types RECOVER <first 8>) is interactive and has no rows.",
     "Layers (spec 04 \u00a74 \"Two layers\" and \"Who reads what a person typed\"): `expect` is the TOOL's whole check (steps 0 to 8 for assist, 0 to 7 for the fleet verify), as the operator typed each argument: the command line removes spaces, tabs and dashes from --identity-fp, refuses --identity-fp given with --no-identity-anchor and removes space and tab from both ends of a typed confirmation. The SHARED check (core's openForAssist and openForFleet: the same steps 0 to 8, or 0 to 7) reads nothing a person typed: it takes the anchor as given (32..64 lowercase hex, else bad_anchor) and compares the acknowledgment exactly (else unanchored_not_acknowledged). Where its answer differs from the tool's, the row gives it as `expectShared` (five rows: the three grouped anchors, bad_anchor; the two acknowledgments with space or tab at their ends, unanchored_not_acknowledged); everywhere else the shared check answers `expect`. `expectOpener`, on assist rows, is what the SHARED opener answers for the same inputs without --email (steps 0 to 6): the anchor and the acknowledgment as given, as the shared check takes them, and on ok the form it opened (format v3 with its email, or v2). Rows have no expectOpener where the opener cannot take the inputs or the text leaves its answer elsewhere: the fleet verify, both anchors given, and the pre-signed form (escrow-v2.json grades it).",
     "The fleet verify (input.mode \"verify\") takes --user and the identity file only: it asks for nothing, runs unanchored by design and supplies the acknowledgment itself. Its input is one row of the dump: input.user its userId column, input.sealedB64 its sealed column as text (bad_copy when it is not canonical base64url exactly as given), input.identityFile its two identity columns (null when the dump lacks them: identity_check_required), and input.dumpFingerprint, when present, its fingerprint column: the recovery key the copy is sealed to, recovery_fp_mismatch when it is not this sheet's (the text does not say what the fleet check does with that column; the row follows the name the tool gives it).",
     "assist: the whole `recovery-cli assist` run (spec 04 \u00a77 step 3), in this order: the command line as it is read (unknown_option, legacy_refused, more_than_one_copy, whichever comes first; a flag given last with no value is an absent argument); its own three request arguments (bad_instance, bad_request_id, bad_request_key, low_order_request_key), each exactly as given; \u00a74 step 0 in its order, then a copy given on the command line (bad_copy); the request code (request_code_mismatch: spaces, tabs and dashes removed, letters compared without regard to case) and the clock (bad_clock outside 10^12 <= t < 10^13), before anything is read; the identity file as it is read (bad_identity_file: it cannot be read, is not strict UTF-8, or is not a download {userId, sealed, encryptedIdentitySeed, identityPub} with userId a lowercase uuid and encryptedIdentitySeed canonical base64url; identity_file_mismatch: its userId is not --user; identity_check_failed: its identityPub is not 32 bytes; bad_copy: the copy it carries, or the one given in its place, is not canonical base64url); the seed (bad_seed: not 32 bytes of base64url); \u00a74 steps 2 to 8; the typed RECOVER <first 8 of the userId> (space and tab removed from both ends, then exact: not_confirmed); then the answer, which signs the clock checked above. The command line is args in the order --instance, --request, --request-key, --request-code, --user, --identity-fp, --identity-file, --email, each that is not null as its flag and its value; then --no-identity-anchor when args.noIdentityAnchor; then extraArgs, when the row has them, exactly as given (an option, or a copy given on the command line). The identity file at the path args.identityFile is the row's identityFileB64 (its exact bytes) when it has one; otherwise, when args.identityFile names an entry of identityFiles, the download {\"userId\",\"sealed\",\"encryptedIdentitySeed\",\"identityPub\"} of that entry's userId, encryptedIdentitySeedB64 and identityPubB64 with the row's sealedB64 as its sealed, as JSON text in UTF-8; otherwise the file cannot be read. The seed typed is seedTyped when the row has it, else sheet.seedB64. typed.unanchoredAck and typed.confirmation are the lines the operator types, clock the machine's ms, sealedB64 the copy. The request key is recovery.json's (rSec = SHA-256(\"andvari-vector-oracle|recovery/request-secret\")); the typed code is requestCode(rPub) of recovery.json. On ok, expect.answer gives the statement's values except the commit (a fresh random value), its size, the sealed size and the token's head up to the commit hash.",
     "Changed with the specification's corrections of 2026-11-16: the six `pending` rows are settled and moved into `open` (the pre-signed form, the anchor as typed, the order of step 0, a plaintext under four bytes); new open rows for the anchor as typed (tabs, capitals, colons), for a plaintext under four bytes (empty plaintext, magic only), for both anchors given, for the fleet verify (it asks for nothing; its rows carry no anchor or acknowledgment), for the acknowledgment trimmed and for the order of steps 0 and 2; `expectOpener` (the shared opener of spec 04 \u00a74 \"Two layers\"); and the `assist` table.",
-    "Changed after the comparison with the code (spec 04 \u00a74 \"Who reads what a person typed\", \"Files\", \"Every refusal has a name\", \"Reading the identity file\"; \u00a77 step 3.0 and 3.2): expectShared on the five open rows where the shared check differs from the command line, and expectOpener on the two acknowledgment rows (unanchored_not_acknowledged: the opener compares exactly); identityFiles entries carry the userId of their download, and a new entry has an identityPub of 31 bytes; new open rows for the identity file's key (identity_check_failed at step 0), an acknowledgment followed by a form feed, and the fleet dump's own refusals (recovery_fp_mismatch, bad_copy); the assist rows are read through the whole command line, the identity file and the seed (extraArgs, identityFileB64, seedTyped), and the clock is checked with the arguments, before anything is read; new assist rows for every refusal the text names (unknown_option, legacy_refused, more_than_one_copy, bad_copy, bad_identity_file, identity_file_mismatch, identity_check_failed, bad_seed, a flag given last with no value) and for how a typed request code and a typed confirmation are read."
+    "Changed after the comparison with the code (spec 04 \u00a74 \"Who reads what a person typed\", \"Files\", \"Every refusal has a name\", \"Reading the identity file\"; \u00a77 step 3.0 and 3.2): expectShared on the five open rows where the shared check differs from the command line, and expectOpener on the two acknowledgment rows (unanchored_not_acknowledged: the opener compares exactly); identityFiles entries carry the userId of their download, and a new entry has an identityPub of 31 bytes; new open rows for the identity file's key (identity_check_failed at step 0), an acknowledgment followed by a form feed, and the fleet dump's own refusals (recovery_fp_mismatch, bad_copy); the assist rows are read through the whole command line, the identity file and the seed (extraArgs, identityFileB64, seedTyped), and the clock is checked with the arguments, before anything is read; new assist rows for every refusal the text names (unknown_option, legacy_refused, more_than_one_copy, bad_copy, bad_identity_file, identity_file_mismatch, identity_check_failed, bad_seed, a flag given last with no value) and for how a typed request code and a typed confirmation are read.",
+    "Changed on 2026-12-09, with the anchor's move to F3 (spec 04 \u00a74 step 2): every identityFiles entry carries genesisB64, the account's honest version-3 genesis as the server keeps it (users.genesis), and the download of an entry carries it as `genesis`; accounts.<name> gains kemKey and accountIdF3 (identityFingerprint stays the old form, hex(SHA-256(identityPub)), which no anchor accepts). Every anchor that was a prefix of the old form is now the same prefix of the account's F3, so those rows keep their verdicts with new identityFp bytes. New identity files alice-without-genesis and alice-with-bob-genesis; new open rows anchor-is-the-old-form-32-hex and -64-hex, identity-file-without-genesis and identity-file-with-another-accounts-genesis (identity_fp_mismatch), unanchored-identity-file-without-genesis (ok: only the anchor reads the genesis); new assist rows anchor-is-the-old-form and download-without-genesis (identity_fp_mismatch)."
   ],
   "templates": {
     "escrow-uvk v3": [
@@ -95,6 +96,8 @@
       "signPubB64": "nHq6JH1Lmot5tW6rGCV05fjNlUAomh-JWgaeAFtYs8o",
       "address": "alice@example.org",
       "identityFingerprint": "ab2fa2ebe95dbddf0f6aaccedbcdd89d57142a368d2a495c3bc9048711cc4eda",
+      "kemKey": "41865ba9f8ccc0ea112535b0978f256a5e5abdb9019c24ca14c1cdf3390535dd",
+      "accountIdF3": "21c1ac4aa8644ea7fd792314e43be281d44f23d852ed572318d6cea96a74dc75",
       "uvkB64": "vUR1s3OZVF2WKuFVIXbjKsae9vD-j2Wy0FTt8yGTENI"
     },
     "bob": {
@@ -104,6 +107,8 @@
       "signPubB64": "s6JVnClZbikPKKTc0Db3imvaLINlV0pXZiJiA_TrMQI",
       "address": "bob@example.org",
       "identityFingerprint": "df702414711b7aa6b32deba038ba8256be91977f26eb82bd6a2d6493ed0a2b95",
+      "kemKey": "c5e639d184698e85206db7a8b245713b869b8f1bc325970f50f6cd05a7492b89",
+      "accountIdF3": "6eae9f724f84adadea40735316629eff42d6fc9e6e98f07de1fb2d2ac3558fc8",
       "uvkB64": "zskvwGvbGChqR9gDoqImmxTR5SQpCSJrp2q1MBQHWuE"
     }
   },
@@ -112,37 +117,56 @@
       "why": "alice's identity file: her identity seed sealed under her UVK with Ad.idkey(her userId), and her identityPub.",
       "userId": "11111111-1111-4111-8111-111111111111",
       "encryptedIdentitySeedB64": "AQGmHgzoV884bVZdbttxaP9W7q3BAkF2JSWQ02GybO1G8nPfm0gN6UP9veEAdYV4yfqXHoN9vVRBAdgtD8oovlGXDhQRZEMYf24",
-      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
+      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio",
+      "genesisB64": "YXZzAgWcerokfUuai3m1bqsYJXTl-M2VQCiaH4laBp4AW1izyutnCPISYQUDo6VbMgWgLz5A9IGGrn6SQkq2Q7-uB-cpiW6aMQV7oLJQdmZS7o39lfgWJ7cHpFWRzGT2wgiAkQ17InYiOjMsInB1cnBvc2UiOiJhY2NvdW50LWdlbmVzaXMiLCJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJpZGVudGl0eUtleSI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8iLCJrZW1LZXkiOiI0MTg2NWJhOWY4Y2NjMGVhMTEyNTM1YjA5NzhmMjU2YTVlNWFiZGI5MDE5YzI0Y2ExNGMxY2RmMzM5MDUzNWRkIiwicHFTaWciOiJub25lIiwiaW5zdGFuY2VJZCI6ImVlZWVlZWVlLWVlZWUtNGVlZS04ZWVlLWVlZWVlZWVlZWVlZSIsInBlcnNvbmFsVmF1bHRJZCI6ImNjY2NjY2NjLWNjY2MtNGNjYy04Y2NjLWNjY2NjY2NjY2NjYyIsImNyZWF0ZWRBdCI6MTc2MzE2NDgwMDAwMH0"
     },
     "bob": {
       "why": "bob's identity file.",
       "userId": "22222222-2222-4222-8222-222222222222",
       "encryptedIdentitySeedB64": "AQGmHgzoV884bVZdbttxaP9W7q3BAkF2JSU3gH47rlBsKYX7YBWQa4_pfmejPnuxsHw9boXKQqrEfmEq5xejsOMwpV40LTasdIU",
-      "identityPubB64": "RsR6kb6UC2AJ7ChOxdgGDzP6X19IpnQ_nXRkzWMXaRM"
+      "identityPubB64": "RsR6kb6UC2AJ7ChOxdgGDzP6X19IpnQ_nXRkzWMXaRM",
+      "genesisB64": "YXZzAgWzolWcKVluKQ8opNzQNveKa9osg2VXSldmImID9OsxAgOXhNsDv0CCU77XX19jX7x6WX19RCvxCVj7HsXacjic5GfJh_TDICYgUeUylBfupJszeW6uHlmWDU2l7jfWmA17InYiOjMsInB1cnBvc2UiOiJhY2NvdW50LWdlbmVzaXMiLCJ1c2VySWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJpZGVudGl0eUtleSI6IlJzUjZrYjZVQzJBSjdDaE94ZGdHRHpQNlgxOUlwblFfblhSa3pXTVhhUk0iLCJrZW1LZXkiOiJjNWU2MzlkMTg0Njk4ZTg1MjA2ZGI3YThiMjQ1NzEzYjg2OWI4ZjFiYzMyNTk3MGY1MGY2Y2QwNWE3NDkyYjg5IiwicHFTaWciOiJub25lIiwiaW5zdGFuY2VJZCI6ImVlZWVlZWVlLWVlZWUtNGVlZS04ZWVlLWVlZWVlZWVlZWVlZSIsInBlcnNvbmFsVmF1bHRJZCI6ImNjY2NjY2NjLWNjY2MtNGNjYy04Y2NjLWNjY2NjY2NjY2NjYyIsImNyZWF0ZWRBdCI6MTc2MzE2NDgwMDAwMH0"
     },
     "alice-seed-under-another-key": {
       "why": "alice's identityPub, but the seed envelope is sealed under another key than her UVK.",
       "userId": "11111111-1111-4111-8111-111111111111",
       "encryptedIdentitySeedB64": "AQGmHgzoV884bVZdbttxaP9W7q3BAkF2JSUhQpY9f9JuCPBxYsQu-40AEl3l5l6YqXmJP4NuZ_RnhTLFRU8_FnZrT7UrjdC1Y78",
-      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
+      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio",
+      "genesisB64": "YXZzAgWcerokfUuai3m1bqsYJXTl-M2VQCiaH4laBp4AW1izyutnCPISYQUDo6VbMgWgLz5A9IGGrn6SQkq2Q7-uB-cpiW6aMQV7oLJQdmZS7o39lfgWJ7cHpFWRzGT2wgiAkQ17InYiOjMsInB1cnBvc2UiOiJhY2NvdW50LWdlbmVzaXMiLCJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJpZGVudGl0eUtleSI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8iLCJrZW1LZXkiOiI0MTg2NWJhOWY4Y2NjMGVhMTEyNTM1YjA5NzhmMjU2YTVlNWFiZGI5MDE5YzI0Y2ExNGMxY2RmMzM5MDUzNWRkIiwicHFTaWciOiJub25lIiwiaW5zdGFuY2VJZCI6ImVlZWVlZWVlLWVlZWUtNGVlZS04ZWVlLWVlZWVlZWVlZWVlZSIsInBlcnNvbmFsVmF1bHRJZCI6ImNjY2NjY2NjLWNjY2MtNGNjYy04Y2NjLWNjY2NjY2NjY2NjYyIsImNyZWF0ZWRBdCI6MTc2MzE2NDgwMDAwMH0"
     },
     "alice-pub-with-bob-seed": {
       "why": "alice's identityPub, and an envelope under her UVK that holds bob's seed.",
       "userId": "11111111-1111-4111-8111-111111111111",
       "encryptedIdentitySeedB64": "AQGmHgzoV884bVZdbttxaP9W7q3BAkF2JSU9ZNw56XLDeY4odtOoRuZGELZdPsAHjLHKSa5GmHtkGpIbMyMBelHk6s4nw3ZSfVE",
-      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
+      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio",
+      "genesisB64": "YXZzAgWcerokfUuai3m1bqsYJXTl-M2VQCiaH4laBp4AW1izyutnCPISYQUDo6VbMgWgLz5A9IGGrn6SQkq2Q7-uB-cpiW6aMQV7oLJQdmZS7o39lfgWJ7cHpFWRzGT2wgiAkQ17InYiOjMsInB1cnBvc2UiOiJhY2NvdW50LWdlbmVzaXMiLCJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJpZGVudGl0eUtleSI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8iLCJrZW1LZXkiOiI0MTg2NWJhOWY4Y2NjMGVhMTEyNTM1YjA5NzhmMjU2YTVlNWFiZGI5MDE5YzI0Y2ExNGMxY2RmMzM5MDUzNWRkIiwicHFTaWciOiJub25lIiwiaW5zdGFuY2VJZCI6ImVlZWVlZWVlLWVlZWUtNGVlZS04ZWVlLWVlZWVlZWVlZWVlZSIsInBlcnNvbmFsVmF1bHRJZCI6ImNjY2NjY2NjLWNjY2MtNGNjYy04Y2NjLWNjY2NjY2NjY2NjYyIsImNyZWF0ZWRBdCI6MTc2MzE2NDgwMDAwMH0"
     },
     "alice-seed-bound-to-bob": {
       "why": "alice's identityPub and seed under her UVK, but sealed with Ad.idkey(bob's userId).",
       "userId": "11111111-1111-4111-8111-111111111111",
       "encryptedIdentitySeedB64": "AQGmHgzoV884bVZdbttxaP9W7q3BAkF2JSWQ02GybO1G8nPfm0gN6UP9veEAdYV4yfqXHoN9vVRBARszWFnQy1dPMsbQEGajEeY",
-      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
+      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio",
+      "genesisB64": "YXZzAgWcerokfUuai3m1bqsYJXTl-M2VQCiaH4laBp4AW1izyutnCPISYQUDo6VbMgWgLz5A9IGGrn6SQkq2Q7-uB-cpiW6aMQV7oLJQdmZS7o39lfgWJ7cHpFWRzGT2wgiAkQ17InYiOjMsInB1cnBvc2UiOiJhY2NvdW50LWdlbmVzaXMiLCJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJpZGVudGl0eUtleSI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8iLCJrZW1LZXkiOiI0MTg2NWJhOWY4Y2NjMGVhMTEyNTM1YjA5NzhmMjU2YTVlNWFiZGI5MDE5YzI0Y2ExNGMxY2RmMzM5MDUzNWRkIiwicHFTaWciOiJub25lIiwiaW5zdGFuY2VJZCI6ImVlZWVlZWVlLWVlZWUtNGVlZS04ZWVlLWVlZWVlZWVlZWVlZSIsInBlcnNvbmFsVmF1bHRJZCI6ImNjY2NjY2NjLWNjY2MtNGNjYy04Y2NjLWNjY2NjY2NjY2NjYyIsImNyZWF0ZWRBdCI6MTc2MzE2NDgwMDAwMH0"
     },
     "alice-pub-of-31-bytes": {
       "why": "alice's identity file with the last byte of its identityPub left off: a key of 31 bytes.",
       "userId": "11111111-1111-4111-8111-111111111111",
       "encryptedIdentitySeedB64": "AQGmHgzoV884bVZdbttxaP9W7q3BAkF2JSWQ02GybO1G8nPfm0gN6UP9veEAdYV4yfqXHoN9vVRBAdgtD8oovlGXDhQRZEMYf24",
-      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGg"
+      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGg",
+      "genesisB64": "YXZzAgWcerokfUuai3m1bqsYJXTl-M2VQCiaH4laBp4AW1izyutnCPISYQUDo6VbMgWgLz5A9IGGrn6SQkq2Q7-uB-cpiW6aMQV7oLJQdmZS7o39lfgWJ7cHpFWRzGT2wgiAkQ17InYiOjMsInB1cnBvc2UiOiJhY2NvdW50LWdlbmVzaXMiLCJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJpZGVudGl0eUtleSI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8iLCJrZW1LZXkiOiI0MTg2NWJhOWY4Y2NjMGVhMTEyNTM1YjA5NzhmMjU2YTVlNWFiZGI5MDE5YzI0Y2ExNGMxY2RmMzM5MDUzNWRkIiwicHFTaWciOiJub25lIiwiaW5zdGFuY2VJZCI6ImVlZWVlZWVlLWVlZWUtNGVlZS04ZWVlLWVlZWVlZWVlZWVlZSIsInBlcnNvbmFsVmF1bHRJZCI6ImNjY2NjY2NjLWNjY2MtNGNjYy04Y2NjLWNjY2NjY2NjY2NjYyIsImNyZWF0ZWRBdCI6MTc2MzE2NDgwMDAwMH0"
+    },
+    "alice-without-genesis": {
+      "why": "alice's identity file with no genesis served: it gives no account ID, so an anchored check refuses it at step 2 (identity_fp_mismatch); unanchored, the genesis is not read.",
+      "userId": "11111111-1111-4111-8111-111111111111",
+      "encryptedIdentitySeedB64": "AQGmHgzoV884bVZdbttxaP9W7q3BAkF2JSWQ02GybO1G8nPfm0gN6UP9veEAdYV4yfqXHoN9vVRBAdgtD8oovlGXDhQRZEMYf24",
+      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
+    },
+    "alice-with-bob-genesis": {
+      "why": "alice's identity file served with bob's genesis: it is not signed by a key whose X25519 image is alice's identityPub, so it gives no account ID.",
+      "userId": "11111111-1111-4111-8111-111111111111",
+      "encryptedIdentitySeedB64": "AQGmHgzoV884bVZdbttxaP9W7q3BAkF2JSWQ02GybO1G8nPfm0gN6UP9veEAdYV4yfqXHoN9vVRBAdgtD8oovlGXDhQRZEMYf24",
+      "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio",
+      "genesisB64": "YXZzAgWzolWcKVluKQ8opNzQNveKa9osg2VXSldmImID9OsxAgOXhNsDv0CCU77XX19jX7x6WX19RCvxCVj7HsXacjic5GfJh_TDICYgUeUylBfupJszeW6uHlmWDU2l7jfWmA17InYiOjMsInB1cnBvc2UiOiJhY2NvdW50LWdlbmVzaXMiLCJ1c2VySWQiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJpZGVudGl0eUtleSI6IlJzUjZrYjZVQzJBSjdDaE94ZGdHRHpQNlgxOUlwblFfblhSa3pXTVhhUk0iLCJrZW1LZXkiOiJjNWU2MzlkMTg0Njk4ZTg1MjA2ZGI3YThiMjQ1NzEzYjg2OWI4ZjFiYzMyNTk3MGY1MGY2Y2QwNWE3NDkyYjg5IiwicHFTaWciOiJub25lIiwiaW5zdGFuY2VJZCI6ImVlZWVlZWVlLWVlZWUtNGVlZS04ZWVlLWVlZWVlZWVlZWVlZSIsInBlcnNvbmFsVmF1bHRJZCI6ImNjY2NjY2NjLWNjY2MtNGNjYy04Y2NjLWNjY2NjY2NjY2NjYyIsImNyZWF0ZWRBdCI6MTc2MzE2NDgwMDAwMH0"
     }
   },
   "seal": [
@@ -333,7 +357,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -366,7 +390,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d57142a368d2a495c3bc9048711cc4eda",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281d44f23d852ed572318d6cea96a74dc75",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -399,7 +423,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "  ALICE@Example.Org ",
@@ -466,7 +490,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
@@ -520,7 +544,7 @@
       "input": {
         "mode": "assist",
         "user": null,
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -541,7 +565,7 @@
       "input": {
         "mode": "assist",
         "user": "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -562,7 +586,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-11111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -604,7 +628,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be28",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -625,7 +649,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d57142a368d2a495c3bc9048711cc4eda0",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281d44f23d852ed572318d6cea96a74dc750",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -646,7 +670,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "AB2FA2EBE95DBDDF0F6AACCEDBCDD89D",
+        "identityFp": "21C1AC4AA8644EA7FD792314E43BE281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -667,7 +691,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": null,
         "email": "alice@example.org",
@@ -688,7 +712,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": null,
@@ -715,7 +739,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice",
@@ -742,7 +766,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org.",
@@ -769,7 +793,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "",
@@ -796,7 +820,7 @@
       "input": {
         "mode": "assist",
         "user": null,
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be28",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -817,7 +841,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be28",
         "noIdentityAnchor": false,
         "identityFile": null,
         "email": "alice@example.org",
@@ -836,7 +860,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": null,
@@ -857,7 +881,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "df702414711b7aa6b32deba038ba8256",
+        "identityFp": "6eae9f724f84adadea40735316629eff",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -878,7 +902,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd890",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be280",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -889,6 +913,124 @@
       },
       "expectOpener": {
         "verdict": "identity_fp_mismatch"
+      }
+    },
+    {
+      "name": "anchor-is-the-old-form-32-hex",
+      "why": "The anchor is the first 32 hex of the old form, hex(SHA-256(identityPub)), of alice's own key: the old form is no longer computed, and alice's F3 does not start with it.",
+      "statementUtf8": "{\"v\":3,\"purpose\":\"escrow-uvk\",\"userId\":\"11111111-1111-4111-8111-111111111111\",\"email\":\"YWxpY2VAZXhhbXBsZS5vcmc\",\"identityKey\":\"dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio\",\"recoveryFp\":\"a7779e43e8b7d91e0b4aa6926d086594d9578e51666ecebce58a75ff0640e987\",\"issuedAt\":1763524800000,\"key\":\"vUR1s3OZVF2WKuFVIXbjKsae9vD-j2Wy0FTt8yGTENI\"}",
+      "signer": "alice",
+      "input": {
+        "mode": "assist",
+        "user": "11111111-1111-4111-8111-111111111111",
+        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "noIdentityAnchor": false,
+        "identityFile": "alice",
+        "email": "alice@example.org",
+        "sealedB64": "9jiItyHbtXqBWQAvZVlEg0ZluJNve9nRia5MnEW1myC4NeAaDU96l6cbXZAnyKm2j3P2JSJTIE01qurT-vVonNnuN-jhAuWdYFIE-nkv7oMkXpu6K9GukFYMZhwDHN2GiLqTnXz0QVpw_flw7WY34UMZIVwBGu_GqqiZGMDFRkYh56ngLw2W_HhWp-pg901If5prg5OoXmw9IyU1XgNsZC0tEvvcxAEz7JA-Xr1V_AGpPcI42LI2HWpo31-fnrmbnSOLh9rlfO0A1qgFY9oP-fbcBKyTdq0OWxjmwwf6wX02b0C97i_zNmm4pT2yOYpOGP-IRQu0MGozAzSlZuFu5nM6ufzN0VoWoTF9iTTr_FfF_i17v1WHtA6ec69_uERxwFGho4reMbEjhNEbT9LivNaBbgVi0nmyLh1hKi-e8Rwb2xa_fQ2LQL1vSbRHdwezbEMnucx621YYuyIgdBcsxf2fKrc4e1kQ-T1zdC33L9aWo0izISW6BHIHmWSIOMUXuqqOUmFT-O0j6qUZzo8kyV9D5iAxsHZ9nIQstVC2iUxs-ZiQ9y49G04HglmopRTDy_glbf6knp4xyIe_5qIEvFwiAB58k5tQFWjLLZxTc5F7utmUJBeExRXkV3IIQQ"
+      },
+      "expect": {
+        "verdict": "identity_fp_mismatch"
+      },
+      "expectOpener": {
+        "verdict": "identity_fp_mismatch"
+      }
+    },
+    {
+      "name": "anchor-is-the-old-form-64-hex",
+      "why": "The whole 64-hex old form of alice's own key: refused the same way.",
+      "statementUtf8": "{\"v\":3,\"purpose\":\"escrow-uvk\",\"userId\":\"11111111-1111-4111-8111-111111111111\",\"email\":\"YWxpY2VAZXhhbXBsZS5vcmc\",\"identityKey\":\"dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio\",\"recoveryFp\":\"a7779e43e8b7d91e0b4aa6926d086594d9578e51666ecebce58a75ff0640e987\",\"issuedAt\":1763524800000,\"key\":\"vUR1s3OZVF2WKuFVIXbjKsae9vD-j2Wy0FTt8yGTENI\"}",
+      "signer": "alice",
+      "input": {
+        "mode": "assist",
+        "user": "11111111-1111-4111-8111-111111111111",
+        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d57142a368d2a495c3bc9048711cc4eda",
+        "noIdentityAnchor": false,
+        "identityFile": "alice",
+        "email": "alice@example.org",
+        "sealedB64": "IEtZXKtiT6OI2GIbmNu9fbXLs6qnhjBJ_MH7RWNAWXsJL2JDdRR3cD6BsdenGSUu3yKmDsK1IbdHDMVBmOzRrRRNKhZTIl9dL99MVvvIwgLuIvZuuZ0m5AgN0qXSiCu6MeVLEMIWrBugrRzjXwPYD3Y9P4wmFX2zFS2b4Z7wQ4TOE_7F1Bd9iTgYiburyXqKOdqUdPP7BjCHpa5yCFjCa4c1QGwsrrnWFWSinjeNGgMmUPW2kEamd8w2nzV_-Q-956Md0gVInOLjKDZHPL8RqKdDGI_QPUbMYgdQvgF9yltWE2MfapeVUWUYiYbziNMhJq-larnNflhY_v1GapbXnwBEJsw5goLeD-DPtDqrbVhRyDArERPa6hqHeXI9tgQfwsQCxiz6kX1lYmgFVshAYOveqlRdRo5hKgQApBSkdPGIUc7XGT2ymHQF1SZ4N7RV1RypqADWPVY5QVWFeJ-f6F3akW_HRw3CEfVY2uaheoZeA_flqAUVns8J79C-J1Jmuv3KzhAqo2sBrPZ0xV7K1SyWwbi5RB0MFZNFl1DIa47EGEZNzD4udTDFl4-ZMc6qhFYRKokNXec5S0pr6WnrRRUrW1NycVBSWGJXFPsuKcDgsWM_yCQY1CEPj2Ij7Q"
+      },
+      "expect": {
+        "verdict": "identity_fp_mismatch"
+      },
+      "expectOpener": {
+        "verdict": "identity_fp_mismatch"
+      }
+    },
+    {
+      "name": "identity-file-without-genesis",
+      "why": "alice's right account ID, and an identity file served with no genesis: no F3 can be made, so the anchor refuses it before the seal is opened.",
+      "statementUtf8": "{\"v\":3,\"purpose\":\"escrow-uvk\",\"userId\":\"11111111-1111-4111-8111-111111111111\",\"email\":\"YWxpY2VAZXhhbXBsZS5vcmc\",\"identityKey\":\"dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio\",\"recoveryFp\":\"a7779e43e8b7d91e0b4aa6926d086594d9578e51666ecebce58a75ff0640e987\",\"issuedAt\":1763524800000,\"key\":\"vUR1s3OZVF2WKuFVIXbjKsae9vD-j2Wy0FTt8yGTENI\"}",
+      "signer": "alice",
+      "input": {
+        "mode": "assist",
+        "user": "11111111-1111-4111-8111-111111111111",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
+        "noIdentityAnchor": false,
+        "identityFile": "alice-without-genesis",
+        "email": "alice@example.org",
+        "sealedB64": "Q8bRs8gREGGFi-MHKAFypqNj1C9bnLKN6wUviW6u02dPq8VyfBH9yd_wXmwMkJswM2FIiR7xWs68_p1iTthJiIxOQ9dWgBfN9NsGBbhiUCGfe7u7WaC6jksA7taOLrzYepakmzpF2puZ_pjZtEDifKTJupAbKtst45rcbru_A7nySU0-10xNn0nNM-tjxfdQye36vV5I8tsP4jAZwj2Z1JMB2YfN-uR6H0QPOh8B9HNKoUyMCd1wIHrTiXgnlTNoJ-C7wSC7SH2NcDhyuRSMclTPKfR6wvBRYkfg-V6Ipq5NXZs7mmyeQr_UxXjiGqFZ2hK7Auaee4VtRgkSk9S_1S-JsD4nZ9EnsaeiD8mo54SsRaerWbBB4vUBB-MuROc1WhnLlZnHHgMCnwVzNQbKl-8yRmc27dX8ojCGqYmx-mf18AVNYaO7gtKu0uXocw7I_nxzexbAAs02CWNMcfZl9KRYIbupl2Kbulr5KeKRJ1xzqlcjIQ2b6iKa76XOzaI2xRpCcnP0pXJu568k7ZoIAIXry4YG1vStk03cz58LfhBfepZWR1QBGEsOgIYzNFdi5FeiR8dIWNNgcb3d_RJC-rnsvtNoJpGFgP7BZpulAAJRsYtZ2iAboO76IzEb5w"
+      },
+      "expect": {
+        "verdict": "identity_fp_mismatch"
+      },
+      "expectOpener": {
+        "verdict": "identity_fp_mismatch"
+      }
+    },
+    {
+      "name": "identity-file-with-another-accounts-genesis",
+      "why": "alice's right account ID, and her identity file served with bob's genesis: it is not signed by alice's key, so it gives no F3.",
+      "statementUtf8": "{\"v\":3,\"purpose\":\"escrow-uvk\",\"userId\":\"11111111-1111-4111-8111-111111111111\",\"email\":\"YWxpY2VAZXhhbXBsZS5vcmc\",\"identityKey\":\"dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio\",\"recoveryFp\":\"a7779e43e8b7d91e0b4aa6926d086594d9578e51666ecebce58a75ff0640e987\",\"issuedAt\":1763524800000,\"key\":\"vUR1s3OZVF2WKuFVIXbjKsae9vD-j2Wy0FTt8yGTENI\"}",
+      "signer": "alice",
+      "input": {
+        "mode": "assist",
+        "user": "11111111-1111-4111-8111-111111111111",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
+        "noIdentityAnchor": false,
+        "identityFile": "alice-with-bob-genesis",
+        "email": "alice@example.org",
+        "sealedB64": "KhTikbLJYGQWnwI44C3EXj8cY4xnOFO3_5yMPTNqJXsqBxSfERaAetbX4wD6i1vretTxXsmY7RW9j2kzcGsb8e1WyKMGcsjlWQYqhiO6yzGC3HoH44GcjN8eoKeFHrFB3FOP3hLYuh7NtluBDnOe5Wxvz9th8gPZtU2sdcKXLL2J3EozSDcWdc-3AHhAPg_84HRnjDumrTO45iCBy8QxIAj9eNnjSR9ftvk1_aR9t315uc0Hg5h4R2VwHFbPcPNPmUGL5cwfEJOhFvjSpdeo8CxjQ2yOBGDBTJatxodp6O2gc3-HDidicXvpIOmC-anerCBFOmeUeEI7rS6OskD_14WMOLNsSB1iyWmtn_TBVIxY6g2LiXKQ6t3ZbCPVAIEPF90-p7braA7rfiNYTXmWvtXehEXakD0qFUTwr51H6x-0a6t5BaTWlROGpKsmvoPv03tu67xf67KVpbBYrnpffiJ80L8OA17W2grE_Rl1CbBCHaiKI6SLALTFJDtAGotO8iUOe5FYimYtPI0HaMLx08DueoSF0Z9VEd5W6vn8jpU0O2M1yInDLXhT9vVkJkpNq5rjwLJcCOmXn-Ad9DAc_MzRdIfw8kE89uqOVJDkUuR_o5zHeYnRGGRzey9AUg"
+      },
+      "expect": {
+        "verdict": "identity_fp_mismatch"
+      },
+      "expectOpener": {
+        "verdict": "identity_fp_mismatch"
+      }
+    },
+    {
+      "name": "unanchored-identity-file-without-genesis",
+      "why": "Unanchored with the acknowledgment, and an identity file with no genesis: only the anchor reads the genesis, so the copy opens.",
+      "statementUtf8": "{\"v\":3,\"purpose\":\"escrow-uvk\",\"userId\":\"11111111-1111-4111-8111-111111111111\",\"email\":\"YWxpY2VAZXhhbXBsZS5vcmc\",\"identityKey\":\"dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio\",\"recoveryFp\":\"a7779e43e8b7d91e0b4aa6926d086594d9578e51666ecebce58a75ff0640e987\",\"issuedAt\":1763524800000,\"key\":\"vUR1s3OZVF2WKuFVIXbjKsae9vD-j2Wy0FTt8yGTENI\"}",
+      "signer": "alice",
+      "input": {
+        "mode": "assist",
+        "user": "11111111-1111-4111-8111-111111111111",
+        "identityFp": null,
+        "noIdentityAnchor": true,
+        "identityFile": "alice-without-genesis",
+        "email": "alice@example.org",
+        "unanchoredAck": "I understand this recovery is UNANCHORED",
+        "sealedB64": "6gv-4vIf3xDoMQQKEVi7908Q08M0skgXYJi0XhIrmTkfKT_T2Rs0Da1R8Mz_vbnUPAhqsbK_LcARhQ2YbZWw8b2lzPBphAVfOy5opkwJ1YoMvHMpRvczfMfTf6sQ-Mar2POu68FEHshMIukxlcz3uz1SRb6iags6o-_LqzoZL93sVNo_vcSmk6uFjCsyals5SuBcNZAIfXBRy3gD_-lKQ7Fi6nxzFtW0Ncus5_TBtnbNcI-rZPVvrt5ox4ywT5d8EcgGrFAYo-ruyneseJwFISy_cha4-F7S2kVyPni2Sx2juoS5b6SabBFgYbEhL0ZWNRIRjiMXZ7f8JZlJnTx-BKUiC7FIJhAQdBcNxYzlnwcAXMRC-VWE5GtOpCqqQh1b6-YJTBFa_Wl6uKEWC7Z9D8rDuZ7nMlRtDbWUO2U9UgN50Ph-yUp1-TLALJ6u6YD3mG6jkiZF6Buvdy-QUxbb1QngPfRkO0zDbSq2uUqkgkvVLxKlPG_Rr5vRn3y0cy-5GB0pKtmixpmrnAJYh0rNEtq0oJBjVbrF6kougTuhOYXOKJ_BlDbgbN3Ba04HoBEvcsT4aCHALH7BKCJf28TLdY5X4sxwqQPsTNRI3KJuNV4wkdj9s5_6ne3atZ_e-A"
+      },
+      "expect": {
+        "verdict": "ok",
+        "userId": "11111111-1111-4111-8111-111111111111",
+        "email": "alice@example.org",
+        "emailB64": "YWxpY2VAZXhhbXBsZS5vcmc",
+        "uvkB64": "vUR1s3OZVF2WKuFVIXbjKsae9vD-j2Wy0FTt8yGTENI",
+        "identityKeyB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio",
+        "anchored": false
+      },
+      "expectOpener": {
+        "verdict": "ok",
+        "format": "v3",
+        "userId": "11111111-1111-4111-8111-111111111111",
+        "email": "alice@example.org",
+        "uvkB64": "vUR1s3OZVF2WKuFVIXbjKsae9vD-j2Wy0FTt8yGTENI",
+        "identityKeyB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio",
+        "anchored": false
       }
     },
     {
@@ -940,7 +1082,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "df702414711b7aa6b32deba038ba8256",
+        "identityFp": "6eae9f724f84adadea40735316629eff",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -959,7 +1101,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -978,7 +1120,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -998,7 +1140,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1016,7 +1158,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1037,7 +1179,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1058,7 +1200,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1079,7 +1221,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1100,7 +1242,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1121,7 +1263,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1142,7 +1284,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1163,7 +1305,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1184,7 +1326,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1205,7 +1347,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1226,7 +1368,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1247,7 +1389,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1268,7 +1410,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1289,7 +1431,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1310,7 +1452,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1331,7 +1473,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1352,7 +1494,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1373,7 +1515,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1394,7 +1536,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1415,7 +1557,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1435,7 +1577,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1455,7 +1597,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1476,7 +1618,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice-seed-under-another-key",
         "email": "alice@example.org",
@@ -1497,7 +1639,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice-pub-with-bob-seed",
         "email": "alice@example.org",
@@ -1518,7 +1660,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice-seed-bound-to-bob",
         "email": "alice@example.org",
@@ -1539,7 +1681,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice-seed-under-another-key",
         "email": "alice@example.org",
@@ -1560,7 +1702,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1628,7 +1770,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice-seed-under-another-key",
         "email": "alice@example.org",
@@ -1649,7 +1791,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "bob@example.org",
@@ -1675,7 +1817,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "bob@example.org",
@@ -1732,7 +1874,7 @@
       "input": {
         "mode": "assist",
         "user": "22222222-2222-4222-8222-222222222222",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "bob",
         "email": "alice@example.org",
@@ -1753,7 +1895,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1802,7 +1944,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice-seed-under-another-key",
         "email": "bob@example.org",
@@ -1822,7 +1964,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "bob@example.org",
@@ -1843,7 +1985,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2f a2eb e95d bddf 0f6a acce dbcd d89d",
+        "identityFp": "21c1 ac4a a864 4ea7 fd79 2314 e43b e281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1873,7 +2015,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2f-a2eb-e95d-bddf-0f6a-acce-dbcd-d89d",
+        "identityFp": "21c1-ac4a-a864-4ea7-fd79-2314-e43b-e281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1903,7 +2045,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": " ab2f\ta2eb\te95d\tbddf\t0f6a\tacce\tdbcd\td89d ",
+        "identityFp": " 21c1\tac4a\ta864\t4ea7\tfd79\t2314\te43b\te281 ",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1933,7 +2075,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "AB2F A2EB E95D BDDF 0F6A ACCE DBCD D89D",
+        "identityFp": "21C1 AC4A A864 4EA7 FD79 2314 E43B E281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1948,13 +2090,13 @@
     },
     {
       "name": "anchor-grouped-with-a-colon",
-      "why": "The anchor in groups separated by colons: only spaces, tabs and dashes are removed.",
+      "why": "The anchor in groups of eight separated by colons: only spaces, tabs and dashes are removed.",
       "statementUtf8": "{\"v\":3,\"purpose\":\"escrow-uvk\",\"userId\":\"11111111-1111-4111-8111-111111111111\",\"email\":\"YWxpY2VAZXhhbXBsZS5vcmc\",\"identityKey\":\"dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio\",\"recoveryFp\":\"a7779e43e8b7d91e0b4aa6926d086594d9578e51666ecebce58a75ff0640e987\",\"issuedAt\":1763524800000,\"key\":\"vUR1s3OZVF2WKuFVIXbjKsae9vD-j2Wy0FTt8yGTENI\"}",
       "signer": "alice",
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2f:a2eb:e95d:bddf:0f6a:acce:dbcd:d89d",
+        "identityFp": "21c1ac4a:a8644ea7:fd792314:e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -1975,7 +2117,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": null,
         "email": null,
@@ -1996,7 +2138,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be28",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": null,
@@ -2016,7 +2158,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -2032,7 +2174,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -2051,7 +2193,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -2070,7 +2212,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -2091,7 +2233,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": true,
         "identityFile": "alice",
         "email": "alice@example.org",
@@ -2110,7 +2252,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": true,
         "identityFile": null,
         "email": "alice@example.org",
@@ -2336,7 +2478,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice-pub-of-31-bytes",
         "email": "alice@example.org",
@@ -2357,7 +2499,7 @@
       "input": {
         "mode": "assist",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice-pub-of-31-bytes",
         "email": null,
@@ -2435,7 +2577,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2511,7 +2653,7 @@
         "requestCode": "8b4a 7232 bdf7 18e6 e3a0 e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2549,7 +2691,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2587,7 +2729,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2611,7 +2753,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2635,7 +2777,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2659,7 +2801,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2683,7 +2825,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2707,7 +2849,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2731,7 +2873,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2755,7 +2897,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2779,7 +2921,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2803,7 +2945,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2827,7 +2969,7 @@
         "requestCode": null,
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2851,7 +2993,7 @@
         "requestCode": "335250aee80b44ea71234eab",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2875,7 +3017,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "bob@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2900,7 +3042,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2915,6 +3057,54 @@
       }
     },
     {
+      "name": "anchor-is-the-old-form",
+      "why": "The anchor is the first 32 hex of the old form of alice's key, hex(SHA-256(identityPub)): refused at step 2.",
+      "args": {
+        "instance": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        "request": "kevsyZmgCVPO8TTl-1oqKQ",
+        "requestKey": "LKEEdVyUjTDvIpD6MBdPyO_Cb_Sf5ijV_ajwvNzdn1E",
+        "requestCode": "8b4a7232bdf718e6e3a0e81e",
+        "email": "alice@example.org",
+        "user": "11111111-1111-4111-8111-111111111111",
+        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "noIdentityAnchor": false,
+        "identityFile": "alice"
+      },
+      "typed": {
+        "unanchoredAck": null,
+        "confirmation": "RECOVER 11111111"
+      },
+      "clock": 1764244800000,
+      "sealedB64": "R2ebhyE6UxdI4gVlBcK_5ZZ3g7tWIggBDdVFxiRGIGmwptFuV3HImJUtN159RgOFaIHxWhC7WXeakSSlkWZxKv08BY8aSS_cGkpFfpreuJLUMWeO6ww3gJTts8hLB_Az1UuaShyWegfGzokyZyQtp-WN10jBp52dHOurXPQ6EBfIh1VKw2N7A1yEog6_8HfaqvP7ASMwolN_N0TjttOId_2agT51MbwH9W1D63wAJmsUfxXQqLy5AiXjfu0Uznf4-QKpwyiRHO6hrM6Dkn7rKGWerPaHa0X_Debq8a_JctdRGmBQc7kcsCSFRwHCtT-PqXF2q3wjYBdn_7KBWVF1ZmO-5i25_HvPZrKk30UHNLlOWkjaFuKe30Ee9Fs9EhpFQ7Z30Y89CuSc7-h3yzENHcx7WxqTuZVK398VIw6D0k55yYPXH0sK2zBKBWco0Gv-IbOsJmeujHFS_Iwdc6beh1f2zW8Y7l4iz3MkhUPOQN8srzMtKD8U395_X0mqvuL6Ohtlkb3dFPEeoJhiC1NSd5c_aBt_Fjk-3XcCoP8RmqEYIb6nwBQdsuNx-YnQe1ZOKYt64EdtzFSUmBO_dSLag0o6REk-Pl6WH5LqZrp-SlrwJTdRuCIot8L1ejlczw",
+      "expect": {
+        "verdict": "identity_fp_mismatch"
+      }
+    },
+    {
+      "name": "download-without-genesis",
+      "why": "alice's account ID, and a download with no genesis field: no F3, refused at step 2.",
+      "args": {
+        "instance": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        "request": "kevsyZmgCVPO8TTl-1oqKQ",
+        "requestKey": "LKEEdVyUjTDvIpD6MBdPyO_Cb_Sf5ijV_ajwvNzdn1E",
+        "requestCode": "8b4a7232bdf718e6e3a0e81e",
+        "email": "alice@example.org",
+        "user": "11111111-1111-4111-8111-111111111111",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
+        "noIdentityAnchor": false,
+        "identityFile": "alice-without-genesis"
+      },
+      "typed": {
+        "unanchoredAck": null,
+        "confirmation": "RECOVER 11111111"
+      },
+      "clock": 1764244800000,
+      "sealedB64": "R2ebhyE6UxdI4gVlBcK_5ZZ3g7tWIggBDdVFxiRGIGmwptFuV3HImJUtN159RgOFaIHxWhC7WXeakSSlkWZxKv08BY8aSS_cGkpFfpreuJLUMWeO6ww3gJTts8hLB_Az1UuaShyWegfGzokyZyQtp-WN10jBp52dHOurXPQ6EBfIh1VKw2N7A1yEog6_8HfaqvP7ASMwolN_N0TjttOId_2agT51MbwH9W1D63wAJmsUfxXQqLy5AiXjfu0Uznf4-QKpwyiRHO6hrM6Dkn7rKGWerPaHa0X_Debq8a_JctdRGmBQc7kcsCSFRwHCtT-PqXF2q3wjYBdn_7KBWVF1ZmO-5i25_HvPZrKk30UHNLlOWkjaFuKe30Ee9Fs9EhpFQ7Z30Y89CuSc7-h3yzENHcx7WxqTuZVK398VIw6D0k55yYPXH0sK2zBKBWco0Gv-IbOsJmeujHFS_Iwdc6beh1f2zW8Y7l4iz3MkhUPOQN8srzMtKD8U395_X0mqvuL6Ohtlkb3dFPEeoJhiC1NSd5c_aBt_Fjk-3XcCoP8RmqEYIb6nwBQdsuNx-YnQe1ZOKYt64EdtzFSUmBO_dSLag0o6REk-Pl6WH5LqZrp-SlrwJTdRuCIot8L1ejlczw",
+      "expect": {
+        "verdict": "identity_fp_mismatch"
+      }
+    },
+    {
       "name": "not-confirmed-another-account",
       "why": "RECOVER and the first 8 characters of bob's userId.",
       "args": {
@@ -2924,7 +3114,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2948,7 +3138,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2972,7 +3162,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -2996,7 +3186,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3020,7 +3210,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3044,7 +3234,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3068,7 +3258,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3092,7 +3282,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": null,
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3116,7 +3306,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": null,
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3140,7 +3330,7 @@
         "requestCode": "335250aee80b44ea71234eab",
         "email": null,
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3164,7 +3354,7 @@
         "requestCode": "335250aee80b44ea71234eab",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "df702414711b7aa6b32deba038ba8256",
+        "identityFp": "6eae9f724f84adadea40735316629eff",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3188,7 +3378,7 @@
         "requestCode": "335250aee80b44ea71234eab",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3212,7 +3402,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "bob@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3237,7 +3427,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3264,7 +3454,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3291,7 +3481,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3319,7 +3509,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3332,7 +3522,7 @@
       },
       "clock": 1764244800000,
       "sealedB64": "R2ebhyE6UxdI4gVlBcK_5ZZ3g7tWIggBDdVFxiRGIGmwptFuV3HImJUtN159RgOFaIHxWhC7WXeakSSlkWZxKv08BY8aSS_cGkpFfpreuJLUMWeO6ww3gJTts8hLB_Az1UuaShyWegfGzokyZyQtp-WN10jBp52dHOurXPQ6EBfIh1VKw2N7A1yEog6_8HfaqvP7ASMwolN_N0TjttOId_2agT51MbwH9W1D63wAJmsUfxXQqLy5AiXjfu0Uznf4-QKpwyiRHO6hrM6Dkn7rKGWerPaHa0X_Debq8a_JctdRGmBQc7kcsCSFRwHCtT-PqXF2q3wjYBdn_7KBWVF1ZmO-5i25_HvPZrKk30UHNLlOWkjaFuKe30Ee9Fs9EhpFQ7Z30Y89CuSc7-h3yzENHcx7WxqTuZVK398VIw6D0k55yYPXH0sK2zBKBWco0Gv-IbOsJmeujHFS_Iwdc6beh1f2zW8Y7l4iz3MkhUPOQN8srzMtKD8U395_X0mqvuL6Ohtlkb3dFPEeoJhiC1NSd5c_aBt_Fjk-3XcCoP8RmqEYIb6nwBQdsuNx-YnQe1ZOKYt64EdtzFSUmBO_dSLag0o6REk-Pl6WH5LqZrp-SlrwJTdRuCIot8L1ejlczw",
-      "identityFileB64": "eyJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJzZWFsZWQiOiJSUUtQNFR1UnpVS2J2NHJnZWRYV2RxMjhKYzR2Z3FJNjVRRXhzNm94V0ZkS1lJa2tPWGFRVk5YTzVGUXBVQTFCSUM4UVhSWTBOSjk2VlE2TC1mYXU2ZVVQX1hfWVVwa0xNSVZJSVQ4TmZfQlRETmFxRTZqTmNIMTlza0Q1Q3h2RGNad2N2ellPUXFYTGJleVowV3NJZ2R4Vm1DSUlJZ3RJZTNRR1lQSUtpUGZKcnZqOTY1dGtMeTlfVld2dkM1Z0ZiUFg4NG9NQjhUV2NVRXVURzQxcHgtdUVYVGpQSkg5Y0otdUdxbzlRZmtxNjZzUVpvR09PVlpIVkNKcmdPaDdGa3VGenA3YTU3cU1jZWFJYWFteWRiZURYNHZOMGxWSFN2MkVqVW5oaUtZZmlsLUdpaEJIaFFZcHRGN0g1cFE5X0pVREJYMWZvTEJyWmNhMkt6SnhvYTFYZEMxT1RBMERfUlRwWXhUS2VNekhVTnlFVGE0WlRXSmZTWFBNXzY0MEhQN1hUc0F3UmpQRzFyWWZkazFYQlFWU2Y1QWlvNXRNbXRfNjhPRUxUVkxzQWNyQm1vU25VcGxMUTYxVl84OGlVb3o3SVFIVGpqa0tnaFpkNEVHRnRBVzhIeEFrcmVjaGlDRHBYOEdkLTFjZlhmR3Z0YU5fQnpnTy0tbmMwbF81RWgyemxXaEN3aVVtNFl3RU9ObEJRQkVTNTlNNG9fV1NaY05SNkpONER5UUtjSUJRMEYwNmdlSndSQzJ5N3MtbUFBQ3dCN3B0d1pMRXFrVEI0bE5PT2VPalVDNzRRQ1NQRFM5bkNNckYwQlRVdDlnZGV0ekVSQVZlTEhBIiwiZW5jcnlwdGVkSWRlbnRpdHlTZWVkIjoiQVFHbUhnem9WODg0YlZaZGJ0dHhhUDlXN3EzQkFrRjJKU1dRMDJHeWJPMUc4blBmbTBnTjZVUDl2ZUVBZFlWNHlmcVhIb045dlZSQkFkZ3REOG9vdmxHWERoUVJaRU1ZZjI0IiwiaWRlbnRpdHlQdWIiOiJkbW41VEkxLWp0RVJkUlZNWm9XRzVRRnIzTFhQR3JlVkpjSERheU1uR2lvIn0",
+      "identityFileB64": "eyJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJzZWFsZWQiOiJSUUtQNFR1UnpVS2J2NHJnZWRYV2RxMjhKYzR2Z3FJNjVRRXhzNm94V0ZkS1lJa2tPWGFRVk5YTzVGUXBVQTFCSUM4UVhSWTBOSjk2VlE2TC1mYXU2ZVVQX1hfWVVwa0xNSVZJSVQ4TmZfQlRETmFxRTZqTmNIMTlza0Q1Q3h2RGNad2N2ellPUXFYTGJleVowV3NJZ2R4Vm1DSUlJZ3RJZTNRR1lQSUtpUGZKcnZqOTY1dGtMeTlfVld2dkM1Z0ZiUFg4NG9NQjhUV2NVRXVURzQxcHgtdUVYVGpQSkg5Y0otdUdxbzlRZmtxNjZzUVpvR09PVlpIVkNKcmdPaDdGa3VGenA3YTU3cU1jZWFJYWFteWRiZURYNHZOMGxWSFN2MkVqVW5oaUtZZmlsLUdpaEJIaFFZcHRGN0g1cFE5X0pVREJYMWZvTEJyWmNhMkt6SnhvYTFYZEMxT1RBMERfUlRwWXhUS2VNekhVTnlFVGE0WlRXSmZTWFBNXzY0MEhQN1hUc0F3UmpQRzFyWWZkazFYQlFWU2Y1QWlvNXRNbXRfNjhPRUxUVkxzQWNyQm1vU25VcGxMUTYxVl84OGlVb3o3SVFIVGpqa0tnaFpkNEVHRnRBVzhIeEFrcmVjaGlDRHBYOEdkLTFjZlhmR3Z0YU5fQnpnTy0tbmMwbF81RWgyemxXaEN3aVVtNFl3RU9ObEJRQkVTNTlNNG9fV1NaY05SNkpONER5UUtjSUJRMEYwNmdlSndSQzJ5N3MtbUFBQ3dCN3B0d1pMRXFrVEI0bE5PT2VPalVDNzRRQ1NQRFM5bkNNckYwQlRVdDlnZGV0ekVSQVZlTEhBIiwiZW5jcnlwdGVkSWRlbnRpdHlTZWVkIjoiQVFHbUhnem9WODg0YlZaZGJ0dHhhUDlXN3EzQkFrRjJKU1dRMDJHeWJPMUc4blBmbTBnTjZVUDl2ZUVBZFlWNHlmcVhIb045dlZSQkFkZ3REOG9vdmxHWERoUVJaRU1ZZjI0IiwiaWRlbnRpdHlQdWIiOiJkbW41VEkxLWp0RVJkUlZNWm9XRzVRRnIzTFhQR3JlVkpjSERheU1uR2lvIiwiZ2VuZXNpcyI6IllYWnpBZ1djZXJva2ZVdWFpM20xYnFzWUpYVGwtTTJWUUNpYUg0bGFCcDRBVzFpenl1dG5DUElTWVFVRG82VmJNZ1dnTHo1QTlJR0dybjZTUWtxMlE3LXVCLWNwaVc2YU1RVjdvTEpRZG1aUzdvMzlsZmdXSjdjSHBGV1J6R1Qyd2dpQWtRMTdJbllpT2pNc0luQjFjbkJ2YzJVaU9pSmhZMk52ZFc1MExXZGxibVZ6YVhNaUxDSjFjMlZ5U1dRaU9pSXhNVEV4TVRFeE1TMHhNVEV4TFRReE1URXRPREV4TVMweE1URXhNVEV4TVRFeE1URWlMQ0pwWkdWdWRHbDBlVXRsZVNJNkltUnRialZVU1RFdGFuUkZVbVJTVmsxYWIxZEhOVkZHY2pOTVdGQkhjbVZXU21OSVJHRjVUVzVIYVc4aUxDSnJaVzFMWlhraU9pSTBNVGcyTldKaE9XWTRZMk5qTUdWaE1URXlOVE0xWWpBNU56aG1NalUyWVRWbE5XRmlaR0k1TURFNVl6STBZMkV4TkdNeFkyUm1Nek01TURVek5XUmtJaXdpY0hGVGFXY2lPaUp1YjI1bElpd2lhVzV6ZEdGdVkyVkpaQ0k2SW1WbFpXVmxaV1ZsTFdWbFpXVXROR1ZsWlMwNFpXVmxMV1ZsWldWbFpXVmxaV1ZsWlNJc0luQmxjbk52Ym1Gc1ZtRjFiSFJKWkNJNkltTmpZMk5qWTJOakxXTmpZMk10TkdOall5MDRZMk5qTFdOalkyTmpZMk5qWTJOall5SXNJbU55WldGMFpXUkJkQ0k2TVRjMk16RTJORGd3TURBd01IMCJ9",
       "expect": {
         "verdict": "ok",
         "answer": {
@@ -3361,7 +3551,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3388,7 +3578,7 @@
         "requestCode": "335250aee80b44ea71234eab",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3415,7 +3605,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3442,7 +3632,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": null,
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3469,7 +3659,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": null
       },
@@ -3496,7 +3686,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "no-such-file.json"
       },
@@ -3520,7 +3710,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3545,7 +3735,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3570,7 +3760,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3580,7 +3770,7 @@
       },
       "clock": 1764244800000,
       "sealedB64": "R2ebhyE6UxdI4gVlBcK_5ZZ3g7tWIggBDdVFxiRGIGmwptFuV3HImJUtN159RgOFaIHxWhC7WXeakSSlkWZxKv08BY8aSS_cGkpFfpreuJLUMWeO6ww3gJTts8hLB_Az1UuaShyWegfGzokyZyQtp-WN10jBp52dHOurXPQ6EBfIh1VKw2N7A1yEog6_8HfaqvP7ASMwolN_N0TjttOId_2agT51MbwH9W1D63wAJmsUfxXQqLy5AiXjfu0Uznf4-QKpwyiRHO6hrM6Dkn7rKGWerPaHa0X_Debq8a_JctdRGmBQc7kcsCSFRwHCtT-PqXF2q3wjYBdn_7KBWVF1ZmO-5i25_HvPZrKk30UHNLlOWkjaFuKe30Ee9Fs9EhpFQ7Z30Y89CuSc7-h3yzENHcx7WxqTuZVK398VIw6D0k55yYPXH0sK2zBKBWco0Gv-IbOsJmeujHFS_Iwdc6beh1f2zW8Y7l4iz3MkhUPOQN8srzMtKD8U395_X0mqvuL6Ohtlkb3dFPEeoJhiC1NSd5c_aBt_Fjk-3XcCoP8RmqEYIb6nwBQdsuNx-YnQe1ZOKYt64EdtzFSUmBO_dSLag0o6REk-Pl6WH5LqZrp-SlrwJTdRuCIot8L1ejlczw",
-      "identityFileB64": "eyJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMSIsInNlYWxlZCI6IlIyZWJoeUU2VXhkSTRnVmxCY0tfNVpaM2c3dFdJZ2dCRGRWRnhpUkdJR213cHRGdVYzSEltSlV0TjE1OVJnT0ZhSUh4V2hDN1dYZWFrU1Nsa1daeEt2MDhCWThhU1NfY0drcEZmcHJldUpMVU1XZU82d3czZ0pUdHM4aExCX0F6MVV1YVNoeVdlZ2ZHem9reVp5UXRwLVdOMTBqQnA1MmRIT3VyWFBRNkVCZkloMVZLdzJON0ExeUVvZzZfOEhmYXF2UDdBU013b2xOX04wVGp0dE9JZF8yYWdUNTFNYndIOVcxRDYzd0FKbXNVZnhYUXFMeTVBaVhqZnUwVXpuZjQtUUtwd3lpUkhPNmhyTTZEa243cktHV2VyUGFIYTBYX0RlYnE4YV9KY3RkUkdtQlFjN2tjc0NTRlJ3SEN0VC1QcVhGMnEzd2pZQmRuXzdLQldWRjFabU8tNWkyNV9IdlBacktrMzBVSE5MbE9Xa2phRnVLZTMwRWU5RnM5RWhwRlE3WjMwWTg5Q3VTYzctaDN5ekVOSGN4N1d4cVR1WlZLMzk4Vkl3NkQwazU1eVlQWEgwc0syekJLQldjbzBHdi1JYk9zSm1ldWpIRlNfSXdkYzZiZWgxZjJ6VzhZN2w0aXozTWtoVVBPUU44c3J6TXRLRDhVMzk1X1gwbXF2dUw2T2h0bGtiM2RGUEVlb0poaUMxTlNkNWNfYUJ0X0Zqay0zWGNDb1A4Um1xRVlJYjZud0JRZHN1TngtWW5RZTFaT0tZdDY0RWR0ekZTVW1CT19kU0xhZzBvNlJFay1QbDZXSDVMcVpycC1TbHJ3SlRkUnVDSW90OEwxZWpsY3p3IiwiZW5jcnlwdGVkSWRlbnRpdHlTZWVkIjoiQVFHbUhnem9WODg0YlZaZGJ0dHhhUDlXN3EzQkFrRjJKU1dRMDJHeWJPMUc4blBmbTBnTjZVUDl2ZUVBZFlWNHlmcVhIb045dlZSQkFkZ3REOG9vdmxHWERoUVJaRU1ZZjI0IiwiaWRlbnRpdHlQdWIiOiJkbW41VEkxLWp0RVJkUlZNWm9XRzVRRnIzTFhQR3JlVkpjSERheU1uR2lvIn0",
+      "identityFileB64": "eyJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMSIsInNlYWxlZCI6IlIyZWJoeUU2VXhkSTRnVmxCY0tfNVpaM2c3dFdJZ2dCRGRWRnhpUkdJR213cHRGdVYzSEltSlV0TjE1OVJnT0ZhSUh4V2hDN1dYZWFrU1Nsa1daeEt2MDhCWThhU1NfY0drcEZmcHJldUpMVU1XZU82d3czZ0pUdHM4aExCX0F6MVV1YVNoeVdlZ2ZHem9reVp5UXRwLVdOMTBqQnA1MmRIT3VyWFBRNkVCZkloMVZLdzJON0ExeUVvZzZfOEhmYXF2UDdBU013b2xOX04wVGp0dE9JZF8yYWdUNTFNYndIOVcxRDYzd0FKbXNVZnhYUXFMeTVBaVhqZnUwVXpuZjQtUUtwd3lpUkhPNmhyTTZEa243cktHV2VyUGFIYTBYX0RlYnE4YV9KY3RkUkdtQlFjN2tjc0NTRlJ3SEN0VC1QcVhGMnEzd2pZQmRuXzdLQldWRjFabU8tNWkyNV9IdlBacktrMzBVSE5MbE9Xa2phRnVLZTMwRWU5RnM5RWhwRlE3WjMwWTg5Q3VTYzctaDN5ekVOSGN4N1d4cVR1WlZLMzk4Vkl3NkQwazU1eVlQWEgwc0syekJLQldjbzBHdi1JYk9zSm1ldWpIRlNfSXdkYzZiZWgxZjJ6VzhZN2w0aXozTWtoVVBPUU44c3J6TXRLRDhVMzk1X1gwbXF2dUw2T2h0bGtiM2RGUEVlb0poaUMxTlNkNWNfYUJ0X0Zqay0zWGNDb1A4Um1xRVlJYjZud0JRZHN1TngtWW5RZTFaT0tZdDY0RWR0ekZTVW1CT19kU0xhZzBvNlJFay1QbDZXSDVMcVpycC1TbHJ3SlRkUnVDSW90OEwxZWpsY3p3IiwiZW5jcnlwdGVkSWRlbnRpdHlTZWVkIjoiQVFHbUhnem9WODg0YlZaZGJ0dHhhUDlXN3EzQkFrRjJKU1dRMDJHeWJPMUc4blBmbTBnTjZVUDl2ZUVBZFlWNHlmcVhIb045dlZSQkFkZ3REOG9vdmxHWERoUVJaRU1ZZjI0IiwiaWRlbnRpdHlQdWIiOiJkbW41VEkxLWp0RVJkUlZNWm9XRzVRRnIzTFhQR3JlVkpjSERheU1uR2lvIiwiZ2VuZXNpcyI6IllYWnpBZ1djZXJva2ZVdWFpM20xYnFzWUpYVGwtTTJWUUNpYUg0bGFCcDRBVzFpenl1dG5DUElTWVFVRG82VmJNZ1dnTHo1QTlJR0dybjZTUWtxMlE3LXVCLWNwaVc2YU1RVjdvTEpRZG1aUzdvMzlsZmdXSjdjSHBGV1J6R1Qyd2dpQWtRMTdJbllpT2pNc0luQjFjbkJ2YzJVaU9pSmhZMk52ZFc1MExXZGxibVZ6YVhNaUxDSjFjMlZ5U1dRaU9pSXhNVEV4TVRFeE1TMHhNVEV4TFRReE1URXRPREV4TVMweE1URXhNVEV4TVRFeE1URWlMQ0pwWkdWdWRHbDBlVXRsZVNJNkltUnRialZVU1RFdGFuUkZVbVJTVmsxYWIxZEhOVkZHY2pOTVdGQkhjbVZXU21OSVJHRjVUVzVIYVc4aUxDSnJaVzFMWlhraU9pSTBNVGcyTldKaE9XWTRZMk5qTUdWaE1URXlOVE0xWWpBNU56aG1NalUyWVRWbE5XRmlaR0k1TURFNVl6STBZMkV4TkdNeFkyUm1Nek01TURVek5XUmtJaXdpY0hGVGFXY2lPaUp1YjI1bElpd2lhVzV6ZEdGdVkyVkpaQ0k2SW1WbFpXVmxaV1ZsTFdWbFpXVXROR1ZsWlMwNFpXVmxMV1ZsWldWbFpXVmxaV1ZsWlNJc0luQmxjbk52Ym1Gc1ZtRjFiSFJKWkNJNkltTmpZMk5qWTJOakxXTmpZMk10TkdOall5MDRZMk5qTFdOalkyTmpZMk5qWTJOall5SXNJbU55WldGMFpXUkJkQ0k2TVRjMk16RTJORGd3TURBd01IMCJ9",
       "expect": {
         "verdict": "bad_identity_file"
       }
@@ -3595,7 +3785,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3605,7 +3795,7 @@
       },
       "clock": 1764244800000,
       "sealedB64": "R2ebhyE6UxdI4gVlBcK_5ZZ3g7tWIggBDdVFxiRGIGmwptFuV3HImJUtN159RgOFaIHxWhC7WXeakSSlkWZxKv08BY8aSS_cGkpFfpreuJLUMWeO6ww3gJTts8hLB_Az1UuaShyWegfGzokyZyQtp-WN10jBp52dHOurXPQ6EBfIh1VKw2N7A1yEog6_8HfaqvP7ASMwolN_N0TjttOId_2agT51MbwH9W1D63wAJmsUfxXQqLy5AiXjfu0Uznf4-QKpwyiRHO6hrM6Dkn7rKGWerPaHa0X_Debq8a_JctdRGmBQc7kcsCSFRwHCtT-PqXF2q3wjYBdn_7KBWVF1ZmO-5i25_HvPZrKk30UHNLlOWkjaFuKe30Ee9Fs9EhpFQ7Z30Y89CuSc7-h3yzENHcx7WxqTuZVK398VIw6D0k55yYPXH0sK2zBKBWco0Gv-IbOsJmeujHFS_Iwdc6beh1f2zW8Y7l4iz3MkhUPOQN8srzMtKD8U395_X0mqvuL6Ohtlkb3dFPEeoJhiC1NSd5c_aBt_Fjk-3XcCoP8RmqEYIb6nwBQdsuNx-YnQe1ZOKYt64EdtzFSUmBO_dSLag0o6REk-Pl6WH5LqZrp-SlrwJTdRuCIot8L1ejlczw",
-      "identityFileB64": "eyJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJzZWFsZWQiOiJSMmViaHlFNlV4ZEk0Z1ZsQmNLXzVaWjNnN3RXSWdnQkRkVkZ4aVJHSUdtd3B0RnVWM0hJbUpVdE4xNTlSZ09GYUlIeFdoQzdXWGVha1NTbGtXWnhLdjA4Qlk4YVNTX2NHa3BGZnByZXVKTFVNV2VPNnd3M2dKVHRzOGhMQl9BejFVdWFTaHlXZWdmR3pva3laeVF0cC1XTjEwakJwNTJkSE91clhQUTZFQmZJaDFWS3cyTjdBMXlFb2c2XzhIZmFxdlA3QVNNd29sTl9OMFRqdHRPSWRfMmFnVDUxTWJ3SDlXMUQ2M3dBSm1zVWZ4WFFxTHk1QWlYamZ1MFV6bmY0LVFLcHd5aVJITzZock02RGtuN3JLR1dlclBhSGEwWF9EZWJxOGFfSmN0ZFJHbUJRYzdrY3NDU0ZSd0hDdFQtUHFYRjJxM3dqWUJkbl83S0JXVkYxWm1PLTVpMjVfSHZQWnJLazMwVUhOTGxPV2tqYUZ1S2UzMEVlOUZzOUVocEZRN1ozMFk4OUN1U2M3LWgzeXpFTkhjeDdXeHFUdVpWSzM5OFZJdzZEMGs1NXlZUFhIMHNLMnpCS0JXY28wR3YtSWJPc0ptZXVqSEZTX0l3ZGM2YmVoMWYyelc4WTdsNGl6M01raFVQT1FOOHNyek10S0Q4VTM5NV9YMG1xdnVMNk9odGxrYjNkRlBFZW9KaGlDMU5TZDVjX2FCdF9GamstM1hjQ29QOFJtcUVZSWI2bndCUWRzdU54LVluUWUxWk9LWXQ2NEVkdHpGU1VtQk9fZFNMYWcwbzZSRWstUGw2V0g1THFacnAtU2xyd0pUZFJ1Q0lvdDhMMWVqbGN6dyIsImVuY3J5cHRlZElkZW50aXR5U2VlZCI6IkFRR21IZ3pvVjg4NGJWWmRidHR4YVA5VzdxM0JBa0YySlNXUTAyR3liTzFHOG5QZm0wZ042VVA5dmVFQWRZVjR5ZnFYSG9OOXZWUkJBZGd0RDhvb3ZsR1hEaFFSWkVNWWYyND0iLCJpZGVudGl0eVB1YiI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8ifQ",
+      "identityFileB64": "eyJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJzZWFsZWQiOiJSMmViaHlFNlV4ZEk0Z1ZsQmNLXzVaWjNnN3RXSWdnQkRkVkZ4aVJHSUdtd3B0RnVWM0hJbUpVdE4xNTlSZ09GYUlIeFdoQzdXWGVha1NTbGtXWnhLdjA4Qlk4YVNTX2NHa3BGZnByZXVKTFVNV2VPNnd3M2dKVHRzOGhMQl9BejFVdWFTaHlXZWdmR3pva3laeVF0cC1XTjEwakJwNTJkSE91clhQUTZFQmZJaDFWS3cyTjdBMXlFb2c2XzhIZmFxdlA3QVNNd29sTl9OMFRqdHRPSWRfMmFnVDUxTWJ3SDlXMUQ2M3dBSm1zVWZ4WFFxTHk1QWlYamZ1MFV6bmY0LVFLcHd5aVJITzZock02RGtuN3JLR1dlclBhSGEwWF9EZWJxOGFfSmN0ZFJHbUJRYzdrY3NDU0ZSd0hDdFQtUHFYRjJxM3dqWUJkbl83S0JXVkYxWm1PLTVpMjVfSHZQWnJLazMwVUhOTGxPV2tqYUZ1S2UzMEVlOUZzOUVocEZRN1ozMFk4OUN1U2M3LWgzeXpFTkhjeDdXeHFUdVpWSzM5OFZJdzZEMGs1NXlZUFhIMHNLMnpCS0JXY28wR3YtSWJPc0ptZXVqSEZTX0l3ZGM2YmVoMWYyelc4WTdsNGl6M01raFVQT1FOOHNyek10S0Q4VTM5NV9YMG1xdnVMNk9odGxrYjNkRlBFZW9KaGlDMU5TZDVjX2FCdF9GamstM1hjQ29QOFJtcUVZSWI2bndCUWRzdU54LVluUWUxWk9LWXQ2NEVkdHpGU1VtQk9fZFNMYWcwbzZSRWstUGw2V0g1THFacnAtU2xyd0pUZFJ1Q0lvdDhMMWVqbGN6dyIsImVuY3J5cHRlZElkZW50aXR5U2VlZCI6IkFRR21IZ3pvVjg4NGJWWmRidHR4YVA5VzdxM0JBa0YySlNXUTAyR3liTzFHOG5QZm0wZ042VVA5dmVFQWRZVjR5ZnFYSG9OOXZWUkJBZGd0RDhvb3ZsR1hEaFFSWkVNWWYyND0iLCJpZGVudGl0eVB1YiI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8iLCJnZW5lc2lzIjoiWVhaekFnV2Nlcm9rZlV1YWkzbTFicXNZSlhUbC1NMlZRQ2lhSDRsYUJwNEFXMWl6eXV0bkNQSVNZUVVEbzZWYk1nV2dMejVBOUlHR3JuNlNRa3EyUTctdUItY3BpVzZhTVFWN29MSlFkbVpTN28zOWxmZ1dKN2NIcEZXUnpHVDJ3Z2lBa1ExN0luWWlPak1zSW5CMWNuQnZjMlVpT2lKaFkyTnZkVzUwTFdkbGJtVnphWE1pTENKMWMyVnlTV1FpT2lJeE1URXhNVEV4TVMweE1URXhMVFF4TVRFdE9ERXhNUzB4TVRFeE1URXhNVEV4TVRFaUxDSnBaR1Z1ZEdsMGVVdGxlU0k2SW1SdGJqVlVTVEV0YW5SRlVtUlNWazFhYjFkSE5WRkdjak5NV0ZCSGNtVldTbU5JUkdGNVRXNUhhVzhpTENKclpXMUxaWGtpT2lJME1UZzJOV0poT1dZNFkyTmpNR1ZoTVRFeU5UTTFZakE1TnpobU1qVTJZVFZsTldGaVpHSTVNREU1WXpJMFkyRXhOR014WTJSbU16TTVNRFV6TldSa0lpd2ljSEZUYVdjaU9pSnViMjVsSWl3aWFXNXpkR0Z1WTJWSlpDSTZJbVZsWldWbFpXVmxMV1ZsWldVdE5HVmxaUzA0WldWbExXVmxaV1ZsWldWbFpXVmxaU0lzSW5CbGNuTnZibUZzVm1GMWJIUkpaQ0k2SW1OalkyTmpZMk5qTFdOalkyTXROR05qWXkwNFkyTmpMV05qWTJOalkyTmpZMk5qWXlJc0ltTnlaV0YwWldSQmRDSTZNVGMyTXpFMk5EZ3dNREF3TUgwIn0",
       "expect": {
         "verdict": "bad_identity_file"
       }
@@ -3620,7 +3810,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "bob"
       },
@@ -3644,7 +3834,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice-pub-of-31-bytes"
       },
@@ -3668,7 +3858,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice-pub-of-31-bytes"
       },
@@ -3693,7 +3883,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3703,7 +3893,7 @@
       },
       "clock": 1764244800000,
       "sealedB64": "R2ebhyE6UxdI4gVlBcK_5ZZ3g7tWIggBDdVFxiRGIGmwptFuV3HImJUtN159RgOFaIHxWhC7WXeakSSlkWZxKv08BY8aSS_cGkpFfpreuJLUMWeO6ww3gJTts8hLB_Az1UuaShyWegfGzokyZyQtp-WN10jBp52dHOurXPQ6EBfIh1VKw2N7A1yEog6_8HfaqvP7ASMwolN_N0TjttOId_2agT51MbwH9W1D63wAJmsUfxXQqLy5AiXjfu0Uznf4-QKpwyiRHO6hrM6Dkn7rKGWerPaHa0X_Debq8a_JctdRGmBQc7kcsCSFRwHCtT-PqXF2q3wjYBdn_7KBWVF1ZmO-5i25_HvPZrKk30UHNLlOWkjaFuKe30Ee9Fs9EhpFQ7Z30Y89CuSc7-h3yzENHcx7WxqTuZVK398VIw6D0k55yYPXH0sK2zBKBWco0Gv-IbOsJmeujHFS_Iwdc6beh1f2zW8Y7l4iz3MkhUPOQN8srzMtKD8U395_X0mqvuL6Ohtlkb3dFPEeoJhiC1NSd5c_aBt_Fjk-3XcCoP8RmqEYIb6nwBQdsuNx-YnQe1ZOKYt64EdtzFSUmBO_dSLag0o6REk-Pl6WH5LqZrp-SlrwJTdRuCIot8L1ejlczw",
-      "identityFileB64": "eyJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJzZWFsZWQiOiJSMmViaHlFNlV4ZEk0Z1ZsQmNLXzVaWjNnN3RXSWdnQkRkVkZ4aVJHSUdtd3B0RnVWM0hJbUpVdE4xNTlSZ09GYUlIeFdoQzdXWGVha1NTbGtXWnhLdjA4Qlk4YVNTX2NHa3BGZnByZXVKTFVNV2VPNnd3M2dKVHRzOGhMQl9BejFVdWFTaHlXZWdmR3pva3laeVF0cC1XTjEwakJwNTJkSE91clhQUTZFQmZJaDFWS3cyTjdBMXlFb2c2XzhIZmFxdlA3QVNNd29sTl9OMFRqdHRPSWRfMmFnVDUxTWJ3SDlXMUQ2M3dBSm1zVWZ4WFFxTHk1QWlYamZ1MFV6bmY0LVFLcHd5aVJITzZock02RGtuN3JLR1dlclBhSGEwWF9EZWJxOGFfSmN0ZFJHbUJRYzdrY3NDU0ZSd0hDdFQtUHFYRjJxM3dqWUJkbl83S0JXVkYxWm1PLTVpMjVfSHZQWnJLazMwVUhOTGxPV2tqYUZ1S2UzMEVlOUZzOUVocEZRN1ozMFk4OUN1U2M3LWgzeXpFTkhjeDdXeHFUdVpWSzM5OFZJdzZEMGs1NXlZUFhIMHNLMnpCS0JXY28wR3YtSWJPc0ptZXVqSEZTX0l3ZGM2YmVoMWYyelc4WTdsNGl6M01raFVQT1FOOHNyek10S0Q4VTM5NV9YMG1xdnVMNk9odGxrYjNkRlBFZW9KaGlDMU5TZDVjX2FCdF9GamstM1hjQ29QOFJtcUVZSWI2bndCUWRzdU54LVluUWUxWk9LWXQ2NEVkdHpGU1VtQk9fZFNMYWcwbzZSRWstUGw2V0g1THFacnAtU2xyd0pUZFJ1Q0lvdDhMMWVqbGN6dyAiLCJlbmNyeXB0ZWRJZGVudGl0eVNlZWQiOiJBUUdtSGd6b1Y4ODRiVlpkYnR0eGFQOVc3cTNCQWtGMkpTV1EwMkd5Yk8xRzhuUGZtMGdONlVQOXZlRUFkWVY0eWZxWEhvTjl2VlJCQWRndEQ4b292bEdYRGhRUlpFTVlmMjQiLCJpZGVudGl0eVB1YiI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8ifQ",
+      "identityFileB64": "eyJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJzZWFsZWQiOiJSMmViaHlFNlV4ZEk0Z1ZsQmNLXzVaWjNnN3RXSWdnQkRkVkZ4aVJHSUdtd3B0RnVWM0hJbUpVdE4xNTlSZ09GYUlIeFdoQzdXWGVha1NTbGtXWnhLdjA4Qlk4YVNTX2NHa3BGZnByZXVKTFVNV2VPNnd3M2dKVHRzOGhMQl9BejFVdWFTaHlXZWdmR3pva3laeVF0cC1XTjEwakJwNTJkSE91clhQUTZFQmZJaDFWS3cyTjdBMXlFb2c2XzhIZmFxdlA3QVNNd29sTl9OMFRqdHRPSWRfMmFnVDUxTWJ3SDlXMUQ2M3dBSm1zVWZ4WFFxTHk1QWlYamZ1MFV6bmY0LVFLcHd5aVJITzZock02RGtuN3JLR1dlclBhSGEwWF9EZWJxOGFfSmN0ZFJHbUJRYzdrY3NDU0ZSd0hDdFQtUHFYRjJxM3dqWUJkbl83S0JXVkYxWm1PLTVpMjVfSHZQWnJLazMwVUhOTGxPV2tqYUZ1S2UzMEVlOUZzOUVocEZRN1ozMFk4OUN1U2M3LWgzeXpFTkhjeDdXeHFUdVpWSzM5OFZJdzZEMGs1NXlZUFhIMHNLMnpCS0JXY28wR3YtSWJPc0ptZXVqSEZTX0l3ZGM2YmVoMWYyelc4WTdsNGl6M01raFVQT1FOOHNyek10S0Q4VTM5NV9YMG1xdnVMNk9odGxrYjNkRlBFZW9KaGlDMU5TZDVjX2FCdF9GamstM1hjQ29QOFJtcUVZSWI2bndCUWRzdU54LVluUWUxWk9LWXQ2NEVkdHpGU1VtQk9fZFNMYWcwbzZSRWstUGw2V0g1THFacnAtU2xyd0pUZFJ1Q0lvdDhMMWVqbGN6dyAiLCJlbmNyeXB0ZWRJZGVudGl0eVNlZWQiOiJBUUdtSGd6b1Y4ODRiVlpkYnR0eGFQOVc3cTNCQWtGMkpTV1EwMkd5Yk8xRzhuUGZtMGdONlVQOXZlRUFkWVY0eWZxWEhvTjl2VlJCQWRndEQ4b292bEdYRGhRUlpFTVlmMjQiLCJpZGVudGl0eVB1YiI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8iLCJnZW5lc2lzIjoiWVhaekFnV2Nlcm9rZlV1YWkzbTFicXNZSlhUbC1NMlZRQ2lhSDRsYUJwNEFXMWl6eXV0bkNQSVNZUVVEbzZWYk1nV2dMejVBOUlHR3JuNlNRa3EyUTctdUItY3BpVzZhTVFWN29MSlFkbVpTN28zOWxmZ1dKN2NIcEZXUnpHVDJ3Z2lBa1ExN0luWWlPak1zSW5CMWNuQnZjMlVpT2lKaFkyTnZkVzUwTFdkbGJtVnphWE1pTENKMWMyVnlTV1FpT2lJeE1URXhNVEV4TVMweE1URXhMVFF4TVRFdE9ERXhNUzB4TVRFeE1URXhNVEV4TVRFaUxDSnBaR1Z1ZEdsMGVVdGxlU0k2SW1SdGJqVlVTVEV0YW5SRlVtUlNWazFhYjFkSE5WRkdjak5NV0ZCSGNtVldTbU5JUkdGNVRXNUhhVzhpTENKclpXMUxaWGtpT2lJME1UZzJOV0poT1dZNFkyTmpNR1ZoTVRFeU5UTTFZakE1TnpobU1qVTJZVFZsTldGaVpHSTVNREU1WXpJMFkyRXhOR014WTJSbU16TTVNRFV6TldSa0lpd2ljSEZUYVdjaU9pSnViMjVsSWl3aWFXNXpkR0Z1WTJWSlpDSTZJbVZsWldWbFpXVmxMV1ZsWldVdE5HVmxaUzA0WldWbExXVmxaV1ZsWldWbFpXVmxaU0lzSW5CbGNuTnZibUZzVm1GMWJIUkpaQ0k2SW1OalkyTmpZMk5qTFdOalkyTXROR05qWXkwNFkyTmpMV05qWTJOalkyTmpZMk5qWXlJc0ltTnlaV0YwWldSQmRDSTZNVGMyTXpFMk5EZ3dNREF3TUgwIn0",
       "expect": {
         "verdict": "bad_copy"
       }
@@ -3718,7 +3908,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3728,7 +3918,7 @@
       },
       "clock": 1764244800000,
       "sealedB64": "R2ebhyE6UxdI4gVlBcK_5ZZ3g7tWIggBDdVFxiRGIGmwptFuV3HImJUtN159RgOFaIHxWhC7WXeakSSlkWZxKv08BY8aSS_cGkpFfpreuJLUMWeO6ww3gJTts8hLB_Az1UuaShyWegfGzokyZyQtp-WN10jBp52dHOurXPQ6EBfIh1VKw2N7A1yEog6_8HfaqvP7ASMwolN_N0TjttOId_2agT51MbwH9W1D63wAJmsUfxXQqLy5AiXjfu0Uznf4-QKpwyiRHO6hrM6Dkn7rKGWerPaHa0X_Debq8a_JctdRGmBQc7kcsCSFRwHCtT-PqXF2q3wjYBdn_7KBWVF1ZmO-5i25_HvPZrKk30UHNLlOWkjaFuKe30Ee9Fs9EhpFQ7Z30Y89CuSc7-h3yzENHcx7WxqTuZVK398VIw6D0k55yYPXH0sK2zBKBWco0Gv-IbOsJmeujHFS_Iwdc6beh1f2zW8Y7l4iz3MkhUPOQN8srzMtKD8U395_X0mqvuL6Ohtlkb3dFPEeoJhiC1NSd5c_aBt_Fjk-3XcCoP8RmqEYIb6nwBQdsuNx-YnQe1ZOKYt64EdtzFSUmBO_dSLag0o6REk-Pl6WH5LqZrp-SlrwJTdRuCIot8L1ejlczw",
-      "identityFileB64": "eyJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJzZWFsZWQiOiJSMmViaHlFNlV4ZEk0Z1ZsQmNLXzVaWjNnN3RXSWdnQkRkVkZ4aVJHSUdtd3B0RnVWM0hJbUpVdE4xNTlSZ09GYUlIeFdoQzdXWGVha1NTbGtXWnhLdjA4Qlk4YVNTX2NHa3BGZnByZXVKTFVNV2VPNnd3M2dKVHRzOGhMQl9BejFVdWFTaHlXZWdmR3pva3laeVF0cC1XTjEwakJwNTJkSE91clhQUTZFQmZJaDFWS3cyTjdBMXlFb2c2XzhIZmFxdlA3QVNNd29sTl9OMFRqdHRPSWRfMmFnVDUxTWJ3SDlXMUQ2M3dBSm1zVWZ4WFFxTHk1QWlYamZ1MFV6bmY0LVFLcHd5aVJITzZock02RGtuN3JLR1dlclBhSGEwWF9EZWJxOGFfSmN0ZFJHbUJRYzdrY3NDU0ZSd0hDdFQtUHFYRjJxM3dqWUJkbl83S0JXVkYxWm1PLTVpMjVfSHZQWnJLazMwVUhOTGxPV2tqYUZ1S2UzMEVlOUZzOUVocEZRN1ozMFk4OUN1U2M3LWgzeXpFTkhjeDdXeHFUdVpWSzM5OFZJdzZEMGs1NXlZUFhIMHNLMnpCS0JXY28wR3YtSWJPc0ptZXVqSEZTX0l3ZGM2YmVoMWYyelc4WTdsNGl6M01raFVQT1FOOHNyek10S0Q4VTM5NV9YMG1xdnVMNk9odGxrYjNkRlBFZW9KaGlDMU5TZDVjX2FCdF9GamstM1hjQ29QOFJtcUVZSWI2bndCUWRzdU54LVluUWUxWk9LWXQ2NEVkdHpGU1VtQk9fZFNMYWcwbzZSRWstUGw2V0g1THFacnAtU2xyd0pUZFJ1Q0lvdDhMMWVqbGN6dyAiLCJlbmNyeXB0ZWRJZGVudGl0eVNlZWQiOiJBUUdtSGd6b1Y4ODRiVlpkYnR0eGFQOVc3cTNCQWtGMkpTV1EwMkd5Yk8xRzhuUGZtMGdONlVQOXZlRUFkWVY0eWZxWEhvTjl2VlJCQWRndEQ4b292bEdYRGhRUlpFTVlmMjQiLCJpZGVudGl0eVB1YiI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8ifQ",
+      "identityFileB64": "eyJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJzZWFsZWQiOiJSMmViaHlFNlV4ZEk0Z1ZsQmNLXzVaWjNnN3RXSWdnQkRkVkZ4aVJHSUdtd3B0RnVWM0hJbUpVdE4xNTlSZ09GYUlIeFdoQzdXWGVha1NTbGtXWnhLdjA4Qlk4YVNTX2NHa3BGZnByZXVKTFVNV2VPNnd3M2dKVHRzOGhMQl9BejFVdWFTaHlXZWdmR3pva3laeVF0cC1XTjEwakJwNTJkSE91clhQUTZFQmZJaDFWS3cyTjdBMXlFb2c2XzhIZmFxdlA3QVNNd29sTl9OMFRqdHRPSWRfMmFnVDUxTWJ3SDlXMUQ2M3dBSm1zVWZ4WFFxTHk1QWlYamZ1MFV6bmY0LVFLcHd5aVJITzZock02RGtuN3JLR1dlclBhSGEwWF9EZWJxOGFfSmN0ZFJHbUJRYzdrY3NDU0ZSd0hDdFQtUHFYRjJxM3dqWUJkbl83S0JXVkYxWm1PLTVpMjVfSHZQWnJLazMwVUhOTGxPV2tqYUZ1S2UzMEVlOUZzOUVocEZRN1ozMFk4OUN1U2M3LWgzeXpFTkhjeDdXeHFUdVpWSzM5OFZJdzZEMGs1NXlZUFhIMHNLMnpCS0JXY28wR3YtSWJPc0ptZXVqSEZTX0l3ZGM2YmVoMWYyelc4WTdsNGl6M01raFVQT1FOOHNyek10S0Q4VTM5NV9YMG1xdnVMNk9odGxrYjNkRlBFZW9KaGlDMU5TZDVjX2FCdF9GamstM1hjQ29QOFJtcUVZSWI2bndCUWRzdU54LVluUWUxWk9LWXQ2NEVkdHpGU1VtQk9fZFNMYWcwbzZSRWstUGw2V0g1THFacnAtU2xyd0pUZFJ1Q0lvdDhMMWVqbGN6dyAiLCJlbmNyeXB0ZWRJZGVudGl0eVNlZWQiOiJBUUdtSGd6b1Y4ODRiVlpkYnR0eGFQOVc3cTNCQWtGMkpTV1EwMkd5Yk8xRzhuUGZtMGdONlVQOXZlRUFkWVY0eWZxWEhvTjl2VlJCQWRndEQ4b292bEdYRGhRUlpFTVlmMjQiLCJpZGVudGl0eVB1YiI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8iLCJnZW5lc2lzIjoiWVhaekFnV2Nlcm9rZlV1YWkzbTFicXNZSlhUbC1NMlZRQ2lhSDRsYUJwNEFXMWl6eXV0bkNQSVNZUVVEbzZWYk1nV2dMejVBOUlHR3JuNlNRa3EyUTctdUItY3BpVzZhTVFWN29MSlFkbVpTN28zOWxmZ1dKN2NIcEZXUnpHVDJ3Z2lBa1ExN0luWWlPak1zSW5CMWNuQnZjMlVpT2lKaFkyTnZkVzUwTFdkbGJtVnphWE1pTENKMWMyVnlTV1FpT2lJeE1URXhNVEV4TVMweE1URXhMVFF4TVRFdE9ERXhNUzB4TVRFeE1URXhNVEV4TVRFaUxDSnBaR1Z1ZEdsMGVVdGxlU0k2SW1SdGJqVlVTVEV0YW5SRlVtUlNWazFhYjFkSE5WRkdjak5NV0ZCSGNtVldTbU5JUkdGNVRXNUhhVzhpTENKclpXMUxaWGtpT2lJME1UZzJOV0poT1dZNFkyTmpNR1ZoTVRFeU5UTTFZakE1TnpobU1qVTJZVFZsTldGaVpHSTVNREU1WXpJMFkyRXhOR014WTJSbU16TTVNRFV6TldSa0lpd2ljSEZUYVdjaU9pSnViMjVsSWl3aWFXNXpkR0Z1WTJWSlpDSTZJbVZsWldWbFpXVmxMV1ZsWldVdE5HVmxaUzA0WldWbExXVmxaV1ZsWldWbFpXVmxaU0lzSW5CbGNuTnZibUZzVm1GMWJIUkpaQ0k2SW1OalkyTmpZMk5qTFdOalkyTXROR05qWXkwNFkyTmpMV05qWTJOalkyTmpZMk5qWXlJc0ltTnlaV0YwWldSQmRDSTZNVGMyTXpFMk5EZ3dNREF3TUgwIn0",
       "seedTyped": "VlNStoQosODdiGMVOXllMsvHLDOGo4Gxqr3qDljpzg",
       "expect": {
         "verdict": "bad_copy"
@@ -3744,7 +3934,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3769,7 +3959,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3794,7 +3984,7 @@
         "requestCode": "335250aee80b44ea71234eab",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3818,7 +4008,7 @@
         "requestCode": "8b4a-7232-bdf7-18e6-e3a0-e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3856,7 +4046,7 @@
         "requestCode": "8B4A7232BDF718E6E3A0E81E",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3894,7 +4084,7 @@
         "requestCode": "8b4a\t7232\tbdf7\t18e6\te3a0\te81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3932,7 +4122,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e\n",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3956,7 +4146,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e\r",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -3980,7 +4170,7 @@
         "requestCode": "8b4a\u00a07232\u00a0bdf7\u00a018e6\u00a0e3a0\u00a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -4004,7 +4194,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -4028,7 +4218,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },
@@ -4052,7 +4242,7 @@
         "requestCode": "8b4a7232bdf718e6e3a0e81e",
         "email": "alice@example.org",
         "user": "11111111-1111-4111-8111-111111111111",
-        "identityFp": "ab2fa2ebe95dbddf0f6aaccedbcdd89d",
+        "identityFp": "21c1ac4aa8644ea7fd792314e43be281",
         "noIdentityAnchor": false,
         "identityFile": "alice"
       },

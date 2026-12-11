@@ -28,6 +28,20 @@ if [ -n "${ANDVARI_PASSKEYS_FOR_TESTING:-}" ] || names_passkeys_testing "$@" || 
   echo "[build] ERROR: the passkeys testing property (andvari.passkeysForTesting) is set; this script makes the APK people install, which never has passkeys on for testing: refusing to build." >&2
   exit 1
 fi
+# The closed-test mode (-Pandvari.closedTestPasskeys=true) makes only the release app bundle for Google Play's closed
+# test, with passkeys on and a mark that the release checks refuse. This script makes APKs and never passes its
+# arguments to Gradle, but it refuses the mode just as plainly: in its arguments in any spelling and value, and in its
+# environment (ANDVARI_CLOSED_TEST_PASSKEYS, ORG_GRADLE_PROJECT_..., GRADLE_OPTS and the like), before any build starts.
+# After the build, the switch check below refuses an APK that carries the mark.
+names_closed_test() {
+  local a
+  for a in "$@"; do case "$a" in *closedTestPasskeys* | *CLOSED_TEST_PASSKEYS*) return 0 ;; esac; done
+  return 1
+}
+if [ -n "${ANDVARI_CLOSED_TEST_PASSKEYS+set}" ] || names_closed_test "$@" || names_closed_test "$(env)"; then
+  echo "[build] ERROR: the closed-test mode (andvari.closedTestPasskeys) is asked for; it makes only the Play closed-test app bundle, never the APK people install: refusing to build." >&2
+  exit 1
+fi
 
 case "$VARIANT" in
   release) TASK=":app-android:assembleRelease"; APK_DIR="release" ;;

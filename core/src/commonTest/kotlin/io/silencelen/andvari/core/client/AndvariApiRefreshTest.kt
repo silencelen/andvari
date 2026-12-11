@@ -42,8 +42,12 @@ class AndvariApiRefreshTest {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Strict server sim: exactly one valid access/refresh pair at a time; presenting a
-     *  stale refresh token trips [reusedRefresh], mirroring the real reuse-revocation. */
+    /** Strict server sim: exactly one valid refresh token at a time; presenting a stale refresh
+     *  token trips [reusedRefresh], mirroring the real reuse-revocation. As on the real server, a
+     *  refresh spends the refresh token only: an access token already handed out stays good (the
+     *  server checks an access token's own expiry, never whether its pair was refreshed since). A
+     *  stricter fake failed a call the real server answers: a sync retrying with the first
+     *  refresh's token while the other sync, a legal second refresh, rotated the pair again. */
     private class FakeAuth {
         private val lock = SynchronizedObject()
         private var counter = 0
@@ -51,6 +55,8 @@ class AndvariApiRefreshTest {
             private set
         var validRefresh = "refresh-0"
             private set
+        /** Every access token this fake handed out; the client's starting "stale-access" never is. */
+        private val issuedAccess = mutableSetOf(validAccess)
         var refreshCalls = 0
             private set
         var reusedRefresh = false
@@ -62,9 +68,11 @@ class AndvariApiRefreshTest {
         val bothSyncs401 = CompletableDeferred<Unit>()
         private var sync401s = 0
 
-        fun recordSync401() = synchronized(lock) {
+        /** Returns which 401 of a sync this was: 1, 2, ... */
+        fun recordSync401(): Int = synchronized(lock) {
             sync401s++
             if (sync401s >= 2) bothSyncs401.complete(Unit)
+            sync401s
         }
 
         fun refresh(token: String): Pair<HttpStatusCode, String> = synchronized(lock) {
@@ -80,10 +88,28 @@ class AndvariApiRefreshTest {
             counter++
             validAccess = "access-$counter"
             validRefresh = "refresh-$counter"
+            issuedAccess.add(validAccess)
+            // The late-loser order: a rotation after the winner's retry arrived is the loser's.
+            if (winnerRetried.isCompleted) loserMoved.complete(Unit)
             return HttpStatusCode.OK to """{"accessToken":"$validAccess","refreshToken":"$validRefresh"}"""
         }
 
-        fun accessOk(authorization: String?): Boolean = synchronized(lock) { authorization == "Bearer $validAccess" }
+        fun accessOk(authorization: String?): Boolean = synchronized(lock) {
+            authorization != null && issuedAccess.any { authorization == "Bearer $it" }
+        }
+
+        /** The late-loser order: completed when the first sync with a refreshed token (the winner's retry) arrives. */
+        val winnerRetried = CompletableDeferred<Unit>()
+        /** Completed when the loser has moved on after that: it rotated the pair again, or it retried without. */
+        val loserMoved = CompletableDeferred<Unit>()
+        private var refreshedSyncs = 0
+
+        /** True for the first sync that carries a refreshed token. */
+        fun firstRefreshedSync(): Boolean = synchronized(lock) {
+            refreshedSyncs++
+            if (refreshedSyncs == 1) winnerRetried.complete(Unit) else loserMoved.complete(Unit)
+            refreshedSyncs == 1
+        }
 
         /** Attachment PUTs seen, and how many of them were rejected 401. */
         var uploadAttempts = 0
@@ -100,9 +126,14 @@ class AndvariApiRefreshTest {
     private val emptySync = """{"rev":1,"full":false,"vaults":[],"grants":[],"items":[],"removedGrants":[]}"""
     private fun jsonHeaders() = headersOf(HttpHeaders.ContentType, "application/json")
 
-    /** [gateRefresh] holds every refresh POST until BOTH syncs have 401'd, forcing the
-     *  two tryRefresh calls to genuinely overlap (single-shot tests must leave it off). */
-    private fun apiAgainst(server: FakeAuth, tokens: Tokens, gateRefresh: Boolean = false): AndvariApi {
+    /** [gateRefresh] holds every refresh POST until BOTH syncs have 401'd, so both syncs are
+     *  refused before any refresh answers (single-shot tests must leave it off). It does not
+     *  decide when each sync's coroutine reaches tryRefresh: the loser may get there before the
+     *  winner's refresh is stored, or after. [lateLoser] forces the second order: the second 401
+     *  is held until the winner's retry arrives, and that retry is held until the loser has moved
+     *  on (rotated the pair again, or retried without), so a retry may reach the server with a
+     *  token the pair was already rotated past. */
+    private fun apiAgainst(server: FakeAuth, tokens: Tokens, gateRefresh: Boolean = false, lateLoser: Boolean = false): AndvariApi {
         val engine = MockEngine { request ->
             when (request.url.encodedPath) {
                 "/api/v1/auth/refresh" -> {
@@ -111,13 +142,19 @@ class AndvariApiRefreshTest {
                     val (status, payload) = server.refresh(body.refreshToken)
                     respond(payload, status, jsonHeaders())
                 }
-                "/api/v1/sync" ->
-                    if (server.accessOk(request.headers[HttpHeaders.Authorization])) {
+                "/api/v1/sync" -> {
+                    val authorization = request.headers[HttpHeaders.Authorization]
+                    if (lateLoser && authorization != "Bearer stale-access" && server.firstRefreshedSync()) {
+                        server.loserMoved.await()
+                    }
+                    if (server.accessOk(authorization)) {
                         respond(emptySync, HttpStatusCode.OK, jsonHeaders())
                     } else {
-                        server.recordSync401()
+                        val nth = server.recordSync401()
+                        if (lateLoser && nth == 2) server.winnerRetried.await()
                         respond("""{"error":"unauthorized","message":"bad access token"}""", HttpStatusCode.Unauthorized, jsonHeaders())
                     }
+                }
                 "/api/v1/attachments/$ATTACHMENT_ID" -> {
                     val ok = server.accessOk(request.headers[HttpHeaders.Authorization])
                     server.recordUpload(ok)
@@ -158,6 +195,28 @@ class AndvariApiRefreshTest {
         assertFalse(server.reusedRefresh, "the same refresh token was spent twice")
         assertTrue(server.refreshCalls <= 2, "refresh storm: ${server.refreshCalls} calls")
         assertNotNull(api.currentTokens())
+        api.close()
+    }
+
+    @Test
+    fun aLateLoserRotatesWithTheCurrentTokenNeverTheSpentOne() = runBlocking {
+        // The order the test above meets only now and then, every time: the loser reaches
+        // tryRefresh after the winner's new pair is stored. It may rotate once more, but only with
+        // the CURRENT refresh token; both calls go through; and the client ends holding the pair
+        // the server holds now, never one rotated past (its refresh token would be a spent one).
+        val server = FakeAuth()
+        val api = apiAgainst(server, Tokens("stale-access", "refresh-0"), gateRefresh = true, lateLoser = true)
+        withTimeout(30_000) {
+            coroutineScope {
+                val a = async { api.sync(0) }
+                val b = async { api.sync(0) }
+                assertEquals(1L, a.await().rev)
+                assertEquals(1L, b.await().rev)
+            }
+        }
+        assertFalse(server.reusedRefresh, "the same refresh token was spent twice")
+        assertTrue(server.refreshCalls <= 2, "refresh storm: ${server.refreshCalls} calls")
+        assertEquals(Tokens(server.validAccess, server.validRefresh), api.currentTokens())
         api.close()
     }
 

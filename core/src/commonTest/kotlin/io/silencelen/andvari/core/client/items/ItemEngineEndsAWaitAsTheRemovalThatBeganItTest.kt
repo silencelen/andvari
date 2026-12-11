@@ -9,7 +9,7 @@ import io.silencelen.andvari.core.client.log.VaultLogHost
 import io.silencelen.andvari.core.client.onboard.OpenedAccount
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.createCryptoProvider
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.VerifiedGenesis
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -158,7 +158,7 @@ class ItemEngineEndsAWaitAsTheRemovalThatBeganItTest {
         val r = b.r
         val box = crypto.boxKeypairFromSeed(ByteArray(32) { 5 })
         val sign = crypto.signKeypairFromSeed(ByteArray(32) { 5 })
-        val genesis = VerifiedGenesis(GenesisFields(r.userId, Bytes.toB64(box.publicKey), "instance", r.personal, 0), "00".repeat(32))
+        val genesis = VerifiedGenesis(GenesisFieldsRig.of(r.userId, Bytes.toB64(box.publicKey), "instance", r.personal, 0), "00".repeat(32))
         val account = OpenedAccount(r.userId, ByteArray(32) { 6 }, box, sign, genesis, r.personal, r.personalKey.copyOf())
         val host = object : VaultLogHost {
             override fun grantRow(vaultId: String) = b.bed.logServer.grants[vaultId to r.userId]

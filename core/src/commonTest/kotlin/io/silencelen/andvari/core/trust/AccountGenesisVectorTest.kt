@@ -27,6 +27,7 @@ class AccountGenesisVectorTest {
     private val account = v.o("account")
     private val identityPub = crypto.boxKeypairFromSeed(account.b64("seedB64")).publicKey
     private val signPub = crypto.signKeypairFromSeed(account.b64("seedB64")).publicKey
+    private val ekSha256 = crypto.sha256(GenesisFieldsRig.ekOfSeed(crypto, account.b64("seedB64")))
 
     /** §5.3: a served wrap that names the genesis's personal vault AND opens under the UVK with the personal AD is in force. */
     private fun personalVaultInForce(wrap: JsonObject?, genesis: VerifiedGenesis): Boolean {
@@ -57,7 +58,7 @@ class AccountGenesisVectorTest {
             val okKeys = if (expect.s("verdict") == "ok") setOf("personalVaultInForce") else emptySet()
             assertExpectGraded(expect, setOf("verdict", "extensionVerdict") + okKeys, name)
             val result = AccountGenesis.verify(
-                crypto, r.b64("genesisB64"), signPub, identityPub, r.s("sessionUserId"), r.s("pinnedInstanceId"), wrap?.s("vaultId"),
+                crypto, r.b64("genesisB64"), signPub, identityPub, ekSha256, r.s("sessionUserId"), r.s("pinnedInstanceId"), wrap?.s("vaultId"),
             )
             when (result) {
                 is Checked.Refused -> assertEquals(expect.s("verdict"), result.verdict.code, "$name: ${r.s("why")}")
@@ -85,7 +86,7 @@ class AccountGenesisVectorTest {
     fun theValidRow_signsToTheSameBytes() {
         val valid = v.rows("rows").first { it.s("name") == "valid" }
         val genesis = Bytes.fromB64(valid.s("genesisB64"))
-        val verified = AccountGenesis.verify(crypto, genesis, signPub, identityPub, account.s("userId"), v.s("instanceId"), v.s("personalVaultId"))
+        val verified = AccountGenesis.verify(crypto, genesis, signPub, identityPub, ekSha256, account.s("userId"), v.s("instanceId"), v.s("personalVaultId"))
         val fields = (verified as Checked.Ok).value.fields
         assertContentEquals(genesis, AccountGenesis.sign(crypto, crypto.signKeypairFromSeed(account.b64("seedB64")), fields))
         assertEquals(valid.s("statementUtf8"), (SignedFrame.split(genesis) as Checked.Ok).value.statement.decodeToString())

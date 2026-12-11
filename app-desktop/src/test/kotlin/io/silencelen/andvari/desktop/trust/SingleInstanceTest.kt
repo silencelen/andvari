@@ -42,7 +42,7 @@ class SingleInstanceTest {
 
     private fun secondProcess(file: File): String {
         val java = File(System.getProperty("java.home"), "bin/java").path
-        val p = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), SecondStartProbe::class.java.name, file.path)
+        val p = ProcessBuilder(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), SecondStartProbe::class.java.name, file.path)
             .redirectErrorStream(true).start()
         assertTrue(p.waitFor(60, TimeUnit.SECONDS), "the probe ends")
         return p.inputStream.bufferedReader().readText().trim().lines().last()

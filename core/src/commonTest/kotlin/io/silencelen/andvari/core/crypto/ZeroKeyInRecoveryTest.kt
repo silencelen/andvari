@@ -22,7 +22,8 @@ class ZeroKeyInRecoveryTest {
     private val idSeed = crypto.randomBytes(32)
     private val identityPub = crypto.boxKeypairFromSeed(idSeed).publicKey
     private val uvk = crypto.randomBytes(32)
-    private val check = IdentityCheck(Envelope.sealB64(crypto, uvk, idSeed, Ad.idkey(userId)), Bytes.toB64(identityPub))
+    /** The account's identity file with its stored genesis beside it, as the server serves them. */
+    private val check = EscrowAnchorRig.check(crypto, idSeed, userId, Envelope.sealB64(crypto, uvk, idSeed, Ad.idkey(userId)))
 
     /** [block], with every refusal of the key floor heard (and still passed on): nothing may be attempted under the key. */
     private fun <T> floorSilent(block: () -> T): T {
@@ -60,7 +61,7 @@ class ZeroKeyInRecoveryTest {
                 assertEquals(EscrowVerdict.IDENTITY_CHECK_FAILED, assertFailsWith<EscrowOpenException> { Escrow.openForFleet(crypto, org, sealed, userId, check) }.verdict)
                 assertEquals(
                     EscrowVerdict.IDENTITY_CHECK_FAILED,
-                    assertFailsWith<EscrowOpenException> { Escrow.openForAssist(crypto, org, sealed, userId, email, Escrow.fingerprint(crypto, identityPub), check) }.verdict,
+                    assertFailsWith<EscrowOpenException> { Escrow.openForAssist(crypto, org, sealed, userId, email, EscrowAnchorRig.accountF3(crypto, idSeed), check) }.verdict,
                 )
             }
         }

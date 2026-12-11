@@ -34,7 +34,7 @@ import io.silencelen.andvari.core.model.wire.AccountKeys
 import io.silencelen.andvari.core.model.wire.PersonalWrap
 import io.silencelen.andvari.core.model.wire.WireRoute
 import io.silencelen.andvari.core.trust.AccountGenesis
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -168,7 +168,7 @@ class DeviceLinkKeptKeysTest {
             val idB64 = Bytes.toB64(identity.publicKey)
             w.account.encryptedIdentitySeed = Envelope.sealB64(crypto, uvk, seed, Ad.idkey(userId))
             w.account.identityPub = idB64
-            w.account.genesis = Bytes.toB64(AccountGenesis.sign(crypto, signing, GenesisFields(userId, idB64, w.instance.instanceId, pvid, w.instance.now)))
+            w.account.genesis = Bytes.toB64(AccountGenesis.sign(crypto, signing, GenesisFieldsRig.ofSeed(crypto, seed, userId, idB64, w.instance.instanceId, pvid, w.instance.now)))
             w.account.personalWrap = PersonalWrap(pvid, Envelope.sealB64(crypto, uvk, vk, Ad.vkPersonal(pvid, userId)))
         } finally {
             seed.fill(0)

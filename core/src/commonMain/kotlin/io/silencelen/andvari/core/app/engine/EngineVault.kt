@@ -246,7 +246,7 @@ internal class EngineVault private constructor(
     /** The person chose [name] on this device for the account's links (§6.3): the link engine signs it from now on. */
     fun named(name: String) {
         val l = link
-        link = LinkAccount(l.origin, l.emailNorm, l.userId, l.deviceId, name, l.uvk, l.identity, l.signing, l.store, l.personalVaultId)
+        link = LinkAccount(l.origin, l.emailNorm, l.userId, l.deviceId, name, l.uvk, l.identity, l.signing, l.ek, l.store, l.personalVaultId)
     }
 
     /** The `/sync` count of the account's live requests for the operator's help, from the last answered pull; -1 before any. */

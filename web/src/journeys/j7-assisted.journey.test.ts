@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fromB64, toB64, toHexLower } from "../crypto/bytes";
 import { copyOf } from "../crypto/escrow-v3.testkit";
-import { boxKeypairFromSeed, randomBytes, sha256Sync } from "../crypto/provider";
+import { IdentityF3 } from "../crypto/identityf3";
+import { boxKeypairFromSeed, randomBytes } from "../crypto/provider";
 import { initSodium } from "../crypto/sodium";
 import { operatorOffer, setRecoveryPosture } from "../vault/settingsflow";
 import { SessionWrap } from "../vault/sessionwrap";
@@ -59,7 +60,11 @@ describe.skipIf(skip !== null)("journey 7: a browser-made account is helped by t
     const on = await setRecoveryPosture(s, home.accountState(signed.opened), home.storage, { posture: "operator", offer: offer.offer, understood: true, keepDespiteUnsignedChange: false }, P1, inst.now());
     expect(on).toMatchObject({ kind: "done", value: { posture: "operator" } });
     const userId = signed.session.userId;
-    const accountId = toHexLower(sha256Sync(signed.opened.identity.publicKey));
+    // The anchor the operator is given: the account's F3 (spec 04 §4 step 2), over its identity key and the kemKey its genesis names.
+    const kemKey = Uint8Array.from(signed.opened.genesis.fields.kemKey.match(/../g)!.map((h) => parseInt(h, 16)));
+    const f3 = await IdentityF3.fromEkHash(signed.opened.identity.publicKey, kemKey, Uint8Array.of(0, 0, 0));
+    if (f3.kind !== "value") throw new Error("the account's keys give no F3");
+    const accountId = toHexLower(f3.f3).slice(0, 32);
 
     // The person, on a new native device, asks for help and proves the address; the hold passes.
     const seenCode = inst.mailCount(EMAIL, "recovery_request_code");

@@ -1,13 +1,14 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { AccountKeys } from "../api/types";
 import { adIdkey, adUvk } from "../crypto/ad";
-import { fromB64, toB64 } from "../crypto/bytes";
+import { fromB64, toB64, toHexLower } from "../crypto/bytes";
 import { open, seal } from "../crypto/envelope";
 import { EscrowOpenError, fingerprint, openEscrow, sealUvkV1 } from "../crypto/escrow";
+import { AccountKem, IdentityF3 } from "../crypto/identityf3";
 import { masterKey, wrapKey, type KdfParams } from "../crypto/keys";
-import { boxKeypairFromSeed, randomBytes } from "../crypto/provider";
-import { identityFingerprint } from "../crypto/fingerprint";
+import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
 import { initSodium } from "../crypto/sodium";
+import { kemKeyOf, signGenesis } from "../crypto/trust/genesis";
 import { Account, IdentityMismatchError } from "./account";
 import { loadSelfIdentityPub, recordSelfIdentityPub } from "./selfidentity";
 
@@ -27,6 +28,25 @@ async function legacyMember(orgPub: Uint8Array) {
   return { r, keys };
 }
 
+/**
+ * The enrolled account's own stored genesis (signed by its seed's key, naming its own ML-KEM key) and its F3 as an
+ * anchor (the first 32 hex digits), both made from the seed the enrolment sealed.
+ */
+async function ownGenesisAndAnchor(r: Awaited<ReturnType<typeof Account.enroll>>): Promise<{ genesisB64: string; anchor: string }> {
+  const userId = r.request.userId;
+  const uvk = open(await wrapKey(masterKey(PASSWORD, fromB64(r.request.kdfSalt), KDF)), fromB64(r.request.wrappedUvk), adUvk(userId));
+  const seed = open(uvk, fromB64(r.request.encryptedIdentitySeed), adIdkey(userId));
+  const kem = await AccountKem.fromIdentitySeed(seed);
+  kem.privateKey.fill(0);
+  const f3 = await IdentityF3.compute(fromB64(r.request.identityPub), kem.publicKey, Uint8Array.of(0, 0, 0));
+  if (f3.kind !== "value") throw new Error("the account's keys give no F3");
+  const genesis = signGenesis(signKeypairFromSeed(seed), {
+    userId, identityKey: r.request.identityPub, kemKey: kemKeyOf(kem.publicKey), instanceId: "a0000000-0000-4000-8000-000000000001",
+    personalVaultId: "e0000000-0000-4000-8000-000000000001", createdAt: 1_763_164_800_000,
+  });
+  return { genesisB64: toB64(genesis), anchor: toHexLower(f3.f3).slice(0, 32) };
+}
+
 describe("escrow v2 migration + backstop", () => {
   beforeAll(async () => {
     await initSodium();
@@ -36,10 +56,11 @@ describe("escrow v2 migration + backstop", () => {
     const org = boxKeypairFromSeed(randomBytes(32));
     const fp = await fingerprint(org.publicKey);
     const r = await Account.enroll({ inviteToken: "inv", email: "a@x.com", displayName: "a", password: PASSWORD, kdfParams: KDF, recoveryPublicKey: org.publicKey, recoveryFingerprint: fp });
+    const own = await ownGenesisAndAnchor(r);
     const opened = await openEscrow({
       recoveryKeypair: org, sealed: fromB64(r.request.escrow!.sealed), expectedUserId: r.request.userId,
-      expectedIdentityFpPrefix: (await identityFingerprint(r.account.identityPub)).slice(0, 32),
-      identityCheck: { encryptedIdentitySeedB64: r.request.encryptedIdentitySeed, identityPubB64: r.request.identityPub },
+      expectedIdentityFpPrefix: own.anchor,
+      identityCheck: { encryptedIdentitySeedB64: r.request.encryptedIdentitySeed, identityPubB64: r.request.identityPub, genesisB64: own.genesisB64 },
     });
     expect([opened.format, opened.email]).toEqual(["v3", "a@x.com"]);
     expect(opened.anchored).toBe(true);
@@ -53,8 +74,9 @@ describe("escrow v2 migration + backstop", () => {
     const { r } = await legacyMember(org.publicKey);
     const uvk = open(await wrapKey(masterKey(PASSWORD, fromB64(r.request.kdfSalt), KDF)), fromB64(r.request.wrappedUvk), adUvk(r.request.userId));
     const userId = r.request.userId;
-    const anchor = (await identityFingerprint(r.account.identityPub)).slice(0, 32);
-    const identityCheck = { encryptedIdentitySeedB64: r.request.encryptedIdentitySeed, identityPubB64: r.request.identityPub };
+    const own = await ownGenesisAndAnchor(r);
+    const anchor = own.anchor;
+    const identityCheck = { encryptedIdentitySeedB64: r.request.encryptedIdentitySeed, identityPubB64: r.request.identityPub, genesisB64: own.genesisB64 };
 
     // A v1 blob is recoverable ONLY through the identity check (Q3): one naming this account but holding
     // some other key is refused.

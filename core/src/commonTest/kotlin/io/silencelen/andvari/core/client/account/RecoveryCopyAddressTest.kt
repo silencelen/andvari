@@ -100,10 +100,12 @@ class RecoveryCopyAddressTest {
 
     private fun identity(e: Env): IdentityCheck {
         val a = e.server.account("alice@example.com")
-        return IdentityCheck(a.encryptedIdentitySeed, a.identityPub)
+        // The identity file with the genesis the device registered, as the server serves them beside the copy.
+        return IdentityCheck(a.encryptedIdentitySeed, a.identityPub, assertNotNull(a.genesis, "the account registered a genesis"))
     }
 
-    private fun anchor(e: Env): String = Escrow.fingerprint(crypto, Bytes.fromB64(e.server.account("alice@example.com").identityPub)).take(32)
+    /** The account's own ID (F3) from the genesis it registered: the anchor an honest operator types. */
+    private fun anchor(e: Env): String = assertNotNull(Escrow.accountF3Of(crypto, identity(e))).take(32)
 
     /** The last recovery copy the device uploaded on [route]. */
     private fun lastCopy(e: Env, route: WireRoute): String {
@@ -157,8 +159,9 @@ class RecoveryCopyAddressTest {
         val identity = crypto.boxKeypairFromSeed(seed)
         val userId = "1b4e28ba-2fa1-4d3b-8a5e-2c3f4d5e6a7b"
         val uvk = crypto.randomBytes(32)
-        val check = IdentityCheck(Envelope.sealB64(crypto, uvk, seed, Ad.idkey(userId)), Bytes.toB64(identity.publicKey))
-        val anchor = Escrow.fingerprint(crypto, identity.publicKey)
+        // The account's identity file with its stored genesis, and its own account ID as the anchor.
+        val check = io.silencelen.andvari.core.crypto.EscrowAnchorRig.check(crypto, seed, userId, Envelope.sealB64(crypto, uvk, seed, Ad.idkey(userId)))
+        val anchor = io.silencelen.andvari.core.crypto.EscrowAnchorRig.accountF3(crypto, seed)
         val sealed = Escrow.sealUvkV3(crypto, orgA.publicKey, fpA, userId, "alice@example.com", identity.publicKey, signer, uvk, 1_791_590_400_000L)
         // The copy names its algorithm in its first byte (spec 01 §6.7): it is opened, and forged below, in that form.
         val frame = Sealed.open(crypto, orgA.publicKey, orgA.privateKey, sealed)

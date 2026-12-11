@@ -211,7 +211,7 @@ class InstanceCardRulesTest {
     fun theServerHandsTheKeyThatSignedTheGenesis() {
         // The server keeps each account's genesis frame; its signerPub is the account's Ed25519 signing key (§4.1).
         fun genesisOf(party: Party) =
-            AccountGenesis.sign(crypto, party.sign, GenesisFields(party.userId, party.key, Ids.INSTANCE, Ids.OTHER_VAULT, Ids.T0))
+            AccountGenesis.sign(crypto, party.sign, GenesisFieldsRig.of(party.userId, party.key, Ids.INSTANCE, Ids.OTHER_VAULT, Ids.T0))
         val stored = mapOf(operator.userId to genesisOf(operator), other.userId to genesisOf(other))
         assertContentEquals(operator.sign.publicKey, AccountGenesis.signerOf(stored.getValue(operator.userId)))
         val server = OperatorKeys { userId -> stored[userId]?.let(AccountGenesis::signerOf) }

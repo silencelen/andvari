@@ -59,6 +59,13 @@ struct SecretTextField: UIViewRepresentable {
     var focused: Bool = false
     var onFocusChange: (Bool) -> Void = { _ in }
     var onSubmit: () -> Void = {}
+    /// The accessibility identifier and label of the UIKit field itself (a row's input id and its label), as
+    /// [SecretTextEditor] has them: the UI tests find an input by its id and type into it.
+    var identifier: String? = nil
+    var label: String? = nil
+    /// Whether the return key also lets go of the keyboard after [onSubmit], as a SwiftUI field's return does: a row
+    /// whose return key ends or presses something. A return that moves on to another input leaves that to the focus.
+    var resignOnReturn: Bool = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -90,6 +97,8 @@ struct SecretTextField: UIViewRepresentable {
         field.font = bodyFont(monospaced: monospaced)
         field.textColor = UIColor(Palette.ink)
         field.tintColor = UIColor(Palette.gold)
+        if let identifier = identifier { field.accessibilityIdentifier = identifier }
+        if let label = label { field.accessibilityLabel = label }
         // Every key typed changes the binding, and every change runs this update. Focus is therefore applied only when the
         // caller's request changes: an update that merely repeats "false" must never resign the field the person is typing
         // in (it did, after every key, in the login and card editors, which pass no focus at all). The first update asks
@@ -126,6 +135,9 @@ struct SecretTextField: UIViewRepresentable {
 
         func textFieldShouldReturn(_ field: UITextField) -> Bool {
             parent.onSubmit()
+            if parent.resignOnReturn, field.isFirstResponder {
+                field.resignFirstResponder()
+            }
             return false
         }
 

@@ -16,7 +16,7 @@ import io.silencelen.andvari.core.client.items.ItemRig
 import io.silencelen.andvari.core.client.onboard.OpenedAccount
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.KdfParams
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.VerifiedGenesis
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -62,7 +62,7 @@ class UnsavedAtRestTest {
     private fun unlock(r: ItemRig, userId: String = r.userId): OpenedAccount {
         val seed = ByteArray(32) { 4 }
         val identity = r.crypto.boxKeypairFromSeed(seed)
-        val genesis = VerifiedGenesis(GenesisFields(userId, Bytes.toB64(identity.publicKey), "instance", r.personal, 0), "00".repeat(32))
+        val genesis = VerifiedGenesis(GenesisFieldsRig.of(userId, Bytes.toB64(identity.publicKey), "instance", r.personal, 0), "00".repeat(32))
         return OpenedAccount(userId, ByteArray(32) { 1 }, identity, r.crypto.signKeypairFromSeed(seed), genesis, r.personal, ByteArray(32) { 7 })
     }
 

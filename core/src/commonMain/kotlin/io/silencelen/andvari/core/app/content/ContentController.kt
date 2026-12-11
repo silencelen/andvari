@@ -42,6 +42,7 @@ import io.silencelen.andvari.core.client.CardDisplay
 import io.silencelen.andvari.core.client.ItemClosed
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.LoginData
+import io.silencelen.andvari.core.client.PasskeyBlankKey
 import io.silencelen.andvari.core.client.PasskeyRecord
 import io.silencelen.andvari.core.client.VaultItem
 import io.silencelen.andvari.core.client.autofill.CardNormalize
@@ -1887,11 +1888,18 @@ internal class ContentController(
         for (item in workingSet()) {
             if (item.vaultId !in personal) continue
             val pk = shownPasskey(item.doc)?.takeIf { it.alg == PASSKEY_ALG_ES256 } ?: continue
+            // The working set holds no private key, so the login is opened to ask whether its record can sign: one whose
+            // key is blank is no passkey, and never takes a credential id from a record that has its key.
+            if (!signs(item.itemId, pk.credentialId)) continue
             val held = best[pk.credentialId]
             if (held == null || PASSKEY_ORDER.compare(item, held) < 0) best[pk.credentialId] = item
         }
         return best
     }
+
+    /** Whether the login [itemId], opened, holds the record [credentialId] with a private key that is not blank. */
+    private fun signs(itemId: String, credentialId: String): Boolean =
+        source.open(itemId)?.let { shownPasskey(it.doc) }?.let { it.credentialId == credentialId && !PasskeyBlankKey.isDead(it) } == true
 
     override fun offerablePasskeys(rpId: String?): List<PasskeyOffer> =
         passkeyWinners().values.filter { rpId == null || it.doc.login!!.passkey!!.rpId == rpId }.sortedWith(PASSKEY_ORDER).map { item ->
@@ -1907,7 +1915,7 @@ internal class ContentController(
     override fun passkeyForSigning(itemId: String, credentialId: String): PasskeyRecord? =
         // The private key is closed in the working set: the winning login is opened for this one signature.
         passkeyWinners()[credentialId]?.takeIf { it.itemId == itemId }?.let { source.open(it.itemId) }
-            ?.let { shownPasskey(it.doc) }?.takeIf { it.credentialId == credentialId }
+            ?.let { shownPasskey(it.doc) }?.takeIf { it.credentialId == credentialId && !PasskeyBlankKey.isDead(it) }
 
     override suspend fun removePasskey(itemId: String): ActionResult = action {
         val existing = source.open(itemId) ?: return@action ActionResult.Failed(goneLine(itemId))
@@ -2705,7 +2713,8 @@ internal class ContentController(
             VaultItem(p.newItemId, current?.vaultId ?: p.vaultId, current?.rev ?: 0L, current?.updatedAt ?: wallMs(), withEarlierFiles(p, doc, all, current))
         }
         val named = all.flatMapTo(HashSet()) { it.newFiles }
-        return KeptForBackup(items) { id -> if (id in named) (kept.blob(id) as? KeptRead.Read)?.value else null }
+        val bound = all.groupBy { it.newItemId }.mapValues { (_, saves) -> saves.flatMapTo(HashSet()) { it.newFiles } }
+        return KeptForBackup(items, bound) { id -> if (id in named) (kept.blob(id) as? KeptRead.Read)?.value else null }
     }
 
     /** How many of the other saves of [q]'s item in [all] were kept before it ([KeptSave.keptBefore]): its place in the order made. */

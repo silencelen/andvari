@@ -2,11 +2,9 @@ package io.silencelen.andvari.hostile
 
 import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.engine.AppEngine
-import io.silencelen.andvari.core.app.engine.dialingTransport
 import io.silencelen.andvari.core.client.DeviceState
 import io.silencelen.andvari.core.client.MemoryDeviceState
 import io.silencelen.andvari.core.crypto.createCryptoProvider
-import kotlinx.coroutines.Dispatchers
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -61,8 +59,8 @@ class MainCheckRecord(private val desk: DeskMain) {
  */
 fun World.checkedDeskEngine(desk: DeskMain, tag: String, check: MainCheckRecord, state: DeviceState = MemoryDeviceState()): AppEngine =
     AppEngine(
-        AppPlatform.LINUX, "Desk", dialingTransport(state, server.httpFor(proxy.dial(tag)), AppPlatform.LINUX), state, MemoryDeviceState(),
-        createCryptoProvider(), server::now, baked = null, storeBuild = false, stores = null, main = desk.dispatcher, work = Dispatchers.IO,
+        AppPlatform.LINUX, "Desk", deskTransport(desk, tag, state), state, MemoryDeviceState(),
+        createCryptoProvider(), server::now, baked = null, storeBuild = false, stores = null, main = desk.dispatcher, work = desk.work,
         mainCheck = check::isMain, // PLACEHOLDER (fix part b)
         offMainFails = true, // PLACEHOLDER (fix part b): the test mode
     )

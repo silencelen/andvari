@@ -236,7 +236,7 @@ class StoredAccountState(
             state: DeviceState,
         ): StoredAccountState = StoredAccountState(account.userId, account.uvk, client, crypto, state)
 
-        /** `ACCOUNT_STATE_SEALED_MAX` (spec 02 §9): 1 MiB of base64. */
+        /** `ACCOUNT_STATE_SEALED_MAX` (spec 02 §9): 4 MiB of base64. */
         const val SEALED_MAX = AccountLimits.SEALED_MAX
 
         /** The largest in-blob seq (`2^53 - 1`); a document at it cannot be advanced. */

@@ -109,7 +109,7 @@ fun Route.signupRoutes(s: Services) {
         }
         take(Bucket.givenPerDay("signup_start_address", 5), keySuffix = emailHash)
         s.db.tx { c ->
-            val existing = c.queryOne("SELECT userId,identityPub FROM users WHERE email=?", email) { it.getString(1) to it.getString(2) }
+            val existing = c.queryOne("SELECT userId,genesis FROM users WHERE email=?", email) { it.getString(1) to it.getString(2) }
             if (existing != null) {
                 val notice = s.limiter.draw("$SIGNUP_EXISTING_KEY$emailHash", 1, Clock.DAY_MS).admitted
                 if (notice != null) {

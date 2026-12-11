@@ -310,8 +310,9 @@ class DeviceLinkVectorTest {
         val identityPub = crypto.boxKeypairFromSeed(account.b64("seedB64")).publicKey
         assertContentEquals(account.b64("identityPubB64"), identityPub)
         val signPub = crypto.signKeypairFromSeed(account.b64("seedB64")).publicKey
+        val ekSha256 = crypto.sha256(GenesisFieldsRig.ekOfSeed(crypto, account.b64("seedB64")))
 
-        val genesis = when (val g = AccountGenesis.verify(crypto, genesisFrame, signPub, identityPub, sessionUserId, pin.s("instanceId"), null)) {
+        val genesis = when (val g = AccountGenesis.verify(crypto, genesisFrame, signPub, identityPub, ekSha256, sessionUserId, pin.s("instanceId"), null)) {
             is Checked.Refused -> return Finish.Refused(g.verdict.code)
             is Checked.Ok -> g.value
         }

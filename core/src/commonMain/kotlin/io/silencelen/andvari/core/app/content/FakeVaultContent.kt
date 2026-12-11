@@ -460,16 +460,31 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
      */
     fun keeping(queue: io.silencelen.andvari.core.app.SaveQueueStore): ContentKeeping {
         val seed = crypto.randomBytes(32)
-        val identity = crypto.boxKeypairFromSeed(seed)
-        val signing = crypto.signKeypairFromSeed(seed)
-        seed.fill(0)
-        val genesis = io.silencelen.andvari.core.trust.VerifiedGenesis(
-            io.silencelen.andvari.core.trust.GenesisFields(userId(), Bytes.toB64(identity.publicKey), "fake-instance", FakeVaultContent.PERSONAL_VAULT_ID, 0),
-            "00".repeat(32),
-        )
-        val account = io.silencelen.andvari.core.client.onboard.OpenedAccount(
-            userId(), crypto.randomBytes(32), identity, signing, genesis, FakeVaultContent.PERSONAL_VAULT_ID, crypto.randomBytes(32),
-        )
+        // Every key derived so far, so that any throw on the way wipes it before it leaves.
+        var identityMade: io.silencelen.andvari.core.crypto.KeyPairBytes? = null
+        var signingMade: io.silencelen.andvari.core.crypto.KeyPairBytes? = null
+        var kemMade: io.silencelen.andvari.core.crypto.KeyPairBytes? = null
+        val account: io.silencelen.andvari.core.client.onboard.OpenedAccount
+        try {
+            val identity = crypto.boxKeypairFromSeed(seed).also { identityMade = it }
+            val signing = crypto.signKeypairFromSeed(seed).also { signingMade = it }
+            val kem = io.silencelen.andvari.core.crypto.AccountKem.fromIdentitySeed(crypto, seed).also { kemMade = it }
+            val kemKey = io.silencelen.andvari.core.trust.AccountGenesis.kemKeyOf(crypto, kem.publicKey)
+            val genesis = io.silencelen.andvari.core.trust.VerifiedGenesis(
+                io.silencelen.andvari.core.trust.GenesisFields(userId(), Bytes.toB64(identity.publicKey), kemKey, "fake-instance", FakeVaultContent.PERSONAL_VAULT_ID, 0),
+                "00".repeat(32),
+            )
+            account = io.silencelen.andvari.core.client.onboard.OpenedAccount(
+                userId(), crypto.randomBytes(32), identity, signing, kem, genesis, FakeVaultContent.PERSONAL_VAULT_ID, crypto.randomBytes(32),
+            )
+        } catch (e: Throwable) {
+            identityMade?.privateKey?.fill(0)
+            signingMade?.privateKey?.fill(0)
+            kemMade?.privateKey?.fill(0)
+            throw e
+        } finally {
+            seed.fill(0)
+        }
         return ContentKeeping(
             account, io.silencelen.andvari.core.app.InMemoryFillSnapshots(), io.silencelen.andvari.core.app.InMemoryFillSnapshots(),
             io.silencelen.andvari.core.app.InMemoryBlobs(), io.silencelen.andvari.core.app.InMemoryFillSnapshots(), queue,
@@ -934,7 +949,13 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         return ItemResult.Ok(Unit)
     }
 
-    override fun envelopes(): List<SyncItem> = emptyList()
+    /**
+     * The rows as the pretend server holds them (never a change that waits in the queue): each lists the files its item
+     * holds, as a real served row's attachmentIds do, so a backup writer sees which files the server binds to which item.
+     */
+    override fun envelopes(): List<SyncItem> = live.values.filter { vaults.containsKey(it.vaultId) }.map {
+        SyncItem(it.itemId, it.vaultId, it.rev, it.updatedAt, it.updatedAt, deleted = false, conflict = false, ItemCodec.ITEM_FORMAT_VERSION, it.doc.attachments.map { a -> a.id }, blob = "")
+    }
 
     /** Passwords the pretend breach corpus holds, each seen [BREACH_COUNT] times. */
     val breached = HashSet<String>()

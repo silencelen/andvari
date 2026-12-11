@@ -135,7 +135,9 @@ fills the first screen, and the rows under it are not built until it goes.
   `CardEditorView` make their `SecretTextField` without `focused`, which defaults to false, and every update of the
   field (each key changes the draft) ran `updateUIView`, which resigned the first responder of a field that was not
   `focused` (`Support/SecretFields.swift`, since bfd0b412). The field now follows a change of its focus request
-  only, and `T4…test08` fails if it lets go again.
+  only, and `T4…test08` fails if it lets go again. The rows draw every secret kind through the same field
+  (`RowLineField` in `Views/Rows/RowInputView.swift`), with the screen's focus as its request, so the rule holds
+  there too.
 
 - **Card fill into merchant pages, before 2026-11-14** (overtaken by the owner's redesign: a card goes only into a
   payment provider's card form). Under the earlier design the tests found that closing the keyboard with its Done

@@ -28,6 +28,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.offset
+import kotlin.math.ceil
 import io.silencelen.andvari.app.PrimaryButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
@@ -238,7 +242,7 @@ internal fun GiveUpPress(text: UiText, enabled: Boolean = true, onClick: () -> U
 @Composable
 internal fun Field(label: UiText, value: String, keyboard: KeyboardType = KeyboardType.Text, mono: Boolean = false, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
     OutlinedTextField(
-        value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp).then(modifier),
+        value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp).then(modifier).then(labelRoom(label)),
         label = { Say(label) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false),
         textStyle = if (mono) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyMedium,
@@ -268,12 +272,44 @@ internal fun LineLabelledField(line: UiText, value: String, keyboard: KeyboardTy
 @Composable
 internal fun LinesField(label: UiText, value: String, onChange: (String) -> Unit) {
     OutlinedTextField(
-        value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp).then(labelRoom(label)),
         label = { Say(label) }, singleLine = false, minLines = NOTES_MIN_LINES, maxLines = NOTES_MAX_LINES,
         keyboardOptions = notesKeyboard,
         textStyle = MaterialTheme.typography.bodyMedium,
     )
 }
+
+/**
+ * Room above a field for a label that wraps. An outlined field draws its label across the top edge of its box, half of
+ * it above the edge, and keeps room above the box for half of one line. A label of more lines reaches higher, over
+ * whatever stands above the field; this adds half of each further line above the field, so a label of any length
+ * stands as clear of the field above as a one-line label does. A one-line label adds nothing: its field stays where it
+ * was. [words] and [style] are the label as drawn; it wraps at the field's width less the box's [LABEL_INSIDE] at each
+ * side. Nothing is drawn by it and nothing is read out: it only moves the field down.
+ */
+@Composable
+internal fun labelRoom(words: String, style: TextStyle): Modifier {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    return Modifier.layout { measurable, constraints ->
+        val extra = if (!constraints.hasBoundedWidth) 0 else {
+            val width = (constraints.maxWidth - 2 * LABEL_INSIDE.roundToPx()).coerceAtLeast(1)
+            val label = measurer.measure(words, style, constraints = Constraints(maxWidth = width), layoutDirection = layoutDirection, density = this)
+            if (label.lineCount < 2) 0 else ceil((label.size.height - label.getLineBottom(0)) / 2f).toInt()
+        }
+        val placeable = measurable.measure(constraints.offset(vertical = -extra))
+        layout(placeable.width, placeable.height + extra) { placeable.place(0, extra) }
+    }
+}
+
+/** [labelRoom] for a label drawn by [Say] in its own style. */
+@Composable
+internal fun labelRoom(label: UiText): Modifier {
+    val style = MaterialTheme.typography.bodyMedium
+    return labelRoom(addressBreaks(label.shown()), if (label.isPlaceholder) style.copy(fontStyle = FontStyle.Italic) else style)
+}
+
+/** An outlined field's room inside its box at each side, where its label starts and ends. */
+private val LABEL_INSIDE = 16.dp
 
 /** The notes field's keyboard: not learned (password type, no autocorrect), and Enter left to add a line (ImeAction.Default). */
 internal val notesKeyboard = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Default)

@@ -5,22 +5,34 @@ import { b64u, unb64u, mustUnb64u, utf8, utf8DecodeStrict, hex, u32be, bytesEqua
 import { sha256, hkdfSha256, envelopeOpen } from './prims.mjs';
 import { isOrigin } from './grammar.mjs';
 import { parseStatement, HOST_OFFER_PURPOSES } from './statement.mjs';
-import { parseFrame, signerMapsTo, signatureValid, frameHash, MAGIC, PURPOSE_CODES } from './frame.mjs';
+import { signerMapsTo, signatureValid, frameHash, MAGIC } from './frame.mjs';
+import { parseFrameV, LINK_OFFER_READER, LINK_ANSWER_READER } from './versioned.mjs';
+import { f3Of } from './recoverycopy.mjs';
 import { checkAgainstPin, pinFromRoot } from './card.mjs';
 import { parseStrictJson, maxOpenContainers } from './json8259.mjs';
 import { ROOTS as PIN_ROOTS } from './passwordgate.mjs';
 import { keyFloor } from './keyfloor.mjs';
+import { ekPasses } from './accountkem.mjs';
 
 class Undefined extends Error {}
 
 export const JOIN_BASE = 'https://andvaripass.com';
 export const LINK_MAX_LENGTH = 512;
 /**
- * The cap on an offer or answer envelope as sent (§6.3, §6.6; spec 03 §15): 2,732 characters of
- * base64url, that is 2,049 bytes of envelope. A larger one is unopenable, refused before any key is
- * derived (§2.4, the rows "Opening a link" and "Processing an answer").
+ * The cap on an offer or answer envelope as sent (spec 03 §15): 4,311 characters of base64url, that
+ * is 3,233 bytes of envelope (a keyed frame and its 1,184-byte ML-KEM key). A larger one is
+ * unopenable, refused before any key is derived.
  */
-export const LINK_ENVELOPE_MAX_CHARS = 2732;
+export const LINK_ENVELOPE_MAX_CHARS = 4311;
+/** spec 03 §15: the ML-KEM-768 key carried after a signed link frame, and the smallest keyed plaintext. */
+export const LINK_EK_BYTES = 1184;
+const KEYED_MIN_BYTES = 103 + LINK_EK_BYTES;
+
+/** frame ‖ ek split at the last 1,184 bytes, or null when the plaintext is too short to hold both. */
+function splitKeyed(plain) {
+  if (plain.length < KEYED_MIN_BYTES) return null;
+  return { frame: plain.slice(0, plain.length - LINK_EK_BYTES), ek: plain.slice(plain.length - LINK_EK_BYTES) };
+}
 
 // ---- §2.3 derivations ----
 
@@ -39,10 +51,18 @@ export function deriveLink(secret) {
   };
 }
 
-/** F = b64url(SHA-256(raw 32 bytes of the creator's identityPub)[0..16]). */
-export function creatorFingerprint(identityPub) {
-  return b64u(sha256(identityPub).slice(0, 16));
+/** spec 01 §6.9: F = b64url(F3(identityPub, SHA-256(ek), empty place)[0..16]), 22 characters. */
+export function creatorFingerprint(identityPub, ek) {
+  if (!(ek instanceof Uint8Array) || ek.length !== LINK_EK_BYTES) throw new Error('creatorFingerprint: an ML-KEM-768 key of 1,184 bytes');
+  return linkFOfHash(identityPub, sha256(ek));
 }
+
+/** The same F from the key's hash (32 bytes). */
+export function linkFOfHash(identityPub, ekSha256) {
+  return b64u(unhexBytes(f3Of(identityPub, ekSha256)).slice(0, 16));
+}
+
+const unhexBytes = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
 
 /** commit = hexLower(SHA-256("andvari/v2|code-commit|" + b64url(nonce))). */
 export function codeCommit(nonce) {
@@ -243,12 +263,17 @@ export function openLink({ link, now, server, cards = [], pin = null, contacts =
   if (startsWithMagic(plain)) {
     // A signed frame. kind_mismatch from the form alone, before any parse.
     if (hostKind) return { verdict: 'kind_mismatch' };
-    const parsed = parseFrame(plain, PURPOSE_CODES['link-offer']);
+    // spec 03 §15: frame ‖ ek; a plaintext too short to hold both is bad_frame.
+    const keyed = splitKeyed(plain);
+    if (keyed === null) return { verdict: 'bad_frame' };
+    const parsed = parseFrameV(keyed.frame, LINK_OFFER_READER);
     if (parsed.verdict !== 'ok') return { verdict: parsed.verdict };
     const o = parsed.values;
+    if (o.fromPqSig !== 'none') return { verdict: 'needs_newer_andvari' };
     if (o.kind !== body.kind) return { verdict: 'kind_mismatch' };
+    if (hex(sha256(keyed.ek)) !== o.fromKem || !ekPasses(keyed.ek)) return { verdict: 'kem_mismatch' };
     const fromKey = mustUnb64u(o.fromKey);
-    if (p.f === '-' || creatorFingerprint(fromKey) !== p.f) return { verdict: 'creator_mismatch' };
+    if (p.f === '-' || creatorFingerprint(fromKey, keyed.ek) !== p.f) return { verdict: 'creator_mismatch' };
     if (!signerMapsTo(parsed.signerPub, fromKey)) return { verdict: 'signer_not_pinned_key' };
     if (!signatureValid(parsed)) return { verdict: 'bad_signature' };
 
@@ -278,7 +303,7 @@ export function openLink({ link, now, server, cards = [], pin = null, contacts =
       fromKey: o.fromKey,
       name: o.name,
       commit: o.commit,
-      offerHash: frameHash(plain),
+      offerHash: frameHash(keyed.frame),
       pinned: { seq: root.pinned.seq, hash: root.pinned.hash },
       // A different key for a known contact is a prompt, not a verdict: nothing is replaced until a
       // comparison code matches (§6.8 step 6).
@@ -367,19 +392,25 @@ export function processAnswer({ me, records, now, served, contacts = {} }) {
   const plain = envelope === null ? null : envelopeOpen(d.answerKey, d.answerAd, envelope);
   if (plain === null) return { verdict: 'unopenable' };
 
-  const parsed = parseFrame(plain, PURPOSE_CODES['link-answer']);
+  // A plaintext that does not start with the frame magic is not a frame at all.
+  if (!startsWithMagic(plain)) return { verdict: 'unknown_format' };
+  const keyed = splitKeyed(plain);
+  if (keyed === null) return { verdict: 'bad_frame' };
+  const parsed = parseFrameV(keyed.frame, LINK_ANSWER_READER);
   if (parsed.verdict !== 'ok') return { verdict: parsed.verdict };
   const a = parsed.values;
+  if (a.toPqSig !== 'none' || a.fromPqSig !== 'none') return { verdict: 'needs_newer_andvari' };
+  if (hex(sha256(keyed.ek)) !== a.fromKem || !ekPasses(keyed.ek)) return { verdict: 'kem_mismatch' };
   // The answer's own fromKey: proof of possession, which the comparison code authenticates later.
   if (!signerMapsTo(parsed.signerPub, mustUnb64u(a.fromKey))) return { verdict: 'signer_not_pinned_key' };
   if (!signatureValid(parsed)) return { verdict: 'bad_signature' };
 
   if (a.linkId !== d.linkId) return { verdict: 'link_mismatch' };
   if (a.offerHash !== rec.offerHash) return { verdict: 'offer_mismatch' };
-  if (a.to !== me.userId || a.toKey !== b64u(me.identityPub)) return { verdict: 'misaddressed' };
+  if (a.to !== me.userId || a.toKey !== b64u(me.identityPub) || a.toKem !== hex(sha256(me.ek))) return { verdict: 'misaddressed' };
   if (a.from !== served.answererUserId) return { verdict: 'reported_answerer_mismatch' };
 
-  const answerHash = frameHash(plain);
+  const answerHash = frameHash(keyed.frame);
   // This device is the link's creator: it shows the creator code, and accepts as typed input only
   // the answerer code, which it computes here and never displays (§6.11).
   const codes = linkCodes({ linkId: d.linkId, offerHash: rec.offerHash, answerHash, nonceA: rec.nonceA, nonceB: mustUnb64u(a.nonce) });

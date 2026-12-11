@@ -39,7 +39,7 @@ class EscrowV2VectorTest {
         val blob = c.b("sealedB64").let { if (bare) it else withId01(it) }
         return Escrow.open(
             crypto, org, blob, c.s("expectedUserId"), c.sOrNull("expectedIdentityFpPrefix"),
-            ic?.let { IdentityCheck(it.s("encryptedIdentitySeedB64"), it.s("identityPubB64")) },
+            ic?.let { IdentityCheck(it.s("encryptedIdentitySeedB64"), it.s("identityPubB64"), (it["genesisB64"] as? kotlinx.serialization.json.JsonPrimitive)?.content) },
             c.sOrNull("unanchoredAck"),
         )
     }

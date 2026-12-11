@@ -1765,7 +1765,9 @@ class SyncEngine(
     private fun sealFor(provenance: SealProvenance, itemId: String, doc: ItemDoc): io.silencelen.andvari.core.model.ItemUpload {
         val home = cache.itemHome(itemId)
         if (ItemHome.seal(home, provenance.vaultId) == ItemHome.Seal.REFUSE) throw ItemChangedVaultsException()
-        val upload = account.sealItem(provenance, itemId, doc)
+        // Every push leaves out a passkey record that cannot sign (a conflict copy, an undelete, a move or copy, an import);
+        // a closed form goes on as it is, for the seal to refuse.
+        val upload = account.sealItem(provenance, itemId, PasskeyBlankKey.withoutDead(doc))
         if (home == null) cache.setItemHome(itemId, provenance.vaultId)
         return upload
     }
@@ -2606,6 +2608,8 @@ class SyncEngine(
             }
             newDoc = newDoc.copy(attachments = newRefs)
         }
+        // The copy's row kept here is what is sent: without a passkey record that cannot sign ([sealFor] leaves it out).
+        newDoc = PasskeyBlankKey.withoutDead(newDoc)
         // INV-SEAL (c): the destination the user chose; the fresh id takes it as its home.
         val upload = sealFor(SealProvenance.Chosen(g.targetVaultId), g.newItemId, newDoc)
         val copyResp = api.push(
@@ -2815,7 +2819,7 @@ class SyncEngine(
      */
     suspend fun saveWithUploads(
         itemId: String?,
-        doc: ItemDoc,
+        given: ItemDoc,
         uploads: List<PendingUpload>,
         vaultId: String? = null,
         onProgress: ((done: Int, total: Int) -> Unit)? = null,
@@ -2838,6 +2842,14 @@ class SyncEngine(
         // grant revoked mid-edit. Fail loudly; the server-side skeletal fence is the belt.
         if (itemId != null && existing == null && queuedOnly == null) {
             throw ApiException(409, "vault_state_changed", "This item is no longer here — it may have been removed or its vault deleted.")
+        }
+        // A passkey record that cannot sign is never added and no passkey is changed into one: refused before anything is
+        // uploaded, sealed or queued, as a document that cannot be sealed is. One the stored item already holds is dropped.
+        val doc = if (ItemClosed.isClosed(given)) {
+            given
+        } else {
+            // The stored item as the working set shows it, a queued change over it included, as ItemEngine's save reads it.
+            requireNotNull(PasskeyBlankKey.ruled(given, itemId?.let { open(it) }?.doc)) { "a passkey record without its private key is not saved" }
         }
         // INV-EDIT / INV-SEAL (root cause A §5.1, A1b). An EDIT is sealed under the vault its editor was bound to when it
         // OPENED ([vaultId], provenance (b)); it is never looked up by itemId here. If the item's home is another vault

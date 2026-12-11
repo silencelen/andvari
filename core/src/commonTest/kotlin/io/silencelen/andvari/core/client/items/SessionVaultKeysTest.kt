@@ -15,7 +15,7 @@ import io.silencelen.andvari.core.crypto.createCryptoProvider
 import io.silencelen.andvari.core.model.wire.SyncGrant
 import io.silencelen.andvari.core.model.wire.SyncLogHead
 import io.silencelen.andvari.core.model.wire.SyncVault
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.VerifiedGenesis
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -74,7 +74,7 @@ class SessionVaultKeysTest {
     private fun account(wrapOpened: Boolean): OpenedAccount {
         val seed = ByteArray(32) { 4 }
         val identity = crypto.boxKeypairFromSeed(seed)
-        val genesis = VerifiedGenesis(GenesisFields(me, Bytes.toB64(identity.publicKey), "instance", personal, 0), "00".repeat(32))
+        val genesis = VerifiedGenesis(GenesisFieldsRig.of(me, Bytes.toB64(identity.publicKey), "instance", personal, 0), "00".repeat(32))
         return OpenedAccount(me, ByteArray(32) { 1 }, identity, crypto.signKeypairFromSeed(seed), genesis, if (wrapOpened) personal else null, if (wrapOpened) ByteArray(32) { 2 } else null)
     }
 

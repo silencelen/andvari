@@ -59,7 +59,8 @@ class IphoneAppIdSpecTest {
 
     @Test
     fun everyIdentifierIsTheIdOrUnderIt() {
-        assertEquals(4, identifiers.size, "found $identifiers")
+        // The app, its two extensions, the UI tests and the unit tests hosted in the app.
+        assertEquals(5, identifiers.size, "found $identifiers")
         for ((target, id) in identifiers) {
             assertTrue(id == iosId || id.startsWith("$iosId."), "$target is built under $id, not under $iosId")
         }

@@ -6,7 +6,7 @@ import { ctEquals, fromB64, toB64 } from "../crypto/bytes";
 import { open, openKey } from "../crypto/envelope";
 import { assertServerKdfParams, authKey as deriveAuthKey, KdfPolicyError, masterKey, wrapKey as deriveWrapKey } from "../crypto/keys";
 import { emailNorm, NONE, textRefusal } from "../crypto/trust/grammar";
-import { type AccountOpenResult, accountId, type OpenedAccount, openAccount, SELF_IDENTITY_MISMATCH, wipeOpened } from "./accountopen";
+import { type AccountOpenResult, type OpenedAccount, openAccount, SELF_IDENTITY_MISMATCH, wipeOpened } from "./accountopen";
 import { outcomeOfThrow, type UnknownWhy, unknownWhy } from "./afterstore";
 import { decide, gatePinsOf } from "./passwordgate";
 import type { CardStatus, FirstPin, PinStore, WebPin } from "./pinstore";
@@ -209,14 +209,14 @@ export async function signIn(params: {
       // under another key, whatever the address names: the fault without the account met, so nothing is offered.
       const own = loadSelfIdentityPub(session.userId);
       if (own !== null) {
-        const asOwn = openAccount(session.userId, uvk, session.accountKeys, settled.pin.instanceId, own);
+        const asOwn = await openAccount(session.userId, uvk, session.accountKeys, settled.pin.instanceId, own);
         if (asOwn.kind === "identity_fault") return asOwn;
         wipeOpened(asOwn.account);
       }
       uvk.fill(0);
       return { kind: "identity_fault", reason: "self_identity_mismatch", servedUserId: session.userId };
     }
-    const opened = openAccount(session.userId, uvk, session.accountKeys, settled.pin.instanceId, known);
+    const opened = await openAccount(session.userId, uvk, session.accountKeys, settled.pin.instanceId, known);
     if (opened.kind === "identity_fault") return opened.reason === SELF_IDENTITY_MISMATCH ? { ...opened, servedUserId: session.userId } : opened;
     const wrap: SessionKeys = { kdfSalt: pre.kdfSalt, kdfParams: pre.kdfParams, wrappedUvk: session.accountKeys.wrappedUvk };
     let copySealedElsewhere = false;
@@ -273,7 +273,7 @@ type CopyVerdict =
  */
 async function againstHeldCopy(held: CopyAtUnlock, signedIn: OpenedAccount, wrap: SessionKeys, userId: string, password: string, instanceId: string, known: Uint8Array | null): Promise<CopyVerdict> {
   if (held.kind !== "copy") return { kind: "no_copy" };
-  const asCopy = openAccount(userId, signedIn.uvk.slice(), held.keys, instanceId, known);
+  const asCopy = await openAccount(userId, signedIn.uvk.slice(), held.keys, instanceId, known);
   if (asCopy.kind === "identity_fault") return { kind: "other_account_key" };
   const sameIdentity = ctEquals(asCopy.account.identity.publicKey, signedIn.identity.publicKey);
   wipeOpened(asCopy.account);
@@ -435,7 +435,7 @@ export async function unlockSession(params: {
   if (fetched !== null && (copy.kind === "none" || [wrapOf(copy.keys), ...copy.pending].some((w) => sameWrap(w, wrapOf(fetched!))))) {
     // A sign-in's checks, or the wrap this browser already holds: the whole fence, the password, the identity checks.
     const u = await unwrapUvk(fetched, params.userId, params.password);
-    if (u.kind === "uvk") return take(fetched, u.uvk);
+    if (u.kind === "uvk") return await take(fetched, u.uvk);
     if (u.kind === "wrong_password" && copy.kind === "copy" && sameWrap(wrapOf(copy.keys), wrapOf(fetched))) {
       // The server holds the copy's own wrap: a password change this browser sent got no answer and was not stored. When
       // the typed password opens the wrap that change left waiting here, it is the new password of a change that never
@@ -452,7 +452,7 @@ export async function unlockSession(params: {
   if (c.kind === "failed") return c;
   if (c.kind === "kdf_refused") return c;
   if (fetched === null || !passesReKeyFence(fetched.kdfParams)) {
-    if (c.kind === "uvk") return fromCopy(c.uvk, "fence");
+    if (c.kind === "uvk") return await fromCopy(c.uvk, "fence");
     // The typed password opened none of this browser's own wraps, and the server's cost cannot be used: both are so.
     return { kind: "wrong_password_kdf_refused" };
   }
@@ -470,23 +470,23 @@ export async function unlockSession(params: {
     }
     return u.kind === "kdf_refused" ? u : { kind: "wrong_password" };
   }
-  if (u.kind !== "uvk") return fromCopy(c.uvk, "not_open");
+  if (u.kind !== "uvk") return await fromCopy(c.uvk, "not_open");
   if (ctEquals(u.uvk, c.uvk)) {
     c.uvk.fill(0);
-    return take(keys, u.uvk);
+    return await take(keys, u.uvk);
   }
   u.uvk.fill(0);
-  return fromCopy(c.uvk, "other_key");
+  return await fromCopy(c.uvk, "other_key");
 
-  function take(keys: AccountKeysV2, uvk: Uint8Array): UnlockResult {
-    const opened = openAccount(params.userId, uvk, keys, pin.instanceId, params.knownIdentityPub);
+  async function take(keys: AccountKeysV2, uvk: Uint8Array): Promise<UnlockResult> {
+    const opened = await openAccount(params.userId, uvk, keys, pin.instanceId, params.knownIdentityPub);
     if (opened.kind === "identity_fault") return opened;
     return { kind: "opened", keys, opened: opened.account, pin, notice, wrap: wrapOf(keys) };
   }
 
-  function fromCopy(uvk: Uint8Array, cause: "fence" | "not_open" | "other_key"): UnlockResult {
+  async function fromCopy(uvk: Uint8Array, cause: "fence" | "not_open" | "other_key"): Promise<UnlockResult> {
     if (copy.kind !== "copy") throw new Error("unreachable");
-    const opened = openAccount(params.userId, uvk, copy.keys, pin.instanceId, params.knownIdentityPub);
+    const opened = await openAccount(params.userId, uvk, copy.keys, pin.instanceId, params.knownIdentityPub);
     if (opened.kind === "identity_fault") return opened;
     return { kind: "opened_from_copy", keys: copy.keys, opened: opened.account, pin, notice, wrap: own, pending: copy.pending.map(wrapOf), cause };
   }
@@ -595,7 +595,7 @@ export async function openFromCopy(params: {
   const pending = params.pending ?? [];
   const u = await firstOpening([wrapOf(params.keys), ...pending], params.userId, params.password);
   if (u.kind !== "uvk") return u;
-  const opened = openAccount(params.userId, u.uvk, params.keys, pin.instanceId, params.knownIdentityPub);
+  const opened = await openAccount(params.userId, u.uvk, params.keys, pin.instanceId, params.knownIdentityPub);
   if (opened.kind === "identity_fault") return opened;
   return { kind: "opened", keys: params.keys, opened: opened.account, pin, wrap: wrapOf(params.keys), pending: pending.map(wrapOf) };
 }
@@ -761,12 +761,12 @@ export async function completeSignup(params: {
   // After a success answer the account exists: every refusal from here on hands the kit on to be shown, never wiped.
   const storedUnchecked = (reason: string): SignupCompleteResult => {
     reg.uvk.fill(0);
-    return { kind: "stored_unchecked", reason, kit: { secret: reg.recoverySecret, pieceId: null }, accountId: accountId(fromB64(reg.request.identityPub)) };
+    return { kind: "stored_unchecked", reason, kit: { secret: reg.recoverySecret, pieceId: null }, accountId: reg.accountId };
   };
   // The account may exist: its kit is handed on to be shown, never wiped unseen.
   const untold = (error: unknown, why: UnknownWhy): SignupCompleteResult => {
     reg.uvk.fill(0);
-    return { kind: "unknown", error, why, kit: { secret: reg.recoverySecret, pieceId: null }, accountId: accountId(fromB64(reg.request.identityPub)) };
+    return { kind: "unknown", error, why, kit: { secret: reg.recoverySecret, pieceId: null }, accountId: reg.accountId };
   };
   let session: SessionResponseV2;
   try {
@@ -789,7 +789,7 @@ export async function completeSignup(params: {
   if (!sameWrap(wrap, session.accountKeys)) return storedUnchecked(BAD_RESPONSE);
   let opened: AccountOpenResult;
   try {
-    opened = openAccount(reg.userId, reg.uvk, session.accountKeys, params.pin.instanceId, fromB64(reg.request.identityPub));
+    opened = await openAccount(reg.userId, reg.uvk, session.accountKeys, params.pin.instanceId, fromB64(reg.request.identityPub));
   } catch {
     return storedUnchecked("unexpected");
   }

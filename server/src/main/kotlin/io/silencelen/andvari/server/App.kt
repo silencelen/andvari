@@ -59,7 +59,7 @@ const val SERVER_VERSION = io.silencelen.andvari.core.client.ANDVARI_CLIENT_VERS
 internal const val BODY_CAP_DEFAULT = 256L * 1024
 internal const val BODY_CAP_PUSH = 8L * 1024 * 1024
 internal const val BODY_CAP_USAGE = 512L * 1024 + 4 * 1024
-internal const val BODY_CAP_ACCOUNT_STATE = 1024L * 1024 + 64 * 1024
+internal const val BODY_CAP_ACCOUNT_STATE = 4L * 1024 * 1024 + 64 * 1024
 internal const val BODY_CAP_ACCOUNT_DELETE = 1024L * 1024
 
 /** Inbound WebSocket frame ceiling (spec 03 §6): 4 KiB, refused from the header (close 1009). */

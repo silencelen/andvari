@@ -3509,7 +3509,7 @@ open class SessionController(
                 return null
             }
             s.made = made.first
-            return ExportFile("andvari-backup-${exportDate()}.andvari", made.second)
+            return ExportFile("andvari-backup-${exportDate()}.andvari", made.second, made.first.leftOut)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             if (exporting === s) s.error = if (t is BackupVerifyException) ExportCopy.VERIFY_FAILED else HouseholdCopy.forError(t)
@@ -3531,7 +3531,8 @@ open class SessionController(
             ExportKind.CSV -> ExportCopy.csvSaved(fileName, folder, made.logins)
             ExportKind.BACKUP -> ExportCopy.backupSaved(fileName, folder, made.items, made.vaults, made.files) +
                 io.silencelen.andvari.core.app.content.ContentCopy.backupUnopened(made.unopened) +
-                (if (made.skipped.isEmpty()) "" else " " + ExportCopy.filesSkipped(made.skipped))
+                (if (made.skipped.isEmpty()) "" else " " + ExportCopy.filesSkipped(made.skipped)) +
+                ExportCopy.filesNotAttachedLine(made.leftOut)
         }
         session.touch() // an export counts as use, for the idle lock
         publishExport(live)
@@ -3572,7 +3573,14 @@ open class SessionController(
         val items = ExportPlanner.orderedItems(engine, order)
         val undecryptable = ExportPlanner.undecryptable(engine).filter { it.vaultId in order }
         val formatVersions = engine.envelopes().associate { it.itemId to it.formatVersion }
-        val plan = if (s.includeAttachments) ExportPlanner.planAttachments(items) else io.silencelen.andvari.core.client.AttachmentPlan(emptyList(), 0L, emptyList())
+        // A file goes in only under an item the server binds it to (its served row lists it): a co-member's document can
+        // name another vault's file, which is never fetched for it.
+        val rows = engine.envelopes().filter { !it.deleted }.associate { it.itemId to it.attachmentIds.toSet() }
+        val plan = if (s.includeAttachments) {
+            ExportPlanner.planAttachments(items) { id -> rows[id].orEmpty() }
+        } else {
+            io.silencelen.andvari.core.client.AttachmentPlan(emptyList(), 0L, emptyList())
+        }
         val fetched = ArrayList<Pair<io.silencelen.andvari.core.client.PlannedAttachment, ByteArray>>()
         val fetchFailed = ArrayList<String>()
         try {
@@ -3629,7 +3637,8 @@ open class SessionController(
                 file.fill(0)
                 throw BackupVerifyException()
             }
-            if (opened.payload != payload) {
+            // The restore's own check of how the files are arranged, too: a file a restore would not take is not saved.
+            if (opened.payload != payload || io.silencelen.andvari.core.client.restore.BackupRestore.arrangementProblem(opened) != null) {
                 file.fill(0)
                 throw BackupVerifyException()
             }
@@ -3642,7 +3651,7 @@ open class SessionController(
                     throw BackupVerifyException()
                 }
             }
-            return ExportMade(0, items.size, lines.size, manifest.size, plan.overCap + fetchFailed, undecryptable.size) to file
+            return ExportMade(0, items.size, lines.size, manifest.size, plan.overCap + fetchFailed, undecryptable.size, plan.leftOut) to file
         } finally {
             fetched.forEach { it.second.fill(0) } // Backup.build zeroes what it consumed; a throw before it leaves stragglers
         }

@@ -1246,10 +1246,10 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
             FixedSlot(CARD_WARNING_SLOT) {
                 guardedRead(editedVault, null) { c.cardNumberWarning(number) }?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
             }
-            // Month and year side by side, as the current app's.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Field(UiText.ph(Placeholder.ITEM_EXP_MONTH), expMonth, modifier = Modifier.weight(1f)) { expMonth = it }
-                Field(UiText.ph(Placeholder.ITEM_EXP_YEAR), expYear, modifier = Modifier.weight(1f)) { expYear = it }
+            // Month and year side by side, as the current app's, their boxes on one top edge.
+            FieldRow(UiText.ph(Placeholder.ITEM_EXP_MONTH), UiText.ph(Placeholder.ITEM_EXP_YEAR)) { (month, year) ->
+                Field(month, expMonth, modifier = Modifier.weight(1f)) { expMonth = it }
+                Field(year, expYear, modifier = Modifier.weight(1f)) { expYear = it }
             }
             SecretField(UiText.ph(Placeholder.ITEM_CARD_CODE), code) { code = it }
             Field(UiText.ph(Placeholder.ITEM_POSTAL_CODE), postal) { postal = it }

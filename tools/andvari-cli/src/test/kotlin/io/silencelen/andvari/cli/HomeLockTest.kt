@@ -124,7 +124,7 @@ class HomeLockTest {
         CliHome(home).deviceState().set("${Ctx.K_EMAIL}|$origin", me)
         val java = File(System.getProperty("java.home"), "bin/java").path
         val err = File(home.parentFile, "${home.name}.holder-err")
-        val pb = ProcessBuilder(listOf(java, "-cp", System.getProperty("andvari.cli.runtimeClasspath")!!, "io.silencelen.andvari.cli.MainKt",
+        val pb = ProcessBuilder(listOf(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("andvari.cli.runtimeClasspath")!!, "io.silencelen.andvari.cli.MainKt",
             "--home", home.path, "--origin", origin, "sign-in", "--email", me)).redirectError(err).redirectOutput(ProcessBuilder.Redirect.DISCARD)
         pb.environment().remove("ANDVARI_PASSWORD")
         pb.environment().remove(HomeLock.WAIT_ENV)

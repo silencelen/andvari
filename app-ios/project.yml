@@ -20,7 +20,8 @@ settings:
     FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../core/build/bin/$(KOTLIN_TARGET)/$(KOTLIN_FRAMEWORK_DIR)
     OTHER_LDFLAGS: $(inherited) -framework AndvariCore -lsqlite3 -lc++
 # Explicit, because a project with any shared scheme stops getting one made per target. "Andvari" is what the
-# builds use, unchanged; "AndvariUITests" adds the simulator UI tests (app-ios/uitest/README.md).
+# builds use, unchanged; "AndvariUITests" adds the simulator UI tests (app-ios/uitest/README.md), and "AndvariTests"
+# the unit tests hosted in the app (the secret fields' keyboard traits).
 schemes:
   Andvari:
     build:
@@ -35,6 +36,17 @@ schemes:
       config: Debug
       targets:
         - AndvariUITests
+  AndvariTests:
+    build:
+      targets:
+        Andvari: all
+        AndvariTests: [test]
+    test:
+      config: Debug
+      commandLineArguments:
+        "-AndvariNewEngine": true
+      targets:
+        - AndvariTests
 targets:
   Andvari:
     type: application
@@ -202,4 +214,23 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "-"
         # The tests drive the app from outside and link none of it, so not the Kotlin core either.
+        OTHER_LDFLAGS: ""
+  # Unit tests hosted in the app, for the Simulator only. Never part of an archive: the Andvari scheme does not build it.
+  AndvariTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AndvariTests]
+    dependencies:
+      - target: Andvari
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.andvaripass.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Andvari.app/Andvari
+        BUNDLE_LOADER: $(TEST_HOST)
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        # The Kotlin core is a STATIC framework already linked into the app: linking it again here would give the test
+        # bundle a second Kotlin runtime whose IphoneInputKind values never equal the app's. Symbols come from the host.
         OTHER_LDFLAGS: ""

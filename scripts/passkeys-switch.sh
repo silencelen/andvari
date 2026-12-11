@@ -13,7 +13,24 @@
 # honoured. Checking, the file needs exactly one file argument; anything else, or a file not proved off, is a
 # refusal that exits non-zero, and when sourced that ends the caller too.
 #
-# Both exit (or return) 0 only when all of these hold, in every configuration of every module:
+# The closed-test form answers the other way, for the release app bundle made for Google Play's closed test with
+# -Pandvari.closedTestPasskeys=true (app-android/build.gradle.kts), which has the provider on and carries the mark
+# bool/closed_test_build = true beside the switch:
+#
+#   sh scripts/passkeys-switch.sh --expect-closed-test <file.aab>
+#   PASSKEYS_SWITCH_LIB_ONLY=1
+#   . scripts/passkeys-switch.sh; passkeys_switch_closed_test <file.aab> || <refuse>
+#
+# It exits (or returns) 0 only for a bundle (never an APK) in which, in every configuration of every module, bool/
+# passkeys_switch is true, bool/closed_test_build is true and no other type carries that name, bool/passkeys_enabled is
+# false or @bool/passkeys_switch (and @bool/passkeys_switch in at least one configuration), and each passkey provider
+# service has one android:enabled, which names bool/passkeys_enabled; with the same plain-zip, name, tool, conversion
+# and manifest rules as the check below. Its command line is exactly the flag, then one file.
+#
+# The plain check (and passkeys_switch_off) exits (or returns) 0 only when all of these hold, in every configuration of
+# every module:
+#   - no resource of any type is named closed_test_build, with any value: that mark is the closed-test bundle's alone,
+#     and a file that carries it never goes out as a release or to production;
 #   - resource bool/passkeys_switch is false;
 #   - resource bool/passkeys_enabled, which the manifest reads, is false or names @bool/passkeys_switch;
 #   - the manifest holds a passkey provider service (the credential provider permission or intent action), and the
@@ -65,11 +82,18 @@ passkeys_switch_aapt2() {
   return 1
 }
 
-# The verdict, from aapt2's resource dump ($1), manifest dump ($2) and manifest string pool dump ($3): prints exactly
-# "off", or why not, one line each.
+# The verdict, from aapt2's resource dump ($1), manifest dump ($2) and manifest string pool dump ($3), for the check
+# $4 (closed: the closed-test form; anything else: the plain check): prints exactly "off" (the plain check) or "closed"
+# (the closed-test form), or why not, one line each.
 passkeys_switch_verdict() {
-  awk -v resfile="$1" -v strfile="$3" '
+  awk -v resfile="$1" -v strfile="$3" -v mode="$4" '
     function value(line,   v) { v = line; sub(/^ *\([^)]*\) */, "", v); sub(/ .*/, "", v); return v }
+    # The type/name a reference v names, by id or by type/name; empty when v is no reference this file resolves.
+    function refname(v,   n) {
+      if (v ~ /^@0x[0-9a-fA-F]+$/) { n = tolower(substr(v, 2)); return (n in idname) ? idname[n] : "" }
+      if (v ~ /^@[A-Za-z0-9_.]+\/[A-Za-z0-9_.]+$/) return substr(v, 2)
+      return ""
+    }
     # 1 when the value v comes to false, following references by id or by type/name, at most 8 deep.
     function isfalse(v, depth,   n, i) {
       if (v == "false") return 1
@@ -91,6 +115,9 @@ passkeys_switch_verdict() {
         providers++
         if (nenabled > 1) why[++nwhy] = "passkey provider service " svcname " shows android:enabled " nenabled " times"
         else if (!hasenabled) why[++nwhy] = "passkey provider service " svcname " has no android:enabled, so it is on"
+        else if (mode == "closed") {
+          if (refname(enabled) != "bool/passkeys_enabled") why[++nwhy] = "passkey provider service " svcname " android:enabled is " enabled ", not @bool/passkeys_enabled, so it does not follow the switch"
+        }
         else if (!isfalse(enabled, 0)) why[++nwhy] = "passkey provider service " svcname " android:enabled is " enabled ", not false"
       }
       insvc = 0
@@ -99,6 +126,9 @@ passkeys_switch_verdict() {
       if ($1 == "resource") {
         cur = $3; id = tolower($2)
         if ((id in idname) && idname[id] != $3) idname[id] = ""; else idname[id] = $3
+        # The closed-test mark, under any type.
+        n = $3; sub(/^.*\//, "", n)
+        if (n == "closed_test_build") marks[$3] = 1
         next
       }
       if ($1 == "type" || $1 == "Package") { cur = ""; next }
@@ -137,7 +167,29 @@ passkeys_switch_verdict() {
     }
     END {
       endservice()
-      s = "bool/passkeys_switch"; e = "bool/passkeys_enabled"
+      s = "bool/passkeys_switch"; e = "bool/passkeys_enabled"; m = "bool/closed_test_build"
+      if (mode == "closed") {
+        for (k in marks) if (k != m) why[++nwhy] = k " is the closed-test mark under a type other than bool"
+        if (count[m] < 1) why[++nwhy] = m " is not in the file"
+        for (i = 1; i <= count[m]; i++) if (vals[m, i] != "true") why[++nwhy] = m " is " vals[m, i] ", not true"
+        if (count[s] < 1) why[++nwhy] = s " is not in the file"
+        for (i = 1; i <= count[s]; i++) if (vals[s, i] != "true") why[++nwhy] = s " is " vals[s, i] ", not true"
+        if (count[e] < 1) why[++nwhy] = e " is not in the file"
+        follows = 0
+        for (i = 1; i <= count[e]; i++) {
+          if (vals[e, i] == "@bool/passkeys_switch") follows = 1
+          else if (vals[e, i] != "false") why[++nwhy] = e " is " vals[e, i] ", neither false nor @bool/passkeys_switch"
+        }
+        if (count[e] >= 1 && !follows) why[++nwhy] = e " is never @bool/passkeys_switch, so the provider never follows the switch"
+        if (providers < 1) why[++nwhy] = "no passkey provider service in the manifest"
+        if (pools < 1 || got != want) spans = 1
+        if (spans) why[++nwhy] = "a string of the manifest spans lines, or its string pool is not as counted"
+        if (unclosed) why[++nwhy] = "a quoted value of the manifest does not close on its own line"
+        if (nwhy == 0) { print "closed"; exit 0 }
+        for (i = 1; i <= nwhy; i++) print why[i]
+        exit 1
+      }
+      for (k in marks) why[++nwhy] = k " is in the file: the closed-test mark, which only the closed-test bundle carries, never a release"
       if (count[s] < 1) why[++nwhy] = s " is not in the file"
       for (i = 1; i <= count[s]; i++) if (vals[s, i] != "false") why[++nwhy] = s " is " vals[s, i] ", not false"
       if (count[e] < 1) why[++nwhy] = e " is not in the file"
@@ -152,21 +204,32 @@ passkeys_switch_verdict() {
     }' "$1" "$2" "$3"
 }
 
-# Dumps the binary APK $1 with aapt2 at $2 into the folder $3 and prints the verdict: "off", or why not, one line each.
+# Dumps the binary APK $1 with aapt2 at $2 into the folder $3 and prints the verdict of the check $4 (see
+# passkeys_switch_verdict): "off" or "closed", or why not, one line each.
 passkeys_switch_judge() {
   "$2" dump resources "$1" >"$3/resources.txt" 2>/dev/null || { echo "aapt2 cannot read its resources"; return 1; }
   "$2" dump xmltree --file AndroidManifest.xml "$1" >"$3/manifest.txt" 2>/dev/null || { echo "aapt2 cannot read its manifest"; return 1; }
   "$2" dump xmlstrings --file AndroidManifest.xml "$1" >"$3/strings.txt" 2>/dev/null || { echo "aapt2 cannot read its manifest's strings"; return 1; }
-  passkeys_switch_verdict "$3/resources.txt" "$3/manifest.txt" "$3/strings.txt"
+  passkeys_switch_verdict "$3/resources.txt" "$3/manifest.txt" "$3/strings.txt" "$4"
 }
 
-# Judges the binary APK $1 with aapt2 at $2 in the folder $3; a refusal names it as $4.
+# Judges the binary APK $1 with aapt2 at $2 in the folder $3, by the check passkeys_switch_mode names (closed: the
+# closed-test form; anything else: the plain check); a refusal names it as $4.
 passkeys_switch_check_apk() {
-  passkeys_switch_said="$(passkeys_switch_judge "$1" "$2" "$3")"
+  case "${passkeys_switch_mode:-}" in
+    closed) passkeys_switch_want=closed ;;
+    *) passkeys_switch_want=off ;;
+  esac
+  passkeys_switch_said="$(passkeys_switch_judge "$1" "$2" "$3" "$passkeys_switch_want")"
   passkeys_switch_rc=$?
-  if [ "$passkeys_switch_rc" -ne 0 ] || [ "$passkeys_switch_said" != "off" ]; then
-    passkeys_switch_refuse "the passkey provider is not proved off in $4 (a build for testers, never for people to install):" \
-      "$(printf '%s\n' "${passkeys_switch_said:-awk gave no verdict (exit $passkeys_switch_rc)}" | tr '\n' ';')"
+  if [ "$passkeys_switch_rc" -ne 0 ] || [ "$passkeys_switch_said" != "$passkeys_switch_want" ]; then
+    if [ "$passkeys_switch_want" = closed ]; then
+      passkeys_switch_refuse "$4 is not proved a closed-test bundle (switch on and closed_test_build true everywhere, the provider following the switch):" \
+        "$(printf '%s\n' "${passkeys_switch_said:-awk gave no verdict (exit $passkeys_switch_rc)}" | tr '\n' ';')"
+    else
+      passkeys_switch_refuse "the passkey provider is not proved off in $4 (a build for testers or the closed test, never for people to install):" \
+        "$(printf '%s\n' "${passkeys_switch_said:-awk gave no verdict (exit $passkeys_switch_rc)}" | tr '\n' ';')"
+    fi
     return 1
   fi
 }
@@ -285,16 +348,39 @@ passkeys_switch_read() {
     *.apk|*.aab) ;;
     *) passkeys_switch_refuse "not an .apk or .aab: $1"; return 1 ;;
   esac
+  if [ "${passkeys_switch_mode:-}" = closed ]; then
+    case "$1" in
+      *.aab) ;;
+      *) passkeys_switch_refuse "the closed-test form takes an app bundle (.aab) only, which is all the closed test takes: $1"; return 1 ;;
+    esac
+  fi
   command -v unzip >/dev/null 2>&1 || { passkeys_switch_refuse "unzip is needed to read $1"; return 1; }
   passkeys_switch_plain "$1" || return 1
   case "$1" in
     *.apk) passkeys_switch_check_apk "$1" "$2" "$3" "$1" || return 1 ;;
     *) passkeys_switch_bundle "$1" "$2" "$3" || return 1 ;;
   esac
-  echo "[passkeys_switch] off in every configuration of $1"
+  if [ "${passkeys_switch_mode:-}" = closed ]; then
+    echo "[passkeys_switch] the closed-test bundle: switch on and closed_test_build true in every configuration of $1"
+  else
+    echo "[passkeys_switch] off in every configuration of $1"
+  fi
 }
 
+# The plain check: 0 only when the file is proved off and carries no closed-test mark (see the top of this file).
 passkeys_switch_off() {
+  passkeys_switch_mode=off
+  passkeys_switch_check_file "$@"
+}
+
+# The closed-test form: 0 only for a closed-test bundle (see the top of this file).
+passkeys_switch_closed_test() {
+  passkeys_switch_mode=closed
+  passkeys_switch_check_file "$@"
+}
+
+# Checks the one file $1 by the check passkeys_switch_mode names.
+passkeys_switch_check_file() {
   # unzip reads the name of the file it is given as a pattern, and reads it as it is only when nothing matches, so a
   # file named b[1].aab beside b1.aab would be read as b1.aab; a name that starts with - is an option to unzip and
   # aapt2. Such a name is refused before any tool sees it.
@@ -313,7 +399,7 @@ passkeys_switch_off() {
     /*) passkeys_switch_file="$1" ;;
     *) passkeys_switch_file="./$1" ;;
   esac
-  passkeys_switch_tool="$(passkeys_switch_aapt2)" || { passkeys_switch_refuse "aapt2 not found in the Android SDK (set ANDROID_HOME): cannot prove the switch is off in $passkeys_switch_file"; return 1; }
+  passkeys_switch_tool="$(passkeys_switch_aapt2)" || { passkeys_switch_refuse "aapt2 not found in the Android SDK (set ANDROID_HOME): cannot read the switch in $passkeys_switch_file"; return 1; }
   # A subshell of its own, so that its traps never replace the caller's: the temporary folder is removed when it ends,
   # however that is, on an interrupt or a TERM signal too.
   (
@@ -335,9 +421,13 @@ passkeys_switch_lib_only() {
 }
 
 passkeys_switch_main() {
-  if [ $# -ne 1 ]; then
-    echo "usage: passkeys-switch.sh <file.apk|file.aab>" >&2
-    passkeys_switch_refuse "exactly one file to check is needed, $# given"
+  if [ $# -eq 2 ] && [ "$1" = "--expect-closed-test" ]; then
+    passkeys_switch_closed_test "$2"
+    return
+  fi
+  if [ $# -ne 1 ] || [ "$1" = "--expect-closed-test" ]; then
+    echo "usage: passkeys-switch.sh <file.apk|file.aab>, or passkeys-switch.sh --expect-closed-test <file.aab>" >&2
+    passkeys_switch_refuse "exactly one file to check is needed, $# given (after --expect-closed-test, exactly one bundle)"
     return 2
   fi
   passkeys_switch_off "$1"

@@ -18,10 +18,10 @@ import {
 import { kitCommitScreen, unknownLine } from "../ui/Welcome";
 import { type UnknownWhy, unknownWhy } from "./afterstore";
 import type { AccountKeysV2, NewDevice, RecoveryCommitRequestV2, SessionResponseV2 } from "../api/wire";
-import { adUvk } from "../crypto/ad";
+import { adIdkey, adUvk } from "../crypto/ad";
 import { ctEquals, fromB64, toB64 } from "../crypto/bytes";
-import { accountId } from "./accountopen";
-import { seal } from "../crypto/envelope";
+import { accountIdOfSeed } from "./accountopen";
+import { openKey, seal } from "../crypto/envelope";
 import { authKey, masterKey, wrapKey } from "../crypto/keys";
 import { randomBytes } from "../crypto/provider";
 import { deriveAuthKey as recoveryAuthKeyOf } from "../crypto/member-recovery";
@@ -93,7 +93,9 @@ async function setup() {
     email: EMAIL, displayName: "Alice", password: "correct horse", kdfParams: KDF, signupTicket: "t", pin, ageConfirmed: true,
     device: { platform: "web", name: "x", deviceSecret: "A".repeat(43) }, nowMs: 1763164800000,
   });
-  return { pins, pin, reg, server: new FakeServer(reg) };
+  // The account's own ID: F3 over the keys of the seed the sign-up sealed, opened here apart from the flow.
+  const ownId = await accountIdOfSeed(openKey(reg.uvk, fromB64(reg.request.encryptedIdentitySeed), adIdkey(reg.userId), "the identity seed"));
+  return { pins, pin, reg, ownId, server: new FakeServer(reg) };
 }
 
 describe("kit recovery", () => {
@@ -122,7 +124,7 @@ describe("kit recovery", () => {
   }, 60_000);
 
   it("check W2: a commit the server stored and then answered with another salt, cost, wrapped key, account or identity, or an answer that cannot be read, hands on the kit it now holds", async () => {
-    const { pins, reg, server } = await setup();
+    const { pins, reg, ownId, server } = await setup();
     const otherSalt = toB64(new Uint8Array(16).fill(9));
     const keyLies: [string, (k: AccountKeysV2) => AccountKeysV2, string][] = [
       ["salt and 4 passes", (k) => ({ ...k, kdfSalt: otherSalt, kdfParams: { ...k.kdfParams, ops: 4 } }), BAD_RESPONSE],
@@ -168,7 +170,7 @@ describe("kit recovery", () => {
       // The kit handed on is the one the server stored, whole; nothing of the account is handed on to be written.
       expect(await recoveryAuthKeyOf(c.kit.secret), what).toBe(server.piece.recoveryAuthKey);
       expect(c.kit.secret.some((x) => x !== 0), what).toBe(true);
-      expect(c.accountId, what).toBe(accountId(fromB64(reg.request.identityPub)));
+      expect(c.accountId, what).toBe(ownId);
       expect([...v.verified.uvk].every((x) => x === 0), `${what}: the UVK is wiped`).toBe(true);
       // The kit typed before is dead at the server; the one handed on opens the account.
       const old = parseKitInput(kitDisplayForm(typed), EMAIL);
@@ -193,7 +195,7 @@ describe("kit recovery", () => {
   }, 300_000);
 
   it("a commit the server refused stored nothing and the typed kit still works; one whose outcome cannot be told hands on the new kit, which works exactly when it was stored", async () => {
-    const { pins, reg, server } = await setup();
+    const { pins, reg, ownId, server } = await setup();
     // [stored]: whether the server stored the commit before the answer went wrong.
     const cases: [string, () => void, string, UnknownWhy | null, boolean][] = [
       ["a refusal", () => (server.refuseCommit = new ApiError(400, "bad_ticket", "x")), "refused", null, false],
@@ -223,7 +225,7 @@ describe("kit recovery", () => {
       // The new kit is handed on whole, to be shown: the kit the commit carried.
       expect(c.kit.secret.some((x) => x !== 0), what).toBe(true);
       expect(await recoveryAuthKeyOf(c.kit.secret), what).toBe(server.commit?.newMemberRecovery.recoveryAuthKey ?? (await recoveryAuthKeyOf(c.kit.secret)));
-      expect(c.accountId, what).toBe(accountId(fromB64(reg.request.identityPub)));
+      expect(c.accountId, what).toBe(ownId);
       // Both kits kept: exactly one of them opens the account, the new one when it was stored, the old one when not.
       const kitVerdict = async (secret: Uint8Array) => {
         const k = parseKitInput(kitDisplayForm(secret), EMAIL);

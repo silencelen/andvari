@@ -211,7 +211,7 @@ sealed class RegisterAuth {
     /** `{"signupTicket": <b64_32>}`: an email-verified sign-up ticket (§14.2). */
     data class Ticket(val signupTicket: String) : RegisterAuth()
 
-    /** `{"link": {linkId, registerToken, answer}}`: a register link (§15.1). [answer] is the sealed 0x07 answer `envelope`, ≤ 2,732 chars. */
+    /** `{"link": {linkId, registerToken, answer}}`: a register link (§15.1). [answer] is the sealed 0x07 answer `envelope`, ≤ 4,311 characters (3,233 bytes). */
     data class Link(val linkId: String, val registerToken: String, val answer: String) : RegisterAuth()
 
     /** `{"enrol": {linkId, registerToken}}`: a host-minted enrol link (§15.1). */

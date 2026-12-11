@@ -1,10 +1,11 @@
 import type { AccountKeysV2 } from "../api/wire";
 import { adIdkey } from "../crypto/ad";
-import { ctEquals, fromB64, toB64, toHexLower } from "../crypto/bytes";
+import { copyOfBytes, ctEquals, fromB64, toB64 } from "../crypto/bytes";
 import { openKey } from "../crypto/envelope";
+import { AccountKem, IdentityF3 } from "../crypto/identityf3";
 import { allZero } from "../crypto/keyfloor";
-import { shortForm } from "../crypto/fingerprint";
 import { boxKeypairFromSeed, type KeyPairBytes, sha256Sync, signKeypairFromSeed } from "../crypto/provider";
+import { CryptoError } from "../crypto/sodium";
 import { type VerifiedGenesis, personalWrapInForce, verifyGenesis } from "../crypto/trust/genesis";
 import { fromB64Canonical, fromB64Exact } from "../crypto/trust/grammar";
 
@@ -27,6 +28,8 @@ export interface OpenedAccount {
   /** Set only when the served personal wrap names the genesis vault AND opens: otherwise no personal vault is in force (an anomaly). */
   readonly personalVaultId: string | null;
   readonly personalVk: Uint8Array | null;
+  /** The account ID: F3's short form over the seed-derived identity and ML-KEM keys. Public, readable after the wipe. */
+  readonly accountId: string;
 }
 
 export type AccountOpenResult = { readonly kind: "opened"; readonly account: OpenedAccount } | { readonly kind: "identity_fault"; readonly reason: string };
@@ -38,9 +41,35 @@ export const IDENTITY_PUB_MISMATCH = "identity_pub_mismatch";
 export const NO_GENESIS = "no_genesis";
 export const SELF_IDENTITY_MISMATCH = "self_identity_mismatch";
 
-/** The account ID shown on a kit and in notices: the 32-hex short identity fingerprint (spec 01 §5). */
-export function accountId(identityPub: Uint8Array): string {
-  return shortForm(toHexLower(sha256Sync(identityPub)));
+/** The account ID shown on a kit and in notices for an opened account: F3's short form (spec 01 §5, §5.6). */
+export function accountId(opened: OpenedAccount): string {
+  return opened.accountId;
+}
+
+const EMPTY_PQ_PLACE = Uint8Array.of(0, 0, 0);
+
+/** F3's short form over [identityPub] and the account's ML-KEM key [ek], with the empty post-quantum place. */
+export async function accountIdOfKeys(identityPub: Uint8Array, ek: Uint8Array): Promise<string> {
+  const f3 = await IdentityF3.compute(identityPub, ek, EMPTY_PQ_PLACE);
+  if (f3.kind !== "value") throw new CryptoError("account ID: the account's keys give no F3");
+  return IdentityF3.shortForm(f3.f3);
+}
+
+/** The ML-KEM key of [seed] (the caller's to wipe); the decapsulation key is wiped at once. */
+async function accountEkOfSeed(seed: Uint8Array): Promise<Uint8Array> {
+  const pair = await AccountKem.fromIdentitySeed(seed);
+  pair.privateKey.fill(0);
+  return pair.publicKey;
+}
+
+/**
+ * The account ID of the identity [seed] (the caller's to wipe): F3's short form over the seed's X25519 key and its
+ * ML-KEM key. Used where a kit is handed on before the account is opened (a sign-up or kit recovery that cannot be told).
+ */
+export async function accountIdOfSeed(seed: Uint8Array): Promise<string> {
+  const identity = boxKeypairFromSeed(seed);
+  identity.privateKey.fill(0);
+  return accountIdOfKeys(identity.publicKey, await accountEkOfSeed(seed));
 }
 
 export function wipeOpened(a: OpenedAccount): void {
@@ -51,10 +80,21 @@ export function wipeOpened(a: OpenedAccount): void {
 }
 
 /** Opens [keys] with [uvk] (taken: wiped on every refusal, owned by the result on success). */
-export function openAccount(userId: string, uvk: Uint8Array, keys: AccountKeysV2, pinnedInstanceId: string, knownIdentityPub: Uint8Array | null): AccountOpenResult {
+export async function openAccount(userId: string, uvk: Uint8Array, keys: AccountKeysV2, pinnedInstanceId: string, knownIdentityPub: Uint8Array | null): Promise<AccountOpenResult> {
   // Core Account.unlock / unlockFromUvk twin: an account key or a seed of zeros is damaged keys, refused as such on
   // every opening (password, copy, sign-in, recovery), never read as a lock.
   if (allZero(uvk)) return { kind: "identity_fault", reason: UVK_DAMAGED };
+  // Every caller input is read here, once, before the first await: the checks after it read only these copies, so a
+  // caller that changes its arrays or its keys object while the ML-KEM key is derived changes nothing.
+  const known = knownIdentityPub === null ? null : copyOfBytes(knownIdentityPub);
+  const servedIdentityPub = keys.identityPub;
+  const genesisB64 = keys.genesis;
+  const servedWrap = keys.personalWrap;
+  const wrap = servedWrap ? { vaultId: servedWrap.vaultId, wrappedVk: servedWrap.wrappedVk } : null;
+  if (knownIdentityPub !== null && known === null) {
+    uvk.fill(0);
+    return { kind: "identity_fault", reason: SELF_IDENTITY_MISMATCH };
+  }
   let seed: Uint8Array;
   try {
     seed = openKey(uvk, fromB64(keys.encryptedIdentitySeed), adIdkey(userId), "the identity seed");
@@ -62,50 +102,76 @@ export function openAccount(userId: string, uvk: Uint8Array, keys: AccountKeysV2
     uvk.fill(0);
     return { kind: "identity_fault", reason: SEED_UNOPENABLE };
   }
-  let identity: KeyPairBytes;
-  let signing: KeyPairBytes;
+  let identity: KeyPairBytes | null = null;
+  let signing: KeyPairBytes | null = null;
+  let ek: Uint8Array;
   try {
     identity = boxKeypairFromSeed(seed);
     signing = signKeypairFromSeed(seed);
+    // Spec 01 §5.6: the account's ML-KEM key comes from the opened seed on every path, before the genesis check.
+    ek = await accountEkOfSeed(seed);
+  } catch (e) {
+    uvk.fill(0);
+    identity?.privateKey.fill(0);
+    signing?.privateKey.fill(0);
+    throw e;
   } finally {
     seed.fill(0);
   }
-  return checkOpened(userId, uvk, identity, signing, keys.identityPub, keys.genesis, keys.personalWrap, pinnedInstanceId, knownIdentityPub);
+  return checkOpened(userId, uvk, identity, signing, ek, servedIdentityPub, genesisB64, wrap, pinnedInstanceId, known);
 }
 
 /** The checks after the seed is open (graded by accountopen.test.ts on accountgenesis.json). */
-export function checkOpened(
+export async function checkOpened(
   userId: string,
   uvk: Uint8Array,
   identity: KeyPairBytes,
   signing: KeyPairBytes,
+  ek: Uint8Array,
   servedIdentityPub: string,
   genesisB64: string | null,
   wrap: { vaultId: string; wrappedVk: string } | null,
   pinnedInstanceId: string,
   knownIdentityPub: Uint8Array | null,
-): AccountOpenResult {
-  const fault = (reason: string): AccountOpenResult => {
+): Promise<AccountOpenResult> {
+  let vk: Uint8Array | null = null;
+  const wipe = (): void => {
     uvk.fill(0);
     identity.privateKey.fill(0);
     signing.privateKey.fill(0);
+    vk?.fill(0);
+  };
+  const fault = (reason: string): AccountOpenResult => {
+    wipe();
     return { kind: "identity_fault", reason };
   };
-  const served = fromB64Exact(servedIdentityPub, 32);
-  if (served === null || !ctEquals(served, identity.publicKey)) return fault(IDENTITY_PUB_MISMATCH);
-  if (genesisB64 === null) return fault(NO_GENESIS);
-  const frame = fromB64Canonical(genesisB64);
-  if (frame === null) return fault("bad_frame");
-  const v = verifyGenesis(frame, { signPub: signing.publicKey, identityPub: identity.publicKey, userId, instanceId: pinnedInstanceId, personalVaultId: wrap?.vaultId ?? null });
-  if (!v.ok) return fault(v.verdict);
-  if (knownIdentityPub !== null && !ctEquals(knownIdentityPub, identity.publicKey)) return fault(SELF_IDENTITY_MISMATCH);
-  let wrapped: Uint8Array | null = null;
-  if (wrap) wrapped = fromB64Canonical(wrap.wrappedVk);
-  const vk = wrap && wrapped ? personalWrapInForce(v.value, uvk, { vaultId: wrap.vaultId, wrappedVk: wrapped }) : null;
-  return {
-    kind: "opened",
-    account: { userId, uvk, identity, signing, genesis: v.value, personalVaultId: vk ? v.value.fields.personalVaultId : null, personalVk: vk },
-  };
+  // A throw anywhere in these checks (an engine fault in a hash or a signature check, a failed account ID, or keys
+  // that give no F3) is a derivation fault like the ML-KEM one before it: every key is wiped and the opening rejects.
+  try {
+    const served = fromB64Exact(servedIdentityPub, 32);
+    if (served === null || !ctEquals(served, identity.publicKey)) return fault(IDENTITY_PUB_MISMATCH);
+    if (genesisB64 === null) return fault(NO_GENESIS);
+    const frame = fromB64Canonical(genesisB64);
+    if (frame === null) return fault("bad_frame");
+    const v = verifyGenesis(frame, {
+      signPub: signing.publicKey, identityPub: identity.publicKey, ekSha256: sha256Sync(ek), userId, instanceId: pinnedInstanceId,
+      personalVaultId: wrap?.vaultId ?? null,
+    });
+    if (!v.ok) return fault(v.verdict);
+    if (knownIdentityPub !== null && !ctEquals(knownIdentityPub, identity.publicKey)) return fault(SELF_IDENTITY_MISMATCH);
+    // The personal vault's key is opened only after the account ID step.
+    const id = await accountIdOfKeys(identity.publicKey, ek);
+    let wrapped: Uint8Array | null = null;
+    if (wrap) wrapped = fromB64Canonical(wrap.wrappedVk);
+    vk = wrap && wrapped ? personalWrapInForce(v.value, uvk, { vaultId: wrap.vaultId, wrappedVk: wrapped }) : null;
+    return {
+      kind: "opened",
+      account: { userId, uvk, identity, signing, genesis: v.value, personalVaultId: vk ? v.value.fields.personalVaultId : null, personalVk: vk, accountId: id },
+    };
+  } catch (e) {
+    wipe();
+    throw e;
+  }
 }
 
 /** The identity key as the self-identity record keeps it. */

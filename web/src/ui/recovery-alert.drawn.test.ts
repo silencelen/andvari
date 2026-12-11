@@ -15,8 +15,10 @@ import {
   RECOVERY_CANCEL_REFUSED,
   RECOVERY_CANCEL_REQUEST_UNKNOWN,
   RECOVERY_CANCEL_UPDATE_REQUIRED,
+  RECOVERY_REQUEST_ANSWERED,
   RECOVERY_REQUEST_CANCEL_NOT_TAKEN,
   RECOVERY_REQUEST_DETAILS,
+  RECOVERY_REQUEST_HOLD_CUT_SHORT,
   RECOVERY_REQUEST_UNREADABLE_HERE,
   RECOVERY_REQUEST_WAS_ME,
   RECOVERY_REQUESTS_NOT_READ,
@@ -203,6 +205,39 @@ describe("over a copy stopped after a jump of the server's counter", () => {
     expect(since(from)).toEqual([]);
     expect(alertOn(app.page)).toBeNull();
     expect(localStorage.getItem(wasMeKey(c.userId, ORIGIN)), "kept by account and server").toBe(A);
+  }, 180_000);
+
+  it("every line the alert box draws names the admin one way: the server's admin, or its admin and the admin once the line names the server; never the operator, never your admin", async () => {
+    served.list = () => json([row(A.slice(0, 21)), row(A, { state: "ready" }), row(B)]);
+    const { app } = await stoppedOpen();
+    const seen = new Set<string>(alertText(app.page));
+    const failAt = async (veto: () => Response, list: () => Response) => {
+      served.veto = veto;
+      served.list = list;
+      await cancelAt(app, 1);
+      for (const t of alertText(app.page)) seen.add(t);
+    };
+    await failAt(() => refusal("request_unknown", 404), () => json([row(A, { state: "ready" }), row(B)]));
+    await failAt(() => refusal("bad_statement", 400), () => json([row(A, { state: "ready" }), row(B)]));
+    await failAt(() => new Response(null, { status: 204 }), () => refusal("internal", 500));
+    const drawnLines = [...seen];
+    for (const line of [
+      RECOVERY_ALERT,
+      fill(RECOVERY_REQUEST_DETAILS, fmtDate(NOW - 3_600_000), "android", fmtDate(NOW - 3_000_000 + HOLD_MS)),
+      RECOVERY_REQUEST_ANSWERED,
+      RECOVERY_REQUEST_HOLD_CUT_SHORT,
+      RECOVERY_REQUEST_UNREADABLE_HERE,
+      RECOVERY_CANCEL_REQUEST_UNKNOWN,
+      RECOVERY_CANCEL_REFUSED,
+      RECOVERY_REQUESTS_NOT_READ,
+    ]) {
+      expect(drawnLines, "drawn in the box").toContain(line);
+    }
+    for (const line of drawnLines) {
+      expect(line, "no other name for the admin").not.toMatch(/operator/i);
+      expect(line, "no other name for the admin").not.toMatch(/your admin/i);
+      for (const m of line.matchAll(/(\S+) admin\b/g)) expect(["server's", "its", "the"], line).toContain(m[1]);
+    }
   }, 180_000);
 
   it("a request this browser cannot read: the line that says so, with no button; beside a request it can read, that request's Cancel", async () => {

@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.trust
 
+import io.silencelen.andvari.core.crypto.AccountKem
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.createCryptoProvider
@@ -39,7 +40,7 @@ class DeviceLinkTest {
     fun theScannerTellsTheThreePayloadsApart() {
         val deviceLink = assertNotNull(DeviceLinkUrl.compose(origin, secret))
         assertEquals("https://andvaripass.com/d#v2." + Bytes.toB64(origin.encodeToByteArray()) + "." + Bytes.toB64(secret), deviceLink)
-        val invite = assertNotNull(LinkUrl.compose(origin, secret, LinkUrl.creatorFingerprint(crypto, alice.box.publicKey)))
+        val invite = assertNotNull(LinkUrl.compose(origin, secret, LinkUrl.creatorFingerprint(crypto, alice.box.publicKey, AccountKem.fromIdentitySeed(crypto, ByteArray(32) { 3 }).publicKey)))
         val hostLink = assertNotNull(LinkUrl.compose(origin, secret, null))
         val kit = assertNotNull(RecoveryKit.composeQr(origin, hashA, "alice@example.com", secret))
 

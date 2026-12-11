@@ -1,11 +1,11 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../api/client";
 import type { ItemDoc, Mutation, PushResponse, SyncResponse, WireItem } from "../api/types";
 import { KeysGoneError } from "../crypto/keyfloor";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
 import { initSodium } from "../crypto/sodium";
 import { Account } from "./account";
-import type { OpenedAccount } from "./accountopen";
+import { accountIdOfSeed, type OpenedAccount } from "./accountopen";
 import { holdKeys, wipeAtLock } from "./lockwipe";
 import { SessionFence } from "./sessionfence";
 import { type ItemWire, VaultStore } from "./store";
@@ -40,9 +40,11 @@ class HeldApi {
   }
 }
 
-function opened(): OpenedAccount {
+async function opened(): Promise<OpenedAccount> {
   const seed = randomBytes(32);
+  const accountId = await accountIdOfSeed(seed);
   return {
+    accountId,
     userId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     uvk: randomBytes(32),
     identity: boxKeypairFromSeed(seed),
@@ -54,7 +56,7 @@ function opened(): OpenedAccount {
 }
 
 async function session() {
-  const o = opened();
+  const o = await opened();
   const account = Account.fromOpened(o, null);
   const api = new HeldApi();
   const itemId = account.newItemId();
@@ -79,6 +81,10 @@ async function until(done: () => boolean, rounds = 200): Promise<void> {
 describe("a lock zeroes the opened account's keys after every write has settled", () => {
   beforeAll(async () => {
     await initSodium();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("after a lock the store is closed and every key byte array of the opened account is all zero", async () => {
@@ -165,9 +171,13 @@ describe("a lock zeroes the opened account's keys after every write has settled"
     const { o, account, store } = await session();
     const held = gate();
     const using = holdKeys(account, () => held.wait);
+    // The bound is a timer: on a fake clock the test decides when 20 ms have passed, so a slow machine cannot run the
+    // wipe early.
+    vi.useFakeTimers();
     const wiping = wipeAtLock(store, account, o, 20);
-    await until(() => false, 2);
-    expect(zero(o.uvk)).toBe(false);
+    await vi.advanceTimersByTimeAsync(19);
+    for (const b of keyBytes(o)) expect(zero(b)).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
     await wiping;
     for (const b of keyBytes(o)) expect(zero(b)).toBe(true);
     held.open();

@@ -66,15 +66,42 @@ async function compute(identityPub: Uint8Array, ek: Uint8Array, place: Uint8Arra
   return f3Of(pub, key, placeBytes);
 }
 
+/**
+ * F3 as {@link compute} makes it, from the 32-byte `SHA-256(ek)` a genesis' `kemKey` names instead of the key itself
+ * (spec 04 §4 step 2: the anchor has the hash, never the key). Same verdicts; each input is copied once on entry.
+ */
+async function fromEkHash(identityPub: Uint8Array, ekSha256: Uint8Array, place: Uint8Array): Promise<F3Verdict> {
+  const pub = copyOfBytes(identityPub);
+  const hash = copyOfBytes(ekSha256);
+  const placeBytes = copyOfBytes(place);
+  if (pub === null || pub.length !== IDENTITY_PUB_BYTES) return MALFORMED;
+  if (hash === null || hash.length !== 32) return MALFORMED;
+  if (placeBytes === null || placeBytes.length < 3) return MALFORMED;
+  return f3OfHash(pub, hash, placeBytes);
+}
+
 /** F3 of inputs this module owns: the place rules, then the hash. */
 async function f3Of(identityPub: Uint8Array, ek: Uint8Array, place: Uint8Array): Promise<F3Verdict> {
+  const placeVerdict = placeRefusal(place);
+  if (placeVerdict !== null) return placeVerdict;
+  return f3OfHash(identityPub, await sha256(ek), place);
+}
+
+/** The place rules: null when the place is the empty place, else the verdict. */
+function placeRefusal(place: Uint8Array): F3Verdict | null {
   const alg = place[0]!;
   const len = (place[1]! << 8) | place[2]!;
   if (place.length !== 3 + len) return MALFORMED;
   if (alg === 0 && len !== 0) return MALFORMED;
   if (alg !== 0) return NEEDS_NEWER;
+  return null;
+}
+
+/** F3 of owned inputs with the key's hash in hand. */
+async function f3OfHash(identityPub: Uint8Array, ekSha256: Uint8Array, place: Uint8Array): Promise<F3Verdict> {
+  const placeVerdict = placeRefusal(place);
+  if (placeVerdict !== null) return placeVerdict;
   const label = utf8(F3_LABEL);
-  const ekSha256 = await sha256(ek);
   const input = new Uint8Array(label.length + 1 + IDENTITY_PUB_BYTES + 32 + place.length);
   let at = 0;
   input.set(label, at);
@@ -106,4 +133,4 @@ function ownF3(f3: Uint8Array): Uint8Array {
   return copy;
 }
 
-export const IdentityF3 = Object.freeze({ LABEL: F3_LABEL, IDENTITY_PUB_BYTES, compute, shortForm, linkF });
+export const IdentityF3 = Object.freeze({ LABEL: F3_LABEL, IDENTITY_PUB_BYTES, compute, fromEkHash, shortForm, linkF });

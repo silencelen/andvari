@@ -21,7 +21,7 @@ class AccountGenesisTest {
     private val personalVault = Ids.OTHER_VAULT
 
     private fun fields(userId: String = Ids.ALICE, key: String = alice.key, instanceId: String = Ids.INSTANCE, vault: String = personalVault) =
-        GenesisFields(userId, key, instanceId, vault, Ids.T0)
+        GenesisFieldsRig.of(userId, key, instanceId, vault, Ids.T0)
 
     private fun verdict(
         frame: ByteArray,
@@ -30,18 +30,18 @@ class AccountGenesisTest {
         userId: String = Ids.ALICE,
         instanceId: String = Ids.INSTANCE,
         vault: String? = personalVault,
-    ) = AccountGenesis.verify(crypto, frame, signPub, identityPub, userId, instanceId, vault).verdictOrNull()
+    ) = AccountGenesis.verify(crypto, frame, signPub, identityPub, GenesisFieldsRig.STAND_IN_EK_SHA256, userId, instanceId, vault).verdictOrNull()
 
     @Test
     fun aGenesisVerifiesForTheAccountItNames() {
         val frame = AccountGenesis.sign(crypto, alice.sign, fields())
         val ok = assertIs<Checked.Ok<VerifiedGenesis>>(
-            AccountGenesis.verify(crypto, frame, alice.sign.publicKey, alice.box.publicKey, Ids.ALICE, Ids.INSTANCE, personalVault),
+            AccountGenesis.verify(crypto, frame, alice.sign.publicKey, alice.box.publicKey, GenesisFieldsRig.STAND_IN_EK_SHA256, Ids.ALICE, Ids.INSTANCE, personalVault),
         ).value
         assertEquals(fields(), ok.fields)
         assertEquals(SignedFrame.hash(crypto, frame), ok.hash)
         // No personal wrap is served: that one check is skipped, the others stand.
-        assertIs<Checked.Ok<VerifiedGenesis>>(AccountGenesis.verify(crypto, frame, alice.sign.publicKey, alice.box.publicKey, Ids.ALICE, Ids.INSTANCE, null))
+        assertIs<Checked.Ok<VerifiedGenesis>>(AccountGenesis.verify(crypto, frame, alice.sign.publicKey, alice.box.publicKey, GenesisFieldsRig.STAND_IN_EK_SHA256, Ids.ALICE, Ids.INSTANCE, null))
         // The server's form, at registration, accepts the same genesis.
         assertIs<Checked.Ok<VerifiedGenesis>>(AccountGenesis.verifyAtRegistration(crypto, frame, alice.box.publicKey, Ids.ALICE, Ids.INSTANCE, personalVault))
     }
@@ -68,7 +68,7 @@ class AccountGenesisTest {
         )
         assertEquals(
             GenesisVerdict.SIGNER_NOT_PINNED_KEY,
-            AccountGenesis.verify(crypto, frame, signPub, identityPub, Ids.ALICE, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", null).verdictOrNull(),
+            AccountGenesis.verify(crypto, frame, signPub, identityPub, GenesisFieldsRig.STAND_IN_EK_SHA256, Ids.ALICE, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", null).verdictOrNull(),
         )
     }
 
@@ -80,8 +80,8 @@ class AccountGenesisTest {
         assertEquals(GenesisVerdict.UNKNOWN_FORMAT, verdict("{\"v\":2}".encodeToByteArray()))
         val statement = assertIs<Checked.Ok<FrameParts>>(SignedFrame.split(frame)).value.statement.decodeToString()
         fun signedRaw(text: String) = SignedFrame.sign(crypto, alice.sign, TrustPurpose.ACCOUNT_GENESIS, text.encodeToByteArray())
-        assertEquals(GenesisVerdict.NON_CANONICAL, verdict(signedRaw(statement.replace("\"v\":2", "\"v\":02"))))
-        assertEquals(GenesisVerdict.BAD_STATEMENT, verdict(signedRaw(statement.replace("\"v\":2", "\"v\":1"))))
+        assertEquals(GenesisVerdict.NON_CANONICAL, verdict(signedRaw(statement.replace("\"v\":3", "\"v\":03"))))
+        assertEquals(GenesisVerdict.BAD_STATEMENT, verdict(signedRaw(statement.replace("\"v\":3", "\"v\":1"))))
         // A card frame where a genesis is expected.
         assertEquals(GenesisVerdict.BAD_FRAME, verdict(SignedFrame.sign(crypto, alice.sign, TrustPurpose.RECOVERY_VETO, statement.encodeToByteArray())))
 
@@ -118,8 +118,8 @@ class AccountGenesisTest {
     }
 
     private companion object {
-        /** `/tmp/l1-handover/negsig.json` `frameB64`; byte-equal to `accountgenesis.json` row `genesis-signed-under-the-negated-key`. */
+        /** Byte-equal to `accountgenesis.json` row `genesis-signed-under-the-negated-key` (the version-3 genesis). */
         const val NEGATED_KEY_GENESIS =
-            "YXZzAgWcerokfUuai3m1bqsYJXTl-M2VQCiaH4laBp4AW1izSqGs-9Ewb-VVNZ7WZRKWT1n0zgzaVUdIdIP6ZJpsZZP4MyLLo71GPbP4wCLMmrfKLlQlJKcV5yw9mev3hXAjAwx7InYiOjIsInB1cnBvc2UiOiJhY2NvdW50LWdlbmVzaXMiLCJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJpZGVudGl0eUtleSI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8iLCJpbnN0YW5jZUlkIjoiZWVlZWVlZWUtZWVlZS00ZWVlLThlZWUtZWVlZWVlZWVlZWVlIiwicGVyc29uYWxWYXVsdElkIjoiY2NjY2NjY2MtY2NjYy00Y2NjLThjY2MtY2NjY2NjY2NjY2NjIiwiY3JlYXRlZEF0IjoxNzYzMTY0ODAwMDAwfQ"
+            "YXZzAgWcerokfUuai3m1bqsYJXTl-M2VQCiaH4laBp4AW1izSiAurVCoafe1cRcINa9ZlprFluUXF2f1rAlFl2sQwM5C1VUjkunxbonszy-MSaV8FHfQTnRd8cpp1KhjS6kaYQF7InYiOjMsInB1cnBvc2UiOiJhY2NvdW50LWdlbmVzaXMiLCJ1c2VySWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJpZGVudGl0eUtleSI6ImRtbjVUSTEtanRFUmRSVk1ab1dHNVFGcjNMWFBHcmVWSmNIRGF5TW5HaW8iLCJrZW1LZXkiOiI0MTg2NWJhOWY4Y2NjMGVhMTEyNTM1YjA5NzhmMjU2YTVlNWFiZGI5MDE5YzI0Y2ExNGMxY2RmMzM5MDUzNWRkIiwicHFTaWciOiJub25lIiwiaW5zdGFuY2VJZCI6ImVlZWVlZWVlLWVlZWUtNGVlZS04ZWVlLWVlZWVlZWVlZWVlZSIsInBlcnNvbmFsVmF1bHRJZCI6ImNjY2NjY2NjLWNjY2MtNGNjYy04Y2NjLWNjY2NjY2NjY2NjYyIsImNyZWF0ZWRBdCI6MTc2MzE2NDgwMDAwMH0"
     }
 }

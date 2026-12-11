@@ -29,6 +29,12 @@ class LinkAccount internal constructor(
     internal val uvk: GuardedKey,
     internal val identity: GuardedKeyPair,
     internal val signing: GuardedKeyPair,
+    /**
+     * The account's ML-KEM-768 public key `ek` (1,184 bytes), derived from its own identity seed: the key offers and
+     * answers carry, never one a server serves. Its bytes alone, a copy made by the opened account; the private key
+     * stays with the account. This account owns the copy, and as public bytes it needs no wipe.
+     */
+    internal val ek: ByteArray,
     internal val store: AccountStateStore,
     /** The genesis's `personalVaultId` (design §5.2), for the device-link bundle; null where the engine needs none. */
     internal val personalVaultId: String? = null,
@@ -39,7 +45,7 @@ class LinkAccount internal constructor(
         /** The account of [session], with its account state [store] and the person's [displayName]. */
         fun of(session: EstablishedSession, displayName: String, store: AccountStateStore): LinkAccount = LinkAccount(
             session.origin, session.emailNorm, session.userId, session.deviceId, displayName, session.account.uvk,
-            session.account.identity, session.account.signing, store, session.account.genesis.fields.personalVaultId,
+            session.account.identity, session.account.signing, session.account.kemPublicKeyCopy(), store, session.account.genesis.fields.personalVaultId,
         )
     }
 }

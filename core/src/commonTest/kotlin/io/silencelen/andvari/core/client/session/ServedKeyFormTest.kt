@@ -250,7 +250,7 @@ class ServedKeyFormTest {
             return FakeInstance.Account(e.userId, k.authKeyB64, Bytes.toB64(salt), k.params, Envelope.sealB64(plain, k.wrapKey, other, Ad.uvk(e.userId)),
                 Envelope.sealB64(plain, other, seed, Ad.idkey(e.userId)), idB64,
                 Bytes.toB64(io.silencelen.andvari.core.trust.AccountGenesis.sign(plain, signing,
-                    io.silencelen.andvari.core.trust.GenesisFields(e.userId, idB64, e.server.instanceId, pvid, e.server.now))),
+                    io.silencelen.andvari.core.trust.GenesisFieldsRig.ofSeed(plain, seed, e.userId, idB64, e.server.instanceId, pvid, e.server.now))),
                 io.silencelen.andvari.core.model.wire.PersonalWrap(pvid, Envelope.sealB64(plain, other, vk, Ad.vkPersonal(pvid, e.userId))),
                 e.account.memberRecovery, "made-piece")
         } finally {

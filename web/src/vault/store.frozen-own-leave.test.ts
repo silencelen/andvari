@@ -29,6 +29,7 @@ import { shareAnswerText } from "../ui/SharedPrompts";
 import { fill, VAULT_LEFT_FROZEN_NOTICE } from "../ui/copy";
 import { noticeBody } from "../ui/Vault";
 import { Account } from "./account";
+import { accountIdOfSeed } from "./accountopen";
 import { type AccountDocument, type ContactRecord, EMPTY_DOCUMENT, encodeDocument, withVaultHead } from "./accountdoc";
 import { openVaultCache, type VaultCache } from "./idbcache";
 import { SharedLogSession } from "./sharedlogs";
@@ -205,7 +206,7 @@ const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 function person(userId: string) {
   const seed = randomBytes(32);
-  return { userId, identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), uvk: randomBytes(32) };
+  return { userId, identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), uvk: randomBytes(32), seed };
 }
 type Person = ReturnType<typeof person>;
 
@@ -230,7 +231,7 @@ async function browser(server: Server, p: Person, contacts: readonly ContactReco
   const profile: Profile = again ?? { storage: opts.storage ?? memoryStorage(), personalVaultId: crypto.randomUUID(), personalVk: randomBytes(32) };
   server.personals.set(profile.personalVaultId, p.userId);
   const account = Account.fromOpened(
-    { userId: p.userId, uvk: p.uvk, identity: p.identity, signing: p.signing, genesis: null as never, personalVaultId: profile.personalVaultId, personalVk: profile.personalVk.slice() },
+    { userId: p.userId, uvk: p.uvk, identity: p.identity, signing: p.signing, genesis: null as never, personalVaultId: profile.personalVaultId, personalVk: profile.personalVk.slice(), accountId: await accountIdOfSeed(p.seed) },
     null,
   );
   const wire = server.wireFor(p.userId);

@@ -9,7 +9,6 @@ import { fingerprint as recoveryFingerprint, sealUvkV3 } from "../crypto/escrow"
 import { assertServerKdfParams, authKey as deriveAuthKey, masterKey, wrapKey as deriveWrapKey, type KdfParams } from "../crypto/keys";
 import { generate as generateMemberRecovery, openUvk as openMemberRecoveryUvk } from "../crypto/member-recovery";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
-import { identityFingerprint, shortIdentityFingerprint } from "../crypto/fingerprint";
 import { CryptoError } from "../crypto/sodium";
 import { emailNorm, plainTextOf } from "../crypto/trust/grammar";
 import { KEPT_MARK, isClosedDoc, noteWordKey, withoutMarkTexts } from "./itemclosed";
@@ -213,6 +212,9 @@ export class Account {
    *  re-seal below the version it arrived at. In-memory only by design — web holds no
    *  durable cache, and every doc reaching a reseal was decrypted here first. */
   private readonly itemFv = new Map<string, number>();
+
+  /** Set by [fromOpened]: the opened account's ID. */
+  private openedAccountId: string | null = null;
 
   private constructor(
     readonly userId: string,
@@ -607,6 +609,7 @@ export class Account {
       account.vaultRoles.set(pv, "owner");
     }
     account.sessionWrapValue = new SessionWrap(wrap);
+    account.openedAccountId = opened.accountId;
     return account;
   }
 
@@ -741,19 +744,12 @@ export class Account {
   }
 
   /**
-   * Short identity fingerprint (spec 01 §5, 32 hex / 128 bits), displayed as 8 groups of 4.
-   * Computed over the SEED-DERIVED identityPub this class holds — enroll/unlock derive
-   * it via boxKeypairFromSeed(identitySeed), never from a server-sent value — so a
-   * malicious server cannot pass the out-of-band check with a substituted key.
+   * The account ID (spec 01 §5, §5.6: F3's short form over the seed-derived identity and ML-KEM keys), the one the
+   * kit shows, taken from the opened account this session was made from. Refused for an account not made that way.
    */
-  identityFingerprintShort(): Promise<string> {
-    return shortIdentityFingerprint(this.identityPub);
-  }
-
-  /** Full identity fingerprint (spec 01 §5, 64 hex) over the SEED-DERIVED identityPub — printed on
-   *  the per-member recovery sheet (spec 04 §6) beside the short form as the recovery CLI's anchor. */
-  identityFingerprintFull(): Promise<string> {
-    return identityFingerprint(this.identityPub);
+  accountId(): Promise<string> {
+    const id = this.openedAccountId;
+    return id === null ? Promise.reject(new CryptoError("account ID: this account was not opened")) : Promise.resolve(id);
   }
 
   /**

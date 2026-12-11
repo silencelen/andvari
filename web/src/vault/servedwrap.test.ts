@@ -6,7 +6,8 @@ import { toB64 } from "../crypto/bytes";
 import { seal } from "../crypto/envelope";
 import { type KdfParams, KdfPolicyError, masterKey, wrapKey } from "../crypto/keys";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
-import { signGenesis } from "../crypto/trust/genesis";
+import { AccountKem } from "../crypto/identityf3";
+import { kemKeyOf, signGenesis } from "../crypto/trust/genesis";
 import { initSodium } from "../crypto/sodium";
 import { vector } from "../crypto/trust/vectors";
 import { completeSignup, type CopyAtUnlock, type OnboardWire, openFromCopy, signIn, unlockSession } from "./onboardflow";
@@ -117,7 +118,9 @@ async function anotherKeySet(userId: string, instanceId: string, password: strin
   const identity = boxKeypairFromSeed(seed);
   const signing = signKeypairFromSeed(seed);
   const personalVaultId = "e0000000-0000-4000-8000-000000000001";
-  const genesis = signGenesis(signing, { userId, identityKey: toB64(identity.publicKey), instanceId, personalVaultId, createdAt: 1763164800000 });
+  const kem = await AccountKem.fromIdentitySeed(seed);
+  kem.privateKey.fill(0);
+  const genesis = signGenesis(signing, { userId, identityKey: toB64(identity.publicKey), kemKey: kemKeyOf(kem.publicKey), instanceId, personalVaultId, createdAt: 1763164800000 });
   const wrap = await wrapUnder(userId, uvk, password);
   return {
     ...wrap,

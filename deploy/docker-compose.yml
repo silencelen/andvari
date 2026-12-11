@@ -53,7 +53,13 @@ services:
       # (`andvari admin backup --env-file /etc/andvari.env`); the server itself reads env_file above.
       - ./andvari.env:/etc/andvari.env:ro
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      # The image's own HEALTHCHECK command: bash's /dev/tcp, healthy only on a 200 from /healthz.
+      # It uses no HTTP client; we install none, and the base image may carry its own, frozen by
+      # its digest. $$ is a plain $ to the container, not Compose's.
+      test:
+        - CMD-SHELL
+        - >-
+          bash -c 'exec 3<>/dev/tcp/127.0.0.1/$${ANDVARI_PORT:-8080} && printf "GET /healthz HTTP/1.0\r\nHost: 127.0.0.1:%s\r\n\r\n" "$${ANDVARI_PORT:-8080}" >&3 && read -r -t 4 status <&3 && [[ $$status =~ ^HTTP/1\.[01]\ 200([^0-9]|$$) ]]' || exit 1
       interval: 30s
       timeout: 5s
       retries: 3

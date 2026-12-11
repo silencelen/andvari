@@ -33,7 +33,7 @@ data class LinkCreateRequest(
     val linkId: String,
     /** [LinkKind.CONNECT] or [LinkKind.REGISTER] */
     val kind: String,
-    /** `envelope` ≤ 2,732 chars: the sealed 0x06 offer */
+    /** `envelope` ≤ 4,311 characters (3,233 bytes): the sealed 0x06 offer */
     val offer: String,
     /** `ms` */
     val expiresAt: Long,
@@ -126,7 +126,7 @@ object LinkFetchResponseSerializer : kotlinx.serialization.KSerializer<LinkFetch
     }
 }
 
-/** `POST /links/{linkId}/answer` (spec 03 §15.4): [answer] the sealed 0x07 `envelope`, ≤ 2,732 chars. */
+/** `POST /links/{linkId}/answer` (spec 03 §15.4): [answer] the sealed 0x07 `envelope`, ≤ 4,311 characters (3,233 bytes). */
 @Serializable
 data class LinkAnswerRequest(val answer: String)
 

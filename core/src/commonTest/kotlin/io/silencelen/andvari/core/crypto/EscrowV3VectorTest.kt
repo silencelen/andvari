@@ -40,7 +40,7 @@ class EscrowV3VectorTest {
     private val files = v.getValue("identityFiles").jsonObject
 
     private fun identityCheck(name: String?): IdentityCheck? =
-        name?.let { files.getValue(it).jsonObject }?.let { IdentityCheck(it.s("encryptedIdentitySeedB64"), it.s("identityPubB64")) }
+        name?.let { files.getValue(it).jsonObject }?.let { IdentityCheck(it.s("encryptedIdentitySeedB64"), it.s("identityPubB64"), (it["genesisB64"] as? JsonPrimitive)?.content) }
 
     /** What a refusal or an opening reads as, in the rows' terms. */
     private fun describe(block: () -> EscrowOpened, opener: Boolean): JsonObject = try {

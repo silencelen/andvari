@@ -37,6 +37,8 @@ enum class LinkStop(val code: String) {
     BAD_FRAME("bad_frame"),
     NON_CANONICAL("non_canonical"),
     BAD_STATEMENT("bad_statement"),
+    KEM_MISMATCH("kem_mismatch"),
+    NEEDS_NEWER_ANDVARI("needs_newer_andvari"),
     CREATOR_MISMATCH("creator_mismatch"),
     SIGNER_NOT_PINNED_KEY("signer_not_pinned_key"),
     BAD_SIGNATURE("bad_signature"),

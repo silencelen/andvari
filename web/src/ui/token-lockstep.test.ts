@@ -12,9 +12,13 @@ import { describe, expect, it } from "vitest";
  * one-sided edit fails CI here instead of shipping.
  *
  * Documented, DELIBERATE divergences (asserted as such, not skipped):
- *  - native light `primary` = web light --gold-hi (#8f6b16), NOT --gold: native primary
- *    paints filled buttons + primary text, which need the darker AA-safe gold; web keeps
- *    #9a7420 for decorative/large-text uses the native role doesn't have.
+ *  - native light `primary` = web light --gold-text (#7d5e14), NOT --gold: native primary
+ *    paints filled buttons + primary text, which read at 4.5:1 on a card and in a dialog only
+ *    in the darker gold; web keeps #9a7420 for decorative/large-text uses the native role
+ *    doesn't have.
+ *  - native light `error` (#a33a28) and `tertiary` (#42672f) are darker than web --danger and
+ *    --ok: native text in them sits on the card (surfaceContainerHighest) and the dialog
+ *    (surfaceContainerHigh), darker grounds than any web text in those tokens.
  *  - native `outline` (#80714f / #857857) intentionally DIVERGES from web --edge: M3
  *    outline borders text fields (needs ≥3:1), web --edge is a hairline divider. The
  *    divider-weight native role is outlineVariant, which must equal --edge.
@@ -87,7 +91,7 @@ describe("token lockstep — one palette, five sources", () => {
   const POPUP_TOKENS = [
     "--bg", "--bg-raised", "--bg-input", "--edge", "--edge-strong", "--ink", "--ink-dim",
     "--ink-faint", "--gold", "--gold-bright", "--gold-deep", "--link", "--gold-text",
-    "--focus", "--gold-hi", "--gold-lo", "--danger", "--ok", "--btn-ink",
+    "--focus", "--gold-hi", "--gold-lo", "--danger", "--ok", "--btn-ink", "--field-edge",
   ];
   for (const theme of ["dark", "light"] as const) {
     it(`popup.css ${theme} tokens byte-match styles.css`, () => {
@@ -132,16 +136,16 @@ describe("token lockstep — one palette, five sources", () => {
       expect(native.dark.outlineVariant).toBe(w["--edge"]);
     });
 
-    it(`${name} light scheme matches the web light tokens (primary = --gold-hi, documented)`, () => {
+    it(`${name} light scheme matches the web light tokens (primary = --gold-text, error and tertiary darker, documented)`, () => {
       const w = web.light;
-      expect(native.light.primary).toBe(w["--gold-hi"]); // deliberate: AA-safe filled-button gold
+      expect(native.light.primary).toBe(w["--gold-text"]); // deliberate: gold that reads as text on a card
       expect(native.light.secondary).toBe(w["--gold-bright"]);
       expect(native.light.background).toBe(w["--bg"]);
       expect(native.light.surface).toBe(w["--bg-raised"]);
       expect(native.light.onBackground).toBe(w["--ink"]);
       expect(native.light.onSurfaceVariant).toBe(w["--ink-dim"]);
-      expect(native.light.error).toBe(w["--danger"]);
-      expect(native.light.tertiary).toBe(w["--ok"]);
+      expect(native.light.error).toBe("#a33a28"); // deliberate: darker than --danger, see above
+      expect(native.light.tertiary).toBe("#42672f"); // deliberate: darker than --ok, see above
       expect(native.light.outlineVariant).toBe(w["--edge"]);
     });
 

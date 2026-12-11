@@ -22,20 +22,29 @@ subprojects {
     apply(from = rootProject.file("gradle/bcprov-pin.gradle.kts"))
 }
 
-// Every test task gets its own temporary directory: emptied when the task starts, removed when it passes. A test
-// that leaves files behind then cannot fill the machine's shared temporary directory (one day of test runs once
-// left twelve thousand directories there). It stays under the system's temporary directory, on a short path,
-// because a test may put a socket in it and a socket's path has a length limit. After a failed run the files stay
-// until the next run, for whoever is looking into the failure.
+// Every test task's JVM takes its temporary directory (java.io.tmpdir) inside its module's build folder:
+// build/tmp/test-jvm/<task>. This covers every Test task of every module: Kotlin's jvmTest, the Android unit tests
+// (Robolectric runs inside that same JVM), the desktop, the server, the tools and the hostile harness. What a test
+// JVM leaves there, such as the native library lazysodium unpacks into a new folder on every start and never
+// removes, then never reaches the machine's shared temporary directory and goes away with the build. The folder is
+// emptied when the task starts and removed when the task passes (one passing run of the server's tests leaves well
+// over a gigabyte there); after a failed run the files stay until the next run, for whoever is looking into the
+// failure. The path is handed over by an argument provider that has no properties, not as a
+// system property: it is then no input of the task, so the build cache key holds no absolute path and a cached
+// result still serves a copy of the tree at another place. The provider and the action hold only the folder's
+// provider, never the project, as the configuration cache asks. A child JVM that a test starts itself takes this
+// directory only when the test passes it on (-Djava.io.tmpdir), as the server's backup tests do.
 subprojects {
     tasks.withType<Test>().configureEach {
-        val tree = Integer.toHexString(rootProject.projectDir.absolutePath.hashCode())
-        val dir = File(System.getProperty("java.io.tmpdir"), "andvari-tests/$tree/${project.name}.$name")
+        val dir = project.layout.buildDirectory.dir("tmp/test-jvm/$name")
+        jvmArgumentProviders.add(
+            CommandLineArgumentProvider { listOf("-Djava.io.tmpdir=" + dir.get().asFile.absolutePath) },
+        )
         doFirst {
-            dir.deleteRecursively()
-            dir.mkdirs()
+            val folder = dir.get().asFile
+            folder.deleteRecursively()
+            folder.mkdirs()
         }
-        doLast { dir.deleteRecursively() }
-        systemProperty("java.io.tmpdir", dir.absolutePath)
+        doLast { dir.get().asFile.deleteRecursively() }
     }
 }

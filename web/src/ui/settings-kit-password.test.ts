@@ -8,6 +8,7 @@ import type { AccountKeys } from "../api/types";
 import { boxKeypairFromSeed, randomBytes, signKeypairFromSeed } from "../crypto/provider";
 import { initSodium } from "../crypto/sodium";
 import { Account } from "../vault/account";
+import { accountIdOfSeed } from "../vault/accountopen";
 import { openVaultCache } from "../vault/idbcache";
 import type { SettingsSession } from "../vault/settingsflow";
 import { READ_ONLY_COPY_REFUSED, READ_ONLY_RESTORED_REFUSED, ReadOnlyCopyError } from "../vault/store";
@@ -130,11 +131,12 @@ describe("Settings: the kit card and the password change's own keys", () => {
     expect(await rekeyCachedAccountKeys(UID, p1, [], async () => { throw new Error("IndexedDB is gone"); })).toBe("failed");
   });
 
-  it("the session's wrap follows the change, so a later in-session proof runs under the new password's wrap", () => {
+  it("the session's wrap follows the change, so a later in-session proof runs under the new password's wrap", async () => {
     const seed = randomBytes(32);
+    const accountId = await accountIdOfSeed(seed);
     const old = { kdfSalt: "b2xk", kdfParams: KDF, wrappedUvk: "b2xkLXdyYXA" };
     const next = { kdfSalt: "bmV3", kdfParams: KDF, wrappedUvk: "bmV3LXdyYXA" };
-    const a = Account.fromOpened({ userId: UID, uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId: null, personalVk: null }, old);
+    const a = Account.fromOpened({ userId: UID, uvk: randomBytes(32), identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), genesis: null as never, personalVaultId: null, personalVk: null, accountId }, old);
     expect(a.sessionWrap.current).toEqual(old);
     a.sessionWrap.beginChange(next);
     expect(a.sessionWrap.pending).toEqual(next);

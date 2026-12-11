@@ -58,7 +58,7 @@ object Items {
     const val MUTATION_ID_MAX = 64
     const val ATTACHMENTS_MAX = 256
     const val VERSIONS_KEPT = 10
-    const val ACCOUNT_STATE_SEALED_MAX = 1_048_576
+    const val ACCOUNT_STATE_SEALED_MAX = 4_194_304
     const val USAGE_SEALED_MAX = 512 * 1024
 
     fun item(rs: ResultSet) = SyncItem(

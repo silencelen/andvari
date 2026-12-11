@@ -1,10 +1,14 @@
 # Self-hosting andvari
 
-andvari is a zero-knowledge household password manager you can run yourself. Your
-master password never leaves your devices, and the server keeps the contents of every
-vault only as ciphertext it cannot read, so hosting it is mostly a matter of keeping one
-small container alive (two with the caddy overlay), together with its data folder and its
-two settings files, and backing them up.
+andvari is a free, open-source password manager you can run yourself. Your master
+password never leaves your devices, and andvari seals every vault on your device before
+it's sent, in the apps and the web vault alike, so the server keeps the contents only as
+ciphertext. Two things to know as its host. The web vault's code comes from this server,
+so a changed server could read what a web vault user opens. And if you turn on operator
+recovery, whoever holds the recovery sheet can open the vaults of the people who turned
+it on. Otherwise, hosting it is mostly a matter of keeping one small container alive (two
+with the caddy overlay), together with its data folder and its two settings files, and
+backing them up.
 
 The andvari apps and the browser extension connect to your server as to any andvari
 server: by its address, or through a link your server made. The web app is served by

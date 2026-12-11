@@ -408,6 +408,12 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     RESTORE_LEFT_OUT_ITEMS_NO_VAULT("Left out, in no vault the file lists: {0} items", words = "Left out, in no vault the file lists: {0} items."),
     RESTORE_LEFT_OUT_FILES_NO_ITEM("Left out, of no item the file lists: {0} attached files", words = "Left out, of no item the file lists: {0} attached files."),
     RESTORE_LEFT_OUT_SECTIONS("Not read, as nothing in the file names them: {0} parts of the file", words = "Not read, as nothing in the file names them: {0} parts of the file."),
+    // One attached file's entry a restore leaves out: {0} the item's name as the file gives it, {1} the file's.
+    RESTORE_FILE_LEFT_OUT_DUPLICATE("a file listed twice on one item, not restored: {0} the item, {1} the file", words = "“{1}” is listed twice on “{0}” in the backup, so it isn't restored."),
+    RESTORE_FILE_LEFT_OUT_OTHER_VAULT("a file also listed under an item of another vault, not restored: {0} the item, {1} the file", words = "“{1}” on “{0}” is also listed under an item in another vault in the backup, so it isn't restored."),
+    RESTORE_FILE_LEFT_OUT_NOT_NAMED("a file stored with an item that does not list it, not restored: {0} the item", words = "A file stored with “{0}” in the backup isn't listed on that item, so it isn't restored."),
+    RESTORE_FILE_LEFT_OUT_NO_SECTION("a file whose contents the backup does not hold, not restored: {0} the item, {1} the file", words = "The backup doesn't hold the contents of “{1}” on “{0}”, so it isn't restored."),
+    RESTORE_FILE_LEFT_OUT_NO_SECTION_NO_NAME("a file whose contents the backup does not hold, not restored: {0} the item", words = "The backup doesn't hold the contents of a file on “{0}”, so it isn't restored."),
     RESTORE_ONE_COMPUTER("restore from one computer at a time", words = "Run a restore from one computer."),
     RESTORE_NOTHING_LEFT("nothing in this backup is left to restore into this account", words = "Nothing in this backup is left to restore into this account."),
     RESTORE_CONFIRM("restore the chosen items", words = "Restore {0} items"),

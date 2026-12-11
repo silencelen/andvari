@@ -196,6 +196,8 @@ tasks.withType<Test>().matching { it.name == "jvmTest" }.configureEach {
                 "core/src/*Main/**", "core/src/jvmShared/**", "app-android/src/main/**", "app-android/src/release/**",
                 "app-desktop/src/main/**", "server/src/main/**", "tools/*/src/main/**", "app-ios/project.yml",
                 "app-ios/Andvari/**", "app-ios/AndvariAutoFill/**", "app-ios/AndvariSafari/**",
+                // the secret fields' guard (IphoneSecretFieldGuardTest) also reads the Mac tests' seam
+                "app-ios/AndvariTests/**",
             )
             exclude("**/build/**", "**/node_modules/**")
         },

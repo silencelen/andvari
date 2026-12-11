@@ -215,7 +215,7 @@ class AccountMergeTest {
         assertEquals(before, server.sealed, "nothing written")
         // A UVK holder fills the document with unknown keys up to the cap: they are dropped, largest first, before any record.
         serve(doc(seq = 3, unknown = mapOf("junk" to "\"" + "x".repeat(800_000) + "\"", "small" to "1")))
-        val store2 = StoredAccountState(u, uvk, server, crypto, MemoryDeviceState())
+        val store2 = StoredAccountState(u, uvk, server, crypto, MemoryDeviceState(), limits = AccountLimits(sealedChars = 1_048_576))
         val w = assertIs<AccountStateWrite.Written>(store2.update { it.copy(contacts = mapOf(v to c(k1, 1)), accepted = mapOf(u to AcceptedRecord(u, v, 1, 1, AcceptedRecord.DECLINE))) })
         assertEquals(setOf("small"), w.document.unknown.keys)
         assertEquals(setOf(v), w.document.contacts.keys)

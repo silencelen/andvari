@@ -4,25 +4,36 @@ import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.KeyPairBytes
+import io.silencelen.andvari.core.crypto.MlKem768
 
 /**
- * The account genesis record as its statement says it (design 2026-11-15 §5.1):
+ * The account genesis record as its version-3 statement says it (spec 01 §5.1, §5.4):
  *
  * ```
- * {"v":2,"purpose":"account-genesis","userId":<uuid>,"identityKey":<b64_32>,"instanceId":<uuid>,
- *  "personalVaultId":<uuid>,"createdAt":<ms>}
+ * {"v":3,"purpose":"account-genesis","userId":<uuid>,"identityKey":<b64_32>,"kemKey":<hex64>,"pqSig":<pqsig>,
+ *  "instanceId":<uuid>,"personalVaultId":<uuid>,"createdAt":<ms>}
  * ```
  *
- * [identityKey] is the account's X25519 identity key as `b64_32` text. [personalVaultId] names the
- * account's one personal vault forever (§5.3).
+ * [identityKey] is the account's X25519 identity key as `b64_32` text. [kemKey] is
+ * `hexLower(SHA-256(ek))` of the account's ML-KEM-768 key, made by [AccountGenesis.kemKeyOf]. [pqSig]
+ * is the empty post-quantum signature place, `none`, and is never handed in by a caller.
+ * [personalVaultId] names the account's one personal vault forever (§5.3).
  */
 data class GenesisFields(
     val userId: String,
     val identityKey: String,
+    val kemKey: String,
     val instanceId: String,
     val personalVaultId: String,
     val createdAt: Long,
-)
+) {
+    val pqSig: String get() = PQ_SIG_NONE
+
+    companion object {
+        /** The empty post-quantum signature place (spec 01 §5.6). */
+        const val PQ_SIG_NONE = "none"
+    }
+}
 
 /**
  * Why a genesis was refused (§5.2; names and order from §2.4 "Account genesis", VR-13): one verdict
@@ -35,6 +46,9 @@ enum class GenesisVerdict(val code: String) {
     UNKNOWN_FORMAT("unknown_format"),
     NON_CANONICAL("non_canonical"),
     BAD_STATEMENT("bad_statement"),
+
+    /** `pqSig` names a post-quantum signature key this version cannot check: never read as the empty place. */
+    NEEDS_NEWER_ANDVARI("needs_newer_andvari"),
 
     /**
      * The signer is not the key the verifier was handed (§2.4, VR-9): on a client, not byte for byte the
@@ -90,14 +104,26 @@ object AccountGenesis {
             throw IllegalArgumentException("the signer is not a usable Ed25519 key", e)
         }
         require(Bytes.toB64(image) == genesis.identityKey) { "a genesis is signed by the identity key it names" }
+        require(TrustGrammar.isHex64(genesis.kemKey)) { "a genesis names its ML-KEM key as 64 lower-case hex" }
         val statement = StatementCodec.encode(
             TrustPurpose.ACCOUNT_GENESIS,
             mapOf(
-                "userId" to genesis.userId, "identityKey" to genesis.identityKey, "instanceId" to genesis.instanceId,
+                "userId" to genesis.userId, "identityKey" to genesis.identityKey, "kemKey" to genesis.kemKey,
+                "pqSig" to genesis.pqSig, "instanceId" to genesis.instanceId,
                 "personalVaultId" to genesis.personalVaultId, "createdAt" to genesis.createdAt.toString(),
             ),
         )
         return SignedFrame.sign(crypto, signer, TrustPurpose.ACCOUNT_GENESIS, statement)
+    }
+
+    /**
+     * The ONE maker of a genesis `kemKey` (spec 01 §5.4, §5.6): `hexLower(SHA-256(ek))`. Refuses
+     * (`IllegalArgumentException`, the one refusal) an [ek] that is not 1,184 bytes or fails the
+     * encapsulation-key check, before anything is hashed.
+     */
+    fun kemKeyOf(crypto: CryptoProvider, ek: ByteArray): String {
+        require(ek.size == MlKem768.EK_BYTES && MlKem768.ekPasses(ek)) { "not a usable ML-KEM-768 encapsulation key" }
+        return Bytes.toHexLower(crypto.sha256(ek))
     }
 
     /**
@@ -127,11 +153,12 @@ object AccountGenesis {
         frame: ByteArray,
         signPub: ByteArray,
         identityPub: ByteArray,
+        ekSha256: ByteArray,
         userId: String,
         instanceId: String,
         personalVaultId: String?,
     ): Checked<VerifiedGenesis, GenesisVerdict> =
-        verifyBound(crypto, frame, identityPub, userId, instanceId, personalVaultId) { parts -> SignedFrame.signerIs(parts, signPub) }
+        verifyBound(crypto, frame, identityPub, ekSha256, userId, instanceId, personalVaultId) { parts -> SignedFrame.signerIs(parts, signPub) }
 
     /**
      * §5.2 on the SERVER, at registration, which holds no seed: the same checks and order as [verify],
@@ -151,12 +178,43 @@ object AccountGenesis {
         instanceId: String,
         personalVaultId: String?,
     ): Checked<VerifiedGenesis, GenesisVerdict> =
-        verifyBound(crypto, frame, identityPub, userId, instanceId, personalVaultId) { parts -> SignedFrame.signerMapsTo(crypto, parts, identityPub) }
+        verifyBound(crypto, frame, identityPub, null, userId, instanceId, personalVaultId) { parts -> SignedFrame.signerMapsTo(crypto, parts, identityPub) }
+
+    /**
+     * The operator's anchor (spec 04 §4 step 2): the `kemKey` (32 bytes) of a STORED genesis served beside an identity
+     * file, or null when [frame] is not a version-3 genesis with the empty post-quantum place, signed by a key whose
+     * X25519 image is [identityPub], validly, and naming [identityPub] as its `identityKey`. Nothing else is read: the
+     * account's F3 is made from this hash only, never from an ML-KEM key handed in.
+     */
+    fun anchorEkSha256(crypto: CryptoProvider, frame: ByteArray, identityPub: ByteArray): ByteArray? {
+        if (identityPub.size != 32) return null
+        val parsed = StatementCodec.parseFrame(frame, TrustPurpose.ACCOUNT_GENESIS).valueOrNull() ?: return null
+        val raw = parsed.raw
+        if (raw.str("pqSig") != GenesisFields.PQ_SIG_NONE) return null
+        if (!SignedFrame.signerMapsTo(crypto, parsed.parts, identityPub)) return null
+        if (!SignedFrame.signatureValid(crypto, parsed.parts)) return null
+        val named = Bytes.fromB64Exact(raw.str("identityKey"), 32)
+        if (named == null || !Bytes.ctEquals(named, identityPub)) return null
+        return Bytes.fromHexLower(raw.str("kemKey"))?.takeIf { it.size == 32 }
+    }
+
+    /**
+     * The `identityKey` and `kemKey` (32 bytes each) of a STORED genesis, from which the server makes the account's
+     * ID (spec 01 §5.6: the server computes it from the stored genesis), or null when [frame] does not anchor under
+     * its own `identityKey` as [anchorEkSha256] checks. A version-2 genesis names no ML-KEM key and gives null.
+     */
+    fun storedIdentityAndKemKey(crypto: CryptoProvider, frame: ByteArray): Pair<ByteArray, ByteArray>? {
+        val parsed = StatementCodec.parseFrame(frame, TrustPurpose.ACCOUNT_GENESIS).valueOrNull() ?: return null
+        val identityKey = Bytes.fromB64Exact(parsed.raw.str("identityKey"), 32) ?: return null
+        val ekSha256 = anchorEkSha256(crypto, frame, identityKey) ?: return null
+        return identityKey to ekSha256
+    }
 
     private inline fun verifyBound(
         crypto: CryptoProvider,
         frame: ByteArray,
         identityPub: ByteArray,
+        ekSha256: ByteArray?,
         userId: String,
         instanceId: String,
         personalVaultId: String?,
@@ -167,16 +225,23 @@ object AccountGenesis {
             is Checked.Refused -> return Checked.Refused(GenesisVerdict.of(p.verdict))
         }
         val raw = parsed.raw
+        // A filled post-quantum place is a newer version's genesis: decided with the parse, before the signer.
+        if (raw.str("pqSig") != GenesisFields.PQ_SIG_NONE) return Checked.Refused(GenesisVerdict.NEEDS_NEWER_ANDVARI)
         // The helper is handed the key the context says signed (§2.4): the signer binds to it, then the signature.
         if (!signerBound(parsed.parts)) return Checked.Refused(GenesisVerdict.SIGNER_NOT_PINNED_KEY)
         if (!SignedFrame.signatureValid(crypto, parsed.parts)) return Checked.Refused(GenesisVerdict.BAD_SIGNATURE)
         // The field checks, one verdict each, in §2.4's order.
         val named = Bytes.fromB64Exact(raw.str("identityKey"), 32)
         if (named == null || !Bytes.ctEquals(named, identityPub)) return Checked.Refused(GenesisVerdict.IDENTITY_MISMATCH)
+        // At unlock, `kemKey` is the hash of the seed-derived ML-KEM key (§5.4); the server holds no ek and checks the grammar only.
+        if (ekSha256 != null) {
+            val namedKem = Bytes.fromHexLower(raw.str("kemKey"))
+            if (namedKem == null || ekSha256.size != 32 || !Bytes.ctEquals(namedKem, ekSha256)) return Checked.Refused(GenesisVerdict.IDENTITY_MISMATCH)
+        }
         if (raw.str("userId") != userId) return Checked.Refused(GenesisVerdict.USER_MISMATCH)
         if (raw.str("instanceId") != instanceId) return Checked.Refused(GenesisVerdict.INSTANCE_MISMATCH)
         if (personalVaultId != null && raw.str("personalVaultId") != personalVaultId) return Checked.Refused(GenesisVerdict.PERSONAL_VAULT_MISMATCH)
-        val fields = GenesisFields(raw.str("userId"), raw.str("identityKey"), raw.str("instanceId"), raw.str("personalVaultId"), raw.long("createdAt"))
+        val fields = GenesisFields(raw.str("userId"), raw.str("identityKey"), raw.str("kemKey"), raw.str("instanceId"), raw.str("personalVaultId"), raw.long("createdAt"))
         return Checked.Ok(VerifiedGenesis(fields, SignedFrame.hash(crypto, frame)))
     }
 
@@ -195,5 +260,5 @@ object AccountGenesis {
      * that same frame against.
      */
     fun signerOf(frame: ByteArray): ByteArray? =
-        StatementCodec.parseFrame(frame, TrustPurpose.ACCOUNT_GENESIS).valueOrNull()?.parts?.signerPub
+        StatementCodec.parseStoredGenesisFrame(frame).valueOrNull()?.parts?.signerPub
 }

@@ -10,7 +10,7 @@ import io.silencelen.andvari.core.client.items.ItemCacheNames
 import io.silencelen.andvari.core.client.onboard.OpenedAccount
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.createCryptoProvider
-import io.silencelen.andvari.core.trust.GenesisFields
+import io.silencelen.andvari.core.trust.GenesisFieldsRig
 import io.silencelen.andvari.core.trust.VerifiedGenesis
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -37,7 +37,7 @@ class ContentStoresTest {
         val seed = ByteArray(32) { 4 }
         val identity = crypto.boxKeypairFromSeed(seed)
         val personal = "44444444-4444-4444-8444-444444444444"
-        val genesis = VerifiedGenesis(GenesisFields(userId, Bytes.toB64(identity.publicKey), "instance", personal, 0), "00".repeat(32))
+        val genesis = VerifiedGenesis(GenesisFieldsRig.of(userId, Bytes.toB64(identity.publicKey), "instance", personal, 0), "00".repeat(32))
         return OpenedAccount(userId, ByteArray(32) { 1 }, identity, crypto.signKeypairFromSeed(seed), genesis, personal, ByteArray(32) { 7 })
     }
 

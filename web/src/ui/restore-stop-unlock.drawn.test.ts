@@ -11,7 +11,7 @@ import { initSodium } from "../crypto/sodium";
 import { vector } from "../crypto/trust/vectors";
 import type { Account } from "../vault/account";
 import { EMPTY_DOCUMENT } from "../vault/accountdoc";
-import { browser, FakeSyncServer } from "../vault/fakesyncserver.testkit";
+import { browser, FakeSyncServer, seedOfKeys } from "../vault/fakesyncserver.testkit";
 import { openVaultCache } from "../vault/idbcache";
 import { openFromCopy } from "../vault/onboardflow";
 import { buildRegistration } from "../vault/registration";
@@ -549,7 +549,7 @@ describe("the unlock card of a stopped copy, after a reload", () => {
     fake.seedState(userId, a.uvk, EMPTY_DOCUMENT);
     const cache = await openVaultCache(userId);
     expect(await cache.setAccountKeysV2(keys)).toBe(true);
-    const before = await browser(fake, { userId, uvk: a.uvk, identity: a.identity, signing: a.signing }, [], { cache, again: { storage: memoryStorage(), personalVaultId: a.personalVaultId!, personalVk: a.personalVk! } });
+    const before = await browser(fake, { userId, uvk: a.uvk, identity: a.identity, signing: a.signing, seed: seedOfKeys(userId, a.uvk, keys) }, [], { cache, again: { storage: memoryStorage(), personalVaultId: a.personalVaultId!, personalVk: a.personalVk! } });
     await before.store.save(null, login("one"));
     await before.store.save(null, login("two"));
     await before.store.sync();

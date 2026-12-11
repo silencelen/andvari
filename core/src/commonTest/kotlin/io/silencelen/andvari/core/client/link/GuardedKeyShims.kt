@@ -16,9 +16,13 @@ fun LinkAccount(
     uvk: ByteArray,
     identity: KeyPairBytes,
     signing: KeyPairBytes,
+    kem: KeyPairBytes,
     store: AccountStateStore,
     personalVaultId: String? = null,
 ): LinkAccount {
     val guard = KeyGuard()
-    return LinkAccount(origin, emailNorm, userId, deviceId, displayName, GuardedKey(uvk, guard), GuardedKeyPair(identity, guard), GuardedKeyPair(signing, guard), store, personalVaultId)
+    return LinkAccount(
+        origin, emailNorm, userId, deviceId, displayName, GuardedKey(uvk, guard), GuardedKeyPair(identity, guard), GuardedKeyPair(signing, guard),
+        kem.publicKey.copyOf(), store, personalVaultId,
+    )
 }

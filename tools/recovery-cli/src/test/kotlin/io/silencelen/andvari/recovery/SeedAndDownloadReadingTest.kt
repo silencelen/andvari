@@ -52,7 +52,7 @@ class SeedAndDownloadReadingTest {
     fun aDownloadWithOtherFields_isStillADownload() {
         val d = r.member.download
         r.fileBytes = {
-            """{"userId":"${d.userId}","sealed":"${d.sealed}","encryptedIdentitySeed":"${d.encryptedIdentitySeed}","identityPub":"${d.identityPub}","note":{"x":[1,2]},"legacySealed":null}""".encodeToByteArray()
+            """{"userId":"${d.userId}","sealed":"${d.sealed}","encryptedIdentitySeed":"${d.encryptedIdentitySeed}","identityPub":"${d.identityPub}","genesis":"${d.genesis}","note":{"x":[1,2]},"legacySealed":null}""".encodeToByteArray()
         }
         assertEquals(0, r.run(r.args()).status)
     }
@@ -62,7 +62,7 @@ class SeedAndDownloadReadingTest {
         val d = r.member.download
         for (own in listOf("", ""","sealed":5""", ""","sealed":"not base64 at all"""", ""","sealed":null""")) {
             r.fileBytes = {
-                """{"userId":"${d.userId}","encryptedIdentitySeed":"${d.encryptedIdentitySeed}","identityPub":"${d.identityPub}"$own}""".encodeToByteArray()
+                """{"userId":"${d.userId}","encryptedIdentitySeed":"${d.encryptedIdentitySeed}","identityPub":"${d.identityPub}","genesis":"${d.genesis}"$own}""".encodeToByteArray()
             }
             val seen = r.run(r.args("--copy" to d.sealed))
             assertEquals(0, seen.status, "[$own] $seen")

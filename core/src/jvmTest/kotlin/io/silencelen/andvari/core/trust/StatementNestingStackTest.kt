@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.trust
 
+import io.silencelen.andvari.core.crypto.AccountKem
 import io.silencelen.andvari.core.crypto.Ad
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.Envelope
@@ -87,7 +88,7 @@ class StatementNestingStackTest {
         val genesis = frameOf(TrustPurpose.ACCOUNT_GENESIS, brackets)
         assertEquals(
             GenesisVerdict.NON_CANONICAL,
-            onSmallStack { AccountGenesis.verify(crypto, genesis, alice.sign.publicKey, alice.box.publicKey, Ids.ALICE, Ids.INSTANCE, null).verdictOrNull() },
+            onSmallStack { AccountGenesis.verify(crypto, genesis, alice.sign.publicKey, alice.box.publicKey, GenesisFieldsRig.STAND_IN_EK_SHA256, Ids.ALICE, Ids.INSTANCE, null).verdictOrNull() },
         )
 
         val rotation = frameOf(TrustPurpose.RECOVERY_ROTATION, brackets)
@@ -125,14 +126,18 @@ class StatementNestingStackTest {
         // A link offer and a link answer: whoever holds the link secret can seal either.
         val secret = ByteArray(32) { 0x44 }
         val keys = Links.deriveKeys(crypto, secret)
-        val link = LinkUrl.parse(LinkUrl.compose("https://vault.example.org", secret, LinkUrl.creatorFingerprint(crypto, alice.box.publicKey))!!)!!
-        val offer = Envelope.seal(crypto, keys.offerKey, frameOf(TrustPurpose.LINK_OFFER, brackets), Ad.linkOffer(keys.linkId))
+        // A signed link carries its ML-KEM key after the frame; the parse refuses the frame before the key is read.
+        val ek = AccountKem.fromIdentitySeed(crypto, ByteArray(32) { 0x45 }).publicKey
+        val link = LinkUrl.parse(LinkUrl.compose("https://vault.example.org", secret, LinkUrl.creatorFingerprint(crypto, alice.box.publicKey, ek))!!)!!
+        val offer = Envelope.seal(crypto, keys.offerKey, frameOf(TrustPurpose.LINK_OFFER, brackets) + ek, Ad.linkOffer(keys.linkId))
         val served = ServedLink("connect", Ids.ALICE, alice.key)
         assertEquals(LinkVerdict.NON_CANONICAL, onSmallStack { LinkOffer.open(crypto, link, offer, served, Ids.T0).verdictOrNull() })
-        val answer = Envelope.seal(crypto, keys.answerKey, frameOf(TrustPurpose.LINK_ANSWER, brackets), Ad.linkAnswer(keys.linkId))
+        val answer = Envelope.seal(crypto, keys.answerKey, frameOf(TrustPurpose.LINK_ANSWER, brackets) + ek, Ad.linkAnswer(keys.linkId))
         assertEquals(
             LinkVerdict.NON_CANONICAL,
-            onSmallStack { LinkAnswer.open(crypto, secret, "ab".repeat(32), Ids.ALICE, alice.box.publicKey, answer, Ids.BOB).verdictOrNull() },
+            onSmallStack {
+                LinkAnswer.open(crypto, secret, "ab".repeat(32), Ids.ALICE, alice.box.publicKey, crypto.sha256(ek), answer, Ids.BOB).verdictOrNull()
+            },
         )
     }
 

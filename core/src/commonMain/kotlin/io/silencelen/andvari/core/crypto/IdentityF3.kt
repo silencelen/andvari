@@ -8,6 +8,12 @@ object AccountKem {
     const val INFO = "andvari/v2|account-mlkem768"
     const val IDENTITY_SEED_BYTES = 32
 
+    /** The length of an account's encapsulation key `ek`. */
+    const val EK_BYTES = MlKem768.EK_BYTES
+
+    /** Whether FIPS 203's input check passes on [ek]; a key of the wrong length never does. */
+    fun ekPasses(ek: ByteArray): Boolean = MlKem768.ekPasses(ek)
+
     /**
      * The key pair (`ek` 1,184 bytes, `dk` 2,400 bytes) of [identitySeed]. The 64-byte ML-KEM seed `d ‖ z` is wiped as
      * soon as the pair is made; [identitySeed] stays the caller's to wipe, so the caller derives this in the same step

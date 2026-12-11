@@ -1,0 +1,169 @@
+import XCTest
+
+/// A secret typed on the keyboard is kept exactly as typed, hidden or shown with the eye: the system keyboard's smart
+/// punctuation, which turns an apostrophe and straight double quotes into curly ones and a double hyphen into a dash,
+/// never reaches it. Typed through the simulator's own keyboard into the inputs of the gallery of rows (a Debug build
+/// started with `-AndvariNewEngine -AndvariRowGallery`, page 4), which the one row view draws as it draws every
+/// screen's inputs: the gallery's input of each secret kind, by its row id `inputs.kind.<kind>`. A field's value is read
+/// only while it is shown.
+final class N9fSecretTypingTests: XCTestCase {
+    private let app = XCUIApplication(bundleIdentifier: "com.andvaripass.app")
+    private let wait: TimeInterval = 60
+    /// Typed as a person types it; the field must then hold exactly this text.
+    private let typed = "it's--ok \"x\" -- y"
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
+    /// NO_LEARN, which the gallery draws without the eye: shown as typed.
+    func test01_ASecretShownAsTypedKeepsEveryCharacter() {
+        openInputsPage()
+        typeAndRead("inputs.kind.no_learn", reveal: .never, "the secret shown as typed")
+    }
+
+    /// PASSWORD, shown with the eye before it is typed.
+    func test02_APasswordTypedWhileShownKeepsEveryCharacter() {
+        openInputsPage()
+        typeAndRead("inputs.kind.password", reveal: .beforeTyping, "the password typed while shown")
+    }
+
+    /// PASSWORD, typed hidden and then shown with the eye.
+    func test03_APasswordTypedHiddenThenShownKeepsEveryCharacter() {
+        openInputsPage()
+        typeAndRead("inputs.kind.password", reveal: .afterTyping, "the password typed hidden")
+    }
+
+    /// NEW_PASSWORD, shown with the eye before it is typed.
+    func test04_ANewPasswordTypedWhileShownKeepsEveryCharacter() {
+        openInputsPage()
+        typeAndRead("inputs.kind.new_password", reveal: .beforeTyping, "the new password typed while shown")
+    }
+
+    /// ONE_TIME_CODE, which has no eye: shown as typed.
+    func test05_AOneTimeCodeKeepsEveryCharacter() {
+        openInputsPage()
+        typeAndRead("inputs.kind.one_time_code", reveal: .never, "the one-time code")
+    }
+
+    // MARK: - Steps
+
+    private enum Reveal {
+        case never
+        case beforeTyping
+        case afterTyping
+    }
+
+    private func openInputsPage() {
+        app.launchArguments = ["-AndvariNewEngine", "-AndvariRowGallery"]
+        app.launch()
+        require("words.title", "the gallery's first page")
+        next()
+        require("notices.caution", "the notices page")
+        next()
+        require("presses.main", "the presses page")
+        next()
+        require("inputs.echo", "the inputs page")
+        requireLiveSmartPunctuation()
+    }
+
+    /// The control that gives the secret cases their meaning: the same keyboard, typing an apostrophe into the gallery's
+    /// plain (not secret) one-line input, must turn it into a right single quotation mark. If it does not, smart
+    /// punctuation is not live on this simulator in this run, and a kept secret would prove nothing, so the test fails.
+    private func requireLiveSmartPunctuation() {
+        let id = "inputs.kind.plain"
+        let plain = scrollTo(id, "the plain input")
+        plain.tap()
+        plain.typeText("it's")
+        let curly = "it\u{2019}s"
+        let live = holds(NSPredicate(format: "value == %@", curly), scrollTo(id, "the plain input"), within: 10)
+        let value = (scrollTo(id, "the plain input").value as? String) ?? ""
+        XCTAssertTrue(
+            live,
+            "smart punctuation is not live on this keyboard (the plain input holds [\(hex(value))]), so this run proves nothing about secrets; \(describeScreen())"
+        )
+    }
+
+    private func typeAndRead(_ id: String, reveal: Reveal, _ what: String) {
+        if reveal == .beforeTyping {
+            pressEye(of: id, what)
+        }
+        let target = scrollTo(id, what)
+        target.tap()
+        target.typeText(typed)
+        if reveal == .afterTyping {
+            pressEye(of: id, what)
+        }
+        // Read anew: the element under the id may be another field once the eye was pressed.
+        let shown = scrollTo(id, what)
+        let kept = holds(NSPredicate(format: "value == %@", typed), shown, within: 10)
+        let value = (shown.value as? String) ?? ""
+        XCTAssertTrue(
+            kept,
+            "\(what) holds [\(hex(value))], typed [\(hex(typed))]; \(describeScreen())"
+        )
+    }
+
+    private func pressEye(of id: String, _ what: String) {
+        let eye = scrollTo(id + ".eye", "the eye of \(what)")
+        let before = eye.label
+        eye.tap()
+        XCTAssertTrue(holds(NSPredicate(format: "label != %@", before), eye), "the eye of \(what) did not change; \(describeScreen())")
+    }
+
+    private func hex(_ text: String) -> String {
+        text.utf8.map { String(format: "%02x", $0) }.joined(separator: " ")
+    }
+
+    /// The element with this id, scrolled to: the screen is swiped up, at most twelve times, until the element is
+    /// there and can be tapped.
+    private func scrollTo(_ id: String, _ what: String) -> XCUIElement {
+        let found = element(id)
+        var swipes = 0
+        while !(found.exists && found.isHittable) {
+            if swipes >= 12 {
+                XCTFail("no \(what) (\(id)) after \(swipes) swipes; \(describeScreen())")
+                break
+            }
+            app.swipeUp()
+            swipes += 1
+        }
+        return found
+    }
+
+    @discardableResult
+    private func require(_ id: String, _ what: String) -> XCUIElement {
+        let found = element(id)
+        if !found.waitForExistence(timeout: wait) {
+            XCTFail("no \(what) (\(id)); \(describeScreen())")
+        }
+        return found
+    }
+
+    private func element(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// To the next page; where the page's label stays for twenty seconds the control is tapped once more.
+    private func next() {
+        let page = require("rows-gallery-page", "the page's label")
+        let before = page.label
+        let control = require("rows-gallery-next", "control to the next page")
+        control.tap()
+        if holds(NSPredicate(format: "label != %@", before), page, within: 20) { return }
+        control.tap()
+        XCTAssertTrue(holds(NSPredicate(format: "label != %@", before), page), "the page stayed after two taps on next; \(describeScreen())")
+    }
+
+    private func holds(_ predicate: NSPredicate, _ element: XCUIElement, within seconds: TimeInterval? = nil) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        return XCTWaiter().wait(for: [expectation], timeout: seconds ?? wait) == .completed
+    }
+
+    private func describeScreen() -> String {
+        print("N9fSecretTypingTests: the app's element tree:\n\(app.debugDescription)")
+        let page = app.staticTexts["rows-gallery-page"]
+        return "app state: \(app.state.rawValue); page: \(page.exists ? page.label : "absent")"
+    }
+}

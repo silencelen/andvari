@@ -4,14 +4,51 @@
 // to follow its corrected text of the same day; every choice the text still leaves open is marked
 // CHOICE.
 
-import { b64u, unb64u, hex, bytesEqual, latin1, utf8 } from './bytes.mjs';
+import { b64u, unb64u, unhex, hex, bytesEqual, latin1, utf8 } from './bytes.mjs';
 import { sha256, boxSeal, boxSealOpen, boxKeypairFromSeed, envelopeOpen } from './prims.mjs';
 import { emailNorm, isUuid } from './grammar.mjs';
 import { MAGIC, signerMapsTo, signatureValid } from './frame.mjs';
-import { parseFrameV, signedV, COPY_READER } from './versioned.mjs';
+import { parseFrameV, signedV, COPY_READER, GENESIS_READER } from './versioned.mjs';
 
 export const UNANCHORED_ACK = 'I understand this recovery is UNANCHORED';
 export const identitySeedAd = (userId) => `andvari/v1|idkey|${userId}`;
+
+/**
+ * F3 with the empty post-quantum place (spec 01 §5.6), as lowercase hex:
+ * SHA-256("andvari/v2|identity-f3" || 0x00 || identityPub (32) || SHA-256(ek) (32) || 00 00 00).
+ */
+export function f3Of(identityPub, ekSha256) {
+  const label = utf8('andvari/v2|identity-f3');
+  const input = new Uint8Array(label.length + 1 + 32 + 32 + 3);
+  input.set(label, 0);
+  input.set(identityPub, label.length + 1);
+  input.set(ekSha256, label.length + 33);
+  return hex(sha256(input));
+}
+
+/**
+ * The SHA-256(ek) the anchor may use (spec 04 §4 step 2): the kemKey of `genesis` (frame bytes), read
+ * only when it is a version-3 genesis with pqSig "none", validly signed by a key whose X25519 image is
+ * `identityPub`, and naming `identityPub` as its identityKey; null otherwise.
+ */
+export function anchorEkSha256(genesis, identityPub) {
+  if (!(genesis instanceof Uint8Array) || !(identityPub instanceof Uint8Array) || identityPub.length !== 32) return null;
+  const parsed = parseFrameV(genesis, GENESIS_READER);
+  if (parsed.verdict !== 'ok' || parsed.version !== 3) return null;
+  const g = parsed.values;
+  if (g.pqSig !== 'none') return null;
+  if (!signerMapsTo(parsed.signerPub, identityPub)) return null;
+  if (!signatureValid(parsed)) return null;
+  if (g.identityKey !== b64u(identityPub)) return null;
+  if (typeof g.kemKey !== 'string' || !/^[0-9a-f]{64}$/.test(g.kemKey)) return null;
+  return unhex(g.kemKey);
+}
+
+/** The account ID (F3 hex) an identity file { identityPub, genesis } gives, or null when it gives none. */
+export function accountF3(identityFile) {
+  const ek = anchorEkSha256(identityFile.genesis ?? null, identityFile.identityPub);
+  return ek === null ? null : f3Of(identityFile.identityPub, ek);
+}
 
 /** The email_b64 of an address: unpadded base64url of the ASCII bytes of its emailNorm, or null when it has none. */
 export function emailB64Of(address) {
@@ -62,7 +99,8 @@ export const trimTyped = (s) => (typeof s === 'string' ? s.replace(/^[ \t]+|[ \t
  *   user            --user
  *   identityFp      --identity-fp as typed (null when absent; given together with --no-identity-anchor is bad_anchor)
  *   noIdentityAnchor, unanchoredAck   --no-identity-anchor and the typed acknowledgment (trimmed)
- *   identityFile    { encryptedIdentitySeed, identityPub } (bytes), or null for no --identity-file
+ *   identityFile    { encryptedIdentitySeed, identityPub, genesis } (bytes; genesis null when none is served),
+ *                   or null for no --identity-file
  *   email           --email as typed (assist), or null
  *   recoverySeed    the sheet seed
  *   sealed          the copy
@@ -158,10 +196,12 @@ function openFromStep1({ anchor, unanchoredAck, identityFile, user, typedNorm, r
   // ---- step 1: the recovery key pair ----
   const recovery = boxKeypairFromSeed(recoverySeed);
   const recoveryFp = hex(sha256(recovery.publicKey));
-  // ---- step 2: the anchor ----
+  // ---- step 2: the anchor: a prefix of the account's F3 from the identity file's anchored genesis ----
+  // (the old form, hex(SHA-256(identityPub)), is never computed; no F3 is identity_fp_mismatch)
   const anchoredIdentity = identityFile.identityPub;
   if (anchor !== null) {
-    if (!hex(sha256(anchoredIdentity)).startsWith(anchor)) return { verdict: 'identity_fp_mismatch' };
+    const f3 = accountF3(identityFile);
+    if (f3 === null || !f3.startsWith(anchor)) return { verdict: 'identity_fp_mismatch' };
   } else if (unanchoredAck !== UNANCHORED_ACK) {
     return { verdict: 'unanchored_not_acknowledged' };
   }

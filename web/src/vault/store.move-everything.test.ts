@@ -13,6 +13,7 @@ import { initSodium } from "../crypto/sodium";
 import { fromB64Canonical } from "../crypto/trust/grammar";
 import { parseLogEntry } from "../crypto/trust/vaultlog";
 import { Account } from "./account";
+import { accountIdOfSeed } from "./accountopen";
 import { type AccountDocument, type ContactRecord, EMPTY_DOCUMENT, encodeDocument } from "./accountdoc";
 import { openVaultCache, type VaultCache } from "./idbcache";
 import { SharedLogSession } from "./sharedlogs";
@@ -300,7 +301,7 @@ type Person = ReturnType<typeof person>;
 
 function person(userId: string) {
   const seed = randomBytes(32);
-  return { userId, identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), uvk: randomBytes(32) };
+  return { userId, identity: boxKeypairFromSeed(seed), signing: signKeypairFromSeed(seed), uvk: randomBytes(32), seed };
 }
 
 function contact(of: Person, name: string, compared = true): ContactRecord {
@@ -321,7 +322,7 @@ async function browser(server: Server, p: Person, contacts: readonly ContactReco
   const personalVaultId = profile.personalVaultId;
   server.personals.set(personalVaultId, p.userId);
   const account = Account.fromOpened(
-    { userId: p.userId, uvk: p.uvk, identity: p.identity, signing: p.signing, genesis: null as never, personalVaultId, personalVk: profile.personalVk.slice() },
+    { userId: p.userId, uvk: p.uvk, identity: p.identity, signing: p.signing, genesis: null as never, personalVaultId, personalVk: profile.personalVk.slice(), accountId: await accountIdOfSeed(p.seed) },
     null,
   );
   const wire = server.wireFor(p.userId);

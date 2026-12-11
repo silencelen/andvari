@@ -28,7 +28,9 @@ type FieldType =
   /** `email_b64` (spec 01 §5.1): the `email_b64n` grammar without the literal `none`, so always an address. */
   | "email_b64"
   /** A `b64_32` that is a KEY: same grammar, but its text stays in the statement bytes ({@link secretOf}). */
-  | "secret_b64_32";
+  | "secret_b64_32"
+  /** `pqsig` (spec 01 §5.1): 1 to 200 printable ASCII characters with no backslash; only `none` is read as the empty place. */
+  | "pqsig";
 
 type Field = readonly [name: string, type: FieldType];
 
@@ -83,14 +85,6 @@ const TEMPLATES: Readonly<Partial<Record<Purpose, readonly Field[]>>> = {
   "account-genesis": [
     ...HEAD, ["userId", "uuid"], ["identityKey", "b64_32"], ["instanceId", "uuid"], ["personalVaultId", "uuid"], ["createdAt", "ms"],
   ],
-  "link-offer": [
-    ...HEAD, ["linkId", "b64_16"], ["kind", "link_kind"], ["origin", "origin"], ["instanceId", "uuid"], ["cardHash", "hex64"],
-    ["from", "uuid"], ["fromKey", "b64_32"], ["name", "name"], ["commit", "hex64"], ["expiresAt", "ms"], ["issuedAt", "ms"],
-  ],
-  "link-answer": [
-    ...HEAD, ["linkId", "b64_16"], ["offerHash", "hex64"], ["to", "uuid"], ["toKey", "b64_32"], ["from", "uuid"],
-    ["fromKey", "b64_32"], ["name", "name"], ["nonce", "b64_32"], ["issuedAt", "ms"],
-  ],
   "recovery-rotation": [...HEAD, ["instanceId", "uuid"], ["fromFp", "hex64"], ["toFp", "hex64"], ["issuedAt", "ms"]],
   "assisted-recovery": [
     ...HEAD, ["instanceId", "uuid"], ["userId", "uuid"], ["requestId", "b64_16"], ["requestKey", "b64_32"], ["uvk", "secret_b64_32"],
@@ -109,8 +103,65 @@ const ASSISTED_V3: readonly Field[] = [
   ["commit", "b64_32"], ["uvk", "secret_b64_32"], ["issuedAt", "ms"],
 ];
 
-/** The statement versions a reader takes. Only 0x09 has a second template here (0x02's live in signedstatement.ts). */
+/**
+ * Spec 01 §5.1 "Version-3 templates": the account genesis with the account's ML-KEM key hash and the post-quantum
+ * signature place after `identityKey`. The only genesis form a reader takes. Twin of core `StatementCodec.GENESIS_V3`.
+ */
+const GENESIS_V3: readonly Field[] = [
+  ...HEAD, ["userId", "uuid"], ["identityKey", "b64_32"], ["kemKey", "hex64"], ["pqSig", "pqsig"], ["instanceId", "uuid"],
+  ["personalVaultId", "uuid"], ["createdAt", "ms"],
+];
+
+/**
+ * Spec 01 §5.1 "Version-3 templates": the only link offer a reader of 0x06 takes; it names the creator's ML-KEM key by
+ * its hash and holds the post-quantum signature place. Twin of core `StatementCodec.LINK_OFFER`.
+ */
+const LINK_OFFER_V3: readonly Field[] = [
+  ...HEAD, ["linkId", "b64_16"], ["kind", "link_kind"], ["origin", "origin"], ["instanceId", "uuid"], ["cardHash", "hex64"],
+  ["from", "uuid"], ["fromKey", "b64_32"], ["fromKem", "hex64"], ["fromPqSig", "pqsig"], ["name", "name"], ["commit", "hex64"],
+  ["expiresAt", "ms"], ["issuedAt", "ms"],
+];
+
+/**
+ * Spec 01 §5.1 "Version-3 templates": the only link answer a reader of 0x07 takes; it names both accounts' ML-KEM keys
+ * by their hashes. Twin of core `StatementCodec.LINK_ANSWER`.
+ */
+const LINK_ANSWER_V3: readonly Field[] = [
+  ...HEAD, ["linkId", "b64_16"], ["offerHash", "hex64"], ["to", "uuid"], ["toKey", "b64_32"], ["toKem", "hex64"], ["toPqSig", "pqsig"],
+  ["from", "uuid"], ["fromKey", "b64_32"], ["fromKem", "hex64"], ["fromPqSig", "pqsig"], ["name", "name"], ["nonce", "b64_32"],
+  ["issuedAt", "ms"],
+];
+
+/**
+ * The link templates before version 3: matched only to name such a statement `bad_statement`, never written and never
+ * a version a caller may name. Twins of core `StatementCodec.LINK_OFFER_V2` / `LINK_ANSWER_V2`.
+ */
+const LINK_V2_TEMPLATES: Readonly<Partial<Record<Purpose, readonly Field[]>>> = {
+  "link-offer": [
+    ...HEAD, ["linkId", "b64_16"], ["kind", "link_kind"], ["origin", "origin"], ["instanceId", "uuid"], ["cardHash", "hex64"],
+    ["from", "uuid"], ["fromKey", "b64_32"], ["name", "name"], ["commit", "hex64"], ["expiresAt", "ms"], ["issuedAt", "ms"],
+  ],
+  "link-answer": [
+    ...HEAD, ["linkId", "b64_16"], ["offerHash", "hex64"], ["to", "uuid"], ["toKey", "b64_32"], ["from", "uuid"],
+    ["fromKey", "b64_32"], ["name", "name"], ["nonce", "b64_32"], ["issuedAt", "ms"],
+  ],
+};
+
+/** The purposes with a version-3 template here, and that template. */
+const V3_TEMPLATES: Readonly<Partial<Record<Purpose, readonly Field[]>>> = {
+  "assisted-recovery": ASSISTED_V3, "account-genesis": GENESIS_V3, "link-offer": LINK_OFFER_V3, "link-answer": LINK_ANSWER_V3,
+};
+
+/** The statement versions a reader takes. 0x09, 0x05, 0x06 and 0x07 have a version-3 template here (0x02's live in signedstatement.ts). */
 export type StatementVersion = 2 | 3;
+
+/**
+ * The version a reader or writer takes when the caller names none: 0x05, 0x06 and 0x07 are read under version 3 only,
+ * as core's codec does; every other purpose under version 2.
+ */
+function defaultVersionOf(purpose: Purpose): StatementVersion {
+  return purpose === "account-genesis" || purpose === "link-offer" || purpose === "link-answer" ? 3 : 2;
+}
 
 export type HostOfferPurpose = "setup-offer" | "enrol-offer";
 const HOST_PURPOSES: readonly string[] = ["setup-offer", "enrol-offer"];
@@ -149,6 +200,7 @@ function inGrammar(type: FieldType, raw: string, purposes: readonly string[]): b
     case "instance_kind": return raw === "public" || raw === "private";
     case "link_kind": return raw === "connect" || raw === "register";
     case "secret_b64_32": return false; // never judged as text: see secretInGrammar
+    case "pqsig": return raw.length >= 1 && raw.length <= 200 && !raw.includes("\\");
   }
 }
 
@@ -255,9 +307,9 @@ function templateRulesHold(purpose: Purpose, v: RawStatement): boolean {
 /**
  * The strict parse of a FRAMED statement under `purpose` (§2.2, §2.4; spec 01 §5.1 steps 2–6):
  * `bad_frame` for a length outside 2..1024 or a purpose with no template here; `non_canonical`;
- * `bad_statement` when `v` is not 2, the `purpose` literal is another purpose's, or a template rule fails.
+ * `bad_statement` when `v` is not the version taken (3 for 0x05, 0x06 and 0x07, else 2, unless the caller names one; 0x06 and 0x07 have no version 2 to name), the `purpose` literal is another purpose's, or a template rule fails.
  */
-export function parseStatement(purpose: Purpose, statement: Uint8Array, version: StatementVersion = 2): Checked<RawStatement, FrameVerdict> {
+export function parseStatement(purpose: Purpose, statement: Uint8Array, version: StatementVersion = defaultVersionOf(purpose)): Checked<RawStatement, FrameVerdict> {
   const matched = matchStatement(purpose, statement, version);
   return matched.ok ? ok(matched.value.values) : matched;
 }
@@ -270,14 +322,17 @@ export function parseStatement(purpose: Purpose, statement: Uint8Array, version:
  * accept is `bad_statement`. So a version-2 key set marked 3, a version-3 key set marked 2, and a canonical answer of
  * the version the caller does not take are all `bad_statement`.
  */
-function matchStatement(purpose: Purpose, statement: Uint8Array, version: StatementVersion = 2): Checked<Matched, FrameVerdict> {
-  if (version === 3 && purpose !== "assisted-recovery") throw new CryptoError(`statement: no version-3 template for ${purpose}`);
+function matchStatement(purpose: Purpose, statement: Uint8Array, version: StatementVersion = defaultVersionOf(purpose)): Checked<Matched, FrameVerdict> {
+  const v3Template = V3_TEMPLATES[purpose];
+  if (version === 3 && v3Template === undefined) throw new CryptoError(`statement: no version-3 template for ${purpose}`);
+  const oldLink = LINK_V2_TEMPLATES[purpose];
+  if (version !== 3 && oldLink !== undefined) throw new CryptoError(`statement: no version-2 template for ${purpose}`);
   if (statement.length < MIN_STATEMENT_BYTES || statement.length > MAX_STATEMENT_BYTES) return refused("bad_frame");
-  const template = TEMPLATES[purpose];
+  const template = TEMPLATES[purpose] ?? oldLink;
   if (purpose !== "vault-log" && template === undefined) return refused("bad_frame"); // escrow-uvk: escrow.ts verifies those
   if (!isPrintableAscii(statement)) return refused("non_canonical");
-  if (purpose === "assisted-recovery") {
-    const v3 = matchWhole(statement, ASSISTED_V3, PURPOSES);
+  if (v3Template !== undefined) {
+    const v3 = matchWhole(statement, v3Template, PURPOSES);
     const picked = v3 ?? matchWhole(statement, template!, PURPOSES);
     if (picked === null) return refused("non_canonical");
     const own: StatementVersion = v3 !== null ? 3 : 2;
@@ -305,7 +360,7 @@ export interface ParsedFrame {
  * The parts are this function's own copies of the frame's bytes; when it refuses, it wipes them, so a
  * refused frame leaves nothing behind (what it held may still have been a key).
  */
-export function parseFrame(frame: Uint8Array, purpose: Purpose, version: StatementVersion = 2): Checked<ParsedFrame, FrameVerdict> {
+export function parseFrame(frame: Uint8Array, purpose: Purpose, version: StatementVersion = defaultVersionOf(purpose)): Checked<ParsedFrame, FrameVerdict> {
   const split = splitFrame(frame);
   if (!split.ok) return split;
   const matched: Checked<Matched, FrameVerdict> = split.value.purpose !== purpose ? refused("bad_frame") : matchStatement(purpose, split.value.statement, version);
@@ -464,12 +519,12 @@ export function encodeStatement(
   purpose: Purpose,
   fields: Readonly<Record<string, string>>,
   secrets: Readonly<Record<string, Uint8Array>> = {},
-  version: StatementVersion = 2,
+  version: StatementVersion = defaultVersionOf(purpose),
 ): Uint8Array {
   let template: readonly Field[] | undefined;
   if (version === 3) {
-    if (purpose !== "assisted-recovery") throw new CryptoError(`statement: no version-3 template for ${purpose}`);
-    template = ASSISTED_V3;
+    template = V3_TEMPLATES[purpose];
+    if (template === undefined) throw new CryptoError(`statement: no version-3 template for ${purpose}`);
   } else if (purpose === "vault-log") {
     const tail = LOG_TAIL[fields.kind as LogKindLiteral];
     if (tail === undefined || !Object.prototype.hasOwnProperty.call(LOG_TAIL, fields.kind ?? "")) throw new CryptoError("statement: unknown log kind");

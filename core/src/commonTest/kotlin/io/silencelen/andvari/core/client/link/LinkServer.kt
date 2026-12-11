@@ -10,6 +10,7 @@ import io.silencelen.andvari.core.client.state.AccountDocument
 import io.silencelen.andvari.core.client.state.AccountStateRead
 import io.silencelen.andvari.core.client.state.AccountStateStore
 import io.silencelen.andvari.core.client.state.AccountStateWrite
+import io.silencelen.andvari.core.crypto.AccountKem
 import io.silencelen.andvari.core.crypto.Bytes
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.KeyPairBytes
@@ -171,7 +172,7 @@ class LinkPerson(val crypto: CryptoProvider, val server: LinkServer, seedByte: I
     val releases = ArrayList<Triple<String, LinkShare, Boolean>>()
 
     val account = LinkAccount(server.instance.origin, "$name@example.com".lowercase(), userId, "dddddddd-dddd-4ddd-8ddd-00000000000$seedByte", name,
-        ByteArray(32) { (seedByte + 100).toByte() }, identity, signing, store)
+        ByteArray(32) { (seedByte + 100).toByte() }, identity, signing, AccountKem.fromIdentitySeed(crypto, seed.copyOf()), store)
 
     val identityPubB64: String get() = Bytes.toB64(identity.publicKey)
 

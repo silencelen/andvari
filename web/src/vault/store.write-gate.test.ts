@@ -59,6 +59,7 @@ const DIRECT_READS: Record<string, readonly [number, string]> = {
   revertDeniedMutation: [1, "the queue's own: a change the server denied is reverted"],
   revertOptimisticSave: [2, "the queue's own: a save that did not happen is reverted"],
   restoreRemoved: [1, "the queue's own: a delete that did not happen is reverted"],
+  markTakenSave: [2, "the queue's own: a save the server took marks its file list served, only where the item still shows that save's own apply"],
   save: [1, "the item an edit names, refused by mayWrite before anything is queued (its optimistic apply goes through keepItem)"],
   remove: [2, "an item a screen kept is refused (never ignored), and the delete's own optimistic drop"],
   runGesture: [1, "the source's drop, after both legs were sent (the copy's optimistic apply goes through keepItem)"],

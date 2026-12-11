@@ -186,6 +186,20 @@ jobs:
           tail -40 out/xcodebuild-build.log
           exit "$status"
 
+      # The keyboard's smart punctuation, on, before the tests that type on the real keyboard: written into the
+      # simulator's keyboard preferences and read back, with every keyboard key those preferences hold, into
+      # out/smart-punctuation.txt. This is a record only, and it never fails a run: the test of secret typing first
+      # proves on a plain field that smart punctuation is live, and a run where it is not proves nothing and fails.
+      - name: Turn the keyboard's smart punctuation on
+        if: ${{ !inputs.only || matrix.part == 1 }}
+        continue-on-error: true
+        run: |
+          xcrun simctl spawn "$UITEST_UDID" defaults write com.apple.Preferences KeyboardSmartPunctuation -bool true || true
+          v="$(xcrun simctl spawn "$UITEST_UDID" defaults read com.apple.Preferences KeyboardSmartPunctuation 2>&1 || true)"
+          echo "com.apple.Preferences KeyboardSmartPunctuation read back: $v" | tee out/smart-punctuation.txt
+          echo "every keyboard key of com.apple.Preferences:" | tee -a out/smart-punctuation.txt
+          xcrun simctl spawn "$UITEST_UDID" defaults read com.apple.Preferences 2>&1 | grep -E 'Keyboard' | tee -a out/smart-punctuation.txt || true
+
       - name: Run the UI tests
         if: ${{ !inputs.only || matrix.part == 1 }}
         env:
@@ -269,6 +283,23 @@ jobs:
           status=$?
           grep -E "^Test Case .* (passed|failed|skipped)|error:" out/xcodebuild-test.log | head -200
           tail -15 out/xcodebuild-test.log
+          exit "$status"
+
+      # The app's unit tests hosted in the app (scheme AndvariTests: each secret field's keyboard traits, and each
+      # probe typed into it kept byte for byte), once per run, on part 1's simulator AFTER its UI tests (so their app
+      # starts on a simulator these tests have not touched), and whether those passed or not. A failure fails the job.
+      # Its own build folder, so the build the UI tests ran from stays exactly as it was made.
+      - name: Run the app's unit tests
+        if: ${{ !cancelled() && !inputs.only && matrix.part == 1 }}
+        run: |
+          set +e
+          xcodebuild test -project app-ios/Andvari.xcodeproj -scheme AndvariTests \
+            -destination "id=$UITEST_UDID" -derivedDataPath "$RUNNER_TEMP/dd-unit" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            -resultBundlePath out/AndvariTests.xcresult > out/xcodebuild-unit.log 2>&1
+          status=$?
+          grep -E ': error: |^Test Case .* (passed|failed|skipped)' out/xcodebuild-unit.log | head -200
+          tail -15 out/xcodebuild-unit.log
           exit "$status"
 
       - name: Summary

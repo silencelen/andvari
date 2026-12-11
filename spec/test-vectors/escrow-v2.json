@@ -1,5 +1,5 @@
 {
-  "_about": "Escrow v2 (security review 2026-10, root cause A §2, spec 04 §3–§4). Hand-authored; every blob was produced by an INDEPENDENT oracle (Node/OpenSSL SHA-2, X25519 and Ed25519; tweetnacl XSalsa20-Poly1305; @noble blake2b and XChaCha20-Poly1305), never by an engine. Sealed boxes use FIXED ephemeral keys so the bytes are reproducible; a real seal is randomised. Org key = seal.json recovery key, member identity seed = sharedgrant.json/signedstatement.json member seed, member UVK + userId = seal.json escrowUvk (whose v1 blob is this member's legacy escrow). `open` rows are graded in order: the FIRST failing step decides the verdict (spec 04 §4).",
+  "_about": "Escrow v2 (security review 2026-10, root cause A §2, spec 04 §3–§4). Hand-authored; every blob was produced by an INDEPENDENT oracle (Node/OpenSSL SHA-2, X25519 and Ed25519; tweetnacl XSalsa20-Poly1305; @noble blake2b and XChaCha20-Poly1305), never by an engine. Sealed boxes use FIXED ephemeral keys so the bytes are reproducible; a real seal is randomised. Org key = seal.json recovery key, member identity seed = sharedgrant.json/signedstatement.json member seed, member UVK + userId = seal.json escrowUvk (whose v1 blob is this member's legacy escrow). `open` rows are graded in order: the FIRST failing step decides the verdict (spec 04 §4). Changed on 2026-12-09, with the anchor's move to F3 (spec 04 §4 step 2): this file's anchors are the old form, hex(SHA-256(identityPub)), and its identity checks carry no genesis, so every row that passes step 0 WITH an anchor is now identity_fp_mismatch (the verdict and nothing else changed; the three rows that opened anchored lost their `expect` for that `verdict`). Rows without an anchor, and rows refused at step 0, are unchanged byte for byte. The anchored F3 rows are in escrow-v3.json.",
   "unanchoredAck": "I understand this recovery is UNANCHORED",
   "org": {
     "seedB64": "Fh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09rh6O8",
@@ -53,13 +53,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "expect": {
-        "format": "v2",
-        "userId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-        "uvkB64": "IyoxOD9GTVRbYmlwd36FjJOaoaivtr3Ey9LZ4Ofu9fw",
-        "identityKeyB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio",
-        "anchored": true
-      }
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v2 valid, anchored (full 64-hex)",
@@ -70,13 +64,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "expect": {
-        "format": "v2",
-        "userId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-        "uvkB64": "IyoxOD9GTVRbYmlwd36FjJOaoaivtr3Ey9LZ4Ofu9fw",
-        "identityKeyB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio",
-        "anchored": true
-      }
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v2 valid, unanchored WITH the typed acknowledgment (Q2)",
@@ -105,13 +93,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "expect": {
-        "format": "v1_legacy",
-        "userId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-        "uvkB64": "IyoxOD9GTVRbYmlwd36FjJOaoaivtr3Ey9LZ4Ofu9fw",
-        "identityKeyB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio",
-        "anchored": true
-      }
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v1 legacy blob, unanchored with acknowledgment: identity check still runs",
@@ -245,7 +227,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "unopenable"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "neither a v1 JSON nor a v2 frame",
@@ -256,7 +238,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "unknown_format"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "a vault-grant frame (purpose 0x01) inside an escrow seal",
@@ -267,7 +249,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "bad_frame"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "non-canonical statement (a space after a colon)",
@@ -278,7 +260,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "non_canonical"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "wrong expectedUserId: the admin asked for X, the blob is the member's (A-2)",
@@ -289,7 +271,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1tre4eGfCeZmUYxrP2uET2hMoUrL8BNZqnkZ3qGRHYASiNN7_A5D-2tdP_uKrozKlTEc",
         "identityPubB64": "RsR6kb6UC2AJ7ChOxdgGDzP6X19IpnQ_nXRkzWMXaRM"
       },
-      "verdict": "user_mismatch"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "A-2 swap: the server serves ANOTHER member's genuine blob for this account",
@@ -300,7 +282,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "user_mismatch"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "statement names a different recovery fingerprint",
@@ -311,7 +293,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "recovery_fp_mismatch"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "identity anchor is not a prefix of the identity-file key's fingerprint",
@@ -344,7 +326,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "signer_not_pinned_key"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "embedded identity differs from the anchor although the signature is valid (no self-pinning)",
@@ -355,7 +337,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "identity_mismatch"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "A-3: a server-minted identity (statement self-signed by the key it names, identity file to match) is refused by the anchor",
@@ -395,7 +377,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "bad_signature"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "identity file's seed does not derive the pinned identity (v2)",
@@ -406,7 +388,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trfU8l9SSjf7h6hi4_grtOVpVQoVUW1pkWV1p71w23oc_GSXOeeQFwHfcghfwgJsH9c",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "identity_check_failed"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "identity file's seed does not open under the escrowed key (v2)",
@@ -417,7 +399,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trcVz9pJ_AYR6Oc4N3q2dbaT_-WhT5MV2w0q_0l8RSuHL-qlSQtSRf3nUk7LwnrTjdM",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "identity_check_failed"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "identity file's seed is bound to another userId (Ad.idkey)",
@@ -428,7 +410,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU557MUbxU-_TiKJEnvJfQcIqg",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "identity_check_failed"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v1 forged UVK with a SELF-CONSISTENT forged seed: refused by the anchor (6′)",
@@ -450,7 +432,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trcAAtgW-EhZ00rywQ99pxVhh7aDkDtAfy1ZHGf1_o7TpYnr_YWE5_36J3DS42IOPGM",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "identity_check_failed"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v1 forged UVK with the real identity file: the real seed does not open under UVK'",
@@ -461,7 +443,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "identity_check_failed"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v1 blob for another account",
@@ -472,7 +454,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "user_mismatch"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v1 sha256 self-check fails",
@@ -483,7 +465,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "v1_self_check_failed"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v1 canary blob is not a member's escrow",
@@ -494,7 +476,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "v1_malformed"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v1 JSON claiming v:2 (v2 is the binary frame, never JSON)",
@@ -505,7 +487,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "v1_malformed"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v1 key of 31 bytes",
@@ -516,7 +498,7 @@
         "encryptedIdentitySeedB64": "AQGgoaKjpKWmp6ipqqusra6vsLGys7S1trd5ReLZz6h-DFWVDmOOG0DS-F1IGigW1C4o8JBL_lU5573A64HliuE6k1ZfZ2C2VPI",
         "identityPubB64": "dmn5TI1-jtERdRVMZoWG5QFr3LXPGreVJcHDayMnGio"
       },
-      "verdict": "v1_malformed"
+      "verdict": "identity_fp_mismatch"
     },
     {
       "name": "v1 forged blob, unanchored with ack: the seed check still refuses",
