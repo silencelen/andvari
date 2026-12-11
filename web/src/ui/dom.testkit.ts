@@ -1,5 +1,6 @@
 import { Window } from "happy-dom";
 import { act, type ReactElement } from "react";
+import { beforeEach } from "vitest";
 
 /**
  * Drawing a screen inside a test: a page (happy-dom) is put in place as this test's `window` and `document`, the component
@@ -63,9 +64,216 @@ export async function draw(el: ReactElement): Promise<Drawn> {
   };
 }
 
-/** Lets awaited work (a count, a fake server's answer) settle and React draw what it set. */
+/**
+ * Work a test cannot see from its turns: IndexedDB requests (fake-indexeddb answers on its own `setImmediate` chain) and
+ * `crypto.subtle` calls (Node runs them on its thread pool). Each one is counted from its start until it has answered, so
+ * {@link settle} waits for the work itself and not for a number of timer turns that a loaded machine may not give it.
+ * The count lives on the global object: every test file's copy of this module shares one wrapping of the same objects.
+ * Each test starts its own count: work an earlier test left behind (a request its fake clock never let answer) is not
+ * this test's work.
+ */
+type InFlight = {
+  n: number;
+  test: number;
+  wrapped: WeakSet<object>;
+  queues: WeakMap<object, Map<string, (() => void)[]>>;
+  /** The connections the store opened and that are not closed yet, by store and database name. */
+  open: WeakMap<object, Map<string, Set<object>>>;
+  /** The store each of those connections belongs to. */
+  storeOf: WeakMap<object, object>;
+  /** Requests that fired `blocked`, by store and database name: each one starts counting again once it can run. */
+  held: WeakMap<object, Map<string, Set<() => void>>>;
+};
+const IN_FLIGHT = Symbol.for("andvari.test.inFlight");
+const shared = globalThis as unknown as Record<symbol, InFlight | undefined>;
+const inFlight: InFlight = (shared[IN_FLIGHT] ??= {
+  n: 0,
+  test: 0,
+  wrapped: new WeakSet(),
+  queues: new WeakMap(),
+  open: new WeakMap(),
+  storeOf: new WeakMap(),
+  held: new WeakMap(),
+});
+beforeEach(() => {
+  inFlight.test++;
+  inFlight.n = 0;
+  // A test file may put its crypto or its IndexedDB in place after this module loaded: wrapped before its first test.
+  watchCrypto();
+  watchIdb();
+});
+
+function byName<T>(map: WeakMap<object, Map<string, Set<T>>>, store: object, name: string): Set<T> {
+  let names = map.get(store);
+  if (!names) map.set(store, (names = new Map()));
+  let set = names.get(name);
+  if (!set) names.set(name, (set = new Set()));
+  return set;
+}
+
+function countUntil(done: (end: () => void) => void): void {
+  const test = inFlight.test;
+  let ended = false;
+  inFlight.n++;
+  done(() => {
+    if (ended) return;
+    ended = true;
+    if (inFlight.test === test) inFlight.n--;
+  });
+}
+
+function watchCrypto(): void {
+  const subtle = (g.crypto as Crypto | undefined)?.subtle as unknown as Record<string, unknown> | undefined;
+  if (!subtle || inFlight.wrapped.has(subtle)) return;
+  inFlight.wrapped.add(subtle);
+  for (const name of ["encrypt", "decrypt", "sign", "verify", "digest", "generateKey", "deriveKey", "deriveBits", "importKey", "exportKey", "wrapKey", "unwrapKey"]) {
+    const real = subtle[name];
+    if (typeof real !== "function") continue;
+    subtle[name] = (...args: unknown[]): unknown => {
+      const out = (real as (...a: unknown[]) => Promise<unknown>).apply(subtle, args);
+      countUntil((end) => void out.then(end, end));
+      return out;
+    };
+  }
+}
+
+/**
+ * The store takes the opens and deletions of one database one at a time, in the order they were asked (its connection
+ * queue). A request is counted from the moment it is first in that queue, so the store has started it: one queued behind
+ * a deletion or an upgrade that another connection holds up waits on that connection, not on work of its own. It is
+ * counted until it answers. When it fires `blocked` while another connection to that database is still open, it waits on
+ * that connection and is not counted; it is counted again from the moment the last such connection closes, when the
+ * store goes on with it. Its answer lets the next request in the queue start, and that one is counted from then on.
+ */
+function inQueue(factory: object, name: string, req: EventTarget, opens: boolean): void {
+  let names = inFlight.queues.get(factory);
+  if (!names) inFlight.queues.set(factory, (names = new Map()));
+  const queue = names.get(name) ?? [];
+  names.set(name, queue);
+  let end = (): void => {};
+  let answered = false;
+  const held = byName(inFlight.held, factory, name);
+  const resume = (): void => {
+    held.delete(resume);
+    if (!answered) countUntil((e) => (end = e));
+  };
+  const start = (): void => {
+    countUntil((e) => (end = e));
+    req.addEventListener("blocked", () => {
+      // The store fires `blocked` a task after it found a connection open; one closed in between holds nothing up.
+      if (answered || byName(inFlight.open, factory, name).size === 0) return;
+      end();
+      held.add(resume);
+    });
+  };
+  const onAnswer = (ev: Event): void => {
+    if (answered) return;
+    answered = true;
+    held.delete(resume);
+    end();
+    if (opens && ev.type === "success") {
+      const conn = (req as unknown as { result: object }).result;
+      inFlight.storeOf.set(conn, factory);
+      byName(inFlight.open, factory, name).add(conn);
+      (conn as EventTarget).addEventListener("close", () => closed(conn, name));
+    }
+    const at = queue.indexOf(start);
+    if (at >= 0) queue.splice(at, 1);
+    if (at === 0) queue[0]?.();
+  };
+  for (const ev of ["success", "error"]) req.addEventListener(ev, onAnswer);
+  queue.push(start);
+  if (queue.length === 1) start();
+}
+
+/** A connection closed (by the page, or by the store itself): once none to that database is left open, the requests that
+ *  waited on them run, and each is counted again. */
+function closed(conn: object, name: string): void {
+  const factory = inFlight.storeOf.get(conn);
+  if (!factory) return;
+  const open = byName(inFlight.open, factory, name);
+  open.delete(conn);
+  if (open.size > 0) return;
+  for (const resume of [...byName(inFlight.held, factory, name)]) resume();
+}
+
+function watchIdb(): void {
+  const factory = g.IDBFactory as { prototype: Record<string, unknown> } | undefined;
+  const database = g.IDBDatabase as { prototype: Record<string, unknown> } | undefined;
+  if (factory && !inFlight.wrapped.has(factory.prototype)) {
+    inFlight.wrapped.add(factory.prototype);
+    for (const name of ["open", "deleteDatabase"]) {
+      const real = factory.prototype[name] as (...a: unknown[]) => EventTarget;
+      factory.prototype[name] = function (this: object, ...args: unknown[]): EventTarget {
+        const req = real.apply(this, args);
+        inQueue(this, String(args[0]), req, name === "open");
+        return req;
+      };
+    }
+  }
+  if (database && !inFlight.wrapped.has(database.prototype)) {
+    inFlight.wrapped.add(database.prototype);
+    const realClose = database.prototype.close as (this: unknown) => void;
+    database.prototype.close = function (this: { name: string }): void {
+      realClose.call(this);
+      closed(this, this.name);
+    };
+    const real = database.prototype.transaction as (...a: unknown[]) => EventTarget;
+    database.prototype.transaction = function (this: unknown, ...args: unknown[]): EventTarget {
+      const tx = real.apply(this, args);
+      // Made on a connection that is open, so no deletion or upgrade queues it: it waits at most for the database's
+      // earlier transactions over the same stores, which are counted themselves and end once their requests are done.
+      countUntil((end) => {
+        for (const ev of ["complete", "abort"]) tx.addEventListener(ev, end);
+      });
+      return tx;
+    };
+  }
+}
+// A test file that sets up its IndexedDB before this module may keep the store's own methods before any settle runs
+// (a wrapping factory binds them); wrapping them now lets the queue above see every open and deletion of that file.
+// The crypto is wrapped now too, so a seal the file's first act starts before any settle is counted.
+watchIdb();
+watchCrypto();
+
+/** How long {@link settle} and {@link drawnWhen} wait before they fail: a bound for a broken test, never a pace. */
+export const SETTLE_BOUND_MS = 10_000;
+
+/**
+ * Lets awaited work (a count, a fake server's answer, a storage read, a seal) settle and React draw what it set: turns
+ * of the event loop, at least [times] of them, and then on until {@link QUIET_TURNS} turns in a row ended with no IndexedDB
+ * request and no `crypto.subtle` call in flight. Periodic work (a code that redraws every second) may start between the
+ * turns; it only has to pause for that short run, not for [times] turns. Work that is still running
+ * {@link SETTLE_BOUND_MS} after the [times] turns fails the test with a message.
+ */
 export async function settle(times = 3): Promise<void> {
-  for (let i = 0; i < times; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+  watchCrypto();
+  watchIdb();
+  let turns = 0;
+  let quiet = 0;
+  for (; turns < times; turns++) {
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    quiet = inFlight.n === 0 ? quiet + 1 : 0;
+  }
+  // A clock that only moves forward: a test may hold Date.now still or move it.
+  const end = performance.now() + SETTLE_BOUND_MS;
+  while (quiet < QUIET_TURNS) {
+    if (performance.now() > end) throw new Error(`settle: storage or crypto work still running after ${SETTLE_BOUND_MS} ms (${inFlight.n} in flight)`);
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    quiet = inFlight.n === 0 ? quiet + 1 : 0;
+  }
+}
+
+/** How many turns in a row {@link settle} ends with nothing in flight. */
+export const QUIET_TURNS = 3;
+
+/** Waits, drawing as it goes, until [done] holds; fails with [what] if it does not within {@link SETTLE_BOUND_MS}. */
+export async function drawnWhen(done: () => boolean, what: string): Promise<void> {
+  const end = performance.now() + SETTLE_BOUND_MS;
+  while (!done()) {
+    if (performance.now() > end) throw new Error(`not reached within ${SETTLE_BOUND_MS} ms: ${what}`);
+    await act(async () => new Promise((r) => setTimeout(r, 5)));
+  }
 }
 
 export async function click(el: Element): Promise<void> {

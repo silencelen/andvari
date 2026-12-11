@@ -56,6 +56,9 @@ export function textOf(e: Record<string, unknown>): string {
   return [own, ...kids.map(textOf)].filter(Boolean).join(" ");
 }
 
+/** How long drawnWhen() waits for a drawn state before it fails: a bound for a broken test, never a pace. */
+export const DRAWN_BOUND_MS = 10_000;
+
 /**
  * Loads the desktop popup (or another page of the extension, [entry]) into a fresh page whose worker answers with
  * [answer]. The page's clock is [clock].now. [build] adds build defines (as build.mjs sets them) and gives the manifest
@@ -173,11 +176,20 @@ export async function drawPopup(answer: Answer, entry = "../popup.ts", build: { 
     errors.push(e);
   }
   const settle = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  /** Waits until the page has drawn what [drawn] looks for; fails with [what] if it has not within DRAWN_BOUND_MS. */
+  const drawnWhen = async (drawn: () => boolean, what: string): Promise<void> => {
+    const end = performance.now() + DRAWN_BOUND_MS;
+    while (!drawn()) {
+      if (performance.now() > end) throw new Error(`not drawn within ${DRAWN_BOUND_MS} ms: ${what}`);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
   return {
     byId,
     sent,
     errors,
     settle,
+    drawnWhen,
     clock,
     page,
     /** How many times the page read its manifest. */

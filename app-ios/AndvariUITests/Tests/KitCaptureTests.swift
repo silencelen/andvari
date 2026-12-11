@@ -570,11 +570,16 @@ final class KitCaptureTests: UITestCase {
         return true
     }
 
-    /// The print panel's own Cancel, where it shows one.
+    /// The print panel's own close control: Close on a panel drawn as a sheet in the app's window, Cancel where the
+    /// panel shows that instead. Where neither is there, the element tree is kept for the record.
     private func closePrintPanel() {
+        let sheetClose = app.navigationBars["Options"].buttons.matching(NSPredicate(format: "label == %@", "Close")).firstMatch
         let cancel = app.buttons.matching(NSPredicate(format: "label == %@", "Cancel")).firstMatch
-        if cancel.exists {
-            tapWhereItIs(cancel, in: app)
+        let close = sheetClose.exists ? sheetClose : cancel
+        if close.exists {
+            tapWhereItIs(close, in: app)
+        } else {
+            dumpTree(app, as: "kit-capture-no-print-close")
         }
         _ = waitUntil(10, { !self.printPanelOpen })
     }

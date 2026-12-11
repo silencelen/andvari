@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto"; // bob's offline copy, for the holding area's lifetime
 import { IDBFactory as FakeIDBFactory } from "fake-indexeddb";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ApiClient, ApiError } from "../api/client";
 import { memoryStorage } from "../api/devicesecret";
 import type { AttachmentMeta, Mutation, MutationResult, PushResponse, SyncResponse, WireGrant, WireItem, WireVault } from "../api/types";
@@ -24,6 +24,7 @@ import { MOVE_CHANGED_AFTER_READ, MOVE_CHANGED_MEANWHILE, MOVE_DONE_NO_DAY, RESE
 import { RESEND_DELETE_ASK, RESEND_DELETE_ASK_GIVEN_UP, RESEND_DELETE_ASK_KEEP, RESEND_DELETE_ASK_NOW, RESEND_DELETE_ASK_UNNAMED, RESEND_DELETE_MADE, RESEND_DELETE_MADE_UNNAMED, RESEND_FOUND_MADE_REMOVE, RESEND_FOUND_NOT_MADE } from "../ui/copy";
 import { fill, RESEND_NOT_MADE_REMOVE, LOG_UNKNOWN, LOG_UNKNOWN_CREATE, MOVE_STOPPED_DELETE_HELD, MOVE_STOPPED_DELETE_WAITING, MOVE_UNFINISHED } from "../ui/copy";
 import { logActionText } from "../ui/logactiontext";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { QuotaShortError, sealedBlobLength } from "./quota";
@@ -50,6 +51,9 @@ import { renderToStaticMarkup } from "react-dom/server";
  * vault logs, grant rows, items, attachments and account states, and that can be told to drop the connection or to
  * answer that the owner is out of space part-way through.
  */
+
+/** Names the call a read of the server is made under: work the call starts, awaited or not, carries the name along. */
+const madeUnder = new AsyncLocalStorage<string>();
 
 interface Grant {
   role: "owner" | "writer" | "reader";
@@ -94,6 +98,10 @@ class Server {
   offline = false;
   /** Every read of a vault's log fails (the connection drops). */
   logReadsFail = false;
+  /** How many reads of a vault's log failed because of [logReadsFail]. */
+  logReadsFailed = 0;
+  /** For each read that failed so, the name of the call it was made under ({@link madeUnder}), if any. */
+  logReadsFailedUnder: (string | undefined)[] = [];
   /** Every read of the trash fails (the connection drops). */
   trashReadsFail = false;
   /** Run after a sync answer is made and before it is returned, with the user it is for (a held answer). */
@@ -224,7 +232,11 @@ class Server {
         return a.body.slice();
       },
       async logPage(vaultId: string, after: number | null): Promise<LogPage> {
-        if (s.logReadsFail) throw new ApiError(0, "network", "offline");
+        if (s.logReadsFail) {
+          s.logReadsFailed++;
+          s.logReadsFailedUnder.push(madeUnder.getStore());
+          throw new ApiError(0, "network", "offline");
+        }
         const all = s.logs.get(vaultId) ?? [];
         // With [graceOnRead], a deleted vault's read carries the server's grace end (spec 03 §10.6): ten days on.
         const del = all.map((e) => parseLogEntry(fromB64Canonical(e)!)).find((p) => p.ok && p.value.entry.kind === "delete");
@@ -1937,8 +1949,9 @@ describe("a held change that did not happen at the unlock's re-send: its notice 
     await alice.store.removeVaultMember(old, B).catch(() => null);
     server.noAnswer = null;
     // On the train: the withdrawal's own read fails too, so the vault is read at the next unlock, before its first pull.
-    expect(alice.store.withdrawHeldChange(old)).toBe(true);
-    await new Promise((r) => setTimeout(r, 20));
+    // Only a read made under the withdrawal counts: the flag has been on since the removal, whose reads fail as well.
+    expect(madeUnder.run("withdrawal", () => alice.store.withdrawHeldChange(old))).toBe(true);
+    await vi.waitFor(() => expect(server.logReadsFailedUnder, "the withdrawal's own read failed").toContain("withdrawal"), { timeout: 10_000, interval: 5 });
     server.logReadsFail = false;
     const again = await browser(server, alice.person, alice.contacts, undefined, alice.profile);
     const n = again.store.notices().filter((x) => x.kind === "held-found-made");
@@ -2049,8 +2062,9 @@ describe("a held change that did not happen at the unlock's re-send: its notice 
     server.beforeAppend = null;
     // On the train: the withdrawal's own read fails, so the vault is read at the next unlock.
     server.logReadsFail = true;
+    const failedBefore = server.logReadsFailed;
     expect(alice.store.withdrawHeldChange(old)).toBe(true);
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(server.logReadsFailed, "the withdrawal's own read failed").toBeGreaterThan(failedBefore), { timeout: 10_000, interval: 5 });
     server.logReadsFail = false;
     alice.store.close();
     // The next unlock reads the vault before its first sync (no offline copy: nothing can be named yet), and is locked

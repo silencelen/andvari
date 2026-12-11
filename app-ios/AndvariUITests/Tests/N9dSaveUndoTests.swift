@@ -147,9 +147,8 @@ final class N9dSaveUndoTests: UITestCase {
             XCTAssertTrue(submitLoginAndSaveWithSavePrompt(page: "login.html", heading: "Sign in", user: second, word: "Emil-Passw0rd-2", wordField: "Password", submit: "Sign in"), "iOS did not offer to save \(second)'s login to andvari; \(newFillingOnShow())")
             afterSecond = newSaveUndoQueueEntries()
         }
-        if afterSecond.count == 1, afterFirst == afterSecond {
-            try skip("Known app defect: the AutoFill extension queues every save under ASSavePasswordRequest.sessionID, which is the same for each save here (every save runs in a fresh extension process), so the second save overwrote the first: the queue held only \(afterSecond[0]) after both. The same id also makes a later save replace an earlier one's record in the group of applied saves. This test (two saves, both listed, both undone) runs to its end once each capture gets its own id.")
-        }
+        // (The skip that stood here blamed one id shared by every save; the core now mints each entry's id, so a save
+        // missing from the queue is a lost save and fails below, never a skip.)
         step("both-applied-at-unlock") {
             bringNewSavePromptAppBack()
             if !waitUntil(15, { title.exists && firstLine.exists && secondLine.exists }) {

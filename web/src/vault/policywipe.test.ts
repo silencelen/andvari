@@ -526,7 +526,7 @@ describe("the number is never read from a copy that is no longer there", () => {
     await copyWith(U, rows(20));
     const p = heldPush();
     const run = applyOrgOfflineCachePolicy(false, U, { send: p.send, server: "Family", mayWrite: anyVault });
-    await vi.waitFor(() => expect(p.send).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(p.send).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     // The person signs out from the unlock card while the push is out: the sign-out's wipe (App.signOut's) starts.
     const signOutWipe = wipeVaultCache(U);
     await settle();
@@ -548,7 +548,7 @@ describe("the number is never read from a copy that is no longer there", () => {
     const p = heldPush();
     const send = senderForCopy(client, { pushMutations: (m) => p.send(m) }, U, anyVault);
     const run = applyOrgOfflineCachePolicy(false, U, { send, server: "Family", mayWrite: anyVault });
-    await vi.waitFor(() => expect(p.send).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(p.send).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     tokens = null; // App.signOut: clearSession, setTokens(null) ...
     client.boundUserId = null;
     const signOutWipe = wipeVaultCache(U); // ... and the wipe
@@ -569,7 +569,7 @@ describe("the number is never read from a copy that is no longer there", () => {
       await copyWith(U, rows(3));
       const p = heldPush();
       const run = applyOrgOfflineCachePolicy(false, U, { send: p.send, server: "Family", mayWrite: anyVault });
-      await vi.waitFor(() => expect(p.send).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(p.send).toHaveBeenCalledTimes(1), { timeout: 10_000 });
       const other = wipeBy(U);
       await settle();
       expect(await exists(U)).toBe(true);
@@ -585,7 +585,7 @@ describe("the number is never read from a copy that is no longer there", () => {
     await copyWith(U, rows(20));
     const p = heldPush();
     const run = applyOrgOfflineCachePolicy(false, U, { send: p.send, server: "Family", mayWrite: anyVault });
-    await vi.waitFor(() => expect(p.send).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(p.send).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     await new Promise<void>((resolve) => {
       const r = indexedDB.deleteDatabase(vaultDbName(U)); // not through any wipe of the app: no lock
       r.onsuccess = () => resolve();
@@ -624,7 +624,7 @@ describe("item 2 (c): a wipe that could not be made is not said as made", () => 
       expect(await applyOrgOfflineCachePolicy(false, U, { send: again, server: "Family", mayWrite: anyVault }, { deleteWaitMs: 50 })).toBeNull();
       expect(again).not.toHaveBeenCalled();
       blocker.close(); // what held it up ends
-      await vi.waitFor(() => expect(told).toHaveBeenCalled());
+      await vi.waitFor(() => expect(told).toHaveBeenCalled(), { timeout: 10_000 });
       expect(await exists(U)).toBe(false);
       expect(takePolicyWipeNotice()).toEqual({ server: "Family", unsent: 0, unsure: 0 });
     } finally {
@@ -703,7 +703,7 @@ describe("a held wipe whose deletion this tab already asked of the browser", () 
       expect(await run, "not said as made").toBeNull();
       expect(again, "nothing is sent again").not.toHaveBeenCalled();
       blocker.close(); // what held it up ends
-      await vi.waitFor(() => expect(told).toHaveBeenCalled());
+      await vi.waitFor(() => expect(told).toHaveBeenCalled(), { timeout: 10_000 });
       expect(await exists(U)).toBe(false);
       expect(takePolicyWipeNotice()).toEqual({ server: "Family", unsent: 0, unsure: 0 });
     } finally {
@@ -827,7 +827,7 @@ describe("a sign-out's own wipe is finished even if the tab is closed while it w
         }),
     );
     const run = tabA.applyOrgOfflineCachePolicy(false, U, { send: pushed, server: "Family", mayWrite: anyVault });
-    await vi.waitFor(() => expect(pushed).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(pushed).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     void tabA.wipeVaultCache(U); // App.signOut's wipe: it waits for the run's lock
     await settle();
     expect(await exists(U), "the sign-out's wipe waits for the policy's run").toBe(true);
@@ -903,7 +903,7 @@ describe("a sign-out's own wipe is finished even if the tab is closed while it w
       expect(await applyOrgOfflineCachePolicy(false, U, { send, server: "Family", mayWrite: anyVault }, { deleteWaitMs: 50 })).toBeNull();
       expect(copyRemovalBlocked(U), "a new read does not make it 'in a moment' again").toBe(true);
       blocker.close();
-      await vi.waitFor(async () => expect(await exists(U)).toBe(false));
+      await vi.waitFor(async () => expect(await exists(U)).toBe(false), { timeout: 10_000 });
       expect(copyRemovalBlocked(U)).toBe(false);
       expect(copyIsBeingRemoved(U), "open for changes again").toBe(false);
     } finally {

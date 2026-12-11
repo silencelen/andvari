@@ -39,6 +39,8 @@ import io.silencelen.andvari.core.client.onboard.FakeInstance
 import io.silencelen.andvari.core.client.session.BearerTransport
 import io.silencelen.andvari.core.crypto.createCryptoProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -372,10 +374,15 @@ class EngineContentTest {
 
     /** A bell socket that plays what the test sends on [frames], one by one, until it is closed. */
     private class FloodBell(private val frames: kotlinx.coroutines.channels.Channel<String>) : BellSocket {
+        /** How many times the bell asked for a frame: it asks for the next one only after it handled the one before. */
+        val asks = kotlinx.coroutines.flow.MutableStateFlow(0)
         override suspend fun <T> open(origin: String, ticket: String, block: suspend (BellLink) -> T): T? =
             block(object : BellLink {
                 override suspend fun send(text: String): Boolean = true
-                override suspend fun receive(): String? = frames.receive()
+                override suspend fun receive(): String? {
+                    asks.update { it + 1 }
+                    return frames.receive()
+                }
             })
     }
 
@@ -387,7 +394,8 @@ class EngineContentTest {
     @Test fun aFloodOfRingsCostsOneMoreSyncAndAnAbsurdRevSilencesNoLaterRing() = runBlocking<Unit> {
         val frames = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
         var probe: LockProbe? = null
-        val e = env(bell = FloodBell(frames), front = { LockProbe(it).also { p -> probe = p } })
+        val bell = FloodBell(frames)
+        val e = env(bell = bell, front = { LockProbe(it).also { p -> probe = p } })
         ticket(e.server)
         val a = e.app
         open(a)
@@ -412,7 +420,8 @@ class EngineContentTest {
         frames.send(EventFrame.PONG)
         kotlinx.coroutines.withTimeout(10_000) { held.reached.await() }
         for (r in 6L..405L) frames.send(rev(r))
-        kotlinx.coroutines.withTimeout(10_000) { while (!frames.isEmpty) kotlinx.coroutines.delay(5) }
+        // The pong and the 400 rings are all handled (the bell came back for a 402nd frame) while the pull is still held.
+        kotlinx.coroutines.withTimeout(10_000) { bell.asks.first { it >= 402 } }
         held.release.complete(Unit)
         settlesAt(start + 2, "400 rings during a sync cost one more sync")
 

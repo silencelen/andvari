@@ -1,6 +1,9 @@
 package io.silencelen.andvari.cli
 
+import io.silencelen.andvari.cli.e2e.PlantedFiles
 import io.silencelen.andvari.cli.e2e.TestServer
+import io.silencelen.andvari.core.client.BackupPayload
+import io.silencelen.andvari.core.client.BackupVault
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -11,8 +14,9 @@ import kotlin.test.assertTrue
 
 /**
  * A login's passkey stays in the personal vault, at the command line too: `item put` of a login holding a passkey into
- * any other vault is refused before anything is stored, for a new item and for a change under its id; into the personal
- * vault it is stored, and `item get` prints the whole item. A value where a passkey goes that is no well-typed record is
+ * any other vault is refused before anything is stored, for a new item and for a change under its id; the account's own
+ * passkey, back in the personal vault from its own backup, stays there, and `item get` prints the whole item. A value
+ * where a passkey goes that is no well-typed record is
  * no passkey: it is stored as an unknown key.
  */
 class PasskeyStaysPersonalPutTest {
@@ -43,7 +47,17 @@ class PasskeyStaysPersonalPutTest {
             assertTrue(refused.err.contains(refusal), refused.err)
             assertEquals(emptyList(), ids(w, me, v), "nothing was stored")
 
-            val id = storedId(w.run(me, "item", "put", "personal", stdin = stdin(login(record))).ok())
+            // The record reaches the personal vault as the account's own: a restore of a backup this account made.
+            val kit = w.kit("passkeyput@example.org").readLines().first { it.startsWith("andvari recovery kit for account ") }
+            val own = BackupPayload(
+                exportedAt = 1_760_000_000_000L, origin = w.s.origin, userId = w.userId("passkeyput@example.org"),
+                identityFingerprint = kit.removePrefix("andvari recovery kit for account ").trim(),
+                vaults = listOf(BackupVault(RestoreFiles.PERSONAL, "personal", "Personal", "owner")),
+                items = listOf(PlantedFiles.login(1, RestoreFiles.PERSONAL, "Shed", PlantedFiles.record("example.com", key))),
+            )
+            val file = RestoreFiles.write(w.tmp, "own.andvari", PlantedFiles.sealed(own, emptyList(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeee931"))
+            w.run(me, "restore", "--backup", file.path, env = { RestoreFiles.env[it] }).ok()
+            val id = w.run(me, "item", "list", "personal").ok().lines().single { it.contains("Shed") }.trim().substringBefore(' ')
             val got = Json.parseToJsonElement(w.run(me, "item", "get", "personal", id).ok().trim()).jsonObject
             val pk = got["login"]!!.jsonObject["passkey"]!!.jsonObject
             assertEquals(key, pk["privateKey"]!!.jsonPrimitive.content, "item get prints the whole item")

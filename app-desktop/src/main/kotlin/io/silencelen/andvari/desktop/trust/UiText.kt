@@ -418,6 +418,12 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     RESTORE_FILE_LEFT_OUT_UNREADABLE_SECTION_NO_NAME("a file whose part in the backup is damaged and cannot be read, not restored: {0} the item", words = "A file on “{0}” is damaged in the backup and can't be read, so it isn't restored."),
     RESTORE_FILE_LEFT_OUT_ALREADY_RESTORED("a file in the backup not restored, because its item was already restored without it: {0} the item, {1} the file", words = "“{1}” on “{0}” is in this backup but isn't restored, because “{0}” was already restored without it. If you still have the file, add it to “{0}” yourself."),
     RESTORE_FILE_LEFT_OUT_ALREADY_RESTORED_NO_NAME("a file in the backup not restored, because its item was already restored without it: {0} the item", words = "A file on “{0}” is in this backup but isn't restored, because “{0}” was already restored without it. If you still have that file, add it to the item yourself."),
+    // A passkey a file not of this account brings in: {0} the item's name as the file gives it, {1} the site id.
+    RESTORE_PASSKEY_FROM_ANOTHER_ACCOUNT("a passkey a backup of another account brings in: {0} the item, {1} the site", words = "“{0}” brings a passkey for {1}. This backup is from another account, or from this account at a server address it has since moved from. Whoever made it may still have that passkey."),
+    RESTORE_PASSKEY_FROM_NO_ACCOUNT("a passkey a backup naming no account brings in: {0} the item, {1} the site", words = "“{0}” brings a passkey for {1}. This backup doesn't say which account made it, and whoever made it may still have that passkey."),
+    // A passkey a restore leaves out, as the vault already holds its credential id (a backup of any account): {0} the
+    // item's name as the file gives it, {1} the site id.
+    RESTORE_PASSKEY_VAULT_HAS_ONE("a passkey a backup brings that the vault already has, not restored: {0} the item, {1} the site", words = "“{0}” in this backup brings a passkey for {1}, but your vault already has one there. Your vault's own passkey is kept, and the one in the backup isn't restored."),
     RESTORE_ONE_COMPUTER("restore from one computer at a time", words = "Run a restore from one computer."),
     RESTORE_NOTHING_LEFT("nothing in this backup is left to restore into this account", words = "Nothing in this backup is left to restore into this account."),
     RESTORE_CONFIRM("restore the chosen items", words = "Restore {0} items"),

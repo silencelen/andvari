@@ -98,6 +98,10 @@ struct NewRootView: View {
                 RowGalleryView(model: model) {
                     showingRows = false
                 }
+                // The root's screen is drawn again in the gallery's place: the model hears it once, as at a start.
+                .onDisappear {
+                    model.drawn()
+                }
             } else {
                 root
             }
@@ -121,10 +125,10 @@ struct NewRootView: View {
             ActivityWatcher(onActivity: { model.touched() })
         }
         .onAppear {
-            model.drawn()
+            drawnUnlessGallery()
         }
         .onChange(of: model.revision) { _, _ in
-            model.drawn()
+            drawnUnlessGallery()
         }
         .onChange(of: scenePhase) { old, new in
             model.sceneChanged(from: old, to: new)
@@ -142,6 +146,18 @@ struct NewRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
             model.close()
         }
+    }
+
+    /// The model hears that its screen was drawn, and what it asks by itself follows from that (a quick unlock asked of
+    /// a face on the lock screen, above all). A Debug build that shows the gallery of rows in the root's place has drawn
+    /// none of the model's screens, so it says nothing: a quick unlock asked over the gallery made the scene inactive,
+    /// and the privacy cover then stood over the gallery and took its touches (round 89, N9fSecretTypingTests, after a
+    /// test that left the vault locked with quick unlock on). The gallery's closing says it, as above.
+    private func drawnUnlessGallery() {
+        #if DEBUG
+        if showingRows { return }
+        #endif
+        model.drawn()
     }
 
     private var root: some View {

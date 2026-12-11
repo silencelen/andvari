@@ -367,6 +367,21 @@ final class RowDesk: ObservableObject {
         panel.printingItem = pdf
         let shown = panel.present(animated: true) { done, _, _ in
             done.printingItem = nil
+            Self.printOpen = false
+            Self.printSheet = nil
+        }
+        // The app's own record of the open panel, which endPrinting closes by, made whatever the present answered: on
+        // iOS 26 the panel is a sheet in the app's window, what the shared controller holds is no record of whether it
+        // stands, and it is not known that a present answering no shows nothing (round 89: the panel, its preview
+        // drawing the kit's page, stayed open while the screen was captured).
+        Self.printOpen = true
+        Self.printSheet = Self.printSheetShown()
+        if Self.printSheet == nil {
+            Task { @MainActor in
+                if Self.printOpen && Self.printSheet == nil {
+                    Self.printSheet = Self.printSheetShown()
+                }
+            }
         }
         // A panel that could not be shown may never call its completion: the shared controller lets go of the page now.
         if !shown {
@@ -374,13 +389,49 @@ final class RowDesk: ObservableObject {
         }
     }
 
+    /// Whether this app's print panel may stand and has not closed, and the sheet it stands in once it is found.
+    private static var printOpen = false
+    private static weak var printSheet: UIViewController?
+
+    /// The controller the key window presents that holds the system's print panel (a controller of the print panel's
+    /// own kind, it or one of its children), or nothing. Only such a controller is ever taken for the panel's sheet,
+    /// so a sheet or alert of the app raised at the same moment is never closed in its place.
+    private static func printSheetShown() -> UIViewController? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+        var next = windows.first(where: { $0.isKeyWindow })?.rootViewController?.presentedViewController
+        while let shown = next {
+            if holdsPrintPanel(shown) {
+                return shown
+            }
+            next = shown.presentedViewController
+        }
+        return nil
+    }
+
+    private static func holdsPrintPanel(_ controller: UIViewController) -> Bool {
+        if String(describing: type(of: controller)).contains("Print") {
+            return true
+        }
+        return controller.children.contains { holdsPrintPanel($0) }
+    }
+
     /// No kit is on show any more, the vault locked, its person signed out or the app went to the background: an open
     /// print panel closes at once, and the shared print controller lets go of the page it was handed. A job already
-    /// handed to the system's print centre is the system's and goes on. Nothing happens while it holds no page.
+    /// handed to the system's print centre is the system's and goes on. It closes by the app's own record that its
+    /// panel is open, whatever the shared controller holds, and where the controller's own dismissal leaves the sheet
+    /// standing, the sheet is dismissed from the controller that presents it, at once and with no animation. Nothing
+    /// happens while no panel is open and the controller holds no page.
     static func endPrinting() {
         let panel = UIPrintInteractionController.shared
-        guard panel.printingItem != nil else { return }
+        guard printOpen || panel.printingItem != nil else { return }
         panel.dismiss(animated: false)
+        // The sheet recorded at the present, else looked for now (it may have come up after both looks there). Only
+        // while its presenter presents exactly that sheet: a presenter that presents nothing would dismiss itself.
+        if let sheet = printSheet ?? printSheetShown(), let presenter = sheet.presentingViewController, presenter.presentedViewController === sheet {
+            presenter.dismiss(animated: false)
+        }
+        printOpen = false
+        printSheet = nil
         panel.printingItem = nil
     }
 

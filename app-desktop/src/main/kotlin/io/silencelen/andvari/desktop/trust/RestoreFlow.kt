@@ -10,9 +10,11 @@ import io.silencelen.andvari.core.client.items.Shortfall
 import io.silencelen.andvari.core.client.restore.RefusedItem
 import io.silencelen.andvari.core.client.restore.RestoreEvent
 import io.silencelen.andvari.core.client.restore.RestoreFile
+import io.silencelen.andvari.core.client.restore.RestoreFileAccount
 import io.silencelen.andvari.core.client.restore.RestoreFileLeftOut
 import io.silencelen.andvari.core.client.restore.RestoreFileLeftOutReason
 import io.silencelen.andvari.core.client.restore.RestoreFileOwed
+import io.silencelen.andvari.core.client.restore.RestoreIncomingPasskey
 import io.silencelen.andvari.core.client.restore.RestoreLeftOut
 import io.silencelen.andvari.core.client.restore.RestoreOpening
 import io.silencelen.andvari.core.client.restore.RestorePreview
@@ -188,6 +190,11 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
                 else -> now.copy(stage = Stage.STOPPED, interrupted = true)
             }
         }
+        // The open vault lists what the run stored at once: a quiet sync, as a timer's, with no busy state. As with a
+        // timer's, a sync whose writes the server refuses shows the usual error notice; the restore's page and its end stay
+        // as they are.
+        val done = r
+        if (done is RestoreResult.Done && done.stored > 0) content.syncQuietly()
     }
 
     /** Where the record is now ([BackupRestoreApi.recordInMemoryOnly]); as last asked while no vault is open. */
@@ -359,6 +366,7 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
             if (p.refused.isNotEmpty()) add(UiText.ph(Placeholder.RESTORE_REFUSED_BEFORE, names(p.refused)))
             addAll(leftOutLines(p.leftOut))
             addAll(fileLines(p.filesLeftOut, p.filesOwed))
+            addAll(passkeyLines(p.fileAccount, p.incomingPasskeys, p.alreadyHeldPasskeys))
             add(UiText.ph(Placeholder.RESTORE_ONE_COMPUTER))
         }
 
@@ -415,6 +423,31 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
 
         private fun itemSlot(name: String): Slot = if (name.isEmpty()) Slot(UNTITLED_ITEM, named = false) else said(safe(name))
 
+        /**
+         * One line per passkey a file not of this account brings in, its item's name and its site id made safe to show, in
+         * the words for a file that names another account or for one that names none; none for this account's own file.
+         * Then one line per passkey left out as the vault already holds its credential id ([alreadyHeld], a file of any
+         * account), in its own words, and in no other line. An item the file gives no name stands as
+         * [PASSKEY_ITEM_NO_NAME], the subject of its line, unquoted.
+         */
+        fun passkeyLines(account: RestoreFileAccount, passkeys: List<RestoreIncomingPasskey>, alreadyHeld: List<RestoreIncomingPasskey>): List<UiText> {
+            fun line(p: Placeholder, k: RestoreIncomingPasskey): UiText {
+                val item = if (k.itemName.isEmpty()) Slot(PASSKEY_ITEM_NO_NAME, named = false) else said(safe(k.itemName))
+                return UiText.phWith(p, item, said(safe(k.rpId)))
+            }
+            val p = when (account) {
+                RestoreFileAccount.THIS_ACCOUNT -> null
+                RestoreFileAccount.ANOTHER_ACCOUNT -> Placeholder.RESTORE_PASSKEY_FROM_ANOTHER_ACCOUNT
+                RestoreFileAccount.NO_ACCOUNT -> Placeholder.RESTORE_PASSKEY_FROM_NO_ACCOUNT
+            }
+            val leftOut = alreadyHeld.mapTo(HashSet()) { it.itemId }
+            val brought = if (p == null) emptyList() else passkeys.filter { it.itemId !in leftOut }.map { line(p, it) }
+            return brought + alreadyHeld.map { line(Placeholder.RESTORE_PASSKEY_VAULT_HAS_ONE, it) }
+        }
+
+        /** The subject of a passkey line for an item the file gives no name: these words take its whole quoted slot. */
+        const val PASSKEY_ITEM_NO_NAME = "An item with no name"
+
         /** An item the file gives no name: these words take the whole quoted slot of its name, quotes included. */
         const val UNTITLED_ITEM = "an item with no name"
 
@@ -459,6 +492,7 @@ internal class RestoreFlow(private val api: BackupRestoreApi, val content: Vault
             if (d.refused.isNotEmpty()) add(UiText.ph(Placeholder.RESTORE_REFUSED, names(d.refused)))
             addAll(leftOutLines(d.leftOut))
             addAll(fileLines(d.filesLeftOut, d.filesOwed))
+            addAll(passkeyLines(d.fileAccount, d.incomingPasskeys, d.alreadyHeldPasskeys))
         }
 
         /**

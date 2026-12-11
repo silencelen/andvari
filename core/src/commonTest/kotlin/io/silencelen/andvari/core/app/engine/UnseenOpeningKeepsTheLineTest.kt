@@ -56,7 +56,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -850,11 +850,9 @@ class UnseenOpeningKeepsTheLineTest {
         assertEquals(listOf("import 200/201"), lines(a), "$bed: bed: on show at the return")
         server.afterSync = { endsAtTheNextContact(w) }
         server.hold.complete(Unit)
-        var waited = 0
-        while (a.snapshot.phase == AppPhase.UNLOCKED && waited < 100) {
-            delay(10)
-            waited++
-        }
+        // The phase the engine publishes once it leaves the unlocked vault (a bound only for a test that never does).
+        val left = withTimeoutOrNull(20_000) { a.snapshots.first { it.phase != AppPhase.UNLOCKED } }
+        assertEquals(AppPhase.LOCKED, left?.phase, "$bed: bed: the end came after the step")
         assertEquals(AppPhase.LOCKED, a.snapshot.phase, "$bed: bed: the end came after the step")
         signInAgain(w)
         assertEquals(listOf("import 200/201"), told(a), "$bed: told again at the next opening that stays")

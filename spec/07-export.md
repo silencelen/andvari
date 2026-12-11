@@ -271,6 +271,15 @@ shows that label; the one restore is `andvari-cli restore` (Implementations, bel
 - Exported `updatedAt` / `origin` / `userId` are informational (preview only); restored items get
   fresh server revisions and timestamps; client-observed times inside docs
   (`passwordHistory[].retiredAt`) survive verbatim.
+- Passkeys: a restore keeps every passkey with its item, with one exception: a passkey the file's
+  personal vault brings whose `credentialId` the personal vault already holds is not restored (a
+  passkey of a shared vault of the file stays with its item). Its item is restored without it,
+  and the vault's own passkey stays as it is (spec 08 §8). The preview and the end name each such
+  passkey, with its item and its site id, in one line of its own, whatever account the file names.
+  When the file's `origin` and `userId` are not this account's, or the file leaves either empty, the
+  preview and the end name each other passkey the file brings in, with its item and its site id,
+  because whoever made the file may still hold it; so `origin` and `userId` are more than
+  informational here. A file of this account names no other.
 - **Implementations.** `andvari-cli restore --backup <file> --account <email> [--vaults personal]`
   implements this section headlessly (it is the cut-over tool); clients' own restore follows the same
   rules. **`tools/backup-cli`** (offline, no HTTP — same discipline as recovery-cli) is the reader of

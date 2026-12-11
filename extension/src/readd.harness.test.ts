@@ -7,7 +7,7 @@
 // background.ts, driven through testing/bgharness.ts.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { rand, settle, signedInWorld } from "./testing/bgharness.ts";
+import { rand, SETTLE_BOUND_MS, settle, signedInWorld } from "./testing/bgharness.ts";
 import { drawPopup, textOf } from "./testing/popupkit.ts";
 import { GRANTS_WAITING_ONE } from "./errors.ts";
 import { adItem, seal, toB64 } from "./crypto.ts";
@@ -310,11 +310,30 @@ test("the popup's line for a vault closed in this session and served again is th
   g.wrappedVk = toB64(seal(acct.uvk, rand(32), adVkShared(v, acct.userId, acct.state.vaults[v]!.genesisHash)));
   await w.alarm("resync");
   await settle(80);
-  const p = await drawPopup((msg) => w.popup(msg));
+  // Each ask the popup sends is counted until the worker has answered it, and the reuse notice's answer is marked: the
+  // popup's refresh asks for that notice as its last step, after the line is set and after loadUnlocked() has ended.
+  let asking = 0;
+  let reuseAnswered = false;
+  const p = await drawPopup(async (msg) => {
+    asking++;
+    try {
+      return await w.popup(msg);
+    } finally {
+      asking--;
+      if (msg.type === "reuseNotice") reuseAnswered = true;
+    }
+  });
   try {
-    await p.settle(150);
-    assert.deepEqual(p.errors, []);
+    // The line starts hidden; the popup's refresh shows it once the worker's status has answered.
     const line = p.byId("grants-waiting");
+    await p.drawnWhen(() => line.hidden === false, "the waiting line drawn");
+    // Then the rest of that refresh: the reuse notice is asked only once loadUnlocked() has returned, and its answer is
+    // the refresh's last await. After it no ask of the popup is open and the worker's crypto is quiet, so a failure of
+    // that rest, which reaches the errors as an unhandled rejection a turn later, has landed before the checks.
+    await p.drawnWhen(() => reuseAnswered, "the reuse notice answered, the refresh's last step");
+    await p.drawnWhen(() => asking === 0, "every ask of the popup answered");
+    await settle();
+    assert.deepEqual(p.errors, []);
     assert.equal(line.hidden, false, "the line is shown");
     const shown = textOf(line);
     assert.equal(shown, GRANTS_WAITING_ONE, "the line for one vault");
@@ -461,13 +480,14 @@ test("a save of a personal item that starts while the pull that dropped V's key 
 const matchNames = async (w: W): Promise<string[]> => ((await w.page({ type: "matches", host: "shop.example" }, 3, SITE)).matches as { name: string }[]).map((m) => m.name).sort();
 type Holdable = { idbHold: ((db: string, op: string, key: unknown, value: unknown) => Promise<void> | null) | null };
 
-/** Waits until [cond] holds, one turn of the event loop at a time (no timer decides an order); fails after [turns]. */
-async function until(cond: () => boolean | Promise<boolean>, what: string, turns = 2000): Promise<void> {
-  for (let i = 0; i < turns; i++) {
-    if (await cond()) return;
+/** Waits until [cond] holds, looking again after each quiet turn of the event loop (no timer decides an order); fails
+ *  with [what] if it does not hold within SETTLE_BOUND_MS, however many turns a loaded machine gives in that time. */
+async function until(cond: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  const end = performance.now() + SETTLE_BOUND_MS;
+  while (!(await cond())) {
+    if (performance.now() > end) assert.fail(`never reached within ${SETTLE_BOUND_MS} ms: ${what}`);
     await settle(1);
   }
-  assert.fail(`never reached: ${what}`);
 }
 
 /** The server serves item [itemId] again, sealed under its vault's key with [doc], at a new rev. */

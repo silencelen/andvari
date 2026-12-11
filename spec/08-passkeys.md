@@ -74,7 +74,11 @@ exclude list is honoured.
 ## 8. Duplicates
 
 When two items hold the same `credentialId` (a copy, a conflict copy), the lookup takes the one with
-the newest `createdAt`, then the item changed last, and offers one.
+the newest `createdAt`, then the item changed last, and offers one. A restore never brings into the
+personal vault a second record for a `credentialId` the personal vault already holds, whatever
+`createdAt` the file gives it: a record the file's personal vault brings is not restored, its item is
+restored without it, and the vault's own record stays as it is (spec 07 §3). A record a shared vault
+of the file brings is restored with its item into that shared vault, where it is not offered (§6).
 
 ## 9. Export
 
@@ -88,3 +92,22 @@ vault into any other vault is refused when it is planned, before anything is wri
 the personal vault from another vault is written without the record; the source is untouched (a
 move still deletes it). Between two shared vaults the record is carried untouched. A value under
 `login.passkey` that is no record is carried on every road as any unknown key.
+The command-line tool's `item put` into the personal vault follows the copy rule: an item is
+stored without a record the personal vault does not already hold for that item, the rest of the
+item is stored, and a line names the record's site; the item's own record, put back after an edit,
+is kept. An `item put` into any vault but the personal one, a shared vault (§6), whose item holds a
+well-typed record under `login.passkey` is refused before anything is stored, whatever the item's
+type, whether or not the item already holds a record, and even when it is the item's own record
+put back unchanged: the tool ends with an error that says passkeys stay in the personal vault.
+When the item already holds a record, in the personal vault or in a shared one, anything else put
+under `login.passkey` leaves that record as it is, byte for byte, and the rest of the item is
+stored: in the personal vault, a record that differs from it in any way (a changed name, a number
+written another way, an extra part); in either vault, one with a part missing or of the wrong type,
+any other value, null, or no `login.passkey` at all. So to edit an item of a shared vault that
+holds a record, put it with `login.passkey` taken out or left null. A line names the record's
+site: for a different well-typed record, the line that it was not saved; for anything else, the
+same record written another way or with an extra part included, the line that the item keeps its
+passkey. In a shared vault only the second line can follow, since a put that brings a well-typed
+record there is refused. A put whose `login` is not an object (null included) over an item that
+holds a record is refused as a bad item. Taking `login.passkey` out of an item does not remove its
+record; the tool has no command that does.

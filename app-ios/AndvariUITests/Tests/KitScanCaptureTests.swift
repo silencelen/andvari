@@ -89,7 +89,14 @@ final class KitScanCaptureTests: UITestCase {
             dumpTree(app, as: "kit-scan-not-covered")
         }
         XCTAssertTrue(covered, "the camera's live picture is drawn while the screen is captured: no line, word for word, in its place within 10 s")
-        XCTAssertFalse(preview.exists, "the camera's picture is still on the page while the screen is captured")
+        // The picture goes from the page's tree once the cover is up: read until it has, up to 5 s (round 89 read it
+        // once, 0.13 s after the cover appeared, and found it). A picture still there is dumped with the tree, which
+        // tells a late tree from a picture never hidden and from an id on the cover.
+        let pictureGone = waitUntil(5, { !preview.exists })
+        if !pictureGone {
+            dumpTree(app, as: "kit-scan-picture-under-the-cover")
+        }
+        XCTAssertTrue(pictureGone, "the camera's picture is still on the page 5 s after the screen was captured")
         XCTAssertTrue(stop.exists, "the camera's sheet closed when the screen was captured: it may go on reading under the cover")
 
         KitCaptureSeam.setCaptured(false)

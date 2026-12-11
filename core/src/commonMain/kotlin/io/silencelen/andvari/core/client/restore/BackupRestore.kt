@@ -5,6 +5,7 @@ import io.silencelen.andvari.core.client.Backup
 import io.silencelen.andvari.core.client.BackupAttachmentEntry
 import io.silencelen.andvari.core.client.BackupException
 import io.silencelen.andvari.core.client.BackupItem
+import io.silencelen.andvari.core.client.BackupPayload
 import io.silencelen.andvari.core.client.BackupVault
 import io.silencelen.andvari.core.client.CsvImport
 import io.silencelen.andvari.core.client.ItemDoc
@@ -28,7 +29,10 @@ import io.silencelen.andvari.core.model.wire.QuotaName
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -231,6 +235,30 @@ data class RestoreFileLeftOut(
  */
 data class RestoreFileOwed(val itemId: String, val fileName: String?, val itemName: String = "")
 
+/**
+ * Whose a backup file says it is, against the account restoring it: the file's account claim, its server ([origin]) and
+ * user id together. Only a claim: whoever made the file wrote it, and anyone who knows an account's user id can write it.
+ */
+enum class RestoreFileAccount {
+    /** The file names this account: this server and this user id. */
+    THIS_ACCOUNT,
+
+    /** The file names an account, and it is not this one (another user id, or the same user id on another server). */
+    ANOTHER_ACCOUNT,
+
+    /** The file names no account: its server or its user id is empty. */
+    NO_ACCOUNT,
+}
+
+/**
+ * One passkey a file not of this account brings in ([RestoreFileAccount.ANOTHER_ACCOUNT] or [RestoreFileAccount.NO_ACCOUNT]):
+ * the item's id as the file gives it, the item's name as the file gives it (empty where it gives none), and the passkey's
+ * site id as the file gives it. The restore keeps the passkey with its item; it is named, as whoever made the file may
+ * still hold it. The same shape names a passkey the restore leaves out because the personal vault already holds its
+ * credential id ([RestorePreview.alreadyHeldPasskeys]), from a file of any account.
+ */
+data class RestoreIncomingPasskey(val itemId: String, val itemName: String, val rpId: String)
+
 /** An item of the file the server refused: its id in the file, its name as the file gives it, its vault, the reason. */
 data class RefusedItem(val itemId: String, val name: String, val vaultId: String, val reason: String?)
 
@@ -268,6 +296,20 @@ class RestorePreview(
      * vault of the file): a run adds none of them, as a restore never changes an item it already stored.
      */
     val filesOwed: List<RestoreFileOwed> = emptyList(),
+    /** Whose the file says it is, against this account. */
+    val fileAccount: RestoreFileAccount = RestoreFileAccount.THIS_ACCOUNT,
+    /**
+     * Each passkey the file brings in, one per item holding one, of every vault of the file, when the file is not this
+     * account's ([fileAccount]); empty for a file of this account. Every one of them is restored with its item, but those
+     * also in [alreadyHeldPasskeys].
+     */
+    val incomingPasskeys: List<RestoreIncomingPasskey> = emptyList(),
+    /**
+     * Each passkey of the file's personal vault whose credential id the personal vault already holds (spec 07 §3, spec 08
+     * §8), whatever account the file names: a restore leaves it out, its item restored without it, and the vault's own
+     * passkey stays as it is. In the file's order.
+     */
+    val alreadyHeldPasskeys: List<RestoreIncomingPasskey> = emptyList(),
 ) {
     /** The vaults of [ticked] that can be chosen ([RestoreVaultLine.choosable]), with what is left of each: no other. */
     fun choose(ticked: Set<String>): RestoreChoice {
@@ -373,6 +415,18 @@ sealed class RestoreResult {
          * item it already stored. One that does not read is in [filesLeftOut] as [RestoreFileLeftOutReason.UNREADABLE_SECTION].
          */
         val filesOwed: List<RestoreFileOwed> = emptyList(),
+        /** Whose the file says it is, against this account (as the preview said). */
+        val fileAccount: RestoreFileAccount = RestoreFileAccount.THIS_ACCOUNT,
+        /**
+         * As [RestorePreview.incomingPasskeys], for the vaults this run was for: each passkey a file not of this account
+         * brought in with its item, but those also in [alreadyHeldPasskeys]. Empty for a file of this account.
+         */
+        val incomingPasskeys: List<RestoreIncomingPasskey> = emptyList(),
+        /**
+         * As [RestorePreview.alreadyHeldPasskeys], for the vaults this run was for: each passkey of the file the run left
+         * out, as the personal vault already held its credential id when the run began.
+         */
+        val alreadyHeldPasskeys: List<RestoreIncomingPasskey> = emptyList(),
     ) : RestoreResult()
 
     /** The account has no room: [limits] each limit it would pass. Nothing was written. */
@@ -795,6 +849,9 @@ class BackupRestore(private val host: RestoreHost) {
             accountItemsBeside = mine.count { it.itemId !in fromFile },
             filesLeftOut = content.filesOf(content.vaults.mapTo(HashSet()) { it.vaultId }) { e -> carries(plan, e, landed) || holds(plan, stored, e) },
             filesOwed = owed.map { (e, item) -> owedOf(e, item) },
+            fileAccount = accountOf(p),
+            incomingPasskeys = incomingPasskeys(p, content, content.vaults.mapTo(HashSet()) { it.vaultId }),
+            alreadyHeldPasskeys = alreadyHeld(content, content.vaults.mapTo(HashSet()) { it.vaultId }, heldCredentials(fromFile)),
         )
     }
 
@@ -824,6 +881,28 @@ class BackupRestore(private val host: RestoreHost) {
      */
     private fun holds(plan: Plan?, stored: Set<String>, e: BackupAttachmentEntry): Boolean =
         plan != null && e.itemId in stored && plan.went[e.itemId]?.contains(e.attachmentId) == true && plan.owed[e.itemId]?.contains(e.attachmentId) != true
+
+    /**
+     * Whose [p] says it is: this account when its server and user id are this account's, another account when it names
+     * both and they are not, no account when either is empty. A server's address is compared without a closing slash.
+     */
+    private fun accountOf(p: BackupPayload): RestoreFileAccount = when {
+        p.origin.isBlank() || p.userId.isBlank() -> RestoreFileAccount.NO_ACCOUNT
+        p.origin.trimEnd('/') == host.origin.trimEnd('/') && p.userId == host.userId -> RestoreFileAccount.THIS_ACCOUNT
+        else -> RestoreFileAccount.ANOTHER_ACCOUNT
+    }
+
+    /**
+     * The passkeys the items of [vaults] bring in, in the file's order, when [p] is not this account's file; none for a
+     * file of this account. Each is restored with its item, but one whose credential id the personal vault already holds
+     * ([alreadyHeld]).
+     */
+    private fun incomingPasskeys(p: BackupPayload, content: Content, vaults: Set<String>): List<RestoreIncomingPasskey> {
+        if (accountOf(p) == RestoreFileAccount.THIS_ACCOUNT) return emptyList()
+        return content.items.filter { it.vaultId in vaults }.mapNotNull { item ->
+            passkeySite(item.doc)?.let { RestoreIncomingPasskey(item.itemId, item.doc.name, it) }
+        }
+    }
 
     /** The attached files [item] names that the file does not carry for it, each once. */
     private fun notCarried(content: Content, item: BackupItem): Int =
@@ -972,7 +1051,9 @@ class BackupRestore(private val host: RestoreHost) {
         }
         val chosen = content.vaults.filter { it.vaultId in choice.vaults }
         // Nothing of the chosen vaults is left: nothing is sent, written or started.
-        if (chosen.isEmpty()) return RestoreResult.Done(0, 0, emptyList(), 0, 0, content.leftOut, content.filesOf(emptySet()))
+        if (chosen.isEmpty()) {
+            return RestoreResult.Done(0, 0, emptyList(), 0, 0, content.leftOut, content.filesOf(emptySet()), fileAccount = accountOf(opened.payload))
+        }
         var plan = existing
             ?: Plan(fileId, host.origin, host.userId, items = content.items.associate { it.itemId to Bytes.uuidV4FromBytes(crypto.randomBytes(16)) })
         // The refusals of this file's items are this restore's while it runs: a sync of the vault's content meanwhile (the
@@ -1007,6 +1088,10 @@ class BackupRestore(private val host: RestoreHost) {
         // own sync completed (a check that could not be made ended the run above): the sync before it may have failed
         // unsaid, and then a send that landed would look as one that never did.
         val landed = live + host.items.liveItemIds() + host.items.pendingSyncItemIds()
+        // The credential ids of the passkeys the personal vault already holds: of the items this file never put there (a
+        // send of this file that landed is no item the vault held before it). A passkey of the file with one of them is
+        // left out of its item, on every send.
+        val heldCredentials = heldCredentials(plan.items.values.toHashSet())
         // Past the room check, the run starts: its vaults are recorded as started, and the record is written. A run that
         // the room check ended (or whose check could not be made) wrote nothing and started nothing.
         plan = plan.copy(started = plan.started + chosen.map { v -> v.vaultId })
@@ -1051,7 +1136,7 @@ class BackupRestore(private val host: RestoreHost) {
                         owed = if (earlier.without.isEmpty()) plan.owed - item.itemId else plan.owed + (item.itemId to earlier.without),
                         went = plan.went + (item.itemId to goesAgain),
                     )
-                    var doc = json.encodeToJsonElement(ItemDoc.serializer(), item.doc.copy(attachments = refs)).jsonObject
+                    var doc = json.encodeToJsonElement(ItemDoc.serializer(), withoutHeld(item.doc, target, heldCredentials).copy(attachments = refs)).jsonObject
                     doc = JsonObject(doc - "logHead")
                     if (refs.isEmpty()) doc = JsonObject(doc - "attachments")
                     return@map newItemId to doc
@@ -1102,7 +1187,7 @@ class BackupRestore(private val host: RestoreHost) {
                 )
                 sending[item.itemId] = Sending(goes, without)
                 sentNow[item.itemId] = without
-                var doc = json.encodeToJsonElement(ItemDoc.serializer(), item.doc.copy(attachments = refs)).jsonObject
+                var doc = json.encodeToJsonElement(ItemDoc.serializer(), withoutHeld(item.doc, target, heldCredentials).copy(attachments = refs)).jsonObject
                 doc = JsonObject(doc - "logHead")
                 if (refs.isEmpty()) doc = JsonObject(doc - "attachments")
                 newItemId to doc
@@ -1209,7 +1294,46 @@ class BackupRestore(private val host: RestoreHost) {
             stored, chosen.size, refused, carried, notCarriedOverRecord(content, plan, touched), content.leftOut,
             content.filesOf(ran) { e -> (e.itemId to e.attachmentId) in carriedBefore || holds(plan, storedNow, e) } + unreadable,
             owedNamed,
+            fileAccount = accountOf(opened.payload),
+            incomingPasskeys = incomingPasskeys(opened.payload, content, ran),
+            alreadyHeldPasskeys = alreadyHeld(content, ran, heldCredentials),
         )
+    }
+
+    /**
+     * The credential ids of the passkeys the personal vault holds now ([passkeyCredential]: a record as [passkeySite]
+     * reads one), less those of the items in [ours].
+     */
+    private fun heldCredentials(ours: Set<String>): Set<String> {
+        val personal = host.account.personalVaultId ?: return emptySet()
+        return host.items.items().filter { it.vaultId == personal && it.itemId !in ours }.mapNotNullTo(HashSet()) { passkeyCredential(it.doc) }
+    }
+
+    /**
+     * The passkeys the items of [vaults] that go into the personal vault (the file's personal vault) bring for a
+     * credential id in [held], in the file's order: each left out of its item ([withoutHeld]). Whatever account the file
+     * names.
+     */
+    private fun alreadyHeld(content: Content, vaults: Set<String>, held: Set<String>): List<RestoreIncomingPasskey> {
+        if (held.isEmpty()) return emptyList()
+        val personal = content.vaults.filter { it.vaultId in vaults && it.type == "personal" }.mapTo(HashSet()) { it.vaultId }
+        return content.items.filter { it.vaultId in personal }.mapNotNull { item ->
+            val credential = passkeyCredential(item.doc) ?: return@mapNotNull null
+            if (credential !in held) null else RestoreIncomingPasskey(item.itemId, item.doc.name, passkeySite(item.doc)!!)
+        }
+    }
+
+    /**
+     * [doc] as it goes into [target]: as the file holds it, but for one thing (spec 07 §3, spec 08 §8). A passkey it brings
+     * into the personal vault whose credential id the personal vault already holds ([held]) is left out: the item goes
+     * without it, every other field as the file holds it, and the vault's own passkey stays the one used.
+     */
+    private fun withoutHeld(doc: ItemDoc, target: String, held: Set<String>): ItemDoc {
+        if (target != host.account.personalVaultId) return doc
+        val login = doc.login ?: return doc
+        val credential = passkeyCredential(doc) ?: return doc
+        if (credential !in held) return doc
+        return doc.copy(login = login.copy(passkey = null, extras = login.extras - "passkey"))
     }
 
     private class Failure(val why: ItemFailure?)
@@ -1360,3 +1484,39 @@ class BackupRestore(private val host: RestoreHost) {
         }
     }
 }
+
+/**
+ * The site id of the passkey [doc] holds, or null when it holds none: its typed record (`login.passkey`), or a value kept
+ * there that this code does not read as one but the web does, as its numbers are written with a fraction or an exponent
+ * (`-7.0`, `1.7649792E12`): `credentialId`, `rpId`, `userHandle`, `userName` and `privateKey` texts, `alg` and
+ * `createdAt` whole numbers within 2^53, `rpName` and `userDisplayName` absent, null or texts.
+ */
+internal fun passkeySite(doc: ItemDoc): String? {
+    val login = doc.login ?: return null
+    login.passkey?.let { return it.rpId }
+    val kept = login.extras["passkey"] as? JsonObject ?: return null
+    fun text(e: JsonElement?) = e is JsonPrimitive && e !is JsonNull && e.isString
+    fun whole(e: JsonElement?): Boolean {
+        if (e !is JsonPrimitive || e is JsonNull || e.isString || !LOOSE_NUMBER.matches(e.content)) return false
+        val n = e.content.toDoubleOrNull() ?: return false
+        return n.isFinite() && n == kotlin.math.floor(n) && kotlin.math.abs(n) <= 9_007_199_254_740_991.0
+    }
+    val isRecord = listOf("credentialId", "rpId", "userHandle", "userName", "privateKey").all { text(kept[it]) } &&
+        whole(kept["alg"]) && whole(kept["createdAt"]) &&
+        listOf("rpName", "userDisplayName").all { kept[it] == null || kept[it] is JsonNull || text(kept[it]) }
+    return if (isRecord) (kept["rpId"] as JsonPrimitive).content else null
+}
+
+/**
+ * The credential id of the passkey [doc] holds, as [passkeySite] reads one (its typed record, or a value kept there that
+ * the web reads as one), or null when it holds none.
+ */
+internal fun passkeyCredential(doc: ItemDoc): String? {
+    if (passkeySite(doc) == null) return null
+    val login = doc.login ?: return null
+    login.passkey?.let { return it.credentialId }
+    return ((login.extras["passkey"] as JsonObject)["credentialId"] as JsonPrimitive).content
+}
+
+/** A JSON number as written (a leading minus at most, no hex, no suffix). */
+private val LOOSE_NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")

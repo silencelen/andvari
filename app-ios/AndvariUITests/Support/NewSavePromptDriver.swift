@@ -112,9 +112,23 @@ extension UITestCase {
         }
         shot("save-offer")
         if save.exists { save.tap() } else { update.tap() }
-        Thread.sleep(forTimeInterval: 4)
-        let after = newSavePromptQueueFiles()
-        XCTContext.runActivity(named: "save queue before \(user): \(before.joined(separator: ", ")); after: \(after.joined(separator: ", "))") { _ in }
+        // The AutoFill extension runs for Safari, and the next save starts by ending Safari: an extension still
+        // sealing this login then dies before it writes, and the save is lost (round 88, N9d test02's first try: the
+        // queue still empty 4 s after the press, Safari ended 0.04 s later, the app at its unlock listing only the
+        // second login). So this waits for the queue to hold an entry it did not hold before, up to 30 s; a save
+        // that never lands is named in the activities and the caller's own checks fail on what is missing.
+        // Only entry names count: when the App Group cannot be read the reader returns a sentence, never a new entry.
+        let isEntry = { (name: String) in name.hasPrefix("q-") && name.hasSuffix(".json") }
+        var after = newSavePromptQueueFiles()
+        let landed = waitUntil(30, {
+            after = self.newSavePromptQueueFiles()
+            return after.contains { isEntry($0) && !before.contains($0) }
+        })
+        XCTContext.runActivity(named: "save queue before \(user): \(before.joined(separator: ", ")); after: \(after.joined(separator: ", "))\(landed ? "" : "; NO new entry within 30 s of the press")") { _ in }
+        if !landed {
+            // What Safari shows then: the extension's page saying the login was not kept, an offer still standing.
+            dumpTree(safari, as: "save-never-landed")
+        }
         return true
     }
 

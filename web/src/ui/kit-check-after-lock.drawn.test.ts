@@ -22,7 +22,7 @@ import {
   KIT_SHOWN_AGAIN,
   KIT_THREE_WRONG_ENTER_PASSWORD,
 } from "./copy";
-import { buttonNamed, click, closePage, draw, openPage, settle, type } from "./dom.testkit";
+import { buttonNamed, click, closePage, draw, drawnWhen, openPage, settle, type } from "./dom.testkit";
 import { RotateKitCard } from "./KitCard";
 import { openingView } from "./Vault";
 
@@ -101,14 +101,20 @@ async function typeTheRightGroups(page: HTMLElement, secret: Uint8Array): Promis
   }
 }
 
-// Opening a held check derives its key first: wait, at most 200 rounds, until the card has left its opening view.
+// Opening a held check derives its key first: wait until the card has left its opening view (a test fails if it never does).
 async function untilOpened(page: HTMLElement): Promise<void> {
-  for (let i = 0; i < 200 && (page.textContent ?? "").includes(KIT_CHECK_OPENING); i++) await settle(1);
+  await drawnWhen(() => !(page.textContent ?? "").includes(KIT_CHECK_OPENING), "the card leaves its opening view");
 }
 
-// Holding a kit at its check derives its key first: wait, at most 200 rounds, for a seal still in flight.
+// Holding a kit at its check derives its key first: wait for the seal (a test fails if no kit is ever held).
 async function untilHeld(): Promise<void> {
-  for (let i = 0; i < 200 && heldKitSealed() === null; i++) await settle(1);
+  await drawnWhen(() => heldKitSealed() !== null, "a kit is held at its check");
+}
+
+// Where nothing may be held: as many turns as the wait for a held kit gave before (200), so a seal started later than at
+// once still gets them, and then on until every seal and storage write in flight has answered; then look.
+async function untilQuiet(): Promise<void> {
+  await settle(200);
 }
 
 const bytesContain =(hay: Uint8Array, needle: Uint8Array): boolean => {
@@ -220,7 +226,7 @@ describe("a Settings-made kit's check across a lock", () => {
     expect(a.page.querySelector(".kit-document")).not.toBeNull();
     await a.unmount();
     await settle(3);
-    await untilHeld();
+    await untilQuiet();
     expect(heldKitWaiting({ userId: "u3", origin: ORIGIN }, Date.now())).toBe(false);
     expect(heldKitSealed()).toBeNull();
     expect(openingView("", false, { userId: "u3", origin: ORIGIN }, Date.now())).toBe("vault");
@@ -313,7 +319,7 @@ describe("a Settings-made kit's check across a lock", () => {
     }
     await a.unmount();
     await settle(3);
-    await untilHeld();
+    await untilQuiet();
     expect(heldKitWaiting(who, before - H / 2)).toBe(false);
     expect(heldKitSealed()).toBeNull();
   });
@@ -604,7 +610,7 @@ describe("a Settings-made kit's check across a lock", () => {
     expect(next.secret.some((b) => b !== 0)).toBe(true);
     await a.unmount();
     await settle(3);
-    await untilHeld();
+    await untilQuiet();
     expect(next.secret.every((b) => b === 0)).toBe(true);
   });
 
@@ -622,7 +628,7 @@ describe("a Settings-made kit's check across a lock", () => {
     }
     await a.unmount();
     await settle(3);
-    await untilHeld();
+    await untilQuiet();
     expect(heldKitSealed()).toBeNull();
     expect(heldKitWaiting(who, Date.now())).toBe(false);
   });

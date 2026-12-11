@@ -3,13 +3,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createElement, useState } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../api/client";
 import { FakeAskDevice, FakeAskGate } from "../vault/askgate-fake.testkit";
 import type { AskAnswer, AskGate, AskState, SecretField, SecretUse, VaultItem, VaultStore } from "../vault/store";
 import { AskAgainSetting, askWaitLine, liveAskGate } from "./AskAgain";
 import { ASK_CANCEL, ASK_CONFIRM, ASK_LINE, ASK_PASSWORD_FIELD, ASK_SETTING_LINE_PASSWORD, ASK_SETTING_ROW, ASK_TITLE_COPY, ASK_TITLE_SETTING_OFF, ASK_TITLE_SHOW, ASK_WAIT, ASK_WAIT_ONE, ASK_WRONG_PASSWORD, fill } from "./copy";
-import { buttonNamed, buttonsNamed, click, closePage, draw, type Drawn, focused, openPage, settle, type } from "./dom.testkit";
+import { buttonNamed, buttonsNamed, click, closePage, draw, type Drawn, drawnWhen, focused, openPage, settle, type } from "./dom.testkit";
 import { Detail } from "./Vault";
 
 const MASTER = "pw-a1";
@@ -303,22 +303,30 @@ describe("an ask belongs to the screen that started it, web vault", () => {
   });
 
   it("the wait is said out loud once, not again as its seconds count down", async () => {
-    const g = handGate({
-      answer: async (h) => {
-        h.ask = { ...h.ask!, waitUntil: Date.now() + 5_000 };
-        return "wait";
-      },
-    });
-    screen = await drawDetail(login, { askGate: g });
-    await click(buttonNamed(screen.page, "Show"));
-    await type(field(screen.page), "pw-x9");
-    await click(buttonNamed(dialog(screen.page)!, ASK_CONFIRM));
-    const live = dialog(screen.page)!.querySelector('[aria-live="assertive"]')!;
-    expect(live.textContent).toBe(fill(ASK_WAIT, "5"));
-    const { act } = await import("react");
-    await act(async () => new Promise((r) => setTimeout(r, 1_300)));
-    expect(dialog(screen.page)!.textContent).toContain(fill(ASK_WAIT, "4"));
-    expect(live.textContent).toBe(fill(ASK_WAIT, "5"));
+    // The page's clock is held by the test, so the seconds shown depend on the time it moves and not on the machine's pace.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.now();
+      const g = handGate({
+        answer: async (h) => {
+          h.ask = { ...h.ask!, waitUntil: Date.now() + 5_000 };
+          return "wait";
+        },
+      });
+      screen = await drawDetail(login, { askGate: g });
+      await click(buttonNamed(screen.page, "Show"));
+      await type(field(screen.page), "pw-x9");
+      await click(buttonNamed(dialog(screen.page)!, ASK_CONFIRM));
+      const live = dialog(screen.page)!.querySelector('[aria-live="assertive"]')!;
+      expect(live.textContent).toBe(fill(ASK_WAIT, "5"));
+      vi.setSystemTime(start + 1_300);
+      const shown = screen.page;
+      await drawnWhen(() => (dialog(shown)!.textContent ?? "").includes(fill(ASK_WAIT, "4")), "the countdown shows 4 seconds");
+      expect(dialog(screen.page)!.textContent).toContain(fill(ASK_WAIT, "4"));
+      expect(live.textContent).toBe(fill(ASK_WAIT, "5"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an answer that fails to be checked keeps the dialog as it was, adds no line, and is not left unhandled", async () => {

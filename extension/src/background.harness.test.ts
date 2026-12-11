@@ -4,7 +4,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import nacl from "tweetnacl";
-import { Chain, connect, settle, signedInWorld, World } from "./testing/bgharness.ts";
+import { Chain, connect, reached, settle, signedInWorld, World } from "./testing/bgharness.ts";
 import { nsKey, originKeyFor, originMatchPattern } from "./serverurl.ts";
 import { PIN_KEY } from "./pinstore.ts";
 
@@ -231,9 +231,22 @@ test("a fork whose durable write failed is still a fork after a worker restart",
   const { world, server, chain, w } = await signedInWorld();
   const A = server.origin;
   world.idbFault = (db: string, op: string, key: unknown) => db === "andvari-trusted" && op === "put" && typeof key === "string" && key.endsWith(".cardPin");
-  server.chain = new Chain({ origin: A });
-  await w.alarm("resync");
-  await new Promise((r) => setTimeout(r, 1400)); // the routine's retries
+  // The fork routine says so once its first write and both retries were refused: its own end, which no other write of the
+  // pin can stand in for. The warning still reaches the log.
+  const warned: string[] = [];
+  const realWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warned.push(args.map(String).join(" "));
+    realWarn(...args);
+  };
+  try {
+    server.chain = new Chain({ origin: A });
+    await w.alarm("resync");
+    await reached(() => warned.some((x) => x.includes("a fork could not be stored")), "the fork routine's write and both retries refused");
+  } finally {
+    console.warn = realWarn;
+  }
+  await settle();
   assert.deepEqual((await w.popup({ type: "serverInfo" })).block, { kind: "fork", origin: A });
   assert.equal((world.trusted().get(pinKey(A)) as { fork: boolean }).fork, false, "the write never landed");
   // The server serves the genuine chain again; the worker restarts.
@@ -241,7 +254,7 @@ test("a fork whose durable write failed is still a fork after a worker restart",
   world.idbFault = null;
   const w2 = await world.start();
   assert.deepEqual((await w2.popup({ type: "serverInfo" })).block, { kind: "fork", origin: A }, "still a fork");
-  await new Promise((r) => setTimeout(r, 50));
+  await reached(() => (world.trusted().get(pinKey(A)) as { fork: boolean }).fork === true, "the new worker writes the fork mark");
   assert.equal((world.trusted().get(pinKey(A)) as { fork: boolean }).fork, true, "and the write was tried again");
   assert.deepEqual(await w2.popup({ type: "unlock", email: "alice@example.com", password: "correct horse" }), { ok: false, code: "confirm_server" });
   // "Forget this server" is the way out, the session's marker included: chosen again, the server stays usable.

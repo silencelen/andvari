@@ -41,8 +41,64 @@ export const rand = (n) => crypto.getRandomValues(new Uint8Array(n));
 export const uuid = () => crypto.randomUUID();
 export const nameB64 = (text) => b64Encode(utf8(text));
 const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+
+// ---- work the harness's timer turns cannot see: the worker's crypto.subtle calls run on Node's thread pool ----
+// Each call is counted from its start until it has answered, so settle() waits for the seal or digest itself and not for
+// a number of turns that a loaded machine may not give it. The harness's own fakes answer on setTimeout(0) turns, in order.
+const SUBTLE_CALLS = ["encrypt", "decrypt", "sign", "verify", "digest", "generateKey", "deriveKey", "deriveBits", "importKey", "exportKey", "wrapKey", "unwrapKey"];
+let cryptoInFlight = 0;
+{
+  const subtle = globalThis.crypto.subtle;
+  for (const name of SUBTLE_CALLS) {
+    const real = subtle[name];
+    if (typeof real !== "function") continue;
+    subtle[name] = (...args) => {
+      const out = real.apply(subtle, args);
+      cryptoInFlight++;
+      let ended = false;
+      const end = () => {
+        if (ended) return;
+        ended = true;
+        cryptoInFlight--;
+      };
+      out.then(end, end);
+      return out;
+    };
+  }
+}
+
+/** How long settle() and reached() wait before they fail: a bound for a broken test, never a pace. */
+export const SETTLE_BOUND_MS = 10_000;
+
+/** How many turns in a row settle() ends with no crypto.subtle call in flight. */
+export const QUIET_TURNS = 3;
+
+/**
+ * Lets the worker's work settle: turns of the event loop, at least the asked number of them, and then on until QUIET_TURNS turns in
+ * a row ended with no crypto.subtle call in flight. Periodic work started between the turns only has to pause for that short run.
+ * Work still running SETTLE_BOUND_MS after the asked turns fails the test with a message.
+ */
 export async function settle(rounds = 20) {
-  for (let i = 0; i < rounds; i++) await wait(0);
+  let quiet = 0;
+  for (let turns = 0; turns < rounds; turns++) {
+    await wait(0);
+    quiet = cryptoInFlight === 0 ? quiet + 1 : 0;
+  }
+  const end = performance.now() + SETTLE_BOUND_MS;
+  while (quiet < QUIET_TURNS) {
+    if (performance.now() > end) throw new Error(`settle: crypto work still running after ${SETTLE_BOUND_MS} ms (${cryptoInFlight} in flight)`);
+    await wait(0);
+    quiet = cryptoInFlight === 0 ? quiet + 1 : 0;
+  }
+}
+
+/** Waits until [done] holds (it may be async); fails with [what] if it does not within SETTLE_BOUND_MS. */
+export async function reached(done, what) {
+  const end = performance.now() + SETTLE_BOUND_MS;
+  while (!(await done())) {
+    if (performance.now() > end) throw new Error(`not reached within ${SETTLE_BOUND_MS} ms: ${what}`);
+    await wait(5);
+  }
 }
 
 // ---- the clock: a test moves the worker's wall clock forward (Date.now), never back; every test starts at real time ----

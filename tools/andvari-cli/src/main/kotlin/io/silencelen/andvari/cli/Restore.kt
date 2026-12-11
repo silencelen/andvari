@@ -7,8 +7,10 @@ import io.silencelen.andvari.core.client.restore.RestoreEvent
 import io.silencelen.andvari.core.client.restore.RefusedItem
 import io.silencelen.andvari.core.client.restore.RestoreFileLeftOut
 import io.silencelen.andvari.core.client.restore.RestoreFileLeftOutReason
+import io.silencelen.andvari.core.client.restore.RestoreFileAccount
 import io.silencelen.andvari.core.client.restore.RestoreFileOwed
 import io.silencelen.andvari.core.client.restore.RestoreHost
+import io.silencelen.andvari.core.client.restore.RestoreIncomingPasskey
 import io.silencelen.andvari.core.client.restore.RestoreLeftOut
 import io.silencelen.andvari.core.client.restore.RestoreOpening
 import io.silencelen.andvari.core.client.restore.RestoreRecords
@@ -111,6 +113,7 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         if (preview.refused.isNotEmpty()) line("  Refused by the server in an earlier restore: ${names(preview.refused)}. Where their vault can be chosen, the restore tries them again.")
         leftOutLines(preview.leftOut).forEach(::line)
         fileLines(preview.filesLeftOut, preview.filesOwed).forEach(::line)
+        passkeyLines(preview.fileAccount, preview.incomingPasskeys, preview.alreadyHeldPasskeys).forEach(::line)
 
         val p = opened.payload
         val choice = preview.choose(
@@ -132,6 +135,8 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
                 }
             }))
             put("leftOut", leftOutDocument(preview.leftOut))
+            put("incomingPasskeys", passkeysDocument(broughtIn(preview.incomingPasskeys, preview.alreadyHeldPasskeys)))
+            put("alreadyHeldPasskeys", passkeysDocument(preview.alreadyHeldPasskeys))
             put("attachments", JsonPrimitive(preview.attachments))
             put("attachmentsOverCap", JsonPrimitive(p.skipped.attachmentsOverCap.size))
             put("undecryptable", JsonPrimitive(p.skipped.undecryptable.size))
@@ -165,12 +170,15 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         if (done.refused.isNotEmpty()) line("  not stored, kept to try again (run the same command again): ${names(done.refused)}")
         leftOutLines(done.leftOut).forEach(::line)
         fileLines(done.filesLeftOut, done.filesOwed).forEach(::line)
+        passkeyLines(done.fileAccount, done.incomingPasskeys, done.alreadyHeldPasskeys).forEach(::line)
         // Items the server refused: the run did not do all it was asked, and a script can tell.
         val status = if (done.refused.isEmpty()) 0 else 1
         if (asJson) {
             c.term.json(document(buildJsonObject {
                 put("items", JsonPrimitive(done.stored)); put("vaults", JsonPrimitive(done.vaults)); put("refused", JsonPrimitive(done.refused.size))
                 put("leftOut", leftOutDocument(done.leftOut))
+                put("incomingPasskeys", passkeysDocument(broughtIn(done.incomingPasskeys, done.alreadyHeldPasskeys)))
+                put("alreadyHeldPasskeys", passkeysDocument(done.alreadyHeldPasskeys))
                 put("refusedItems", refusedDocument(done.refused))
                 put("attachmentsCarried", JsonPrimitive(done.carried)); put("attachmentsStripped", JsonPrimitive(done.stripped))
             }).toString())
@@ -255,6 +263,39 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         put("filesUnderNoItem", JsonPrimitive(l.filesUnderNoItem)); put("sectionsUnnamed", JsonPrimitive(l.sectionsUnnamed))
     }
 
+    /**
+     * One line per passkey a file not of this account brings in ([RestoreFileAccount]): the item's name and the site id,
+     * in the words for a file that names another account or for one that names none; none for this account's own file.
+     * Then one line per passkey left out as the vault already holds its credential id ([alreadyHeld], a file of any
+     * account), in its own words, and in no other line. An item the file gives no name stands as [PASSKEY_ITEM_NO_NAME],
+     * the subject of its line, unquoted.
+     */
+    private fun passkeyLines(account: RestoreFileAccount, passkeys: List<RestoreIncomingPasskey>, alreadyHeld: List<RestoreIncomingPasskey>): List<String> {
+        fun line(words: String, k: RestoreIncomingPasskey) =
+            "  " + if (k.itemName.isEmpty()) fill(words.replace("“{0}”", PASSKEY_ITEM_NO_NAME), "", k.rpId) else fill(words, k.itemName, k.rpId)
+        val words = when (account) {
+            RestoreFileAccount.THIS_ACCOUNT -> null
+            RestoreFileAccount.ANOTHER_ACCOUNT -> PASSKEY_FROM_ANOTHER_ACCOUNT
+            RestoreFileAccount.NO_ACCOUNT -> PASSKEY_FROM_NO_ACCOUNT
+        }
+        val brought = if (words == null) emptyList() else broughtIn(passkeys, alreadyHeld).map { line(words, it) }
+        return brought + alreadyHeld.map { line(PASSKEY_VAULT_HAS_ONE, it) }
+    }
+
+    /**
+     * Of [passkeys], those the restore brings in: every one but a passkey it leaves out as the vault already holds its
+     * credential id (in [alreadyHeld], by its item). The one rule for the passkey lines and for `--json`'s `incomingPasskeys`.
+     */
+    private fun broughtIn(passkeys: List<RestoreIncomingPasskey>, alreadyHeld: List<RestoreIncomingPasskey>): List<RestoreIncomingPasskey> {
+        val leftOut = alreadyHeld.mapTo(HashSet()) { it.itemId }
+        return passkeys.filter { it.itemId !in leftOut }
+    }
+
+    /** `--json`: passkeys a file brings in (or that a restore leaves out), each with its item's id and name in the file. */
+    private fun passkeysDocument(passkeys: List<RestoreIncomingPasskey>) = JsonArray(passkeys.map {
+        buildJsonObject { put("itemId", JsonPrimitive(it.itemId)); put("name", JsonPrimitive(it.itemName)); put("rpId", JsonPrimitive(it.rpId)) }
+    })
+
     private fun refusedDocument(items: List<RefusedItem>) = JsonArray(items.map {
         buildJsonObject { put("itemId", JsonPrimitive(it.itemId)); put("name", JsonPrimitive(it.name)); put("vaultId", JsonPrimitive(it.vaultId)); put("reason", JsonPrimitive(it.reason)) }
     })
@@ -320,6 +361,17 @@ class Restore(private val c: Ctx, private val s: AccountSession) {
         /** In a damaged-part or already-restored line, an item the file gives no name: its quoted slot, then each later one. */
         const val ITEM_NO_NAME = "an item with no name"
         const val THAT_ITEM = "that item"
+
+        // A passkey a file not of this account brings in: `{0}` the item's name as the file gives it, `{1}` the site id.
+        const val PASSKEY_FROM_ANOTHER_ACCOUNT = "“{0}” brings a passkey for {1}. This backup is from another account, or from this account at a server address it has since moved from. Whoever made it may still have that passkey."
+        const val PASSKEY_FROM_NO_ACCOUNT = "“{0}” brings a passkey for {1}. This backup doesn't say which account made it, and whoever made it may still have that passkey."
+
+        // A passkey a restore leaves out, as the vault already holds its credential id (a file of any account): `{0}` the
+        // item's name as the file gives it, `{1}` the site id.
+        const val PASSKEY_VAULT_HAS_ONE = "“{0}” in this backup brings a passkey for {1}, but your vault already has one there. Your vault's own passkey is kept, and the one in the backup isn't restored."
+
+        /** The subject of a passkey line for an item the file gives no name: these words take its whole quoted slot. */
+        const val PASSKEY_ITEM_NO_NAME = "An item with no name"
         const val LEFT_OUT_SECTIONS_UNNAMED = "Not read, as nothing in the file names them: {0} parts of the file."
         const val LEFT_OUT_VAULTS_TWICE_ONE = "Left out, as the file names its id twice: 1 vault."
         const val LEFT_OUT_ITEMS_TWICE_ONE = "Left out, as the file names its id twice: 1 item."

@@ -1292,9 +1292,20 @@ class Commands(private val c: Ctx) {
                 if ((doc["type"] as? JsonPrimitive)?.content !in setOf("login", "note", "card")) throw CliError("the item needs a type: login, note or card")
                 // A passkey stays in the personal vault: refused into any other vault before anything is stored.
                 if (v != s.personalVaultId && PasskeyBoundary.holdsPasskey(doc)) throw CliError(PasskeyBoundary.PUT_REFUSED)
-                val (saved, err) = s.putItem(v, JsonObject(doc - "logHead"), a.opt("id"))
+                // Into the personal vault, a passkey the vault does not already hold for this item is left out; in any
+                // vault, so is anything else under login.passkey of an item that holds a record (no value and null
+                // included): the rest of the item is stored with the record the item holds, unchanged (none for an item
+                // that holds none), and the passkey's site is named, in the line that the item keeps its passkey when the
+                // put brought no other one. Over an item that holds a record, a login that is no object is a bad item.
+                val id = a.opt("id")
+                val held = id?.let { i -> s.items(v).firstOrNull { it.itemId == i }?.doc }
+                if (PasskeyBoundary.loginNoObject(doc, held)) throw CliError(refusal("not stored", "bad_item"))
+                val leftOut = PasskeyBoundary.notHeld(doc, held)
+                val stored = if (leftOut == null) doc else PasskeyBoundary.keepingHeld(doc, held)
+                val (saved, err) = s.putItem(v, JsonObject(stored - "logHead"), id)
                 if (err != null) throw CliError(refusal("not stored", err))
                 say("stored ${saved!!.itemId} (${saved.outcome.name.lowercase()})")
+                if (leftOut != null) say(fill(if (PasskeyBoundary.kept(doc, held)) PasskeyBoundary.PUT_KEPT else PasskeyBoundary.PUT_LEFT_OUT, leftOut))
             }
             "delete" -> {
                 val id = a.pos(3, "the item id")
