@@ -53,12 +53,16 @@ class RestoreFromBackupTest {
         return Backup(db, blobs)
     }
 
-    /** The server stops, the backup is put back as its database and blobs, and the server starts on them. */
+    /**
+     * The server stops, the backup is put back as its database and blobs, and the server starts on them. The database
+     * goes back as a file copy with a write-ahead header, the shape the start takes without `andvari admin restored`.
+     */
     private fun World.restore(b: Backup) {
         val dir = Files.createTempDirectory(server.dir.toPath(), "restored").toFile()
         val db = b.db.copyTo(File(dir, "andvari.db"))
         val blobs = File(dir, "blobs").apply { mkdirs() }
         b.blobs.copyRecursively(blobs, overwrite = true)
+        DriverManager.getConnection("jdbc:sqlite:${db.path}").use { c -> c.createStatement().use { it.execute("PRAGMA journal_mode=WAL") } }
         server.restart(mapOf("ANDVARI_DB" to db.path, "ANDVARI_BLOB_DIR" to blobs.path))
     }
 

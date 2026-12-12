@@ -481,7 +481,7 @@ spec violation.
 | member_recovery | userId, **recoveryWrappedUvk** (the UVK sealed under the member's recovery-secret-derived wrap key — ciphertext, opaque; AD `andvari/v1\|recovery-uvk\|{userId}`, §2), **recoveryVerifier** (one-way `crypto_pwhash_str(recoveryAuthKey)` — a DB leak is not a replayable recovery, exactly as the login verifier), **pieceId** (opaque random id of the current kit, spec 03 §12; not a secret), **setupDeviceId**, updatedAt — the recovery-kit row (spec 04 §6); ZK-clean |
 | audit | event type, userId, deviceId, ip, timestamp, coarse metadata (never names, URIs, emails, or any decrypted content). After an account deletion (spec 03 §13) the account's retained security rows, and its activity rows about vaults that outlive the deletion, carry a random **pseudonym** in place of its userId (a UUIDv4 naming no user, not derived from the userId or email, its mapping stored nowhere; purged 90 days after the deletion), its rows about vaults the deletion purged are gone, other rows' meta names the pseudonym, and a row written later for the gone userId carries no userId (meta prefixed `deleted_account`) |
 | policies | the operator policy JSON (min versions, KDF policy, lock timeouts, quota defaults, the tightened sign-up values) |
-| meta | key/value operational markers (schemaVersion…) |
+| meta | key/value operational markers (schemaVersion…); `instanceTie` = hex HMAC-SHA-256(`ANDVARI_ENUM_SECRET`, "andvari instance tie" ‖ `ANDVARI_CANONICAL_ORIGIN`), written by setup (or by the first start or `andvari admin restored` that accepts a database without one); it reveals neither value |
 
 **The keyed hash of an address** (rule of 2026-11-17, kept since 2026-11-18). Every record the server
 keeps of an address a person typed, other than an account's own `email` and a queued mail's recipient,
@@ -521,7 +521,9 @@ device's back-off; meta: where, as `totp_verify_fail`'s); credentials and the se
 `operator_disable_denied`, `operator_enable`, `operator_delete`, `operator_delete_denied`,
 `operator_device_revoke`, `device_revoke_denied`, `operator_quota`, `operator_policy`,
 `operator_escrow_read`, `operator_recovery_fulfil`, `instance_card_update`,
-`recovery_rotation_stored`, `instance_identity_reset`; sign-up and links: `signup_start` (meta
+`recovery_rotation_stored`, `instance_identity_reset`, `instance_tie_moved` (the database's
+`instanceTie` moved to a new origin after a move of the server's address; meta `seq=` and the number
+of the card that named the old origin); sign-up and links: `signup_start` (meta
 `addr=` and the first 8 hex characters of the address's keyed hash), `signup_verify_fail` (the same meta), `enrol_link_mint`, `link_create`, `link_answer`,
 `link_revoke`, `device_link_create`, `device_link_claim`, `device_link_reveal`,
 `device_link_approve`, `device_link_pickup`, `device_link_pickup_denied`; assisted recovery:
@@ -542,7 +544,18 @@ nature and accepted (spec 05). This table describes the **fresh baseline schema*
 onboarding-and-trust cut-over exactly — adding any table or plaintext column requires updating it
 in the same change. The server creates that schema on an empty database and **refuses to start** on
 a database created by a pre-cut-over build ("This database is from andvari 0.x; restore its export
-into a new account instead"); no forward migration from an older schema exists (spec 07 §3). No
+into a new account instead"); no forward migration from an older schema exists (spec 07 §3). It also
+refuses, by reading only, before it switches the journal mode or brings the database up to the
+baseline, and so before it writes anything, a database with data whose header is
+not in write-ahead mode (a put-back backup that `andvari admin restored` has not run on; that command
+switches it once its checks pass), and a database that does not belong to this server: its stored
+`instanceTie` differs from the one the env gives, or its newest card names another origin, kind or
+recovery key than `ANDVARI_CANONICAL_ORIGIN`, `ANDVARI_INSTANCE_KIND` and `ANDVARI_RECOVERY_FINGERPRINT`.
+After a move of the server's address (a new card names the new origin, then the env does), a stored
+`instanceTie` that differs is moved to the new origin only when, once the newest card matches the env,
+it equals the tie under the same `ANDVARI_ENUM_SECRET` of an origin that a card of this database's own
+chain names, each card of the chain verified on the one before it; the move is printed and audited
+(`instance_tie_moved`). A stored tie of an origin no such card names is refused. No
 table caches HIBP results: the relay keeps no state (spec 03 §8).
 
 ### 5.1 Changing the baseline before the first release

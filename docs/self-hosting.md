@@ -467,15 +467,13 @@ one that holds `docker-compose.yml`):
   start the server, and the lines you added in step 3 of **Install**.
 - `docker-compose.yml`, if you changed it (for `network_mode: host`, for example).
 
-Keep `andvari.env` as it is. The server starts with other secrets, but it no longer
-matches what it stored with the old ones: a new `ANDVARI_ENUM_SECRET` changes every address
-hash the database keeps (an enrol link made for one address, a sign-up waiting for its code
-and a request for your help no longer match their address), and it changes the stand-in
-answers the server gives for addresses that have no account, so that anyone who asked about
-an address before can tell whether it has one; a new `ANDVARI_SIGNUP_SECRET` makes every
-sign-up code and request code in flight fail; and with a recovery key other than the one
-the server's signed identity card names, the server no longer hands the key to the apps, so
-operator recovery stops.
+Keep `andvari.env` as it is. The server refuses to start with another `ANDVARI_ENUM_SECRET`, or with an address, kind
+or recovery key other than the ones its signed identity card names, and says which setting differs. The enumeration
+secret ties the database to this server. A new one would also change every address hash the database keeps (an enrol
+link made for one address, a sign-up waiting for its code and a request for your help would no longer match their
+address), and the stand-in answers the server gives for addresses with no account, so anyone who asked about an
+address before could tell whether it has one. A new `ANDVARI_SIGNUP_SECRET` makes every sign-up code and request code
+in flight fail.
 
 The vault contents in the database and the blobs are ciphertext the server cannot read
 (spec 05 T7), but a copy of the database is not harmless to a thief: it also holds every
@@ -727,9 +725,7 @@ restore does to the people who use your server:
   host's clock was wrong at a run of the command, or two runs came within five minutes of
   each other, a device that synced after an earlier run can refuse the older state at a
   later run instead of stopping, and can later miss other people's saves without a word,
-  as without the command. If you start the server without that command, no device stops:
-  a device that synced after the snapshot can refuse the older state, and can later miss
-  other people's saves without a word.
+  as without the command. Until that command has run, the server refuses to start on the put-back snapshot, and says which command to run.
 - **Devices revoked after the snapshot are back.** The server knows them again, and its
   devices list shows them as signed out once `andvari admin restored` has run. Such a
   device can no longer sync or renew its session with what it holds, but the server knows
@@ -749,8 +745,9 @@ restore does to the people who use your server:
   mails for requests for your help included.
 - **A master password changed after the snapshot is undone.** The former password signs
   in; the new one is refused as a wrong password.
-- **A shared vault whose history changed after the snapshot can stop on some devices.**
-  A device that saw a change to the vault's members after the snapshot shows the vault
+- **If the database was put back without `andvari admin restored`, a shared vault whose history changed after the
+  snapshot can stop on some devices.** (With the command, every device is signed out and its person signs in
+  again.) Without it, a device that saw a change to the vault's members after the snapshot shows the vault
   read-only once it has signed out and signed in again, because the server now shows an
   older history than it has checked. As soon as a member whose device never saw that
   change makes another change to the members (or leaves), the first device finds two
@@ -770,6 +767,23 @@ everything above grows with the time between the snapshot and the restore.
 Whatever the snapshot's age, every member's Android phone, computer with **Keep me
 signed in** on, and browser with its offline copy stops, and each member signs out and in
 again on each of them.
+
+Four things to keep in mind every time:
+
+- **Run `andvari admin restored` before the first start.** Until it has run, the server refuses to start on a
+  put-back snapshot, and so does every other command that opens the database. Run it after every put-back of the
+  database, a copy of the files in `./data` included: the server recognizes the nightly snapshot, but not every
+  copy, and a copy of `./data` from a stopped server starts without the command.
+- **Put back only this server's own backup, with the `andvari.env` it was set up with.** The command and the server
+  both refuse a backup of another server, and one whose signed identity card names a different address, kind or
+  recovery key from `andvari.env`, and say why. Another server's backup served at your address would make every
+  device that connects treat your server as a different one, for good.
+- **Files attached after the snapshot was taken are set aside.** The snapshot doesn't know them, so the command moves
+  them into `blobs-unclaimed/` beside `blobs/` and says how many. Nothing removes them from there: keep them until
+  you know the restore worked.
+- **Never put back a backup from before the server's last identity card change** (a new address or a new recovery
+  key). Signing a new card after such a restore makes every device treat your server as a different one, for good.
+  If your newest backup is older than the last card change, don't restore it.
 
 **Run `andvari admin restored` once, before you start the server again.** Stop the server
 first, and run the command on the host that runs it: the command refuses, and changes
@@ -865,7 +879,8 @@ then says to run `andvari admin status` once and the command again, which loses 
   file was made on it first. That file holds the items, not their attached files. After
   signing out and signing in again, a member puts its items back with **Restore a backup**
   in the computer app, or with `andvari-cli restore`.
-- A member whose device shows a shared vault as read-only or frozen after the restore:
+- If the database was put back without `andvari admin restored`, and a member's device shows a shared vault as
+  read-only or frozen:
   the vault's items are still readable there. The device leaves that state by forgetting
   the server and signing in again, which also drops what only that device held. A frozen
   vault is left in no other way; a vault that is only read-only also opens for changes
@@ -1163,7 +1178,8 @@ is lost by that restore. Once a new version has started and members have used it
 restore to go back: the saves it has taken would be lost. While an older version runs
 after a rollback, it applies its own rules for attachment files, so a file kept only by a
 deleted item or an old version of an item can be removed by it, and a file an item stops
-naming can be removed within the hour.
+naming can be removed within the hour. When you then come back to this version, it can remove some files within the hour too, because the older version
+didn't record which files its old item versions use, or when it let files go.
 
 **From a 0.30.0 server.** andvari 1.0.0 is a new image, `ghcr.io/silencelen/andvari-server`,
 and starts only on a new database: it refuses a 0.x database with the first sentence above.

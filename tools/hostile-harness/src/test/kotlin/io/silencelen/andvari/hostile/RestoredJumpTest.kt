@@ -504,7 +504,8 @@ class RestoredJumpTest {
     /**
      * A server put back without the command is not jumped: the server starts on the put-back files as they are (the
      * counter as the backup left it, no row of a jump). The command, run later while that server runs and its write-ahead
-     * file lies beside the database, is refused, as it is today, and changes nothing: still no jump.
+     * file lies beside the database, is refused, as it is today, and changes nothing: still no jump. The database goes
+     * back as a file copy with a write-ahead header, the shape the start takes without the command.
      */
     @Test fun withoutTheCommandNoJumpAndTheCommandIsRefusedLaterWhileTheWriteAheadFileLiesBeside() = world {
         operator()
@@ -518,7 +519,7 @@ class RestoredJumpTest {
         val backup = fromOf(snapshot.db.path)
         assertNull(a.putItem(v, doc("after")).second)
         a.synced()
-        restoreFrom(snapshot)
+        restoreFrom(snapshot) { env -> walPutBack(env) }
         assertEquals(backup, currentRev(), "put back without the command: the counter as the backup left it")
         assertEquals(emptyList(), counterRows())
         assertTrue(File("$dbPath-wal").exists(), "the running server's write-ahead file lies beside the database")

@@ -30,23 +30,31 @@ export const LIMITS = {
   admin: 120_000,
   /** One run of the offline tool `recovery-cli`. */
   tool: 180_000,
-  /** A process to exit after SIGTERM, and again after SIGKILL. */
+  /** A process to exit after SIGTERM, before it is sent SIGKILL. */
   exit: 20_000,
+  /**
+   * A process sent SIGKILL to be reaped. It can no longer run, but a machine under full load may take long to finish
+   * its exit and report it; the wait returns as soon as the exit is reported.
+   */
+  reap: 120_000,
 } as const;
 
 /** What a hook needs beyond the waits it starts: vitest's own work, the browser's crypto, removing a directory. */
 const MARGIN = 60_000;
 
+/** A start that fails ends the server it began: SIGTERM's grace and the wait for its reap after SIGKILL. */
+const END_AFTER_FAILED_START = LIMITS.exit + LIMITS.reap;
+
 /** The limits of the journeys' hooks, each the sum of what it starts. */
 export const HOOK = {
   /** `TestInstance.start`: setup, the server's start, the operator's bootstrap. */
-  start: LIMITS.setup + LIMITS.health + LIMITS.bootstrap + MARGIN,
+  start: LIMITS.setup + LIMITS.health + LIMITS.bootstrap + END_AFTER_FAILED_START + MARGIN,
   /** `TestInstance.start` and then a peer's start. */
-  startWithPeer: LIMITS.setup + LIMITS.health + LIMITS.bootstrap + LIMITS.peerStart + MARGIN,
+  startWithPeer: LIMITS.setup + LIMITS.health + LIMITS.bootstrap + LIMITS.peerStart + END_AFTER_FAILED_START + MARGIN,
   /** `TestInstance.start` and then a browser's sign-up, which waits for its code in the mail sink. */
-  startThenSignUp: LIMITS.setup + LIMITS.health + LIMITS.bootstrap + LIMITS.mail + 2 * MARGIN,
-  /** Stopping a peer and the server: each may take SIGTERM's grace and then SIGKILL's. */
-  stop: 4 * LIMITS.exit + MARGIN,
+  startThenSignUp: LIMITS.setup + LIMITS.health + LIMITS.bootstrap + LIMITS.mail + END_AFTER_FAILED_START + 2 * MARGIN,
+  /** Stopping a peer and the server: each may take SIGTERM's grace and then the wait for its reap after SIGKILL. */
+  stop: 2 * (LIMITS.exit + LIMITS.reap) + MARGIN,
 } as const;
 
 /** The clock and the pause a wait uses: the real ones, or a test's own (wait.test.ts). */

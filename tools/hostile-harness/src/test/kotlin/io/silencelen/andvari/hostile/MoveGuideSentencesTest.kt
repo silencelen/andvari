@@ -205,7 +205,7 @@ class MoveGuideSentencesTest {
         val held = itemNames(moved.items(v))
         assertEquals(setOf("before the backup", "after the move"), held)
 
-        restoreFrom(snapshot)
+        restoreFrom(snapshot) { env -> adminRestored(env) }
 
         val mark = proxy.mark()
         val withheld = assertIs<CardStatus.Withheld>(ah.trust.refresh(to), "the restored server shows an older card than the device holds")

@@ -92,7 +92,11 @@ final class KitScanCaptureTests: UITestCase {
         // The picture goes from the page's tree once the cover is up: read until it has, up to 5 s (round 89 read it
         // once, 0.13 s after the cover appeared, and found it). A picture still there is dumped with the tree, which
         // tells a late tree from a picture never hidden and from an id on the cover.
-        let pictureGone = waitUntil(5, { !preview.exists })
+        // Nothing of the picture stays readable: neither its element nor the camera symbol drawn inside the Debug
+        // stand-in (round 90's dump listed it, labelled Screenshot, inside the picture's element). By its identifier
+        // alone, the only one of its kind in the app, so a renamed label can never make this half pass unread.
+        let symbol = app.descendants(matching: .any).matching(identifier: "camera.viewfinder").firstMatch
+        let pictureGone = waitUntil(5, { !preview.exists && !symbol.exists })
         if !pictureGone {
             dumpTree(app, as: "kit-scan-picture-under-the-cover")
         }

@@ -57,7 +57,29 @@ private fun serve() {
     // where the file there when the line is written is this one (ServerLock).
     val before = ServerLock.keyBeforeOpen(config.dbPath)
     val services = try {
-        buildServices(config)
+        // The database must belong to this server (InstanceTie) before anything else is made from these settings. Whose
+        // it is is decided by reading only, inside the opening and before its start-up step can write anything, so a
+        // refused one is closed byte for byte as it was. What was accepted is then kept: a database without a tie yet is
+        // tied, a tie over an earlier origin is moved. An accepted database stays open and is the server's own opening
+        // (the only one, see ServerLock below). Everything made from the settings alone is made first, as before the tie
+        // existed: the database's opening is then followed at once by its check and the services.
+        val clock = clockFor(config)
+        val trust = CoreTrust()
+        val audit = Audit(clock)
+        val refuseOrPass = { c: java.sql.Connection ->
+            InstanceTie.judge(c, config, trust).also { v -> v.refusal?.let { throw IncompatibleDatabase(it) } }
+        }
+        var judged: InstanceTie.Verdict? = null
+        val db = Db(config.dbPath, belongs = { c -> judged = refuseOrPass(c) })
+        val moved = try {
+            // A database the opening made new was not judged there: it is judged here, with its first rows.
+            db.tx { c -> InstanceTie.keep(c, config, audit, judged ?: refuseOrPass(c)) }
+        } catch (t: Throwable) {
+            runCatching { db.close() }
+            throw t
+        }
+        moved?.let { println("[andvari] $it") }
+        Services(config, clock, db, trust)
     } catch (e: IncompatibleDatabase) {
         System.err.println("[andvari] refusing to start: ${e.message}")
         exitProcess(1)

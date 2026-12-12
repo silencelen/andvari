@@ -135,7 +135,7 @@ class RestoredUsedDatabaseTest {
         assertEquals(0, again.code, "${again.out} ${again.err}")
         assertKept("killed", before, open(kdb.path) { it.everything() })
 
-        restoreFrom(snapshot)
+        restoreFrom(snapshot) { env -> adminRestored(env) }
         val lenv = envFor(Files.createTempDirectory(server.dir.toPath(), "stopped").toFile(), live, File(config.blobDir))
         val lBefore = state(live)
         val first = adminRestored(lenv)

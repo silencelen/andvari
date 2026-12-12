@@ -96,4 +96,16 @@ object ServerCrypto {
             key.fill(0)
         }
     }
+
+    /** The label in front of the origin in the instance tie ([instanceTie]). */
+    private val INSTANCE_TIE_LABEL = "andvari instance tie".encodeToByteArray()
+
+    /**
+     * The tie between a database and the server it belongs to, as the database keeps it ([InstanceTie]):
+     * `hexLower(HMAC-SHA-256(enumSecret, "andvari instance tie" + origin))`. Only a server with the same enumeration
+     * secret and the same origin works out the same value; the value says nothing about the secret. No other use of the
+     * secret hashes an input that begins with the label: the fake salt hashes an address, which holds no space.
+     */
+    fun instanceTie(enumSecret: ByteArray, origin: String): String =
+        Bytes.toHexLower(crypto.hmacSha256(enumSecret, INSTANCE_TIE_LABEL + origin.encodeToByteArray()))
 }

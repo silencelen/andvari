@@ -131,6 +131,7 @@ class BaselineCatchUpTest {
     private fun olderDatabase(schema: String, from: String, path: String) {
         raw(path).use { c ->
             c.createStatement().use { st ->
+                st.execute("PRAGMA journal_mode=WAL")
                 for (ddl in statements(schema)) st.executeUpdate(ddl)
                 st.execute("ATTACH DATABASE '$from' AS src")
             }
@@ -308,7 +309,7 @@ class BaselineCatchUpTest {
         val path = File(TestKit.tempDir(), "andvari.db").path
         val schema = withCommitAttempts.replace("     commitAttempts INTEGER NOT NULL DEFAULT 0\n", "     commitAttempts INTEGER NOT NULL DEFAULT 0,\n     surprise TEXT\n")
             .also { check(it != withCommitAttempts) }
-        raw(path).use { c -> c.createStatement().use { st -> for (ddl in statements(schema)) st.executeUpdate(ddl) } }
+        raw(path).use { c -> c.createStatement().use { st -> st.execute("PRAGMA journal_mode=WAL"); for (ddl in statements(schema)) st.executeUpdate(ddl) } }
         val e = assertFailsWith<IncompatibleDatabase> { Db(path, durable = false) }
         assertTrue("recovery_requests has surprise, which the baseline no longer has" in e.message!!, e.message)
         raw(path).use { c -> assertTrue("recovery_requests.commitAttempts is not in the baseline" in BaselineCatchUp.differences(c)) }
@@ -346,7 +347,7 @@ class BaselineCatchUpTest {
         Db(path, durable = false).use { assertEquals(emptyList<String>(), it.addedAtStart) }
         assertMatchesTheBaseline(path)
         val old = File(dir, "old.db").path
-        raw(old).use { c -> c.createStatement().use { st -> for (ddl in statements(beforeDecoys)) st.executeUpdate(ddl) } }
+        raw(old).use { c -> c.createStatement().use { st -> st.execute("PRAGMA journal_mode=WAL"); for (ddl in statements(beforeDecoys)) st.executeUpdate(ddl) } }
         Db(old, durable = false).close()
         raw(old).use { c ->
             assertEquals(listOf("idx_recovery_requests_user"), c.queryAll("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='recovery_requests' AND sql IS NOT NULL") { it.getString(1) })
@@ -364,7 +365,7 @@ class BaselineCatchUpTest {
         val schema = beforeCommitColumns
             .replace("     registeredVia TEXT NOT NULL CHECK(registeredVia IN ('ticket','link','enrol','setup')),\n", "")
             .replace("CREATE INDEX idx_users_registered ON users(createdAt, registeredVia);\n", "")
-        raw(path).use { c -> c.createStatement().use { st -> for (ddl in statements(schema)) st.executeUpdate(ddl) } }
+        raw(path).use { c -> c.createStatement().use { st -> st.execute("PRAGMA journal_mode=WAL"); for (ddl in statements(schema)) st.executeUpdate(ddl) } }
         val e = assertFailsWith<IncompatibleDatabase> { Db(path, durable = false) }
         assertTrue(e.message!!.startsWith("This database was made by an older development build of andvari"), e.message)
         assertTrue("users lacks registeredVia" in e.message!!, e.message)

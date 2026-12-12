@@ -103,7 +103,7 @@ class RestoreGuideSentencesTest {
         assertNull(a.deleteItem(kept.itemId).second)
         a.synced()
         val snapshot = takeSnapshot()
-        restoreFrom(snapshot)
+        restoreFrom(snapshot) { env -> adminRestored(env) }
         val fresh = account(passwordDevice("alice3", "alice@example.org"))
         fresh.synced()
         assertEquals(setOf("deleted by mistake"), itemNames(fresh.items(v)))
@@ -121,7 +121,8 @@ class RestoreGuideSentencesTest {
      * the snapshot; after the restore her device shows the vault withheld (read-only, readable), Bob's device goes on as a
      * writer, and once Bob leaves (an entry at the place of the lost one) Alice's device freezes the vault for good. Her
      * device does not leave that state by syncing, by a forced read, or by signing out and in again; it leaves it by
-     * forgetting the server and signing in again, after which the vault is verified, readable and writable there.
+     * forgetting the server and signing in again, after which the vault is verified, readable and writable there. The
+     * database goes back as a file copy with a write-ahead header, the shape the start takes without the command.
      */
     @Test fun aSharedVaultFrozenAfterARestoreIsLeftOnlyByForgettingTheServerAndSigningInAgain() = world {
         operator()
@@ -137,7 +138,7 @@ class RestoreGuideSentencesTest {
         assertIs<AppendOutcome.Appended>(a.logs.append(v, LogAction.Role(b.userId, "reader")), "Alice makes Bob a reader after the snapshot")
         a.synced()
 
-        restoreFrom(snapshot)
+        restoreFrom(snapshot) { env -> walPutBack(env) }
 
         // Withheld on the device that saw the lost entry: read-only, readable.
         assertEquals(SyncOutcome.Refused("rev_regression"), a.sync(), "Alice's device refuses the older state")
@@ -209,13 +210,14 @@ class RestoreGuideSentencesTest {
     /**
      * A vault that is only read-only after a restore also opens for changes again by itself when the server later serves
      * the history that device had checked: here a newer backup is restored with nothing forgotten on her device. Before
-     * that, neither a second sync nor a second forced read lifts it.
+     * that, neither a second sync nor a second forced read lifts it. Each backup goes back as a file copy with a
+     * write-ahead header, the shape the start takes without the command.
      */
     @Test fun aSharedVaultReadOnlyAfterARestoreOpensForChangesAgainWhenANewerBackupIsRestored() = world {
         val s = sharedWithTwoBackups()
         val a = s.a
         val v = s.v
-        restoreFrom(s.older)
+        restoreFrom(s.older) { env -> walPutBack(env) }
         assertEquals(SyncOutcome.Refused("rev_regression"), a.sync(), "Alice's device refuses the older state")
         assertIs<VaultLogStatus.Withheld>(a.logs.refresh(v, null, null, force = true))
         assertFalse(a.writeAllowed(v), "read-only on Alice's device")
@@ -224,7 +226,7 @@ class RestoreGuideSentencesTest {
         assertIs<VaultLogStatus.Withheld>(a.logs.refresh(v, null, null, force = true), "a second read does not lift it")
         assertFalse(a.writeAllowed(v), "still not writable")
 
-        restoreFrom(s.newer)
+        restoreFrom(s.newer) { env -> walPutBack(env) }
         a.sync()
         val verified = assertIs<VaultLogStatus.Verified>(a.logs.refresh(v, null, null, force = true), "the server serves the checked history again")
         assertEquals(2L, verified.state.headSeq, "at the head Alice had checked")
@@ -234,12 +236,15 @@ class RestoreGuideSentencesTest {
         assertEquals(setOf("shared before", "after the newer backup"), itemNames(a.items(v)))
     }
 
-    /** A vault that is only read-only after a restore is also left by forgetting the server and signing in again. */
+    /**
+     * A vault that is only read-only after a restore is also left by forgetting the server and signing in again. The
+     * database goes back as a file copy with a write-ahead header, the shape the start takes without the command.
+     */
     @Test fun aSharedVaultReadOnlyAfterARestoreIsAlsoLeftByForgettingTheServerAndSigningInAgain() = world {
         val s = sharedWithTwoBackups()
         val a = s.a
         val v = s.v
-        restoreFrom(s.older)
+        restoreFrom(s.older) { env -> walPutBack(env) }
         assertEquals(SyncOutcome.Refused("rev_regression"), a.sync())
         assertIs<VaultLogStatus.Withheld>(a.logs.refresh(v, null, null, force = true))
         assertFalse(a.writeAllowed(v), "read-only on Alice's device")
@@ -257,14 +262,15 @@ class RestoreGuideSentencesTest {
 
     /**
      * A frozen vault is left in no other way: restoring a newer backup, so that the server serves the very history the
-     * device had checked, does not lift it.
+     * device had checked, does not lift it. Each backup goes back as a file copy with a write-ahead header, the shape the
+     * start takes without the command.
      */
     @Test fun aFrozenSharedVaultStaysFrozenWhenANewerBackupIsRestored() = world {
         val s = sharedWithTwoBackups()
         val a = s.a
         val v = s.v
         val checked = assertIs<VaultLogStatus.Verified>(a.logs.status(v), "the history Alice's device has checked").state
-        restoreFrom(s.older)
+        restoreFrom(s.older) { env -> walPutBack(env) }
         assertEquals(SyncOutcome.Refused("rev_regression"), a.sync())
         assertIs<VaultLogStatus.Withheld>(a.logs.refresh(v, null, null, force = true))
         s.b.synced()
@@ -273,7 +279,7 @@ class RestoreGuideSentencesTest {
         a.sync()
         assertIs<VaultLogStatus.Frozen>(a.logs.refresh(v, null, null, force = true), "two different histories: frozen")
 
-        restoreFrom(s.newer)
+        restoreFrom(s.newer) { env -> walPutBack(env) }
         // The server serves again the very history Alice's device had checked: a fresh device of hers verifies it.
         val fresh = account(passwordDevice("alice2", "alice@example.org"))
         fresh.synced()
@@ -290,7 +296,8 @@ class RestoreGuideSentencesTest {
     /**
      * Sentence 5: a device that synced after the snapshot holds saves the restored server lost. Forgetting the server on
      * it and signing in again drops them from it, and the device then holds exactly what the server holds, the saves made
-     * since the restore included.
+     * since the restore included. The database goes back as a file copy with a write-ahead header, the shape the start
+     * takes without the command.
      */
     @Test fun forgettingTheServerAfterARestoreDropsWhatOnlyThatDeviceHeldAndASignInThenHoldsWhatTheServerHolds() = world {
         operator()
@@ -307,7 +314,7 @@ class RestoreGuideSentencesTest {
         a.synced()
         b.synced()
 
-        restoreFrom(snapshot)
+        restoreFrom(snapshot) { env -> walPutBack(env) }
 
         val onlyHere = setOf("before", "after 1", "after 2", "after 3")
         assertEquals(SyncOutcome.Refused("rev_regression"), b.sync())

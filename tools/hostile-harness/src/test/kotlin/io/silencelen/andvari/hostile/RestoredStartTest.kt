@@ -29,6 +29,7 @@ import io.silencelen.andvari.core.model.wire.WireErrors
 import io.silencelen.andvari.core.model.wire.WireJson
 import io.silencelen.andvari.core.model.wire.WireRoute
 import io.silencelen.andvari.server.Clock
+import io.silencelen.andvari.server.Db
 import io.silencelen.andvari.server.HostCli
 import io.silencelen.andvari.server.RestoredStart
 import java.io.File
@@ -120,7 +121,7 @@ class RestoredStartTest {
     private val untouched = listOf(
         "users", "member_recovery", "escrow", "account_state", "personal_wrap", "usage_ledger", "vaults", "vault_log", "grants",
         "items", "item_versions", "attachments", "connections", "instance_setup", "instance_cards", "recovery_rotations", "audit",
-        "policies", "meta", "mutations", "session_chains", "retired_ids", "changes",
+        "policies", "meta", "mutations", "session_chains", "retired_ids", "changes", "item_version_files", "attachment_released",
     )
 
     /**
@@ -490,8 +491,11 @@ class RestoredStartTest {
         assertTrue("Left over beside the database: andvari.db-journal." in ro.err, ro.err)
         assertEquals(shaOther, sha(other), "a copy with a journal of another database beside it is byte for byte as it was")
 
-        // The status command opens the database once, which puts it back; the command then runs.
-        assertEquals(0, adminCommand(env, "status").code)
+        // The status command opens the database once, which puts it back, and then refuses the put-back snapshot with the
+        // line that names the restore command; the command then runs.
+        val st = adminCommand(env, "status")
+        assertEquals(1, st.code, st.err)
+        assertTrue(Db.PUT_BACK_MESSAGE in st.err, st.err)
         assertFalse(journal.exists() || File(db.path + "-wal").exists(), "nothing is left beside the database")
         assertEquals(0L, open(db.path) { it.long("SELECT COUNT(*) FROM meta WHERE key LIKE 'unfinished %'") }, "nothing of the stopped program's writes")
         assertEquals(liveBefore, open(db.path) { it.long("SELECT COUNT(*) FROM sessions WHERE revokedAt IS NULL") }, "the sessions are as they were")

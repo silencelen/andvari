@@ -840,7 +840,31 @@ can help time a false message asking members to sign in again (accepted on 2026-
 write-ahead file, its companion or a rollback journal, and while any process on the host has the
 database open; through a symbolic link it looks beside the link, while SQLite uses the files beside
 the file the link leads to, so a leftover write-ahead file there gets past it and damages the put-back
-file as below (not kept yet, 2026-11-21). **The server's other commands and its start have
+file as below (not kept yet, 2026-11-21). **Three guards around the command** (2026-12-11):
+(1) **The start refusal.** A put-back nightly snapshot is in rollback mode. The server's start and every
+other command of the tool refuse a database with data whose header does not say write-ahead mode, with
+"this is a put-back snapshot: run `andvari admin restored` first". The command switches the database to
+write-ahead mode only after its act is kept. So the server never serves a put-back snapshot whose
+sessions were not ended and whose counter was not raised, and its hourly file sweep never runs on it
+before then. (2) **The instance tie.** The server's start and `andvari admin restored` read, before
+anything in the database changes, whether it belongs to this server: its newest card must name the
+origin, the kind and the recovery key that `andvari.env` sets, and the tie it keeps in its own settings
+(a keyed hash of the instance's secret and its origin) must equal the one this server works out. A
+backup of another server, or this server's database under other settings, is refused; served, it would
+show every device another card 0, and each would mark the address as forked for good. The tie is
+compared in constant time and never printed. A database made before the tie existed gets the card
+check only and is tied by the first start or run that accepts it; after a move of the server's address
+the tie follows only once the card is accepted, under the same secret, with the earlier origin in the
+verified chain. The tool's other commands do not check the tie; they serve nothing. (3) **The files no
+row names.** Before its act is kept, the command moves every file in the blobs folder that no
+attachment row of the put-back database names (a file attached after the snapshot) into
+`blobs-unclaimed/` beside the blobs folder, unchanged, under its own name or the next free one; it
+writes over and deletes nothing. The hourly sweep lists only the blobs folder, so it never removes
+those files; they stay for the operator. A copy to another
+file system is forced to the disk before the original is removed. Where a file cannot be moved, the
+run is rolled back and the database stays refused; files already moved stay in `blobs-unclaimed/`.
+Where the run fails at its last step after files were moved, the run says how many stay there. A run
+again is safe and counts them as set aside by an earlier run. **The server's other commands and its start have
 no guard yet** (decided on 2026-11-21, not merged): a write-ahead file beside a database whose header
 does not say write-ahead mode is to be refused before anything opens it, through a link too, and
 `andvari setup` beside leftover files is to create nothing; until then a write-ahead file of the

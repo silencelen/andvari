@@ -241,13 +241,23 @@ struct RowScanSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             picture
-                // One image element with its own spoken name, so that UI tests see the picture by its identifier (an
-                // element with no label is not announced, and the tests cannot see it); out of the tree while covered.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(RowNames.words(IphoneSentences.shared.placeholder(placeholder: IphonePlaceholder.scanCameraView)))
-                .accessibilityAddTraits(.isImage)
-                .accessibilityIdentifier("scan.preview")
-                .accessibilityHidden(covered)
+                // The picture itself is never in the accessibility tree. Its one image element, with its own spoken name
+                // (so that UI tests see it by its identifier; an element with no label is not announced), is a view of
+                // its own laid over it that exists only while the picture is not covered: on iOS 26 a hidden flag that
+                // changes while the sheet stands did not take the picture out of the tree (round 90, the kit-capture
+                // job: the picture and its symbol still listed 5 s after the cover). The scanner runs on underneath.
+                .accessibilityHidden(true)
+                .overlay {
+                    if !covered {
+                        // Touches pass through to the scanner beneath (its pinch to zoom, a tap on a highlighted code).
+                        Color.clear
+                            .allowsHitTesting(false)
+                            .accessibilityElement()
+                            .accessibilityLabel(RowNames.words(IphoneSentences.shared.placeholder(placeholder: IphonePlaceholder.scanCameraView)))
+                            .accessibilityAddTraits(.isImage)
+                            .accessibilityIdentifier("scan.preview")
+                    }
+                }
                 .overlay {
                     if covered {
                         ZStack {

@@ -105,7 +105,7 @@ class SessionChainsRollBackTest {
     fun aDatabaseMadeByTheVersionBefore_gainsTheTable_andTheVersionBeforeStillTakesIt() {
         val dir = TestKit.tempDir()
         val path = File(dir, "andvari.db").path
-        raw(path).use { c -> c.createStatement().use { st -> for (ddl in d914Schema) st.executeUpdate(ddl) } }
+        raw(path).use { c -> c.createStatement().use { st -> st.execute("PRAGMA journal_mode=WAL"); for (ddl in d914Schema) st.executeUpdate(ddl) } }
         raw(path).use { c ->
             assertEquals(listOf("table session_chains is missing", "table item_version_files is missing", "table attachment_released is missing", "index idx_session_chains_chain is missing"), BaselineCatchUp.differences(c))
         }

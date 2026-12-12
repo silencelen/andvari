@@ -319,7 +319,10 @@ class RestoredJumpFormTest {
         assertEquals(truth, held, "the device holds what the server holds")
     }
 
-    /** The same course without the command: the device is told to pull everything again and holds what the server holds. */
+    /**
+     * The same course without the command: the device is told to pull everything again and holds what the server holds.
+     * The database goes back as a file copy with a write-ahead header, the shape the start takes without the command.
+     */
     @Test fun theSameCourseWithoutTheCommandIsToldToPullEverything() = world {
         operator()
         member("alice")
@@ -333,7 +336,7 @@ class RestoredJumpFormTest {
         a.synced()
         val atSnapshot = cursor(dh)
         val snapshot = takeSnapshot()
-        restoreFrom(snapshot)
+        restoreFrom(snapshot) { env -> walPutBack(env) }
         assertEquals(emptyList(), counterRows(dbPath), "no jump without the command")
         val d = passwordDevice("deleter", email).account(origin)!!
         d.synced()
@@ -487,7 +490,8 @@ class RestoredJumpFormTest {
      * earlier number (a new sign-in's full list carries it), which does not lie above the cursor of the device that synced
      * after the backup, a limit and not a wish; the command then run on the same backup serves its own new number, above
      * that device's cursor. After the first run the device is served a jump above its cursor and stops its copy, and its
-     * person leaves the stop by a sign-out and a sign-in again.
+     * person leaves the stop by a sign-out and a sign-in again. Put back without the command, the database goes back as
+     * a file copy with a write-ahead header, the shape the start takes without the command.
      */
     @Test fun aBackupMadeAfterARunPutBackWithoutTheCommandServesThatRunsNumberAndWithTheCommandTheNew() = world {
         operator()
@@ -510,7 +514,7 @@ class RestoredJumpFormTest {
         assertTrue(cursor > fromOf(b.db.path), "the device synced after the backup: $cursor")
 
         server.advance(10 * Clock.MINUTE_MS)
-        restoreFrom(b)
+        restoreFrom(b) { env -> walPutBack(env) }
         val mark = proxy.mark()
         passwordDevice("fresh", email).account(origin)!!.synced()
         val without = pulls(mark).filter { it.served?.status == 200 }
@@ -713,7 +717,8 @@ class RestoredJumpFormTest {
      * Put back without the command, the server runs and numbers a save again, it stops (a clean copy of its files), and the
      * command is run late on those files: the number is worked out from the put-back life's highest number, and a device
      * that synced in the old life and one that synced in the put-back life are both served it as `lastJumpRev`, above
-     * each one's cursor.
+     * each one's cursor. The database goes back as a file copy with a write-ahead header, the shape the start takes
+     * without the command.
      */
     @Test fun theCommandRunLateAfterThePutBackServerHasRun() = world {
         operator()
@@ -728,7 +733,7 @@ class RestoredJumpFormTest {
         val snapshot = takeSnapshot()
         for (i in 1..3) assertNull(a.putItem(v, doc("after $i")).second)
         val oldCursor = cursor(old)
-        restoreFrom(snapshot)
+        restoreFrom(snapshot) { env -> walPutBack(env) }
         assertNull(mid.account(origin)!!.putItem(v, doc("renumbered")).second)
         val midCursor = cursor(mid)
         val (from, to, now) = restoreWithTheCommand(takeSnapshot())

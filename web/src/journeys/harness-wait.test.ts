@@ -1,10 +1,11 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { endProcess, MailSink } from "./harness";
+import { endProcess, MailSink, type ProcState, procState } from "./harness";
 import { HOOK, LIMITS, type WaitClock, waitFor } from "./wait";
 
 /**
@@ -144,6 +145,95 @@ describe("endProcess", () => {
     await waitFor("the child's first line", () => new Promise<true | undefined>((r) => p.stdout!.once("data", () => r(true))), { limitMs: 30_000 });
     await endProcess(p, "the child", 500);
     expect(p.signalCode).toBe("SIGKILL");
+  });
+});
+
+describe("endProcess on a busy machine", () => {
+  /** A child that never reports its exit, standing for one the kernel or the runner has not reaped yet. */
+  function unreaped(): { proc: ChildProcess; sent: string[] } {
+    const sent: string[] = [];
+    const proc = Object.assign(new EventEmitter(), {
+      pid: 4242,
+      exitCode: null,
+      signalCode: null,
+      kill: (signal: string) => {
+        sent.push(signal);
+        return true;
+      },
+    });
+    return { proc: proc as unknown as ChildProcess, sent };
+  }
+  const seen = (state: string, exiting = false, killPending = false, threads = 1) => (): ProcState => ({ state, exiting, killPending, threads });
+
+  it("a killed process the kernel has not reaped yet (a zombie) is not a failure", async () => {
+    const { proc, sent } = unreaped();
+    await endProcess(proc, "the child", 50, 50, seen("Z"));
+    expect(sent).toEqual(["SIGTERM", "SIGKILL"]);
+  });
+
+  it("a process still exiting after SIGKILL, or with SIGKILL still pending, is not a failure", async () => {
+    const exiting = unreaped();
+    await endProcess(exiting.proc, "the child", 50, 50, seen("R", true, false));
+    const pending = unreaped();
+    await endProcess(pending.proc, "the child", 50, 50, seen("D", false, true));
+    expect(pending.sent).toEqual(["SIGTERM", "SIGKILL"]);
+  });
+
+  it("a process that is still running after SIGTERM and then SIGKILL fails, naming its pid", async () => {
+    const { proc } = unreaped();
+    await expect(endProcess(proc, "the child", 50, 50, seen("S"))).rejects.toThrow(/the child \(pid 4242\)/);
+  });
+
+  it("a process whose state cannot be read after SIGKILL fails", async () => {
+    const { proc } = unreaped();
+    await expect(endProcess(proc, "the child", 50, 50, () => null)).rejects.toThrow(/the child \(pid 4242\).*state is unknown/);
+  });
+
+  it("before a new start on the same port, a process still exiting is waited for until it is a zombie with no other thread left", { timeout: 30_000 }, async () => {
+    const { proc } = unreaped();
+    const states = [
+      { state: "R", exiting: true, killPending: false, threads: 40 },
+      { state: "Z", exiting: true, killPending: false, threads: 3 },
+      { state: "Z", exiting: true, killPending: false, threads: 1 },
+    ];
+    let reads = 0;
+    await endProcess(proc, "the child", 50, 2_000, () => states[Math.min(reads++, states.length - 1)]!, true);
+    expect(reads).toBeGreaterThanOrEqual(3);
+  });
+
+  it("before a new start on the same port, a process that stays exiting fails, saying its port and files are not free", async () => {
+    const { proc } = unreaped();
+    await expect(endProcess(proc, "the child", 50, 50, seen("D", false, true), true)).rejects.toThrow(/still exiting.*not free/);
+  });
+
+  it("before a new start on the same port, a zombie first thread beside threads still exiting is not free, and fails", async () => {
+    const { proc } = unreaped();
+    await expect(endProcess(proc, "the child", 50, 50, seen("Z", true, false, 3), true)).rejects.toThrow(/still exiting.*3 threads.*not free/);
+  });
+
+  it("a live process reads as alive, not exiting, with no SIGKILL pending", { timeout: 90_000 }, async () => {
+    const p = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000); console.log('up')"], { stdio: ["ignore", "pipe", "ignore"] });
+    try {
+      await waitFor("the child's first line", () => new Promise<true | undefined>((r) => p.stdout!.once("data", () => r(true))), { limitMs: 30_000 });
+      const s = procState(p.pid!);
+      expect(s).not.toBeNull();
+      expect(["R", "S", "D"]).toContain(s!.state);
+      expect(s!.exiting).toBe(false);
+      expect(s!.killPending).toBe(false);
+      expect(Number.isFinite(s!.threads)).toBe(true);
+      expect(s!.threads).toBeGreaterThan(1);
+    } finally {
+      await endProcess(p, "the child", 5_000, 30_000);
+    }
+  });
+
+  it("the stop hook covers SIGTERM's grace and the wait for the reap, for a peer and the server", () => {
+    expect(HOOK.stop).toBeGreaterThanOrEqual(2 * (LIMITS.exit + LIMITS.reap));
+    expect(LIMITS.reap).toBeGreaterThanOrEqual(5 * LIMITS.exit);
+    const failedStart = LIMITS.exit + LIMITS.reap;
+    expect(HOOK.start).toBeGreaterThanOrEqual(LIMITS.setup + LIMITS.health + LIMITS.bootstrap + failedStart);
+    expect(HOOK.startWithPeer).toBeGreaterThanOrEqual(LIMITS.setup + LIMITS.health + LIMITS.bootstrap + LIMITS.peerStart + failedStart);
+    expect(HOOK.startThenSignUp).toBeGreaterThanOrEqual(LIMITS.setup + LIMITS.health + LIMITS.bootstrap + LIMITS.mail + failedStart);
   });
 });
 

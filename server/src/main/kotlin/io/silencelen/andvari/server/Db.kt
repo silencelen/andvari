@@ -44,7 +44,7 @@ class IncompatibleDatabase(message: String) : Exception(message)
  *    material (a replaced verifier, a deleted escrow, purged grants) does not survive in free space;
  *    [checkpointTruncate] flushes the WAL after each key-destruction path.
  */
-class Db(path: String, durable: Boolean = true) : AutoCloseable {
+class Db(path: String, durable: Boolean = true, belongs: ((Connection) -> Unit)? = null) : AutoCloseable {
     // Before anything opens the file: SQLite would apply the write-ahead file it finds beside it.
     init { refuseForeignWriteAhead(path) }
 
@@ -79,6 +79,15 @@ class Db(path: String, durable: Boolean = true) : AutoCloseable {
             // the journal is gone and no commit is lost. A refused file in write-ahead mode with its own write-ahead file beside it has that file merged into it by SQLite when this
             // connection closes, as the last one on it: every commit the write-ahead file held is kept, in the file.
             val empty = decide(conn)
+            // The server leaves its database in write-ahead mode, and a backup is a copy in rollback mode: a database
+            // with data whose header does not say write-ahead mode is a put-back backup that `andvari admin restored`
+            // has not run on (that command switches it once its checks pass). It is refused here, after the read that
+            // decides (so a hot journal is rolled back first) and before the switch below, which would rewrite the
+            // header and so take away the one sign that the command is still to run.
+            if (!empty && !saysWriteAhead(conn)) throw IncompatibleDatabase(PUT_BACK_MESSAGE)
+            // Whose database it is ([belongs], the server's start passes it), decided by reading only and before the
+            // start-up step below can write anything: a database it refuses (it throws) is left byte for byte as it was.
+            if (!empty && belongs != null) belongs(conn)
             conn.createStatement().use { st -> st.execute("PRAGMA journal_mode=WAL") }
             if (empty) tx { c -> c.createStatement().use { st -> for (ddl in SCHEMA) st.executeUpdate(ddl) } } else catchUp()
         } catch (t: Throwable) {
@@ -165,6 +174,9 @@ class Db(path: String, durable: Boolean = true) : AutoCloseable {
     companion object {
         internal val CURRENT = ThreadLocal<Db?>()
 
+        /** The refusal of a put-back backup that `andvari admin restored` has not run on, by the start and every other command. */
+        const val PUT_BACK_MESSAGE = "this is a put-back snapshot: run `andvari admin restored` first"
+
         /** What the start-up step did to a database, in the words the server's start logs and `andvari admin restored` prints. */
         fun broughtUp(added: List<String>): String = "database brought up to baseline '$BASELINE': ${added.joinToString("; ")}"
 
@@ -194,6 +206,15 @@ class Db(path: String, durable: Boolean = true) : AutoCloseable {
                 in EARLIER_BASELINES -> throw IncompatibleDatabase(olderBuildMessage("baseline '$baseline', this build expects '$BASELINE'"))
                 else -> throw IncompatibleDatabase("This database was created by a different andvari build (baseline '$baseline', this build expects '$BASELINE').")
             }
+        }
+
+        /**
+         * Whether the database open on [c] is in write-ahead mode, as SQLite read it from the file's header. It asks
+         * `PRAGMA journal_mode` with no value, which only reports the mode and never changes it, on the same connection:
+         * no second handle on the file is opened (closing one would drop this process's locks on it).
+         */
+        fun saysWriteAhead(c: Connection): Boolean = c.createStatement().use { st ->
+            st.executeQuery("PRAGMA journal_mode").use { rs -> rs.next() && rs.getString(1).equals("wal", ignoreCase = true) }
         }
 
         /**

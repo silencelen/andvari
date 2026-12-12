@@ -583,7 +583,8 @@ class RestoredStopTest {
     /**
      * A server put back without the restore command: today's warning of an older copy, and no stop. Once others' saves
      * take the counter past the device's cursor again, by far less than a jump, the device takes that as an ordinary
-     * step and misses the saves numbered at or below its cursor without a word, as it does today.
+     * step and misses the saves numbered at or below its cursor without a word, as it does today. The database goes back
+     * as a file copy with a write-ahead header, the shape the start takes without the command.
      */
     @Test fun withoutTheCommandACounterThatPassesTheCursorAgainIsAnOrdinaryStepAndASilentMissAsToday() = world {
         operator()
@@ -597,7 +598,7 @@ class RestoredStopTest {
         for (i in 1..3) assertNull(s.putItem(v, doc("after $i")).second)
         s.synced()
 
-        restoreFrom(snapshot)
+        restoreFrom(snapshot) { env -> walPutBack(env) }
 
         assertEquals(SyncOutcome.Refused("rev_regression"), s.sync(), "the older copy, as today")
         assertTrue(!s.items.halted && !markedAtRest(k))

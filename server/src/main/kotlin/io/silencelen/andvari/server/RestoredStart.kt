@@ -67,7 +67,8 @@ import java.time.Instant
  * begins an exclusive transaction: a process holding the file open is refused at once (SQLite's "busy" or "locked"),
  * and only those two are reported as the database being open in another process; any other failure says what it was.
  * "Nothing was changed" is said only where it is so: after a refusal before opening, after an opening failure that left
- * the file and its folder as they were, and after a rollback. It is safe to run twice (the second run finds nothing
+ * the file and its folder as they were, and after a rollback that follows no move of a file; a rollback after the
+ * set-aside moved files says how many stay in the set-aside folder instead ([rolledBackAfterSetAside]). It is safe to run twice (the second run finds nothing
  * live to end and raises the counter again), and a run stopped part-way leaves its journal, which the next opening
  * of the database rolls back.
  */
@@ -153,7 +154,15 @@ object RestoredStart {
         val caughtUp: List<String>,
         /** The change counter before and after the jump. */
         val revFrom: Long, val revTo: Long,
-    )
+        /** The attachment ids the database's attachment rows name, read inside the run's transaction. */
+        val named: Set<String> = emptySet(),
+    ) {
+        /** The line [InstanceTie.keep] gave when it moved the tie to this server's new origin; null when it did not. */
+        var moved: String? = null
+
+        /** What the set-aside of the files no row names did, before the commit; null until it ran. */
+        internal var unclaimed: SetAside? = null
+    }
 
     const val RUNNING =
         "the database is open in another process: stop the server (and anything else that has the database open), then run " +
@@ -282,10 +291,11 @@ object RestoredStart {
             // The one reading of the host's clock for this run, under the lock: the number is worked out from it, and the
             // run prints it.
             val nowMs = clock.now()
-            nowMs to inTransaction(c, nowMs, file)
+            nowMs to inTransaction(c, nowMs, file, config)
         } finally {
             runCatching { c.close() }
         }
+        val unclaimed = done.unclaimed ?: error("the files were not set aside")
 
         out.println("Set for the first start after a restore; nothing was removed:")
         if (done.caughtUp.isNotEmpty()) out.println("  ${Db.broughtUp(done.caughtUp)} (as the server's start does)")
@@ -294,6 +304,10 @@ object RestoredStart {
         out.println("  links in progress closed: ${done.links}")
         out.println("  device links in progress closed: ${done.deviceLinks}")
         out.println("  requests for the operator's help closed: ${done.requests}")
+        done.moved?.let { out.println("  $it") }
+        out.println("  $UNCLAIMED_LINE ${unclaimed.folder.path}: ${unclaimed.moved}")
+        if (unclaimed.renamed > 0) out.println("  ${renamedLine(unclaimed.renamed, unclaimed.folder)}")
+        if (unclaimed.earlier > 0) out.println("  ${earlierLine(unclaimed.earlier, unclaimed.folder)}")
         out.println("  change counter raised from ${done.revFrom} to ${done.revTo}")
         // The time this host's clock read at this run, the reading the
         // new number was worked out from, as the record line writes its time (an ISO-8601 instant in UTC), so that an
@@ -308,11 +322,24 @@ object RestoredStart {
     }
 
     /** The whole act in the exclusive transaction begun on [c], committed; rolled back on any failure, and said so. */
-    private fun inTransaction(c: Connection, nowMs: Long, file: File): Done {
-        try {
-            val d = apply(c, nowMs)
+    private fun inTransaction(c: Connection, nowMs: Long, file: File, config: Config): Done {
+        // What the set-aside did, kept outside the act: its moves stay when the act is rolled back.
+        var setAsideDone: SetAside? = null
+        val d = try {
+            // The database must belong to this server (InstanceTie), decided by reading only before anything in it
+            // changes; what was accepted is kept with the act: one without a tie yet is tied to this server, one tied to
+            // this server's earlier origin (see InstanceTie.judge) has its tie moved.
+            var verdict: InstanceTie.Verdict? = null
+            val d = apply(c, nowMs) { tx ->
+                verdict = InstanceTie.judge(tx, config, CoreTrust()).also { v -> v.refusal?.let { throw HostCli.Refused(it) } }
+            }
+            d.moved = InstanceTie.keep(c, config, Audit(Clock { nowMs }), verdict ?: error("the database was not judged"))
+            // Before the act is kept: every file in the blobs folder that no attachment row of the put-back database
+            // names (one attached after the backup was taken) is set aside, out of the sweep's reach. Where that fails,
+            // the act is rolled back and the database stays as it was, still refused, so no sweep runs on those files.
+            d.unclaimed = setAside(config, d.named).also { setAsideDone = it }
             c.createStatement().use { it.execute("COMMIT") }
-            return d
+            d
         } catch (t: Throwable) {
             val rolledBack = runCatching { c.createStatement().use { it.execute("ROLLBACK") } }
             // A database that cannot be read: said so, and the way back is the backup's file, whatever the rollback did.
@@ -328,7 +355,304 @@ object RestoredStart {
                 )
             }
             if (t is HostCli.Refused) throw t
+            // A failure after the set-aside moved files (the COMMIT): the database is as it was, but the moved files stay
+            // in the folder, so "nothing was changed" would be untrue there.
+            val kept = setAsideDone
+            if (kept != null && kept.moved > 0) throw HostCli.Refused(rolledBackAfterSetAside(kept.moved, kept.folder, t.message ?: t.javaClass.name))
             throw HostCli.Refused("the run failed (${t.message}) and was rolled back: nothing was changed")
+        }
+        // Every check passed and the act is kept: the database is switched to write-ahead mode, as the server leaves it,
+        // and so is no longer refused as a put-back backup (Db). A failed check above left it as it was, still refused.
+        val mode = runCatching { c.createStatement().use { st -> st.executeQuery("PRAGMA journal_mode=WAL").use { rs -> if (rs.next()) rs.getString(1) else null } } }
+        if (!mode.getOrNull().equals("wal", ignoreCase = true)) {
+            throw HostCli.Refused(
+                "the restore was recorded, but the database ${file.path} couldn't be switched to write-ahead mode " +
+                    "(${mode.exceptionOrNull()?.message ?: mode.getOrNull()}): run `andvari admin restored` again",
+            )
+        }
+        return d
+    }
+
+    /**
+     * What [setAside] did: the folder; [moved], the files this run moved into it; [earlier], the files in it before this
+     * run that no attachment row of the put-back database names (those an earlier run moved, a run that was rolled back
+     * or a restore of another backup included); and [renamed], the files this run kept there under a new name because
+     * their own was taken.
+     */
+    internal class SetAside(val folder: File, val moved: Int, val earlier: Int, val renamed: Int)
+
+    /**
+     * The refusal when files could not be set aside, for several files: `<n>` the files not set aside, `<folder>` the
+     * folder, `<reason>` the first failure's cause ([setAsideFailed], [reasonOf]).
+     */
+    const val SET_ASIDE_FAILED_MANY =
+        "could not set aside <n> files that aren't attached to anything in the snapshot into <folder> (<reason>). The restore isn't finished, so the server still won't start: make <folder> a folder andvari can write to, with room on the disk, then run `andvari admin restored` again (it's safe to run again)"
+
+    /** The refusal when one file could not be set aside ([SET_ASIDE_FAILED_MANY] for one). */
+    const val SET_ASIDE_FAILED_ONE =
+        "could not set aside 1 file that isn't attached to anything in the snapshot into <folder> (<reason>). The restore isn't finished, so the server still won't start: make <folder> a folder andvari can write to, with room on the disk, then run `andvari admin restored` again (it's safe to run again)"
+
+    /**
+     * The refusal when the run failed after the set-aside moved several files (its COMMIT failed) and was rolled back:
+     * `<reason>` the failure, `<n>` the files moved, `<folder>` where they stay ([rolledBackAfterSetAside]). The database
+     * is as it was and still refused; a run again counts those files as set aside by an earlier run ([EARLIER_MANY]).
+     */
+    const val ROLLED_BACK_SET_ASIDE_MANY =
+        "the run failed (<reason>), and the database is back as it was, so the server still won't start. <n> files that aren't attached to anything in the snapshot were already moved to <folder> and stay there. Run `andvari admin restored` again (it's safe to run again)"
+
+    /** The refusal when the run failed after the set-aside moved one file ([ROLLED_BACK_SET_ASIDE_MANY] for one). */
+    const val ROLLED_BACK_SET_ASIDE_ONE =
+        "the run failed (<reason>), and the database is back as it was, so the server still won't start. 1 file that isn't attached to anything in the snapshot was already moved to <folder> and stays there. Run `andvari admin restored` again (it's safe to run again)"
+
+    /** The refusal for a rolled-back run after [n] files were moved into [folder], with [reason]; each mark filled once. */
+    fun rolledBackAfterSetAside(n: Int, folder: File, reason: String): String {
+        val fill = mapOf("n" to n.toString(), "folder" to folder.path, "reason" to reason)
+        return Regex("<(n|folder|reason)>").replace(if (n == 1) ROLLED_BACK_SET_ASIDE_ONE else ROLLED_BACK_SET_ASIDE_MANY) {
+            fill.getValue(it.groupValues[1])
+        }
+    }
+
+    /** The cause in the refusal when the command may not write: a permission is missing. */
+    const val REASON_NOT_ALLOWED = "andvari isn't allowed to write there"
+
+    /** The cause in the refusal when something that is not a folder stands where the folder should be. */
+    const val REASON_NOT_A_FOLDER = "it's a file, not a folder"
+
+    /** The cause in the refusal when the disk is full. */
+    const val REASON_NO_SPACE = "no space left on the disk"
+
+    /** The line under [UNCLAIMED_LINE] when several files were kept under a new name: `<n>` how many, `<folder>` where. */
+    const val RENAMED_MANY =
+        "<n> of them had the same name as a file already in <folder>, so they were kept under new names ending in .1, .2 and so on"
+
+    /** The line under [UNCLAIMED_LINE] when one file was kept under a new name. */
+    const val RENAMED_ONE =
+        "1 of them had the same name as a file already in <folder>, so it was kept under a new name ending in .1 or the next free number"
+
+    /** The refusal for [n] files not set aside into [folder], the first failure's [reason] given last, so nothing in it is replaced. */
+    fun setAsideFailed(n: Int, folder: File, reason: String): String =
+        (if (n == 1) SET_ASIDE_FAILED_ONE else SET_ASIDE_FAILED_MANY.replace("<n>", n.toString()))
+            .replace("<folder>", folder.path).replace("<reason>", reason)
+
+    /** The line that says [n] files were kept under a new name in [folder]. */
+    fun renamedLine(n: Int, folder: File): String =
+        (if (n == 1) RENAMED_ONE else RENAMED_MANY.replace("<n>", n.toString())).replace("<folder>", folder.path)
+
+    /**
+     * The refusal when a file in the blobs folder could not be moved out of it because of that file itself (it cannot be
+     * read, or cannot be removed once its new name holds it): `<file>` the file's name, `<blobs>` the blobs folder,
+     * `<reason>` the cause ([sourceReasonOf]).
+     */
+    const val SOURCE_FAILED =
+        "could not move <file> out of <blobs> (<reason>). The restore isn't finished, so the server still won't start: make sure andvari can read and remove the files in <blobs>, then run `andvari admin restored` again (it's safe to run again)"
+
+    /** The cause in [SOURCE_FAILED] when a permission on the file in the blobs folder is missing. */
+    const val REASON_SOURCE_NOT_ALLOWED = "andvari isn't allowed to read or remove it"
+
+    /** The refusal [SOURCE_FAILED] for the file [name] in the blobs folder [blobs], with [reason]; each mark filled once. */
+    fun sourceFailed(name: String, blobs: File, reason: String): String {
+        val fill = mapOf("file" to name, "blobs" to blobs.path, "reason" to reason)
+        return Regex("<(file|blobs|reason)>").replace(SOURCE_FAILED) { fill.getValue(it.groupValues[1]) }
+    }
+
+    /** The line under [UNCLAIMED_LINE] when the folder already held several files no row names before this run. */
+    const val EARLIER_MANY = "<m> more files in <folder> were set aside by an earlier run, perhaps of another backup"
+
+    /** The line under [UNCLAIMED_LINE] when the folder already held one such file. */
+    const val EARLIER_ONE = "1 more file in <folder> was set aside by an earlier run, perhaps of another backup"
+
+    /** The line that says [m] files no row names were in [folder] before this run. */
+    fun earlierLine(m: Int, folder: File): String =
+        (if (m == 1) EARLIER_ONE else EARLIER_MANY.replace("<m>", m.toString())).replace("<folder>", folder.path)
+
+    /** The path [p] made whole, for comparing where a failure was. */
+    private fun whole(p: String): java.nio.file.Path = java.nio.file.Path.of(p).toAbsolutePath().normalize()
+
+    /** Whether the system's words of [e] say the disk is full. */
+    private fun noSpace(e: Throwable): Boolean =
+        listOfNotNull(e.message, (e as? java.nio.file.FileSystemException)?.reason)
+            .any { it.contains("No space left on device", ignoreCase = true) }
+
+    /**
+     * The cause of the failure [e] in plain words: a missing permission on [folder] or on a path inside it, something
+     * that is not a folder at [folder]'s path, a full disk; any other failure in the system's own words.
+     */
+    internal fun reasonOf(e: Throwable, folder: File): String {
+        val failed = (e as? java.nio.file.FileSystemException)?.file
+        val onFolder = failed == folder.path
+        val inFolder = failed != null && whole(failed).startsWith(whole(folder.path))
+        return when {
+            e is java.nio.file.AccessDeniedException && inFolder -> REASON_NOT_ALLOWED
+            (e is java.nio.file.NotDirectoryException || e is java.nio.file.FileAlreadyExistsException) && onFolder -> REASON_NOT_A_FOLDER
+            noSpace(e) -> REASON_NO_SPACE
+            else -> e.message ?: e.javaClass.name
+        }
+    }
+
+    /** The cause of a failure [e] on a file in the blobs folder: a missing permission; else the system's own words. */
+    internal fun sourceReasonOf(e: Throwable): String =
+        if (e is java.nio.file.AccessDeniedException) REASON_SOURCE_NOT_ALLOWED else e.message ?: e.javaClass.name
+
+    /**
+     * The refusal for [n] files not set aside into [folder] from [blobs], after the first failure [e]. A failure on
+     * [folder] or inside it, a full disk (the copy writes into [folder]) and any failure on another path give
+     * [setAsideFailed]; so does a failure whose other file is [folder] or inside it, whatever its file is (a copy that
+     * cannot write, for a quota or a size limit, names the source as its file and the target as its other file). A
+     * failure on a file in [blobs] itself (it cannot be read, or cannot be removed after its new name holds it) gives
+     * [sourceFailed] for that file. A name loop that found no free name is not a failure on a path, so it gives
+     * [setAsideFailed] with its own message.
+     */
+    internal fun stopOf(e: Throwable, n: Int, folder: File, blobs: File): String {
+        val failed = (e as? java.nio.file.FileSystemException)?.file?.let(::whole)
+        val other = (e as? java.nio.file.FileSystemException)?.otherFile?.let(::whole)
+        val inFolder = listOfNotNull(failed, other).any { it.startsWith(whole(folder.path)) }
+        val inBlobs = failed != null && failed.parent == whole(blobs.path)
+        return if (failed != null && inBlobs && !inFolder && !noSpace(e)) {
+            sourceFailed(failed.fileName.toString(), blobs, sourceReasonOf(e))
+        } else {
+            setAsideFailed(n, folder, reasonOf(e, folder))
+        }
+    }
+
+    /** The folder beside the blobs folder that files no attachment row names are moved into. */
+    fun unclaimedFolder(config: Config): File = File(File(config.blobDir).absoluteFile.parentFile, UNCLAIMED_FOLDER)
+
+    /** The name of [unclaimedFolder]. */
+    const val UNCLAIMED_FOLDER = "blobs-unclaimed"
+
+    /** The start of the line that says how many files were moved into [unclaimedFolder]; the folder and the count follow. */
+    const val UNCLAIMED_LINE = "files not attached to anything in the snapshot, moved to"
+
+    /** The attachment id a file in the blobs folder stands for: its name up to the first dot, as the sweep reads it. */
+    private fun idOf(f: File): String = f.name.substringBefore('.')
+
+    /**
+     * Moves every file in the blobs folder whose attachment id ([idOf]) is not in [named] into [unclaimedFolder],
+     * unchanged. A file goes under its own name, or, where that name is taken there, under the first free one of
+     * `<name>.1`, `<name>.2`, and so on; no file is written over and none is deleted. The sweep lists the blobs folder
+     * only, so it never reaches them.
+     *
+     * Each name is taken by an act that fails when the name exists ([moveUnder]), and a taken name moves on to the next,
+     * so no file can be written over between a look and the move. Where the folder cannot be made, or a file cannot be
+     * moved for another cause, it throws the refusal for the files not moved that the first failure gives ([stopOf]),
+     * after it tried every one: the caller then keeps nothing, so the database stays refused and no sweep runs on a file
+     * left in the blobs folder. A run after the cause is fixed moves the files still there: running the command again is
+     * safe. It counts the files it moved apart from those the folder held before it, which an earlier run moved.
+     */
+    private fun setAside(config: Config, named: Set<String>): SetAside {
+        val folder = unclaimedFolder(config)
+        val blobs = File(config.blobDir).absoluteFile
+        val files = blobs.listFiles()?.filter { it.isFile && idOf(it) !in named }.orEmpty()
+        // Those an earlier run set aside, counted before this run moves any.
+        val earlier = (folder.listFiles() ?: emptyArray()).count { it.isFile && idOf(it) !in named }
+        if (files.isEmpty()) return SetAside(folder, 0, earlier, 0)
+        try {
+            makeFolder(folder)
+        } catch (e: Exception) {
+            throw HostCli.Refused(stopOf(e, files.size, folder, blobs))
+        }
+        var moved = 0
+        var renamed = 0
+        var firstFailure: Throwable? = null
+        for (f in files.sortedBy { it.name }) {
+            // One name more than the folder holds is always free, so the names tried end.
+            val bound = (folder.list()?.size ?: 0) + 1
+            var k = 0
+            while (true) {
+                val target = File(folder, if (k == 0) f.name else "${f.name}.$k")
+                val taken = try {
+                    moveUnder(f, target)
+                } catch (e: Exception) {
+                    if (firstFailure == null) firstFailure = e
+                    break
+                }
+                if (!taken) {
+                    moved++
+                    if (k > 0) renamed++
+                    break
+                }
+                k++
+                if (k > bound) {
+                    if (firstFailure == null) firstFailure = java.io.IOException("no free name for ${f.name} in ${folder.path}")
+                    break
+                }
+            }
+        }
+        firstFailure?.let { throw HostCli.Refused(stopOf(it, files.size - moved, folder, blobs)) }
+        return SetAside(folder, moved, earlier, renamed)
+    }
+
+    /** Makes [folder] where it is missing, open to its owner only; one that is there already is kept as it is. */
+    private fun makeFolder(folder: File) {
+        val p = folder.toPath()
+        if (java.nio.file.Files.isDirectory(p)) return
+        val own = java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+            java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"),
+        )
+        try {
+            java.nio.file.Files.createDirectory(p, own)
+        } catch (e: UnsupportedOperationException) {
+            java.nio.file.Files.createDirectory(p)
+        }
+    }
+
+    /**
+     * Moves [f] to [target] only where no file has that name: true when the name was taken (nothing moved, nothing
+     * changed), false when [f] is now at [target]. The name is taken by a hard link, which fails when the name exists;
+     * where no link can be made (another file system), by a copy that creates the file only where none exists. Then [f]
+     * is let go from the blobs folder, only once the new name holds it. Where that fails, the new name made here is let go
+     * again, so the file stays where it was, and the failure is thrown, as is any other; a copy that fails leaves [f]
+     * where it was.
+     *
+     * A copy is forced to the disk before [f] is removed ([forceToDisk]): its bytes, and the entry of its name in the
+     * folder. Without that, a power cut soon after the removal could leave only an empty copy, or no copy, of a file whose
+     * original is gone: the system may write the removal to the disk before the copy's bytes. Where the copy cannot be
+     * forced, it is let go again and [f] stays where it was.
+     */
+    private fun moveUnder(f: File, target: File): Boolean {
+        val from = f.toPath()
+        val to = target.toPath()
+        var copied = false
+        try {
+            java.nio.file.Files.createLink(to, from)
+        } catch (e: java.nio.file.FileAlreadyExistsException) {
+            return true
+        } catch (e: Exception) {
+            try {
+                java.nio.file.Files.copy(from, to, java.nio.file.StandardCopyOption.COPY_ATTRIBUTES)
+            } catch (e: java.nio.file.FileAlreadyExistsException) {
+                return true
+            }
+            copied = true
+        }
+        if (copied) {
+            try {
+                forceToDisk(to)
+            } catch (e: Exception) {
+                runCatching { java.nio.file.Files.delete(to) }
+                throw e
+            }
+        }
+        try {
+            java.nio.file.Files.delete(from)
+        } catch (e: Exception) {
+            runCatching { java.nio.file.Files.delete(to) }
+            throw e
+        }
+        return false
+    }
+
+    /**
+     * Forces the [copy]'s bytes to the disk, then the entry of its name in its folder. A platform that cannot open or force
+     * a folder (Windows gives an IOException for it) skips the folder's part only; a failure to force the copy itself is
+     * thrown.
+     */
+    private fun forceToDisk(copy: java.nio.file.Path) {
+        java.nio.channels.FileChannel.open(copy, java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+        try {
+            java.nio.channels.FileChannel.open(copy.parent, java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+        } catch (e: java.io.IOException) {
+            // The platform's answer for a folder's fsync; the copy's own bytes are already on the disk.
         }
     }
 
@@ -421,7 +745,7 @@ object RestoredStart {
     private const val SQLITE_NOTADB = 26
 
     /** The whole act, inside the caller's exclusive transaction on [c]. */
-    internal fun apply(c: Connection, nowMs: Long): Done {
+    internal fun apply(c: Connection, nowMs: Long, belongs: (Connection) -> Unit = {}): Done {
         // "Baseline none" only for a database with no settings table: one whose settings table cannot be read fails here
         // with SQLite's own error, which the caller says as "could not be read", with the way back.
         val hasMeta = c.count("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='meta'") > 0
@@ -431,6 +755,8 @@ object RestoredStart {
                 "this is not a database of this build (baseline ${baseline ?: "none"}, this build expects ${Db.BASELINE}); nothing was changed",
             )
         }
+        // Whose database it is, checked before anything in it changes ([belongs] throws to refuse it).
+        belongs(c)
         // A database an earlier development build of this baseline made is brought up to it first, as the server's start does.
         val caughtUp = SessionChains.carryFromRetiredColumn(c) + BaselineCatchUp.run(c) + Assisted.returnOldFormAnswers(c)
 
@@ -464,6 +790,7 @@ object RestoredStart {
 
         val record = "${Instant.ofEpochMilli(nowMs)} sessions=$sessions devices=$devices links=$links deviceLinks=$deviceLinks requests=$requests"
         c.exec("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", RECORD_KEY, record)
-        return Done(sessions, devices, links, deviceLinks, requests, record, caughtUp, from, to)
+        val named = c.queryAll("SELECT attachmentId FROM attachments") { it.getString(1) }.toSet()
+        return Done(sessions, devices, links, deviceLinks, requests, record, caughtUp, from, to, named)
     }
 }

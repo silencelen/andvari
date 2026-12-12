@@ -103,10 +103,56 @@ export class SharePeerProcess {
 }
 
 /**
- * Ends [p] (SIGTERM, then SIGKILL past its grace) and waits for its exit; a process that outlives both says so. A
- * process already gone returns at once.
+ * What the kernel says of a process: the state letter, exiting flag and pending signals of its first thread, and how
+ * many of its threads are not yet released (unknown counts as more than one).
  */
-export async function endProcess(p: ChildProcess, name: string, graceMs: number = LIMITS.exit): Promise<void> {
+export interface ProcState {
+  state: string;
+  exiting: boolean;
+  killPending: boolean;
+  threads: number;
+}
+
+/** PF_EXITING in the flags of /proc/<pid>/stat: the process has begun its exit. */
+const PF_EXITING = 0x4n;
+/** SIGKILL (9) in a /proc/<pid>/status signal mask. */
+const SIGKILL_BIT = 1n << 8n;
+
+/** Reads [pid]'s state from /proc; null when the process is gone or the system has no /proc. */
+export function procState(pid: number): ProcState | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const status = readFileSync(`/proc/${pid}/status`, "utf8");
+    const mask = (key: string) => BigInt(`0x${/^(\w+):\s*([0-9a-f]+)$/im.exec(status.split("\n").find((l) => l.startsWith(`${key}:`)) ?? `${key}: 0`)?.[2] ?? "0"}`);
+    return {
+      state: fields[0] ?? "?",
+      exiting: (BigInt(fields[6] ?? "0") & PF_EXITING) !== 0n,
+      killPending: ((mask("SigPnd") | mask("ShdPnd")) & SIGKILL_BIT) !== 0n,
+      threads: Number(/^Threads:\s*(\d+)$/m.exec(status)?.[1] ?? Number.POSITIVE_INFINITY),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ends [p] (SIGTERM, then SIGKILL past its grace) and waits for its exit to be reported. A process already gone returns
+ * at once. After SIGKILL the wait is [reapMs]. A process then killed but not yet reaped can no longer run: that is a
+ * machine too busy to finish the exit, said on stderr and not a failure. With [freed], the caller starts something on
+ * the same port and files next, so it counts only a zombie whose other threads are all released (the last thread's exit
+ * closes the shared port and files); one still exiting, with SIGKILL still pending, or a zombie first thread beside
+ * threads still exiting, is waited for once more for [reapMs]. A process still running, or one whose state cannot be
+ * read, fails.
+ */
+export async function endProcess(
+  p: ChildProcess,
+  name: string,
+  graceMs: number = LIMITS.exit,
+  reapMs: number = LIMITS.reap,
+  stateOf: (pid: number) => ProcState | null = procState,
+  freed: boolean = false,
+): Promise<void> {
   const gone = () => p.exitCode !== null || p.signalCode !== null;
   if (gone()) return;
   const exited = new Promise<void>((resolve) => p.once("exit", () => resolve()));
@@ -114,8 +160,28 @@ export async function endProcess(p: ChildProcess, name: string, graceMs: number 
   p.kill("SIGTERM");
   if (await within(graceMs)) return;
   p.kill("SIGKILL");
-  if (await within(graceMs)) return;
-  throw new Error(`${name} (pid ${p.pid}) did not exit within ${Math.round((2 * graceMs) / 1000)} s of SIGTERM and then SIGKILL`);
+  if (await within(reapMs)) return;
+  const zombie = (s: ProcState) => s.state === "Z" || s.state === "X";
+  const dying = (s: ProcState) => zombie(s) || s.exiting || s.killPending;
+  const released = (s: ProcState) => zombie(s) && s.threads <= 1;
+  let s = p.pid === undefined ? null : stateOf(p.pid);
+  let waited = graceMs + reapMs;
+  if (freed && s !== null && dying(s) && !released(s)) {
+    const until = performance.now() + reapMs;
+    while (s !== null && dying(s) && !released(s) && performance.now() < until) {
+      if (await within(Math.min(500, reapMs))) return;
+      s = p.pid === undefined ? null : stateOf(p.pid);
+    }
+    if (gone()) return;
+    waited += reapMs;
+  }
+  const after = `${Math.round(waited / 1000)} s after SIGTERM and then SIGKILL`;
+  if (s !== null && (freed ? released(s) : dying(s))) {
+    process.stderr.write(`${name} (pid ${p.pid}) was killed but not yet reaped ${after} (state ${s.state}); not counted as a failure\n`);
+    return;
+  }
+  if (s !== null && dying(s)) throw new Error(`${name} (pid ${p.pid}) is still exiting ${after} (state ${s.state}, ${s.threads} threads), so its port and files are not free yet`);
+  throw new Error(s === null ? `${name} (pid ${p.pid}) was not reported gone ${after}, and its state is unknown` : `${name} (pid ${p.pid}) is still running ${after} (state ${s.state})`);
 }
 
 /** [spawnSync] with a limit, whose failure says whether the program refused or ran out of time. */
@@ -337,7 +403,7 @@ export class TestInstance {
 
   /** Stop the server process, keeping its database and port: the server is unreachable until [resume]. */
   async halt(): Promise<void> {
-    await this.kill();
+    await this.kill(true);
   }
 
   /** Start the server again on the same database and port after [halt]. */
@@ -347,7 +413,7 @@ export class TestInstance {
 
   /** Restart on the same database and port after editing the environment file, as `andvari admin signup …` does. */
   async restart(env: Record<string, string>): Promise<void> {
-    await this.kill();
+    await this.kill(true);
     editEnvFile(this.envFile, env);
     await this.boot();
   }
@@ -462,11 +528,12 @@ export class TestInstance {
     return this.log.split("\n").slice(-60).join("\n");
   }
 
-  private async kill(): Promise<void> {
+  /** Ends the server; with [freed], also waits until its port and database are free for the next start. */
+  private async kill(freed: boolean = false): Promise<void> {
     const p = this.proc;
     this.proc = null;
     if (!p) return;
-    await endProcess(p, "the test server");
+    await endProcess(p, "the test server", LIMITS.exit, LIMITS.reap, procState, freed);
   }
 
   async stop(): Promise<void> {

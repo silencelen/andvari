@@ -65,13 +65,15 @@ final class N9fSecretTypingTests: XCTestCase {
     /// The control that gives the secret cases their meaning: the same keyboard, typing an apostrophe into the gallery's
     /// plain (not secret) one-line input, must turn it into a right single quotation mark. If it does not, smart
     /// punctuation is not live on this simulator in this run, and a kept secret would prove nothing, so the test fails.
+    /// The plain input capitalises the start of a sentence, so its first letter may come out in either case.
     private func requireLiveSmartPunctuation() {
         let id = "inputs.kind.plain"
         let plain = scrollTo(id, "the plain input")
         plain.tap()
-        plain.typeText("it's")
+        typeOnKeys("it's")
         let curly = "it\u{2019}s"
-        let live = holds(NSPredicate(format: "value == %@", curly), scrollTo(id, "the plain input"), within: 10)
+        let capital = "I" + curly.dropFirst()
+        let live = holds(NSPredicate(format: "value == %@ OR value == %@", curly, capital), scrollTo(id, "the plain input"), within: 10)
         let value = (scrollTo(id, "the plain input").value as? String) ?? ""
         XCTAssertTrue(
             live,
@@ -85,7 +87,7 @@ final class N9fSecretTypingTests: XCTestCase {
         }
         let target = scrollTo(id, what)
         target.tap()
-        target.typeText(typed)
+        typeOnKeys(typed)
         if reveal == .afterTyping {
             pressEye(of: id, what)
         }
@@ -97,6 +99,40 @@ final class N9fSecretTypingTests: XCTestCase {
             kept,
             "\(what) holds [\(hex(value))], typed [\(hex(typed))]; \(describeScreen())"
         )
+    }
+
+    /// Types [text] as a person does, by tapping the on-screen keyboard's keys, so that the keyboard's own handling (smart
+    /// punctuation, the shift at the start of a sentence) sees every character. `typeText` would not do: it reaches the
+    /// field as key events of a hardware keyboard, which that handling never sees. A letter is tapped in whichever case
+    /// the keyboard shows it, so a keyboard that capitalises shows up in the value; a character not on the shown keys
+    /// is reached with the keyboard's "more" key.
+    private func typeOnKeys(_ text: String) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no on-screen keyboard; \(describeScreen())")
+        for ch in text {
+            let name = ch == " " ? "space" : String(ch)
+            var key = keyOf(name, in: keyboard)
+            var turns = 0
+            while key == nil && turns < 3 {
+                guard let more = keyOf("more", in: keyboard) else { break }
+                more.tap()
+                turns += 1
+                key = keyOf(name, in: keyboard)
+            }
+            guard let found = key else {
+                XCTFail("no key for [\(hex(String(ch)))] on the on-screen keyboard; \(describeScreen())")
+                return
+            }
+            found.tap()
+        }
+    }
+
+    private func keyOf(_ name: String, in keyboard: XCUIElement) -> XCUIElement? {
+        for candidate in Set([name, name.uppercased()]) {
+            let key = keyboard.keys.matching(NSPredicate(format: "label == %@ OR identifier == %@", candidate, candidate)).firstMatch
+            if key.exists && key.isHittable { return key }
+        }
+        return nil
     }
 
     private func pressEye(of id: String, _ what: String) {

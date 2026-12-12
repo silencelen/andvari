@@ -52,6 +52,14 @@ fun World.restoreFrom(s: Snapshot, beforeStart: ((File) -> Unit)? = null) {
     server.restart(put)
 }
 
+/**
+ * The put-back database of [env] becomes a file copy with a write-ahead header, the shape of a copy of a stopped
+ * server's data folder: the shape the start takes without `andvari admin restored`.
+ */
+fun walPutBack(env: File) {
+    DriverManager.getConnection("jdbc:sqlite:${HostCli.configFrom(env).dbPath}").use { c -> c.createStatement().use { it.execute("PRAGMA journal_mode=WAL") } }
+}
+
 /** What one run of `andvari admin restored --env-file [env]` answered: its exit code, what it printed, what it said on stderr. */
 class AdminRan(val code: Int, val out: String, val err: String)
 

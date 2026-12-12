@@ -316,6 +316,8 @@ object HostCli {
             Db(dbPath).use { db ->
                 db.tx { c ->
                     c.exec("INSERT INTO instance_setup(id,instanceId,name) VALUES(1,?,?)", setup.instanceId, setup.name)
+                    // The database is tied to this server's settings from its first row on (InstanceTie).
+                    InstanceTie.store(c, config)
                     HostLinks.mintSetup(c, config, setup, (clockFile?.let { FileClock(it) } ?: Clock.SYSTEM).now())
                 }
             }
