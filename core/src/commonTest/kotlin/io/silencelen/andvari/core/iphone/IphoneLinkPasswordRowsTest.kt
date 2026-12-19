@@ -132,24 +132,21 @@ class IphoneLinkPasswordRowsTest {
         is IphoneRow.Notice -> listOf(r.text.shown())
         is IphoneRow.Press -> listOfNotNull(r.label.shown(), r.under?.shown())
         is IphoneRow.Back -> listOf(r.label.shown())
-        is IphoneRow.Input -> listOf(r.label.shown())
+        is IphoneRow.Input -> listOfNotNull(r.label.shown(), r.described?.shown())
         is IphoneRow.Waiting -> listOf(r.text.shown())
         is IphoneRow.Code -> listOf(r.label.shown()) + r.groups
+        is IphoneRow.Naming -> listOfNotNull(r.account, r.origin, r.spokenAccount?.shown(), r.spokenServer.shown())
         else -> emptyList()
     }
 
-    /** The head's ids for [screen]: the title, the address on its own line and the self-named mark where the prompt has a title, else the server. */
-    private fun headIds(screen: EntryScreen.LinkDevicePassword): List<String> {
-        val label = screen.prompt.instance
-        return if (screen.prompt.title != null) {
-            listOfNotNull("linkPassword.mark", LinkPasswordBed.TITLE, LinkPasswordBed.ORIGIN, LinkPasswordBed.SELF_NAMED.takeIf { label.selfNamed })
-        } else {
-            listOfNotNull("linkPassword.mark", LinkPasswordBed.INSTANCE.takeIf { label.name.isNotEmpty() }, LinkPasswordBed.ORIGIN, LinkPasswordBed.SELF_NAMED.takeIf { label.selfNamed })
-        }
-    }
+    /** The two quiet lines that name the account and the server. */
+    private val naming = "linkPassword.naming"
+
+    /** The head's ids, whatever the prompt holds: the Mark, then the two quiet lines. */
+    private val headIds: List<String> = listOf("linkPassword.mark", naming)
 
     private fun stepIds(screen: EntryScreen.LinkDevicePassword): List<String> =
-        headIds(screen) + (if (screen.codeNeeded) listOf(LinkPasswordBed.CODE_FIELD, LinkPasswordBed.CODE_SEND) else listOf(LinkPasswordBed.PASSWORD_FIELD, LinkPasswordBed.SEND)) +
+        headIds + (if (screen.codeNeeded) listOf(LinkPasswordBed.CODE_FIELD, LinkPasswordBed.CODE_SEND) else listOf(LinkPasswordBed.PASSWORD_FIELD, LinkPasswordBed.SEND)) +
             LinkPasswordBed.START_OVER
 
     /** The list of [b] read now: its key, no way back, its ids in the phone's order, its fields and presses as the sign-in's. */
@@ -197,19 +194,19 @@ class IphoneLinkPasswordRowsTest {
 
     private fun checkHead(b: LinkPasswordBed, l: IphoneRowList, screen: EntryScreen.LinkDevicePassword, what: String) {
         val label = screen.prompt.instance
-        val title = screen.prompt.title
-        if (title != null) {
-            assertEquals(IphoneText.of(title).shown(), b.row<IphoneRow.Title>(LinkPasswordBed.TITLE, l).text.shown(), "$what: the prompt's title")
-        } else {
-            if (label.name.isNotEmpty()) assertEquals(label.name, b.row<IphoneRow.Line>(LinkPasswordBed.INSTANCE, l).text.shown(), "$what: the instance's name")
+        val ids = b.ids(l)
+        for (gone in listOf(LinkPasswordBed.TITLE, LinkPasswordBed.INSTANCE, LinkPasswordBed.ORIGIN, LinkPasswordBed.SELF_NAMED)) {
+            assertFalse(gone in ids, "$what: no $gone: $ids")
         }
-        val origin = b.row<IphoneRow.Line>(LinkPasswordBed.ORIGIN, l)
-        assertEquals(label.origin, origin.text.shown().filter { it != Char(0x200B) }, "$what: the origin")
-        assertEquals(IphoneLineLook.MONO, origin.look, "$what: the origin monospaced")
-        if (label.selfNamed) {
-            val mark = b.row<IphoneRow.Line>(LinkPasswordBed.SELF_NAMED, l)
-            assertEquals(IphoneText.of(CopyKey.AS_THE_SERVER_NAMES_ITSELF).shown(), mark.text.shown(), "$what: the mark by its key")
-        }
+        val lines = b.row<IphoneRow.Naming>(naming, l)
+        assertEquals(screen.prompt.email, lines.account, "$what: the account the prompt names")
+        assertEquals(label.origin, lines.origin, "$what: the origin, exactly as held")
+        val drawn = b.all(l).filter { it.id.startsWith(LinkPasswordBed.PREFIX) }.flatMap { words(it) }
+        // A server may be named inside its own address, which the server line and the password's description hold: the
+        // address, with its break marks, is taken out of each text before the name is looked for.
+        if (label.name.isNotEmpty()) assertTrue(drawn.none { it.filter { c -> c != Char(0x200B) }.replace(label.origin, "").contains(label.name) }, "$what: the server's name in no row: $drawn")
+        val selfNamed = IphoneText.of(CopyKey.AS_THE_SERVER_NAMES_ITSELF).shown()
+        assertTrue(drawn.none { it.contains(selfNamed) }, "$what: the self-named mark in no row: $drawn")
     }
 
     /** A list built for [b]'s form from a snapshot that shows [made] in place of the screen on show. */
@@ -375,11 +372,11 @@ class IphoneLinkPasswordRowsTest {
             val l = listWith(b, made)
             val ids = b.all(l).map { it.id }.filter { it.startsWith(LinkPasswordBed.PREFIX) }
             assertEquals(stepIds(made), ids, "$selfNamed: the phone's order")
-            assertEquals(listOf("linkPassword.mark", LinkPasswordBed.TITLE), ids.take(2), "$selfNamed: the Mark, then the title")
-            assertEquals(LinkPasswordBed.ORIGIN, ids[2], "$selfNamed: the address right after the title")
-            val origin = b.row<IphoneRow.Line>(LinkPasswordBed.ORIGIN, l)
-            assertEquals(real, origin.text.shown().filter { it != Char(0x200B) }, "$selfNamed: the address and nothing else")
-            assertEquals(IphoneLineLook.MONO, origin.look, "$selfNamed: monospaced")
+            assertEquals(listOf("linkPassword.mark", naming), ids.take(2), "$selfNamed: the Mark, then the two quiet lines")
+            val lines = b.row<IphoneRow.Naming>(naming, l)
+            assertEquals(real, lines.origin, "$selfNamed: the address and nothing else, on the server line")
+            val drawn = b.all(l).filter { it.id.startsWith(LinkPasswordBed.PREFIX) }.flatMap { words(it) }
+            assertTrue(drawn.none { it.contains("Bank") || it.contains("bank.example") }, "$selfNamed: nothing of the server's name in any row: $drawn")
         }
         b.crashes.none()
     }

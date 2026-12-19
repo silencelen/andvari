@@ -182,6 +182,18 @@ object ContentCopy {
         if (count == 1) fillNames(CopyKey.UNSAVED_AT_REST_ONE) else fillNames(CopyKey.UNSAVED_AT_REST, number(count))
 
     /**
+     * NEW: the account's record of lines not yet seen ([ContentUnshownLines]) did not open as its own (another account's
+     * or purpose's, or damaged): one plain line, which names nothing and holds nothing of the record.
+     */
+    fun unshownLinesUnreadable(): String = fillNames(CopyKey.UNSHOWN_LINES_UNREADABLE)
+
+    /**
+     * NEW: an item's editor held work not saved when andvari's process ended with no lock first: one nameless line for
+     * the next opening, which says nothing of the item.
+     */
+    fun editorLostAtRest(): String = fillNames(CopyKey.EDITOR_LOST_AT_REST)
+
+    /**
      * An import cut short with nothing of it kept to send: [saved] items are on the server and [notSaved] are not, and
      * those are not sent later. [why] the refusal's own sentence when the import cannot simply be tried again (it comes
      * first), null when Retry imports the rest. Null when [saved] or [notSaved] is 0: the plain line says it then.
@@ -326,6 +338,9 @@ object ContentCopy {
             LockCutKind.VERSION -> return fillNames(CopyKey.LOCK_CUT_VERSION_AT_REST)
             LockCutKind.EDIT -> return counted(maxOf(c.total, 1), CopyKey.LOCK_CUT_EDIT_AT_REST_ONE, CopyKey.LOCK_CUT_EDIT_AT_REST)
             LockCutKind.CSV_IMPORT, LockCutKind.VAULT_COPY, LockCutKind.PERSONAL_COPY, LockCutKind.ADDING -> Unit
+            LockCutKind.OFFER_SAVED, LockCutKind.OFFER_NOT_SAVED, LockCutKind.OFFER_UNKNOWN -> Unit
+            // The waiting line is never told from the record at rest: it never lies there.
+            LockCutKind.OFFER_WAITING -> Unit
         }
         fun q(s: String) = if (s.isBlank()) Slot("an item with no name", named = false) else Slot(s, named = true)
         fun v(s: String) = if (s.isBlank()) Slot("a vault", named = false) else Slot(s, named = true)
@@ -348,7 +363,37 @@ object ContentCopy {
             LockCutKind.EDIT -> fillNames(CopyKey.LOCK_CUT_EDIT, q(c.name))
             // A new item has no name: one or many, named or told from the record at rest, it reads the same.
             LockCutKind.ADDING -> counted(maxOf(c.total, 1), CopyKey.LOCK_CUT_NEW_ITEM, CopyKey.LOCK_CUT_NEW_ITEMS)
+            // One told from the record at rest has no name: the approved form with no name.
+            LockCutKind.OFFER_SAVED, LockCutKind.OFFER_NOT_SAVED, LockCutKind.OFFER_UNKNOWN -> offerEnd(c.kind, c.name)
+            // Not an end: the offer's save was sent and its answer was lost; said once while the vault stays open.
+            LockCutKind.OFFER_WAITING -> offerWaiting(c.name)
         }
+    }
+
+    /**
+     * The end of the weak-password offer's save of the login named [name] (its stored name), in the approved words:
+     * [LockCutKind.OFFER_SAVED], [LockCutKind.OFFER_NOT_SAVED] or [LockCutKind.OFFER_UNKNOWN]. Where the name's label
+     * ([ItemText.label]) is blank, the approved form with no name. Any other kind: "".
+     */
+    fun offerEnd(kind: LockCutKind, name: String): String {
+        val (named, unnamed) = when (kind) {
+            LockCutKind.OFFER_SAVED -> CopyKey.GENERATE_SAVED_ELSEWHERE to CopyKey.GENERATE_SAVED_ELSEWHERE_UNNAMED
+            LockCutKind.OFFER_NOT_SAVED -> CopyKey.GENERATE_NOT_SAVED to CopyKey.GENERATE_NOT_SAVED_UNNAMED
+            LockCutKind.OFFER_UNKNOWN -> CopyKey.GENERATE_SAVE_UNKNOWN to CopyKey.GENERATE_SAVE_UNKNOWN_UNNAMED
+            else -> return ""
+        }
+        val label = ItemText.label(name)
+        return if (label.isBlank()) fillNames(unnamed) else fillNames(named, said(label))
+    }
+
+    /**
+     * The line that says the weak-password offer's save of the login named [name] (its stored name) was sent and its
+     * answer was lost ([LockCutKind.OFFER_WAITING]): not an end, so it does not go through [offerEnd]. Where the name's
+     * label ([ItemText.label]) is blank, the approved form with no name.
+     */
+    fun offerWaiting(name: String): String {
+        val label = ItemText.label(name)
+        return if (label.isBlank()) fillNames(CopyKey.GENERATE_SAVE_WAITING_UNNAMED) else fillNames(CopyKey.GENERATE_SAVE_WAITING, said(label))
     }
 
     /**

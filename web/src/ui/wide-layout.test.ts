@@ -43,9 +43,9 @@ describe("the wide layout, 1024 px and wider", () => {
     expect(panes).toMatch(/grid-template-columns: 400px minmax\(520px, 1fr\);/);
   });
 
-  it("the list pane's toolbar in three rows: the search alone; + New with the icons at the row's end; sort and the filters at equal width, cut at their end", () => {
+  it("the list pane's toolbar in three rows: the search with + New; the icons with their words at the row's end; sort and the filters at equal width, cut at their end", () => {
     const w = wide();
-    expect(rule(w, ".pane-list .toolbar > input")).toMatch(/flex: 1 1 100%;/);
+    expect(rule(w, ".pane-list .toolbar > input"), "the search takes what + New leaves of the first row").toMatch(/flex: 1 1 0; min-width: 0;/);
     const end = w.slice(w.indexOf('.pane-list .toolbar > button[aria-label="Import"]'));
     expect(end.slice(0, end.indexOf("}")), "Import, or Export where there is no Import, starts the icons at the row's end").toMatch(
       /^\.pane-list \.toolbar > button\[aria-label="Import"\],\n\s+\.pane-list \.toolbar:not\(:has\(> button\[aria-label="Import"\]\)\) > \.menu-wrap:has\(> button\[aria-label="Export"\]\) \{ margin-left: auto;/,

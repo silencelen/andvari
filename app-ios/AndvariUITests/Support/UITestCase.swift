@@ -86,6 +86,8 @@ class UITestCase: XCTestCase {
         stepNumber = 0
         tryMark = nil
         startNumber = Recorder.shared.noteStart(of: self)
+        // No test depends on an earlier test's tear-down: one stopped at its time cap runs none.
+        turnTwoStepOffWhereAnEarlierTestLeftItOn()
     }
 
     override func tearDown() {
@@ -315,11 +317,34 @@ class UITestCase: XCTestCase {
     // MARK: - Typing
 
     /// Empty a field that already holds text (an AutoFill fill, an earlier try), so what is typed next is all it holds.
-    func clearField(_ field: XCUIElement) {
+    /// A tap on a field that already has the keyboard puts the caret at the nearest word, not at the end, and the deletes
+    /// then leave the words after it. Where the end of the text is left so, a tap at the field's end (past what is left,
+    /// or on a search field's clear button) and a second round of deletes take it too, and the test fails plainly where
+    /// some of it is still left. Where the deletes took nothing at all (the caret at the text's start, or no keyboard),
+    /// the tap at the end and the second round are made too. A field that reads a stand-in or its placeholder once it is
+    /// empty is not taken for text left: only a shorter end of the text it held is.
+    func clearField(_ field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         guard let value = field.value as? String, !value.isEmpty, value != field.placeholderValue else { return }
         field.tap()
         Thread.sleep(forTimeInterval: 0.6)
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count + 2))
+        // The end of the text the field held, left where the caret stood inside it; nil where nothing of it is left.
+        let leftOver = { () -> String? in
+            guard let now = field.value as? String, !now.isEmpty, now != field.placeholderValue,
+                  now.count < value.count, value.hasSuffix(now) else { return nil }
+            return now
+        }
+        // Where the deletes took nothing, all of it is treated as left; a stand-in that reads the same before and after
+        // then gets one more tap and round of deletes, which change nothing, and fails nothing below.
+        let untouched = (field.value as? String) == value
+        guard let left = leftOver() ?? (untouched ? Optional(value) : nil) else { return }
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: left.count + 2))
+        if let still = leftOver() {
+            dumpTree(app, as: "clear-field-text-left")
+            XCTFail("\(field.identifier) still holds \(still.count) of the \(value.count) characters it held after it was cleared: a tap at its end and the deletes after it did not reach them", file: file, line: line)
+        }
     }
 
     func enter(_ text: String, into field: XCUIElement, what: String, file: StaticString = #filePath, line: UInt = #line) {

@@ -266,7 +266,7 @@ internal fun TrustGateBody(prompt: TrustGatePrompt, titled: Boolean = true, ques
         Say(title, Modifier.padding(bottom = 8.dp).then(mark).focusRequester(question).focusable(), MaterialTheme.typography.titleLarge)
     } else if (titled) Title(trustGateTitle(prompt))
     // As the current app's gate: the address it will dial, dominant, monospaced, in the brand colour.
-    Text(prompt.origin, style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
+    AddressText(prompt.origin, style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
     Gap(10)
     if (prompt.punycodeCaution) {
         Text(PUNYCODE_CAUTION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

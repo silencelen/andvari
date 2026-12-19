@@ -807,8 +807,10 @@ internal class EngineVault private constructor(
                 // withheld vault that the copy at rest took back once a rule allowed it again ([EngineHeldStore]).
                 reopensHeld = EngineHeldStore.reopensHeld(cache),
             )
+            // A watched first send records the device id of this account's session at this origin as its put goes.
+            items.sendDevice = { app.keeper.session?.takeIf { it.origin == origin && it.userId == userId }?.deviceId }
             // Signed out by the server (design §4.4): the copy is served read-only, nothing is sent or written.
-            val byServer = app.keeper.session?.let { it.origin == origin && it.userId == userId && it.endedByServer } == true
+            val byServer =app.keeper.session?.let { it.origin == origin && it.userId == userId && it.endedByServer } == true
             // "Update required": read-only too, the same standing, until it clears.
             if (byServer || haltForUpdate || owed) items.halt()
             // The usage ledger (spec 02 §8.2): the content records each release of a secret, batched into one sealed blob

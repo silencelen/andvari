@@ -129,9 +129,13 @@
         border-radius: var(--radius);
         padding: 10px 12px;
         margin: 0 0 12px;
-        /* Breaks at the <wbr>s options.ts puts between the origin's own pieces; inside a piece only when one piece
-           alone is wider than the box. */
+        /* Breaks at the <wbr>s options.ts puts after a "/" or a "." of the origin (trustgate.ts addressNodes); inside a
+           part only when one part alone is wider than the box, never inside a held pair. */
         overflow-wrap: break-word;
+      }
+      /* A held pair of an address (trustgate.ts addressNodes): its two characters never part across lines. */
+      .addr-hold {
+        white-space: nowrap;
       }
       /* Seen rendered at phone width: the injection line sat against the address row or the message box
          above it, as if it belonged to them. */

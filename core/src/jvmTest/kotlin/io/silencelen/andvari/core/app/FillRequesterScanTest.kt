@@ -156,6 +156,10 @@ class FillRequesterScanTest {
         val POSITIVE = mapOf(
             "EngineAppApi.kt" to mapOf("fillUnlocked" to 2, "fillOnePick" to 1, "fillOneCardPick" to 1),
             "AutofillUnlockActivity.kt" to mapOf("unlockForFilling" to 1, "quickUnlockForFilling" to 1, "overlayUnlock" to 1, "overlayQuickUnlock" to 1),
+            "FillValueGateActivity.kt" to mapOf("fillOnePick" to 1, "fillOneCardPick" to 1),
+            "AppFillConfirmActivity.kt" to mapOf("fillOnePick" to 1),
+            "CardFillConfirmActivity.kt" to mapOf("fillOneCardPick" to 1),
+            "FillChooserActivity.kt" to mapOf("fillOnePick" to 1, "fillOneCardPick" to 1),
         )
 
         val CALL = Regex("""(?<![\w$])(${NAMES.joinToString("|")})\s*(?:<[^<>(){};=]*>\s*)?\(""")

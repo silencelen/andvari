@@ -65,7 +65,7 @@ class UnlockAnswerIsMenuOnlyTest {
 
     @Test
     fun theServicesFirstAnswerKeepsItsStripRows() {
-        val r = assertNotNull(DatasetBuilder.buildUnlockedResponse(ctx, listOf(item), form(), false, inlineRequest(), null, throughApp = false) { if (it == item.itemId) item else null })
+        val r = assertNotNull(DatasetBuilder.buildUnlockedResponse(ctx, listOf(item), form(), false, inlineRequest(), null, throughApp = false) { null })
         val all = datasets(r)
         assertTrue(all.isNotEmpty(), "the first answer has rows")
         // The control: a strip row can be built here, so the next case's absence of one is the rule, not the setting.
@@ -74,7 +74,7 @@ class UnlockAnswerIsMenuOnlyTest {
 
     @Test
     fun theUnlocksAnswerIsMenuOnly() {
-        val r = assertNotNull(DatasetBuilder.responseForUnlocked(ctx, form(), listOf(item), inlineRequest(), null) { if (it == item.itemId) item else null })
+        val r = assertNotNull(DatasetBuilder.responseForUnlocked(ctx, form(), listOf(item), inlineRequest(), null) { null })
         val all = datasets(r)
         assertTrue(all.isNotEmpty(), "the unlock's answer has rows")
         for (d in all) {
@@ -96,7 +96,7 @@ class UnlockAnswerIsMenuOnlyTest {
     fun theUnlocksTraceSaysNoStripRows() {
         // The keyboard asked for strip rows, but the answer is the dropdown's alone, so the trace says no strip rows.
         val trace = AutofillDebugLog.FillTrace("unlock") { 0L }
-        assertNotNull(DatasetBuilder.responseForUnlocked(ctx, form(), listOf(item), inlineRequest(), trace) { if (it == item.itemId) item else null })
+        assertNotNull(DatasetBuilder.responseForUnlocked(ctx, form(), listOf(item), inlineRequest(), trace) { null })
         kotlin.test.assertFalse(trace.inline, "the trace records the answer's rows, not the keyboard's request")
     }
 }

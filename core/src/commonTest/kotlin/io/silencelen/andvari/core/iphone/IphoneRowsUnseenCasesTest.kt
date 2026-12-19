@@ -137,8 +137,8 @@ class IphoneRowsUnseenCasesTest {
         b.lockWith(b.screen(signedOutByServer = true, previous = true, keys = keys))
         val ids = b.ids()
         for (id in listOf("lock.end", "lock.keysAtServer", "lock.previous", "lock.gap")) assertEquals(1, ids.count { it == id }, "$id once")
-        val order = ids.filter { it in setOf("lock.title", "lock.end", "lock.keysAtServer", "lock.previous", "lock.gap", "lock.password") }
-        assertEquals(listOf("lock.end", "lock.title", "lock.keysAtServer", "lock.previous", "lock.gap", "lock.password"), order, "the order, the end line a notice above the title: $ids")
+        val order = ids.filter { it in setOf("lock.naming", "lock.end", "lock.keysAtServer", "lock.previous", "lock.gap", "lock.password") }
+        assertEquals(listOf("lock.end", "lock.naming", "lock.keysAtServer", "lock.previous", "lock.gap", "lock.password"), order, "the order, the end line a notice above the two quiet lines: $ids")
         b.crashes.none()
     }
 

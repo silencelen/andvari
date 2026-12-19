@@ -172,7 +172,8 @@ class IphoneExportBackupFileTest {
                     is IphoneRow.Title -> listOf(r.text)
                     is IphoneRow.Press -> listOfNotNull(r.label)
                     is IphoneRow.Pick -> listOfNotNull(r.label, r.detail)
-                    is IphoneRow.Input -> listOf(r.label)
+                    is IphoneRow.Input -> listOfNotNull(r.label, r.described)
+                    is IphoneRow.Naming -> listOfNotNull(r.account?.let { IphoneText.Plain(it) }, IphoneText.Plain(r.origin), r.spokenAccount, r.spokenServer)
                     else -> emptyList()
                 }
                 val shown = texts.joinToString("|") { it.shown() } + r.id

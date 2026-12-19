@@ -106,7 +106,7 @@ class ConflictCopyRunMarkTest {
      * runs once and its copy lands once.
      */
     @Test
-    fun aRunWaitingAtItsClear_whileALaterSaveSetsItsMark_theJobRunsOnce() {
+    fun aRunWaitingAtItsClear_whileALaterSaveSetsItsMark_theJobRunsOnce() = runBlocking<Unit> {
         val h = heldPastTheBound()
         val rig = h.rig
         try {
@@ -124,7 +124,7 @@ class ConflictCopyRunMarkTest {
 
     /** PROVES: a save answered past its bound and a sync started while its run still goes: the job runs once, its copy lands once. */
     @Test
-    fun aSavePastItsBound_andASyncAtOnce_theJobRunsOnce() {
+    fun aSavePastItsBound_andASyncAtOnce_theJobRunsOnce() = runBlocking<Unit> {
         val h = heldPastTheBound()
         val rig = h.rig
         try {
@@ -145,7 +145,7 @@ class ConflictCopyRunMarkTest {
      * stand until then, exactly one copy lands, and nothing is given up.
      */
     @Test
-    fun aFlaggedJobWithKeptBodiesAndSweptSources_heldPastASavesBound_landsOnce_andIsNeverGivenUp() {
+    fun aFlaggedJobWithKeptBodiesAndSweptSources_heldPastASavesBound_landsOnce_andIsNeverGivenUp() = runBlocking<Unit> {
         val rig = ConflictFilesRig()
         val x = rig.r.id()
         val passport = rig.peerFile(x, FILE_PASSPORT)

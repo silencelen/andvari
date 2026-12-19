@@ -254,6 +254,6 @@ test("the question's box lets a long host wrap inside the popup, and names the r
   assert.ok(css.includes("#other-site-confirm, #other-site-confirm button { overflow-wrap: anywhere; }"));
   const box = popup.slice(popup.indexOf("function confirmOtherSite("), popup.indexOf("async function copyUsername("));
   assert.ok(box.includes('box.id = "other-site-confirm";'));
-  assert.ok(box.includes("fillApproved(T.FILL_OTHER_SITE_DOMAIN, q.domain)"), "the registrable domain is named");
+  assert.ok(box.includes("addressSentence(document, T.FILL_OTHER_SITE_DOMAIN, q.domain)"), "the registrable domain is named");
   assert.ok(box.includes("void fillItem(itemId, q.confirm);"), "the yes is sent with the question's own token");
 });

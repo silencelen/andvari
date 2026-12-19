@@ -172,7 +172,11 @@ class IphoneDeletionConfirmTest {
                     is IphoneRow.Line -> texts += r.text.shown()
                     is IphoneRow.Title -> texts += r.text.shown()
                     is IphoneRow.Press -> texts += r.label.shown()
-                    is IphoneRow.Input -> texts += r.label.shown()
+                    is IphoneRow.Input -> {
+                        texts += r.label.shown()
+                        r.described?.let { texts += it.shown() }
+                    }
+                    is IphoneRow.Naming -> texts += listOfNotNull(r.account, r.origin, r.spokenAccount?.shown(), r.spokenServer.shown())
                     else -> Unit
                 }
             }

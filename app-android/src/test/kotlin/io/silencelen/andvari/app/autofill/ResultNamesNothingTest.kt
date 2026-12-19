@@ -66,7 +66,7 @@ class ResultNamesNothingTest {
     private fun describe(r: FillRow<String>): String = when (r) {
         is FillRow.Login -> "Login item=${r.itemId} title='${r.title}' subtitle='${r.subtitle}' VALUES=${r.values}"
         is FillRow.LoginConfirm -> "LoginConfirm item=${r.itemId} title='${r.title}' subtitle='${r.subtitle}' fields=${r.fieldIds}"
-        is FillRow.Card -> "Card item=${r.itemId} title='${r.title}' subtitle='${r.subtitle}' VALUES=${r.values}"
+        is FillRow.Card -> "Card item=${r.itemId} title='${r.title}' subtitle='${r.subtitle}' fields=${r.fieldIds}"
         is FillRow.CardConfirm -> "CardConfirm item=${r.itemId} title='${r.title}' subtitle='${r.subtitle}' fields=${r.fieldIds}"
         is FillRow.Choose -> "Choose ${r.kind} item='${r.itemId}' title='${r.title}' subtitle='${r.subtitle}' fields=${r.fieldIds}"
     }
@@ -140,7 +140,7 @@ class ResultNamesNothingTest {
 
         // The wiring: an authentication result goes through resultRows, the direct response through rows.
         val db = code("DatasetBuilder.kt")
-        assertTrue(db.contains("val rows = if (throughApp) FillPlan.resultRows(items, form, asker, release = standIn) else FillPlan.rows(items, form, asker, release = standIn)"))
+        assertTrue(db.contains("val rows = if (throughApp) FillPlan.resultRows(items, form, asker, cardLine = cardLine) else FillPlan.rows(items, form, asker, cardLine = cardLine)"))
         assertTrue(db.substringAfter("fun responseForUnlocked(").substringBefore("fun buildUnlockedResponse(").contains("throughApp = true"))
         assertTrue(code("AndvariAutofillService.kt").contains("throughApp = false"), "only the direct response")
         assertTrue(db.contains("is FillRow.Choose -> appGate?.let { chooseDataset(context, row, form, it, spec) }"))

@@ -616,11 +616,13 @@ describe("item 2 (c): a wipe that could not be made is not said as made", () => 
     const told = vi.fn();
     const stop = onPolicyWipeMadeLater(told);
     try {
+      // Finite on purpose: the copy's database is held open above, so only this wait ends the deletion, as blocked.
       const kept = await applyOrgOfflineCachePolicy(false, U, { send: async (b) => all(b), server: "Family", mayWrite: anyVault }, { deleteWaitMs: 50 });
       expect(kept, "not said as made").toBeNull();
       expect(takePolicyWipeNotice(), "nothing to say yet").toBeNull();
       // The policy is read again (another start): nothing is sent again, only the wipe is tried again.
       const again = vi.fn();
+      // Finite on purpose: the copy's database is held open above, so only this wait ends the deletion, as blocked.
       expect(await applyOrgOfflineCachePolicy(false, U, { send: again, server: "Family", mayWrite: anyVault }, { deleteWaitMs: 50 })).toBeNull();
       expect(again).not.toHaveBeenCalled();
       blocker.close(); // what held it up ends
@@ -693,11 +695,13 @@ describe("a held wipe whose deletion this tab already asked of the browser", () 
     const told = vi.fn();
     const stop = onPolicyWipeMadeLater(told);
     try {
+      // Finite on purpose: the copy's database is held open above, so only this wait ends the deletion, as blocked.
       expect(await applyOrgOfflineCachePolicy(false, U, { send: async (b) => all(b), server: "Family", mayWrite: anyVault }, { deleteWaitMs: 50 })).toBeNull();
       expect(deletes, "the first run asked the deletion, which is held up").toBe(1);
       // The policy is read again while this tab's deletion still waits. The read's bound is far longer than the case:
       // a run that read the copy here would wait behind the deletion for all of it, and try no wipe.
       const again = vi.fn();
+      // Finite on purpose: the copy's database is held open above, so only this wait ends the deletion, as blocked.
       const run = applyOrgOfflineCachePolicy(false, U, { send: again, server: "Family", mayWrite: anyVault }, { deleteWaitMs: 50, heldReadMs: 600_000 });
       await vi.waitFor(() => expect(deletes, "the wipe is tried again").toBe(2), { timeout: 10_000, interval: 5 });
       expect(await run, "not said as made").toBeNull();
@@ -897,9 +901,11 @@ describe("a sign-out's own wipe is finished even if the tab is closed while it w
     });
     try {
       const send = async (b: Mutation[]) => all(b);
+      // Finite on purpose: the copy's database is held open above, so only this wait ends the deletion, as blocked.
       expect(await applyOrgOfflineCachePolicy(false, U, { send, server: "Family", mayWrite: anyVault }, { deleteWaitMs: 50 })).toBeNull();
       expect(copyRemovalBlocked(U)).toBe(true);
       expect(new CopyBeingRemovedError(copyRemovalBlocked(U)).blocked).toBe(true);
+      // Finite on purpose: the copy's database is held open above, so only this wait ends the deletion, as blocked.
       expect(await applyOrgOfflineCachePolicy(false, U, { send, server: "Family", mayWrite: anyVault }, { deleteWaitMs: 50 })).toBeNull();
       expect(copyRemovalBlocked(U), "a new read does not make it 'in a moment' again").toBe(true);
       blocker.close();

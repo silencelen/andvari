@@ -190,7 +190,7 @@ class IphoneQuickUnlockCardTest {
             val ids = b.ids()
             assertTrue(ids.indexOf(BACKUP_CSV) < ids.indexOf(TITLE), "after the backup: $ids")
             assertEquals(ids.indexOf(IphoneAutofillRows.LINE) + 1, ids.indexOf(TITLE), "directly after the AutoFill card: $ids")
-            assertEquals(ids.indexOf(expected.last()) + 1, ids.indexOf(IphoneTwoStepRows.TITLE), "before two-step: $ids")
+            assertEquals(ids.indexOf(expected.last()) + 1, ids.indexOf(IphoneVaultRows.SETTINGS_CARDS_GAP), "before two-step: $ids")
             b.crashes.none()
         }
 
@@ -201,7 +201,7 @@ class IphoneQuickUnlockCardTest {
         assertTrue(assertNotNull(c.api.snapshot.account).restoredStop.isNotEmpty(), "the bed: stopped")
         c.open()
         val ids = c.ids()
-        assertFalse(IphoneTwoStepRows.TITLE in ids, "$ids")
+        assertFalse(IphoneTwoStepRows.OPEN in ids, "$ids")
         assertEquals(listOf(TITLE, LINE, TURN_OFF), c.card())
         assertTrue(ids.indexOf(BACKUP_CSV) < ids.indexOf(TITLE), "after the backup: $ids")
         assertEquals(ids.indexOf(IphoneAutofillRows.LINE) + 1, ids.indexOf(TITLE), "directly after the AutoFill card: $ids")

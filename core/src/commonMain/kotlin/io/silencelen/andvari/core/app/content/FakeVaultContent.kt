@@ -176,17 +176,22 @@ class FakeVaultContent private constructor(
     /**
      * What a lock cut short ([LockCut]), to be said at the next unlock (or at once on this content's next state while it
      * is open): [name] the item, file or (COPY) source vault, [target] the vault written into, [done] of [total] for COPY
-     * and IMPORT.
+     * and IMPORT. The offer's waiting line ([LockCutKind.OFFER_WAITING]) takes its own road, as on the real content: it is
+     * kept in memory only, said once while this content is open, gone at its close, and never said at the next unlock.
      */
     fun raiseLockCut(kind: LockCutKind, name: String, target: String, done: Int, total: Int) {
         val notes = keeping?.unsaved ?: held
         when (kind) {
             LockCutKind.SAVE -> notes.save(name)
             LockCutKind.CSV_IMPORT -> notes.import(done, total - done)
+            LockCutKind.OFFER_WAITING -> controller.offerWaitingRaise("raised-${++waitingRaised}", name)
             else -> notes.cut(kind, name, target, done, total)
         }
         controller.publish()
     }
+
+    /** How many waiting lines [raiseLockCut] raised here: each raise is its own, as each lost answer is. */
+    private var waitingRaised = 0
 
     /** "The server said your personal vault was taken away… kept it" ([ContentCopy.PERSONAL_KEPT]), as a vault notice. */
     fun raisePersonalKept() = raiseNotice(PERSONAL_VAULT_ID, "Personal", ItemNotice.PERSONAL_KEPT, 0)
@@ -1181,6 +1186,17 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
             is ItemResult.Ok -> ItemResult.Ok(SavedItem(id, r.value))
             is ItemResult.Failed -> r
         }
+    }
+
+    /**
+     * The settle's re-send, as the engine answers it where it can send nothing of the record: the fake seals no put, and
+     * its saves tell their watch nothing, so no record here keeps a put as it went. Stopped: halted. No connection: no
+     * answer, tried again at the next settle. Otherwise nothing is sent, as for a record that keeps no whole put.
+     */
+    override suspend fun sendAgain(record: OfferSendRecord): ItemResult<io.silencelen.andvari.core.client.items.SentAgain> = when {
+        stopped -> ItemResult.Failed(ItemFailure.Halted)
+        offline -> ItemResult.Ok(io.silencelen.andvari.core.client.items.SentAgain.TRY_AGAIN)
+        else -> ItemResult.Ok(io.silencelen.andvari.core.client.items.SentAgain.UNSETTLED_LASTING)
     }
 
     override suspend fun remove(itemId: String): ItemResult<Written> {

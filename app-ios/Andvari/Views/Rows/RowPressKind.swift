@@ -98,12 +98,8 @@ private enum RowPressIds {
         "vault.item.move.back",
         "vault.compare.close",
         "vault.settings.deletion.close",
-        "vault.settings.devices.close",
         "vault.links.close",
-        "vault.settings.passChange.close",
         "vault.people.close",
-        "vault.settings.recovery.close",
-        "vault.settings.twoStep.close",
         "vault.sharing.members.close",
         "vault.health.message.close",
         "vault.above.kitAfterMove.later",
@@ -182,6 +178,10 @@ private enum RowPressIds {
         "vault.settings.pages.import",
         "vault.settings.backup.backup",
         "vault.settings.backup.csv",
+        "vault.settings.twoStep.open",
+        "vault.settings.devices.open",
+        "vault.settings.passChange.open",
+        "vault.settings.recovery.open",
     ]
 
     static let pagePatterns = [

@@ -15,6 +15,8 @@ const html = readFileSync(fileURLToPath(new URL("../popup.html", import.meta.url
 
 type El = Record<string, unknown>;
 const kids = (e: El): El[] => (e.children as El[] | undefined) ?? [];
+/** An element's text with its children's, in order: a host or origin is drawn as parts (text, held pairs, break points). */
+const shown = (e: El): string => String(e.textContent ?? "") + kids(e).map(shown).join("");
 const attr = (e: El, name: string): string | null => (e.getAttribute as (n: string) => string | null)(name);
 const find = (e: El, ok: (x: El) => boolean): El | undefined => {
   if (ok(e)) return e;
@@ -121,7 +123,7 @@ test("the question keeps its alertdialog role, its name and the focus on Cancel"
     assert.ok(id, "the question names its label");
     const named = kids(box).find((k) => k.id === id);
     assert.ok(named, "the label is the question's own paragraph");
-    assert.equal(named!.textContent, fillApproved(T.FILL_OTHER_SITE, question.savedFor, question.page));
+    assert.equal(shown(named!), fillApproved(T.FILL_OTHER_SITE, question.savedFor, question.page));
     assert.equal(p.page.active, cancel, "Cancel takes the focus when the question opens");
     assert.deepEqual(p.errors, []);
   } finally {

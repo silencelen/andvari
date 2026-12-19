@@ -499,6 +499,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     // ---- the sign-in ----
     EMAIL_FIELD("email address", words = "Email address"),
     PASSWORD_FIELD("master password", words = "Master password"),
+    NAMING_ACCOUNT_SPOKEN("the account line's spoken label (the account's email, whole)", words = "Account, {0}"),
+    NAMING_SERVER_SPOKEN("the server line's spoken label (the server's full address, whole)", words = "Server, {0}"),
+    NAMING_FIELD_DESCRIBED("the master password field's spoken description (the email, then the full address)", words = "Account, {0}, Server, {1}"),
     UNLOCK_BUTTON("unlock", words = "Unlock"),
     UNLOCKING("unlocking", words = "Unlocking…"),
     UNLOCK_STALE("the unlock did not run: another one was running, or the app locked meanwhile; try again", words = "That unlock didn't finish. Try again."),

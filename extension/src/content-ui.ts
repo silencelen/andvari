@@ -16,6 +16,7 @@
  */
 import type { MatchItem, PendingCardSave, PendingSave } from "./messages";
 import { saveOfferCopy, slotParts, type OfferPart } from "./saveoffer";
+import { addressNodes } from "./trustgate";
 import * as T from "./copy";
 import { runeSvg } from "./brand";
 import { fillApproved } from "./errors";
@@ -146,6 +147,7 @@ const UI_CSS = `
 }
 .banner .body { padding: 12px; }
 .banner .hl { font-family: var(--anv-mono); font-size: 12px; color: var(--anv-gold-bright); overflow-wrap: anywhere; }
+.addr-hold { white-space: nowrap; }
 .banner .actions { display: flex; gap: 8px; margin-top: 11px; }
 
 button.primary {
@@ -643,9 +645,11 @@ function span(className: string, text: string): HTMLSpanElement {
 }
 
 /** Draws a line's parts into [el], as text only. A highlighted slot holds text another person may have written, so its
- *  value (already cleaned and cut by saveoffer.ts slotText) is drawn inside a bdi: an isolate, so the value cannot
- *  turn the words around it, whatever its direction. The quotation marks stay outside the isolate. */
-function appendParts(el: HTMLElement, parts: readonly OfferPart[]): void {
+ *  value (already cleaned and cut by saveoffer.ts slotText; an address slot cleaned, never cut) is drawn inside a bdi:
+ *  an isolate, so the value cannot turn the words around it, whatever its direction. An address slot's bdi holds the
+ *  address's parts by the address rule (trustgate.ts addressNodes: text, held pairs, break points), which add no
+ *  character. The quotation marks stay outside the isolate. */
+export function appendParts(el: HTMLElement, parts: readonly OfferPart[]): void {
   for (const p of parts) {
     if (!p.hl) {
       el.append(p.text);
@@ -654,7 +658,8 @@ function appendParts(el: HTMLElement, parts: readonly OfferPart[]): void {
     const hl = span("hl", "");
     const s = p.slot ?? { open: "", value: p.text, close: "" };
     const iso = document.createElement("bdi");
-    iso.textContent = s.value;
+    if (p.address === true) iso.append(...addressNodes(document, s.value));
+    else iso.textContent = s.value;
     hl.append(s.open, iso, s.close);
     el.append(hl);
   }

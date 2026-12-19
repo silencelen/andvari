@@ -45,7 +45,7 @@ internal fun ServerSetupScreen(model: TrustModel, s: AppSnapshot, screen: EntryS
     AuthColumn {
         // A window that stands alone: the brand head with the setup's title, and the server's address quietly under it.
         WindowHead(UiText.ph(Placeholder.SETUP_TITLE, plainName(screen.instance.name)))
-        Text(
+        AddressText(
             screen.instance.origin, Modifier.fillMaxWidth().padding(bottom = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
         )

@@ -1,3 +1,4 @@
+import { UNTIL_ANSWERED } from "../testing/deletewait.testkit";
 import "fake-indexeddb/auto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { initSodium } from "../crypto/sodium";
@@ -43,7 +44,7 @@ async function waitingCopy(server: FakeSyncServer): Promise<Browser> {
 async function policyForbidsCopies(alice: Browser): Promise<unknown> {
   const mayWrite = policyWipeQuestion(null, ALICE);
   const send = senderForCopy({ getTokens: () => ({}), boundUserId: ALICE }, wireOf(alice) as never, ALICE, mayWrite);
-  return applyOrgOfflineCachePolicy(false, ALICE, { send, server: "srv", mayWrite }, { deleteWaitMs: 50 });
+  return applyOrgOfflineCachePolicy(false, ALICE, { send, server: "srv", mayWrite }, { deleteWaitMs: UNTIL_ANSWERED });
 }
 
 /**
@@ -174,7 +175,7 @@ async function copyAsLeft(): Promise<{ stop: boolean; waiting: number; items: nu
 async function rulesForbidCopies(alice: Browser, jump: number | null): Promise<unknown> {
   const mayWrite = policyWipeQuestion(null, ALICE);
   const send = senderForCopy({ getTokens: () => ({}), boundUserId: ALICE }, wireOf(alice) as never, ALICE, mayWrite);
-  return applyOrgOfflineCachePolicy(false, ALICE, { send, server: "srv", mayWrite }, { deleteWaitMs: 50 }, jump);
+  return applyOrgOfflineCachePolicy(false, ALICE, { send, server: "srv", mayWrite }, { deleteWaitMs: UNTIL_ANSWERED }, jump);
 }
 
 describe("the number in the rules' answer, held against the copy's own cursor before a rule that forbids copies acts", () => {
@@ -258,7 +259,7 @@ describe("the number in the rules' answer, held against the copy's own cursor be
       keepPolicyWipeNotice(ALICE, { server: "srv", unsent: 0, unsure: 0 }, false);
       localStorage.setItem(ORG_CACHE_OFF_KEY, "1");
       const before = server.writes.length;
-      await retryHeldPolicyWipes({ deleteWaitMs: 50 }, localStorage, jumped ? server.lastJumpRev : null);
+      await retryHeldPolicyWipes({ deleteWaitMs: UNTIL_ANSWERED }, localStorage, jumped ? server.lastJumpRev : null);
       return { sent: server.writes.slice(before), left: await copyAsLeft() };
     };
     expect(await run(false), "without the number").toEqual({ sent: [], left: null });
@@ -271,17 +272,17 @@ describe("the number in the rules' answer, held against the copy's own cursor be
 
   it("a copy whose cursor cannot be read (a schema this build cannot open), a number served above 0: the copy stays as it is, not stopped and not deleted (without a number the same copy is deleted)", async () => {
     await unopenableCopy(ALICE);
-    await applyOrgOfflineCachePolicy(false, ALICE, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: 50 }, null);
+    await applyOrgOfflineCachePolicy(false, ALICE, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: UNTIL_ANSWERED }, null);
     expect((await readWaiting(ALICE)).kind, "deleted without a number").toBe("none");
     expect(takePolicyWipeNotice()).not.toBeNull();
 
     await unopenableCopy(ALICE);
-    expect(await applyOrgOfflineCachePolicy(false, ALICE, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: 50 }, 1_000_000_010)).toBeNull();
+    expect(await applyOrgOfflineCachePolicy(false, ALICE, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: UNTIL_ANSWERED }, 1_000_000_010)).toBeNull();
     expect((await readWaiting(ALICE)).kind, "the copy stays").toBe("unreadable");
     expect({ held: restoreStopped(ALICE), said: takePolicyWipeNotice() }).toEqual({ held: false, said: null });
 
     // The number 0 (the restore command never ran) says no jump: the same copy is deleted, as without a number.
-    expect(await applyOrgOfflineCachePolicy(false, ALICE, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: 50 }, 0)).not.toBeNull();
+    expect(await applyOrgOfflineCachePolicy(false, ALICE, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: UNTIL_ANSWERED }, 0)).not.toBeNull();
     expect((await readWaiting(ALICE)).kind, "deleted with the number 0").toBe("none");
   }, 120_000);
 
@@ -290,7 +291,7 @@ describe("the number in the rules' answer, held against the copy's own cursor be
       await unopenableCopy(ALICE);
       keepPolicyWipeNotice(ALICE, { server: "srv", unsent: 0, unsure: 0 }, false);
       localStorage.setItem(ORG_CACHE_OFF_KEY, "1");
-      await retryHeldPolicyWipes({ deleteWaitMs: 50 }, localStorage, jump);
+      await retryHeldPolicyWipes({ deleteWaitMs: UNTIL_ANSWERED }, localStorage, jump);
       return (await readWaiting(ALICE)).kind;
     };
     expect(await retry(null), "without a number").toBe("none");

@@ -98,7 +98,7 @@ import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.content.VaultSyncState
 import io.silencelen.andvari.core.app.edited
-import io.silencelen.andvari.core.app.fromNoEditor
+import io.silencelen.andvari.core.app.fromOffer
 import io.silencelen.andvari.core.crypto.platformSha256
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -1636,7 +1636,9 @@ class IphoneTrustModel(
      * press made, or a file added to or taken off its draft: at the first, while that
      * editor stands with its draft open in the content handed now, the content hears that the editor holds work not
      * saved yet ([VaultContent.editorUnsaved]), so that a lock that closes it is said at the next unlock. A later change,
-     * or one of an editor that went, tells nothing; a save, a cancel or a close lets the draft go, and its mark with it.
+     * or one of an editor that went, tells nothing. The leave question's yes (Leave) tells the content false before
+     * the draft goes ([discardEditorDraft]); a save clears the mark in the content as it starts; the app's [close] lets
+     * the draft go and leaves the mark, which tells of the work lost at the next opening; a lock tells it with its own note.
      */
     internal fun editorChanged(number: Long) {
         val shown = editorDraftIn(number) ?: return
@@ -1834,8 +1836,22 @@ class IphoneTrustModel(
         letGoGeneratedOf(itemId, number)
         val held = editorIn(itemId, number) ?: return
         if (held.editor?.leaveAsked != true) return
+        // Leave: the content hears it before its editor goes, while the editor still stands.
+        discardEditorDraft()
         itemFlow.value = held.withEditor(null)
         letGoEditorDraft()
+    }
+
+    /**
+     * The person leaves the editor that holds a draft, with nothing saved (Leave): the content the draft was opened in
+     * hears first that no editor holds work not saved ([VaultContent.editorUnsaved] false), so that the account's mark of
+     * an open editor goes, and the draft is then let go. Never on [close] or a lock: the end of the app, or a lock, with an
+     * editor holding work is what that mark, or the lock's own note, tells.
+     */
+    private fun discardEditorDraft() {
+        val held = editorDraft ?: return
+        if (closed || held.content.retired) return
+        held.content.editorUnsaved(false)
     }
 
     /** The password the Generate press of the editor [number] on the page of [itemId] made is let go, at any other press of it. */
@@ -3628,8 +3644,9 @@ class IphoneTrustModel(
      * pressed: the presses of that prompt may be pressed and that very object stands ([operatorPromptAlone]: no ask of
      * the section, of the Sharing page or of Settings' card Recovery runs), it offers that way
      * ([AccountPrompt.RecoveryRequest.offersRecoverySettings]: requests could not be read and the copy is not stopped),
-     * the card is offered and not drawn open ([recoveryCardOpen]), and the person can stand on the Settings page with
-     * nothing over it: it stands so already ([settingsDrawn]), or the list stands alone, with no other page of the
+     * the card is offered and not drawn open ([recoveryCardOpen]), the account's deletion is not under way
+     * ([deletionUnderWay]), and the person can stand on the Settings page with nothing over it: it stands so already
+     * ([settingsDrawn]), or the list stands alone, with no other page of the
      * open vault held or being opened, so that Settings opens in its place ([openSettings]); null otherwise.
      */
     private fun recoverySettingsAlone(prompt: AccountPrompt.RecoveryRequest): GuardedContent? {
@@ -3640,12 +3657,14 @@ class IphoneTrustModel(
 
     /**
      * [shown], while the way to Settings' card Recovery can be taken in it: the card is offered and not drawn open
-     * ([recoveryCardOpen]), and the person can stand on the Settings page with nothing over it, as it stands already
+     * ([recoveryCardOpen]), the account's deletion is not under way ([deletionUnderWay]), so that the card's page never
+     * stands over it, and the person can stand on the Settings page with nothing over it, as it stands already
      * ([settingsDrawn]) or as the list stands alone, with no other page of the open vault held or being opened, so that
      * Settings opens in its place; null otherwise.
      */
     private fun recoveryCardReachable(shown: GuardedContent): GuardedContent? {
         if (recoveryCardOpen()) return null
+        if (deletionUnderWay) return null
         val account = snapshotOrNull()?.account ?: return null
         if (!IphoneRecoveryRows.offered(account)) return null
         if (settingsDrawn()?.first === shown) return shown
@@ -8651,7 +8670,8 @@ class IphoneTrustModel(
      * The press of Settings' card Your devices: the engine opens the devices screen, once
      * ([io.silencelen.andvari.core.app.DevicesApi.openDevices]), by [run], so that its answer is said where [run] says
      * one, as Android asks it. Only while the Settings page stands with nothing over it, the card is offered and closed,
-     * neither the engine nor the content is busy and no other open is awaited; otherwise nothing is launched and null is
+     * neither the engine nor the content is busy, no other open is awaited and the account's deletion is not under way
+     * ([deletionUnderWay]), so that the card's page never stands over it; otherwise nothing is launched and null is
      * answered. The mark that refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new
      * content and at [close].
      */
@@ -8662,7 +8682,7 @@ class IphoneTrustModel(
         if (!IphoneVaultRows.shows(placeOf(s), s)) return null
         val account = s.account ?: return null
         if (account.devices != null || !IphoneDevicesRows.offered(account)) return null
-        if (!IphoneDevicesRows.openEnabled(appBusy(), state.busy, false)) return null
+        if (!IphoneDevicesRows.openEnabled(appBusy(), state.busy, false, deletionUnderWay)) return null
         val mark = Any()
         devicesAsking = mark
         val job = try {
@@ -9622,7 +9642,8 @@ class IphoneTrustModel(
      * ([VaultContent.saveLogin]), before anything else is shown. The save is built on the login's kept form
      * ([VaultContent.keptLoginForm]): every other field is the login's own, and its notes and one-time key are written
      * back as stored and never read, so only the password leaves the kept fields. It is no editor's Save: it takes no
-     * file an editor added or took off, and keeps nothing to finish after a lock ([LoginInput.fromNoEditor]).
+     * file an editor added or took off, keeps nothing to finish after a lock, and must reach the server first
+     * ([LoginInput.fromOffer]).
      *
      * While the save runs the page waits ([OfferStep.SAVING]): its presses and its way back are drawn off, its own calls
      * act on nothing ([pageIn]) and no editor of it opens. The answer is taken by that very page alone; where that page
@@ -9669,7 +9690,9 @@ class IphoneTrustModel(
         try {
             scope.launchOvertakable(onFault = { fault(null) }) {
                 try {
-                    val r = now.saveLogin(itemId, form.edited(password = made).fromNoEditor(), d.vaultId)
+                    // The offer's mark comes last, because edited() makes an editor's form again: this save takes no
+                    // editor's draft and must reach the server first.
+                    val r = now.saveLogin(itemId, form.edited(password = made).fromOffer(), d.vaultId)
                     offerAnswered(itemId, opening, page, account, made, before, r)
                 } finally {
                     offerEnded(itemId, opening, page)
@@ -9685,12 +9708,13 @@ class IphoneTrustModel(
      * The engine's answer [r] to the offer's save of [made] for the login [itemId], asked from the page opened as [page] in
      * [opening] of the open vault of [account], taken by that very page while it stands with its save running. Done: the
      * page says the next step, the site step alone where the content says this save waits on this device
-     * ([OfferStep.WAITING]: a waiting notice newer than [before]), else that it is saved ([OfferStep.SAVED]). Not done:
-     * the login's editor opens holding [made] for the password field's next ask, as work not saved yet ([editorChanged]),
-     * with the save's own words, or the model's line where the failure is the model's own contained one
-     * ([containedLine]); never the site step. Where that page was gone before the answer (a lock took it), a done answer
-     * keeps its step to be said once wherever the person is in that account's open vault, naming the login
-     * ([offerSavedOnShow]); any other answer takes nothing.
+     * ([OfferStep.WAITING]: a waiting notice newer than [before]), else that it is saved ([OfferStep.SAVED]). Not done
+     * with no words of its own: the page says nothing and opens no editor, because the content says how the offer ended.
+     * Any other answer not done: the login's editor opens holding [made] for the password field's next ask, as work not
+     * saved yet ([editorChanged]), with the save's own words, or the model's line where the failure is the model's own
+     * contained one ([containedLine]); never the site step. Where that page was gone before the answer (a lock took it),
+     * a done answer keeps its step to be said once wherever the person is in that account's open vault, naming the
+     * login ([offerSavedOnShow]); any other answer takes nothing.
      */
     private fun offerAnswered(itemId: String, opening: Any, page: Long, account: String?, made: String, before: Long?, r: ActionResult) {
         if (closed) return
@@ -9713,6 +9737,9 @@ class IphoneTrustModel(
             itemFlow.value = held.withOffer(if (waits) OfferStep.WAITING else OfferStep.SAVED)
             return
         }
+        // Not done with no words of its own: the content says how the offer ended, so the page says nothing and opens no
+        // editor holding the made password; offerEnded then lets the page's wait go.
+        if (r is ActionResult.NotDone && r.message == null) return
         itemFlow.value = held.withOffer(null)
         val line = containedLine(r)
         val message = if (line != null) null else when (r) {
@@ -9841,7 +9868,8 @@ class IphoneTrustModel(
      * The press of Settings' card Two-step sign-in: the engine opens the two-step screen, once
      * ([io.silencelen.andvari.core.app.AccountSettingsApi.openTwoStep]), by [runIn] with the two-step section, as
      * Android asks it. Only while the Settings page stands with nothing over it, the card is offered and closed, neither
-     * the engine nor the content is busy and no other open is awaited; otherwise nothing is launched and null is
+     * the engine nor the content is busy, no other open is awaited and the account's deletion is not under way
+     * ([deletionUnderWay]), so that the card's page never stands over it; otherwise nothing is launched and null is
      * answered. The mark that refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new
      * content and at [close].
      */
@@ -9850,7 +9878,7 @@ class IphoneTrustModel(
         val (_, state) = settingsDrawn() ?: return null
         val account = snapshotOrNull()?.account ?: return null
         if (account.twoStep != null || !IphoneTwoStepRows.offered(account)) return null
-        if (!IphoneTwoStepRows.openEnabled(appBusy(), state.busy, false)) return null
+        if (!IphoneTwoStepRows.openEnabled(appBusy(), state.busy, false, deletionUnderWay)) return null
         return askTwoStep { runIn(SaidSection.TWO_STEP, { settings.openTwoStep() }, after = after) }
     }
 
@@ -10035,10 +10063,12 @@ class IphoneTrustModel(
 
     /**
      * The closed press of Settings' card Change master password: the card opens in its open form. Nothing is asked of the
-     * engine. Only while the Settings page stands with nothing over it, the card is offered and no ask of it is awaited.
+     * engine. Only while the Settings page stands with nothing over it, the card is offered, no ask of it is awaited and
+     * the account's deletion is not under way ([deletionUnderWay]), so that the card's page never stands over it.
      */
     internal fun openPasswordChange() {
         if (passwordChangeAsking != null) return
+        if (deletionUnderWay) return
         settingsDrawn() ?: return
         val account = snapshotOrNull()?.account ?: return
         if (!IphonePassChangeRows.offered(account)) return
@@ -10126,7 +10156,8 @@ class IphoneTrustModel(
      * The press of Settings' card Recovery: the engine opens the recovery screen, once
      * ([io.silencelen.andvari.core.app.RecoveryApi.openRecovery]), by [runIn] with the recovery section, as Android asks
      * it. Only while no ask of the card is awaited, the Settings page stands with nothing over it, the card is offered and
-     * no recovery screen stands, and neither the engine nor the content is busy; otherwise nothing is launched and null is
+     * no recovery screen stands, neither the engine nor the content is busy, and the account's deletion is not under way
+     * ([deletionUnderWay]), so that the card's page never stands over it; otherwise nothing is launched and null is
      * answered. The mark that refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new
      * content and at [close].
      */
@@ -10135,7 +10166,7 @@ class IphoneTrustModel(
         val (_, state) = settingsDrawn() ?: return null
         val account = snapshotOrNull()?.account ?: return null
         if (account.recovery != null || !IphoneRecoveryRows.offered(account)) return null
-        if (!IphoneRecoveryRows.openEnabled(appBusy(), state.busy, false)) return null
+        if (!IphoneRecoveryRows.openEnabled(appBusy(), state.busy, false, deletionUnderWay)) return null
         return askRecovery { runIn(SaidSection.RECOVERY, { recovery.openRecovery() }, after = after) }
     }
 
@@ -10935,6 +10966,8 @@ class IphoneTrustModel(
         letGoAddingGenerated(number)
         val (held, _) = addingIn(number) ?: return
         if (!held.leaveAsked || held.saving) return
+        // Leave: the content hears it before the editor goes ([discardEditorDraft]).
+        discardEditorDraft()
         adding = null
         letGoEditorDraft()
     }

@@ -30,8 +30,14 @@ export const SERVER_NONE_CONFIRMED = "No server confirmed";
 export const SERVER_UNREACHABLE = "Server unreachable";
 /** Approved wording (the released extension's own words): the popup's background worker did not answer. */
 export const BACKEND_NOT_RESPONDING = "Extension backend not responding — try reloading the extension.";
-/** Approved wording (the released extension's own words): the password field's label while no server is known. */
+/** Approved wording (the released extension's own words): the master-password field's label, always (the account and the server are the quiet lines above the field, never words in its label). */
 export const MASTER_PASSWORD_LABEL = "Master password";
+/** Approved wording: the account line above a master-password field, as it is read; {0} the account's email. */
+export const ACCOUNT_LINE_SPOKEN = "Account, {0}";
+/** Approved wording: the server line above a master-password field, as it is read, and the field's description while no email is known or typed; {0} the server's origin. */
+export const SERVER_LINE_SPOKEN = "Server, {0}";
+/** Approved wording: the master-password field's description; {0} the account's email, {1} the server's origin. */
+export const PASSWORD_FIELD_DESCRIBED = "Account, {0}, Server, {1}";
 /** Approved wording (the released extension's own words): the update banner; {0} the newer version. Its button follows. */
 export const UPDATE_AVAILABLE = "Update available — andvari {0}. ";
 /** Approved wording (the released extension's own words): the update banner's button. */
@@ -105,14 +111,14 @@ export const NO_USERNAME = "no username";
 export const BTN_USER = "Username";
 /** Approved wording (the released extension's own words): a row's terse button text, copy the password. */
 export const BTN_PASS = "Password";
-/** Approved wording (the released extension's own words): the detail's terse button text, copy. */
-export const BTN_COPY = "copy";
-/** Approved wording (the released extension's own words): the detail's terse button text, show the password. */
-export const BTN_SHOW = "show";
-/** Approved wording (the released extension's own words): the detail's terse button text, hide the password. */
-export const BTN_HIDE = "hide";
-/** Approved wording (the released extension's own words): the detail's terse button text, add a one-time code. */
-export const BTN_ADD = "add";
+/** Approved wording: the detail's terse button text, copy. */
+export const BTN_COPY = "Copy";
+/** Approved wording: the detail's terse button text, show the password. */
+export const BTN_SHOW = "Show";
+/** Approved wording: the detail's terse button text, hide the password. */
+export const BTN_HIDE = "Hide";
+/** Approved wording: the detail's terse button text, add a one-time code. */
+export const BTN_ADD = "Add";
 /** Approved wording (the released extension's own words): a card row's terse button text, fill the card into the page. */
 export const BTN_FILL = "Fill";
 /** Approved wording (the released extension's own words): a card detail's short name in a partial fill's line: the number. */
@@ -758,18 +764,16 @@ export const ASK_SAFARI_FILL_MASTER_PASSWORD_ONLY = "andvari asks for your maste
 export const PASSKEY_PROMPT_CREATE_TITLE = "Create a passkey for {0}?";
 /** Approved wording: the label before the account name the site gave, at a create and at a sign-in; {1} that name, drawn apart as one safe line. */
 export const PASSKEY_PROMPT_SITE_ACCOUNT = "Account on the site: {1}";
-/** Approved wording: where a new passkey goes; {2} the andvari account, as PASSKEY_PROMPT_ACCOUNT_ON names it. */
-export const PASSKEY_PROMPT_CREATE_VAULT = "Will be saved in your personal vault: {2}";
+/** Approved wording: where a new passkey goes, which vault only (the account and its server are the quiet lines above the master-password field). */
+export const PASSKEY_PROMPT_CREATE_VAULT = "Will be saved in your personal vault";
 /** Approved wording: the consent press of a create. */
 export const PASSKEY_PROMPT_CREATE_PRESS = "Create passkey";
 /** Approved wording: the press beside every question, the locked one included, that hands the request on to the browser's own passkey dialog. */
 export const PASSKEY_PROMPT_OTHER_OPTIONS = "Other options";
 /** Approved wording: the question when a site asks to sign in with a passkey; {0} the site. */
 export const PASSKEY_PROMPT_SIGNIN_TITLE = "Sign in to {0} with a passkey?";
-/** Approved wording: where the passkey of a sign-in comes from; {2} the andvari account, as PASSKEY_PROMPT_ACCOUNT_ON names it. */
-export const PASSKEY_PROMPT_SIGNIN_VAULT = "From your personal vault: {2}";
-/** Approved wording: the andvari account in the prompt's vault lines; {0} the account's email, {1} its server as the master-password label names it. */
-export const PASSKEY_PROMPT_ACCOUNT_ON = "{0} on {1}";
+/** Approved wording: where the passkey of a sign-in comes from, which vault only (the account and its server are the quiet lines above the master-password field). */
+export const PASSKEY_PROMPT_SIGNIN_VAULT = "From your personal vault";
 /** Approved wording: the consent press of a sign-in. */
 export const PASSKEY_PROMPT_SIGNIN_PRESS = "Sign in";
 /** Approved wording: above the rows when several passkeys fit a sign-in. */

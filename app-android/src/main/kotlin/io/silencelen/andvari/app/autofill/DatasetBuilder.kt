@@ -64,7 +64,7 @@ object DatasetBuilder {
         items: List<VaultItem>,
         inlineRequest: InlineSuggestionsRequest?,
         trace: AutofillDebugLog.FillTrace? = null,
-        release: (String) -> VaultItem?,
+        cardLine: (String) -> String?,
     ): FillResponse? {
         trace?.pkg = form.appPackage.ifEmpty { null }
         trace?.setForm(form)
@@ -75,15 +75,15 @@ object DatasetBuilder {
         // An authentication result: it travels through the requesting app. Its rows are the dropdown's alone: the
         // window that asked took the focus, so the keyboard is down when it closes, and a row in the keyboard's strip
         // would show only after the next tap. The dropdown is anchored to the field and shows at once.
-        return buildUnlockedResponse(context, items, form, TrustedBrowsers.isTrusted(context, form.appPackage), null, trace, throughApp = true, release = release)
+        return buildUnlockedResponse(context, items, form, TrustedBrowsers.isTrusted(context, form.appPackage), null, trace, throughApp = true, cardLine = cardLine)
     }
 
     /**
      * [throughApp]: the response is an authentication RESULT, which travels through the requesting app's process
      * ([FillPlan.resultRows]); false only for the service's direct response, which stays with the system ([FillPlan.rows]).
-     * [items] are offers ([ContentFill.offersFor]); [release] asks the shared code for one item's values. No row carries
-     * them: a login's offer stands in (its value gate reads the login on a pick), so [release] is called only for a card,
-     * whose values give its masked line and the fields it fills.
+     * [items] are offers ([ContentFill.offersFor]); [cardLine] gives one card's masked line ([ContentFill.cardLine]), with
+     * no value read. No row carries a value or reads one: a login's offer stands in for its row, and a login's or a
+     * card's row is filled by its value gate on a pick ([valueGateResult]), which reads the picked item then.
      */
     fun buildUnlockedResponse(
         context: Context,
@@ -93,13 +93,10 @@ object DatasetBuilder {
         inlineRequest: InlineSuggestionsRequest?,
         trace: AutofillDebugLog.FillTrace? = null,
         throughApp: Boolean,
-        release: (String) -> VaultItem?,
+        cardLine: (String) -> String?,
     ): FillResponse? {
-        // A login row the platform fills on a pick holds no value (its gate reads the login when it is picked), so a
-        // login's offer stands in for its values and nothing of it is released now. A card's values are read for its
-        // masked line and for which of the frame's fields it fills; they never ride the row either.
-        val standIn = { id: String -> items.firstOrNull { it.itemId == id && it.doc.type == "login" } ?: release(id) }
-        val datasets = buildDatasets(context, items, form, trusted, inlineRequest, throughApp, standIn)
+        // No row reads a value: a login's offer stands in for its row, and a card's masked line comes from [cardLine].
+        val datasets = buildDatasets(context, items, form, trusted, inlineRequest, throughApp, cardLine)
         trace?.let { annotate(it, items, form, trusted, datasets.size) }
         // Only offer "Save to andvari?" where the saved login could actually FILL later: a native app
         // (matches by package) or a TRUSTED browser. In an UNTRUSTED known browser the fill path nulls
@@ -269,7 +266,7 @@ object DatasetBuilder {
     /** Item 6: a login row is built only from released values, never from an offer's stand-in ([ContentFill.UNRELEASED]). */
     internal fun <I> carriesOnlyReleasedValues(row: FillRow.Login<I>): Boolean = row.values.none { it.second == ContentFill.UNRELEASED }
 
-    /** [standIn] gives each row's item: a login's offer (its gate reads the values on a pick), or a card's values. */
+    /** [cardLine] gives a card row's masked line, with no value read; a login's row takes its offer ([FillPlan.rows]). */
     private fun buildDatasets(
         context: Context,
         items: List<VaultItem>,
@@ -277,7 +274,7 @@ object DatasetBuilder {
         trusted: Boolean,
         inlineRequest: InlineSuggestionsRequest?,
         throughApp: Boolean,
-        standIn: (String) -> VaultItem?,
+        cardLine: (String) -> String?,
     ): List<Dataset> {
         val specs = inlineSpecs(inlineRequest)
         val maxInline = if (Build.VERSION.SDK_INT >= 30 && inlineRequest != null) inlineRequest.maxSuggestionCount else 0
@@ -288,7 +285,7 @@ object DatasetBuilder {
         // turns each row into a Dataset. A result that travels through the app gets
         // FillPlan.resultRows (generic rows for an app that is not a verified browser); the direct response FillPlan.rows.
         val asker = FillPlan.asker(form.appPackage, trusted, appGate?.verdict)
-        val rows = if (throughApp) FillPlan.resultRows(items, form, asker, release = standIn) else FillPlan.rows(items, form, asker, release = standIn)
+        val rows = if (throughApp) FillPlan.resultRows(items, form, asker, cardLine = cardLine) else FillPlan.rows(items, form, asker, cardLine = cardLine)
         val out = ArrayList<Dataset>()
         for (row in rows) {
             val spec = specForIndex(specs, out.size, maxInline)
@@ -300,7 +297,7 @@ object DatasetBuilder {
                     // Not a system app, not Play-installed, not a confirmed (package, signer), or a lookup
                     // failed: the row carries no credential; the tap opens the one-tap confirm.
                     is FillRow.LoginConfirm -> appGate?.let { confirmDataset(context, row, form, it, spec) }
-                    is FillRow.Card -> valueGateDataset(context, row.itemId, row.title, row.subtitle, row.values.map { it.first }.distinct(), form, spec)
+                    is FillRow.Card -> valueGateDataset(context, row.itemId, row.title, row.subtitle, row.fieldIds, form, spec)
                     // Any app that is not a verified browser: no card value leaves until the card confirm.
                     is FillRow.CardConfirm -> appGate?.let { cardConfirmDataset(context, row, form, it, spec) }
                     // A result through an app: one row that names nothing, opening andvari's own chooser.
@@ -358,7 +355,8 @@ object DatasetBuilder {
      * platform's record says which was picked) and covers [fields], and its tap fires [FillValueGateActivity],
      * andvari's own window that shows nothing. The gate reads the vault again and hands back this one item's values
      * only while the vault is open and the item is still there; after a lock, a sign-out or a wipe it hands back
-     * nothing. The presentation is the row's as before: the item's name and user name, or a card's masked line.
+     * nothing. The presentation is the row's as before: the item's name and user name, or a card's masked line, read
+     * with no value ([ContentFill.cardLine]).
      */
     private fun valueGateDataset(
         context: Context,
@@ -378,6 +376,8 @@ object DatasetBuilder {
      * now, with its values, as an authentication result; null unless the vault is open now and the item still fills
      * a row that carries values here. The browser's trust and the app's verdict are read again live, so a browser
      * no longer verified, or an app that must now confirm, gets nothing. [read] asks for the item's values.
+     * A card's row carries no value: the picked card's values are planned here, and only those within the row's
+     * fields are handed back ([FillPlan.cardPick]).
      */
     @Suppress("DEPRECATION") // 2-arg setValue (Dataset.Field is API 33+)
     internal fun valueGateResult(context: Context, form: ParsedForm, itemId: String, content: io.silencelen.andvari.core.app.content.VaultContent, read: (String) -> VaultItem?): Dataset? {
@@ -393,8 +393,12 @@ object DatasetBuilder {
                 for ((id, value) in row.values) b.setValue(id, AutofillValue.forText(value))
             }
             is FillRow.Card -> {
-                if (row.values.isEmpty()) return null
-                for ((id, v) in row.values) b.setValue(id, autofillValue(v))
+                // The row carries no value: the picked card is read now, planned for this form, and filled only within
+                // the row's own fields ([FillPlan.cardPick]).
+                val picked = read(itemId) ?: return null
+                val values = FillPlan.cardPick(row, picked, form)
+                if (values.isEmpty()) return null
+                for ((id, v) in values) b.setValue(id, autofillValue(v))
             }
             else -> return null
         }

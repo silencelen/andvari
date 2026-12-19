@@ -96,6 +96,9 @@ struct RowListView: View {
                 }
             }
             .background(TreasuryBackground())
+            // A frozen base hides its whole stack from accessibility, the bar's presses and search field with it, which
+            // the inert modifier's own hiding does not reach (`RowHiddenStack`).
+            .background { RowHiddenStack(hidden: frozen) }
             // The list's search input that stands in the bar: drawn by the system under the bar, typed into as the row.
             // In a frozen base it is drawn empty and takes nothing typed.
             .modifier(RowBarSearch(row: RowListView.barSearch(in: list.rows), shape: shape, desk: desk, screens: screens, frozen: frozen))
@@ -456,6 +459,8 @@ struct RowView: View {
             RowTitleView(row: r)
         case let r as IphoneRow.Line:
             RowLineView(row: r)
+        case let r as IphoneRow.Naming:
+            RowNamingView(row: r)
         case let r as IphoneRow.Moment:
             RowMomentView(row: r)
         case let r as IphoneRow.Notice:

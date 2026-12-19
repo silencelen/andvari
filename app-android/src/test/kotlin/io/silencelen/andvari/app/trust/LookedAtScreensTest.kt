@@ -25,11 +25,12 @@ class LookedAtScreensTest {
         val title = "Let the person who runs Family (https://vault.family.example) restore your account?"
         val shown = addressBreaks(title)
         val z = ZERO_WIDTH_SPACE
-        assertTrue(shown.contains("(https://vault${z}.family${z}.example)"), shown)
-        assertEquals(title, shown.replace(z.toString(), ""), "only break opportunities are added")
-        assertEquals("https://vault${z}.andvaripass${z}.com${z}/l", addressBreaks("https://vault.andvaripass.com/l"))
+        val j = WORD_JOINER
+        assertTrue(shown.contains("(https://${z}vault.${z}family.${z}example)"), shown)
+        assertEquals(title, shown.replace(z.toString(), "").replace(j.toString(), ""), "only break opportunities are added")
+        assertEquals("https://${z}vault.${z}andvaripass.${z}com/${z}l", addressBreaks("https://vault.andvaripass.com/l"))
         assertEquals("no address here. Nor here.", addressBreaks("no address here. Nor here."))
-        assertEquals("⟦invited by: https://a${z}.example⟧", addressBreaks("⟦invited by: https://a.example⟧"), "a placeholder's bracket is not part of it")
+        assertEquals("⟦invited by: https://${z}a.${z}example⟧", addressBreaks("⟦invited by: https://a.example⟧"), "a placeholder's bracket is not part of it")
         assertTrue(src("TrustUi.kt").contains("Text(addressBreaks(label.origin)"), "the instance's origin line breaks the same way")
     }
 

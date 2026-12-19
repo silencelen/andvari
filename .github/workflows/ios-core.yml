@@ -95,7 +95,10 @@ jobs:
     needs: decide
     if: needs.decide.outputs.ios == 'true'
     runs-on: macos-26
-    timeout-minutes: 120
+    # The shared tests grew past 120 minutes (December 2026: one run of this job took 97 minutes; the next was cut at
+    # 120 with its tests 72 minutes in and no report kept). If the job nears 150 minutes, split the tests into two jobs
+    # rather than raise this limit again.
+    timeout-minutes: 200
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -149,7 +152,9 @@ jobs:
           fi
 
       - name: Tests on the iOS simulator
-        run: ./gradlew --no-daemon --stacktrace -Dorg.gradle.jvmargs=-Xmx5g :core:iosSimulatorArm64Test
+        # One line per test as it starts and as it ends (.github/gradle/ios-test-events.init.gradle), so a run cut at
+        # its time limit shows how far its tests got and which one was running.
+        run: ./gradlew --no-daemon --stacktrace -Dorg.gradle.jvmargs=-Xmx5g --init-script .github/gradle/ios-test-events.init.gradle :core:iosSimulatorArm64Test
 
       - name: Keep the test report
         if: always()

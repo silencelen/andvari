@@ -515,11 +515,15 @@ extension UITestCase {
 
     /// Open andvari's popup on the page Safari shows and look at the phone until [done], answering Safari's
     /// per-site questions on the way. The popup asks for Face ID by itself once it has painted. [reach] is how
-    /// Safari's page menu is reached while a page field has the keyboard.
+    /// Safari's page menu is reached while a page field has the keyboard. Safari's own offer to fill a password is waited
+    /// for up to 4 s and closed; a page with no password field never raises it, so its caller passes [fillOffer] false
+    /// and only an offer already there is closed.
     @discardableResult
-    func openPopup(until done: @escaping () -> Bool, timeout: TimeInterval = 45, showFace: Bool = true, reach: PopupReach = .keyboardDone) -> Bool {
+    func openPopup(until done: @escaping () -> Bool, timeout: TimeInterval = 45, showFace: Bool = true, reach: PopupReach = .keyboardDone, fillOffer: Bool = true) -> Bool {
         closePopup()
-        _ = waitUntil(4) { self.fillOfferButton.exists }
+        if fillOffer {
+            _ = waitUntil(4) { self.fillOfferButton.exists }
+        }
         closeFillOffer()
         let menu = safari.buttons["PageFormatMenuButton"]
         let menuInReach = { menu.exists && self.safelyHittable(menu) }

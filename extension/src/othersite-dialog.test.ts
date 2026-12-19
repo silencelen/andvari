@@ -9,6 +9,8 @@ import { drawPopup, lockedStatus, type Answer } from "./testing/popupkit.ts";
 
 type El = Record<string, unknown>;
 const kids = (e: El): El[] => (e.children as El[] | undefined) ?? [];
+/** An element's text with its children's, in order: a host or origin is drawn as parts (text, held pairs, break points). */
+const shown = (e: El): string => String(e.textContent ?? "") + kids(e).map(shown).join("");
 const attr = (e: El, name: string): string | null => (e.getAttribute as (n: string) => string | null)(name);
 const find = (e: El, ok: (x: El) => boolean): El | undefined => {
   if (ok(e)) return e;
@@ -72,7 +74,7 @@ async function asked() {
   assert.equal(boxes.length, 1, "one question is drawn");
   const box = boxes[0]!;
   const buttons = kids(box).filter((k) => k.type === "button");
-  const fill = buttons.find((b) => b.textContent === fillApproved(T.FILL_ON, PAGE));
+  const fill = buttons.find((b) => shown(b) === fillApproved(T.FILL_ON, PAGE));
   const cancel = buttons.find((b) => b.textContent === T.CANCEL);
   assert.ok(fill && cancel, "the question has Fill and Cancel");
   return { p, opener, box, fill: fill!, cancel: cancel! };
@@ -85,7 +87,7 @@ test("the question is named by its own words", async () => {
     assert.ok(id, "the question names its label");
     const named = kids(box).find((k) => k.id === id);
     assert.ok(named, "the label is the question's own paragraph");
-    assert.equal(named!.textContent, fillApproved(T.FILL_OTHER_SITE, question.savedFor, question.page));
+    assert.equal(shown(named!), fillApproved(T.FILL_OTHER_SITE, question.savedFor, question.page));
     assert.deepEqual(p.errors, []);
   } finally {
     p.dispose();

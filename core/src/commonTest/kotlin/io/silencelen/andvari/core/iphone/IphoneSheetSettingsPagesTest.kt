@@ -124,9 +124,11 @@ class IphoneSheetSettingsPagesTest {
     /**
      * [road] taken from Settings: the page stands over Settings, which stays held, inside Settings' sheet with a mark of its
      * own, over the vault's list with no row of Settings, of the page or of an ask, whose Lock locks nothing; once the page
-     * goes, Settings stands again under the same key and mark, and its way back ends the sheet.
+     * goes, Settings stands again under the same key and mark, and its way back ends the sheet. Where [road] starts on a
+     * card of Settings, that card is still open once the page goes: the card's page stands again under the same key, its
+     * mark ending with [cardPage], and its Back ([cardBack]) brings Settings back.
      */
-    private fun insideSettings(road: Road) {
+    private fun insideSettings(road: Road, cardBack: String? = null, cardPage: String? = null) {
         val what = road.what
         val b = SheetBed()
         b.settings()
@@ -159,6 +161,12 @@ class IphoneSheetSettingsPagesTest {
         b.inSheet(SheetKeys.SETTINGS, "$what after the base's Lock")
 
         road.end(b)
+        if (cardBack != null) {
+            assertTrue(cardBack in b.ids(), "$what gone: the card's page is drawn again: ${b.ids()}")
+            b.inSheet(SheetKeys.SETTINGS, "$what gone: the card's page")
+            assertTrue(b.list().pageMark.endsWith("/page:$cardPage"), "$what gone: the card's own mark: ${b.list().pageMark}")
+            b.back(cardBack)
+        }
         assertTrue(IphoneVaultRows.SETTINGS_TITLE in b.ids(), "$what gone: Settings is drawn again: ${b.ids()}")
         b.inSheet(SheetKeys.SETTINGS, "$what gone: Settings")
         assertEquals(settingsMark, b.list().pageMark, "$what gone: Settings' own mark")
@@ -169,11 +177,11 @@ class IphoneSheetSettingsPagesTest {
 
     /** Attack: the kit made on Settings' card Recovery drawn as a plain page that ends Settings' sheet, or under Settings' mark. */
     @Test
-    fun theKitMadeOnSettingsCardIsDrawnInsideSettingsSheet() = insideSettings(kit)
+    fun theKitMadeOnSettingsCardIsDrawnInsideSettingsSheet() = insideSettings(kit, IphoneRecoveryRows.BACK, "settings.recovery")
 
     /** Attack: a device link started on Settings' card Your devices drawn as a plain page that ends Settings' sheet. */
     @Test
-    fun aDeviceLinkStartedOnSettingsCardIsDrawnInsideSettingsSheet() = insideSettings(deviceLink)
+    fun aDeviceLinkStartedOnSettingsCardIsDrawnInsideSettingsSheet() = insideSettings(deviceLink, IphoneDevicesRows.BACK, "settings.devices")
 
     /** Attack: a device link the engine brings while Settings stands drawn as a plain page that ends Settings' sheet. */
     @Test

@@ -118,14 +118,14 @@ class IphoneScreenMarkTest {
         b.crashes.none()
     }
 
-    /** Attack: on the lock screen, anything between the Mark and the title that names the account. */
+    /** Attack: on the lock screen, anything between the Mark and the two quiet lines that name the account and the server. */
     @Test
-    fun theLockScreensMarkStandsDirectlyOverItsTitle() {
+    fun theLockScreensMarkStandsDirectlyOverItsTwoQuietLines() {
         for (scene in listOf(FakeScene.LOCKED, FakeScene.LOCKED_SERVER_STOPPED)) {
             val b = RowsBed(scene)
             b.m.onSnapshot(b.api.snapshot)
             val ids = own(b.screens.rows).map { it.id }
-            assertEquals(listOf("lock.mark", "lock.title"), ids.take(2), "$scene: the Mark, then the title: $ids")
+            assertEquals(listOf("lock.mark", "lock.naming"), ids.take(2), "$scene: the Mark, then the two quiet lines: $ids")
             assertEquals(IphoneMarkSize.FULL, b.row<IphoneRow.Mark>(b.screens.rows, "lock.mark").size, "$scene: FULL")
             b.crashes.none()
         }

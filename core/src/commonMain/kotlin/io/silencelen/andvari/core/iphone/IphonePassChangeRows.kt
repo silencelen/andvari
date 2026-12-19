@@ -6,10 +6,11 @@ import io.silencelen.andvari.core.app.PasswordChangeResult
 
 /**
  * Settings' card Change master password, in Android's order. Closed, it is one quiet press that opens it
- * ([IphoneActions.openPasswordChange]). Open, it is the title; the line on what the change does; the current master
- * password; the new one, with the strength lines; the new one again; the answer said at the card; the main press
- * ([IphoneActions.changeMasterPassword]); and Close ([IphoneActions.closePasswordChange]). After a change that is done,
- * it is the title, the lines on what happened, and Close. Every field is hidden and never echoed.
+ * ([IphoneActions.openPasswordChange]). Open, it is its own page of Settings: Back, which closes it
+ * ([IphoneActions.closePasswordChange]) and is held while a change is awaited, and the page's title; then the line on
+ * what the change does; the current master password; the new one, with the strength lines; the new one again; the
+ * answer said at the card; and the main press ([IphoneActions.changeMasterPassword]). After a change that is done, it is
+ * Back, the title and the lines on what happened. Every field is hidden and never echoed.
  */
 internal object IphonePassChangeRows {
     const val ROOT = "vault.settings.passChange"
@@ -21,7 +22,7 @@ internal object IphonePassChangeRows {
     const val AGAIN_FIELD = "$ROOT.again"
     const val SAID = "$ROOT.said"
     const val CHANGE = "$ROOT.change"
-    const val CLOSE = "$ROOT.close"
+    const val BACK = "$ROOT.back"
     const val CHANGED = "$ROOT.changed"
     const val THIS_PHONE = "$ROOT.thisPhone"
     const val NO_KIT = "$ROOT.noKit"
@@ -35,25 +36,32 @@ internal object IphonePassChangeRows {
     /** The card for the snapshot [s], open and done as [model] holds it, with what [model] says in its section. */
     fun rows(form: IphoneForm, model: IphoneTrustModel, s: AppSnapshot, actions: IphoneActions): List<IphoneRow> {
         val said = model.saidIn(s, SaidSection.PASSWORD_CHANGE)?.let { IphoneSentences.said(it) }
-        return card(form, model.passwordChangeOpen, model.passwordChangeDone, s.busy, model.passwordChangeUnderWay, said, actions)
+        return card(form, model.passwordChangeOpen, model.passwordChangeDone, s.busy, model.passwordChangeUnderWay, said, actions, model.deletionUnderWay)
     }
 
-    fun card(form: IphoneForm, open: Boolean, done: Boolean, appBusy: Boolean, awaited: Boolean, said: IphoneText?, actions: IphoneActions): List<IphoneRow> {
+    /**
+     * The card, open and done as [open] and [done] say. [deleting]: the account's deletion is under way
+     * ([IphoneTrustModel.deletionUnderWay]), which holds the closed card's press, so that the card's page never stands over
+     * it.
+     */
+    fun card(form: IphoneForm, open: Boolean, done: Boolean, appBusy: Boolean, awaited: Boolean, said: IphoneText?, actions: IphoneActions, deleting: Boolean = false): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
         if (!open) {
-            rows += form.press(OPEN, IphoneSentences.placeholder(IphonePlaceholder.CHANGE_PASSWORD), null, IphonePressStyle.QUIET, !appBusy && !awaited, false, emptyList(), emptyList(), symbol = SYMBOL_OPEN) { _, run ->
+            rows += form.press(OPEN, IphoneSentences.placeholder(IphonePlaceholder.CHANGE_PASSWORD), null, IphonePressStyle.QUIET, !appBusy && !awaited && !deleting, false, emptyList(), emptyList(), symbol = SYMBOL_OPEN) { _, run ->
                 actions.openPasswordChange()
                 run.done()
             }
             return rows
         }
-        rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.CHANGE_PASSWORD), true, false)
+        // The open card is its own page of Settings: its way back closes the card and is held while a change is awaited,
+        // on the form that asks for a change while the engine is busy too; its title is the page's.
+        rows += wayBack(form, if (done) !awaited else !appBusy && !awaited, actions)
+        rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.CHANGE_PASSWORD), false, false)
         if (done) {
             // Android's lines on what happened, in its order; this phone has no quick unlock yet, so its two lines are not drawn.
             rows += IphoneRow.Line(CHANGED, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_CHANGED), IphoneLineLook.PLAIN)
             rows += IphoneRow.Line(THIS_PHONE, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_CHANGED_THIS_PHONE), IphoneLineLook.PLAIN)
             rows += IphoneRow.Line(NO_KIT, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_CHANGED_NO_KIT), IphoneLineLook.PLAIN)
-            rows += closePress(form, !awaited, actions)
             return rows
         }
         rows += IphoneRow.Line(EFFECT, IphoneSentences.placeholder(IphonePlaceholder.CHANGE_PASSWORD_EFFECT), IphoneLineLook.QUIET)
@@ -74,7 +82,6 @@ internal object IphonePassChangeRows {
                 else -> actions.changeMasterPassword(current, first) { result -> run.answered(if (keepsNew(result)) listOf(CURRENT_FIELD) else sent) }
             }
         }
-        rows += closePress(form, !appBusy && !awaited, actions)
         return rows
     }
 
@@ -86,9 +93,7 @@ internal object IphonePassChangeRows {
     private fun keepsNew(result: PasswordChangeResult?): Boolean =
         result != null && !result.done && result != PasswordChangeResult.WEAK_PASSWORD && result != PasswordChangeResult.CHANGED_PREVIOUS_OPENS_HERE
 
-    private fun closePress(form: IphoneForm, enabled: Boolean, actions: IphoneActions): IphoneRow.Press =
-        form.press(CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
-            actions.closePasswordChange()
-            run.done()
-        }
+    /** The page's way back, Back, which closes the card ([IphoneActions.closePasswordChange]), enabled as [enabled] says. */
+    private fun wayBack(form: IphoneForm, enabled: Boolean, actions: IphoneActions): IphoneRow.Back =
+        form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), enabled) { actions.closePasswordChange() }
 }

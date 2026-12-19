@@ -9,6 +9,7 @@
 // changes, as one owed only in the page, and a reload forgets both. Where the copy stays on disk, its source and its
 // mark stay there as they are: the page that let go of it sends nothing more of a copy not yet taken and says nothing
 // of it, and the copy's next opening sends it once, under the same id and change id, and says the line once.
+import { UNTIL_ANSWERED } from "../testing/deletewait.testkit";
 import { forceCloseDatabase } from "fake-indexeddb";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mutation, PushResponse, WireItem } from "../api/types";
@@ -444,7 +445,7 @@ async function letGo(g: CheckRig, road: Road): Promise<void> {
     g.bob.store.demoteCache();
   } else if (road === ROADS[1]) {
     const send = senderForCopy(CLIENT, g.server.wireFor(BOB), BOB, everyVault, g.bob.account);
-    await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite: everyVault }, { deleteWaitMs: 50 });
+    await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite: everyVault }, { deleteWaitMs: UNTIL_ANSWERED });
   } else if (road === ROADS[2]) {
     await wipeVaultCache(BOB, { keepHeld: true, ownTurnOff: true }); // another tab's "Remove the offline copy now"
   } else {

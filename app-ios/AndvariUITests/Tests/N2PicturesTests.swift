@@ -30,7 +30,7 @@ final class N2PicturesTests: UITestCase {
     private static let english = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
 
     /// Settings' presses that open a page of their own: the password change, two-step sign-in, devices and recovery.
-    private static let actionRowIds = [
+    private static let cardPageRowIds = [
         "vault.settings.passChange.open", "vault.settings.twoStep.open", "vault.settings.devices.open", "vault.settings.recovery.open",
     ]
     private static let forgetServerId = "vault.settings.server.forget.forget"
@@ -69,6 +69,7 @@ final class N2PicturesTests: UITestCase {
 
     override func tearDown() {
         print("N2 pictures: launches \(launches) in \(name)")
+        auditSecondsTaken = 0
         super.tearDown()
     }
 
@@ -87,15 +88,15 @@ final class N2PicturesTests: UITestCase {
         }
     }
 
-    /// Settings from its top down to its Sign out, a picture per screenful, in each look. An action row, Forget this
-    /// server and Sign out are each wholly on show in one of the pictures.
+    /// Settings from its top down to its Sign out, a picture per screenful, in each look. A press of a card's page of
+    /// Settings, Forget this server and Sign out are each wholly on show in one of the pictures.
     func test02_SettingsTopToBottom() {
         for look in Self.looks {
             startAtVault(look)
             openNewSettings()
-            let watched = Self.actionRowIds + [Self.forgetServerId, Self.settingsSignOutId]
+            let watched = Self.cardPageRowIds + [Self.forgetServerId, Self.settingsSignOutId]
             let seen = pictureScreenfuls("settings", look, downTo: Self.settingsSignOutId, settling: newSettingsLock, watching: watched)
-            XCTAssertTrue(Self.actionRowIds.contains { seen.contains($0) }, "no action row of Settings was wholly on show in the pictures in the look \(look.name)")
+            XCTAssertTrue(Self.cardPageRowIds.contains { seen.contains($0) }, "no press of a card's page of Settings was wholly on show in the pictures in the look \(look.name)")
             XCTAssertTrue(seen.contains(Self.forgetServerId), "Forget this server was not wholly on show in the pictures in the look \(look.name)")
             XCTAssertTrue(seen.contains(Self.settingsSignOutId), "Settings' Sign out was not wholly on show in the pictures in the look \(look.name)")
         }
@@ -180,15 +181,15 @@ final class N2PicturesTests: UITestCase {
             picture("n2-settings-editor-" + look.name, settling: cancel)
             enter(Self.typedName, into: element(root + ".name"), what: "the editor's name field")
             pressNew(cancel, "the editor's Cancel")
-            let yes = element(root + ".leave.yes")
-            let keep = element(root + ".leave.keep")
-            picture("n2-settings-editor-leave-" + look.name, settling: yes) {
-                if !waitUntil(15, { yes.exists && keep.exists }) {
-                    dumpTree(app, as: "n2-pictures-no-leave-question")
-                    XCTFail("the editor's question before leaving did not come within 15 s of its Cancel with a name typed in the look \(look.name); \(newItemLifeOnShow())")
-                }
+            guard let yes = newOverButton(root + ".leave.yes", words: "Leave", "the yes of the editor's question before leaving", timeout: 15, anywhere: false, required: false),
+                  newOverButton(root + ".leave.keep", words: "Keep editing", "the no of the editor's question before leaving", timeout: 15, anywhere: false, required: false) != nil
+            else {
+                dumpTree(app, as: "n2-pictures-no-leave-question")
+                XCTFail("the editor's question before leaving did not come within 15 s of its Cancel with a name typed in the look \(look.name); \(newItemLifeOnShow())")
+                return
             }
-            pressNew(yes, "the yes of the editor's question before leaving")
+            picture("n2-settings-editor-leave-" + look.name, settling: yes)
+            pressNewOver(root + ".leave.yes", words: "Leave", "the yes of the editor's question before leaving")
             if !waitUntil(30, { !cancel.exists && self.newItemBack.exists }) {
                 dumpTree(app, as: "n2-pictures-editor-not-left")
                 XCTFail("the login's page did not come back within 30 s of the yes of the editor's question before leaving in the look \(look.name); \(newItemLifeOnShow())")
@@ -301,10 +302,12 @@ final class N2PicturesTests: UITestCase {
 
     // MARK: - The lock screen
 
-    /// The lock screen with quick unlock on, from its top down to its Sign out, in each look. It is locked by Settings'
-    /// own Lock press every time, as a start asks for a face by itself and a lock from Settings does not: the first look
-    /// opens the vault by its master password and turns quick unlock on, each later start opens it by a matching face.
-    /// Quick unlock is off again at the end, and, where the test stops before that, once it has stopped.
+    /// The lock screen with quick unlock on, from its top down to its Sign out, in each look. It is locked by the vault
+    /// list's own Lock press every time, as a start asks for a face by itself and a lock does not: the first look opens
+    /// the vault by its master password, turns quick unlock on and leaves Settings, each later start opens it by a
+    /// matching face. Settings' Lock runs the same lock, but at the largest text it stands thousands of points down
+    /// Settings' page, more drags away than a test has time for. Quick unlock is off again at the end, and, where the
+    /// test stops before that, once it has stopped.
     private func pictureLockScreens(_ screen: String) {
         XCTAssertTrue(Biometrics.setEnrolled(true), "the simulator's biometric could not be enrolled")
         addTeardownBlock {
@@ -318,14 +321,14 @@ final class N2PicturesTests: UITestCase {
                 startAtVault(look)
                 quickUnlockLeftOn = true
                 turnOnNewQuickUnlock()
+                leaveNewSettingsPage()
             } else {
                 launch(look)
                 expectNewScreen(.locked)
                 expectNewLockQuick()
                 openNewVaultByFace()
-                openNewSettings()
             }
-            lockNewFromSettings()
+            lockNewFromList()
             expectNewLockQuick()
             let settled = waitUntil(20) { self.newLockQuick.exists && self.newLockQuick.isEnabled }
             XCTAssertTrue(settled, "the lock screen's quick unlock press did not stand enabled within 20 s in the look \(look.name); \(newQuickUnlockOnShow())")
@@ -338,8 +341,18 @@ final class N2PicturesTests: UITestCase {
 
     // MARK: - Pictures, drags and what shows
 
+    /// The most time one test's accessibility audits may take, in seconds. Past it, a picture's screen is not audited,
+    /// and its file says so, so the audits never carry a test past its own time allowance.
+    private static let auditSecondsAllowed: TimeInterval = 90
+    /// The time this test's accessibility audits have taken so far, in seconds. It is set back to nothing as each try
+    /// ends (`tearDown`), in case a later try of the test runs in the same object.
+    private var auditSecondsTaken: TimeInterval = 0
+
     /// A picture named [name], taken once [body] has run and [mark] stands still, kept as every step's own, and a line
-    /// in the test log that names it.
+    /// in the test log that names it. Then the screen is audited for accessibility (`auditAccessibility`), once per
+    /// screen and look: a screen pictured screenful by screenful carries the screenful's number in its name
+    /// (`n2-<screen>-<number>-<look>`), and only its first screenful is audited. Once this test's audits have taken
+    /// `auditSecondsAllowed`, a screen's audit is written down as not run, with the reason. The audit never fails the test.
     private func picture(_ name: String, settling mark: XCUIElement? = nil, _ body: () -> Void = {}) {
         step(name) {
             body()
@@ -348,18 +361,39 @@ final class N2PicturesTests: UITestCase {
             }
         }
         print("N2 pictures: " + name)
+        let laterScreenful = name.split(separator: "-").contains { (Int($0) ?? 0) > 1 }
+        if laterScreenful {
+            return
+        }
+        if auditSecondsTaken < Self.auditSecondsAllowed {
+            auditSecondsTaken += auditAccessibility(name)
+        } else {
+            auditAccessibility(name, notRun: "this test's audits have already taken \(Int(auditSecondsTaken)) s, the most they may take in one test")
+        }
     }
 
     /// The screen on show, from its top, pictured down to the element [lastId], a picture per screenful: between two
-    /// pictures one slow drag in the strip of padding at the leading edge of the screen's scroll view, as the drivers
+    /// pictures one slow drag at the leading edge of the screen's scroll view itself, as the drivers
     /// drag, moves the rows up by a little more than half of the part that shows, so the pictures overlap. Gives the
-    /// ids of [watched] wholly on show in any of the pictures. Where two drags in a row leave the element where it was,
-    /// not wholly on show, or it is not on show after the limit of screenfuls, the test fails.
+    /// ids of [watched] wholly on show in any of the pictures. Where a drag left the screen where it stood, [lastId]
+    /// where it was, or every mark of the list on show where [lastId] is not built, and [lastId] is not wholly on show
+    /// in the picture after it, the test fails at once and no other drag is made; so it does where [lastId] is not on
+    /// show after the limit of screenfuls.
     @discardableResult
     private func pictureScreenfuls(_ screen: String, _ look: Look, downTo lastId: String, settling mark: XCUIElement, watching watched: [String] = []) -> Set<String> {
         let last = element(lastId)
         var seen = Set<String>()
-        var still = 0
+        // What shows, to tell whether a drag moved the screen: [lastId] with its frame where it is built, or else the
+        // marks of the list on show that meet [part] (`newListMarks`), by name, each with its frame; a press fixed over
+        // the list is no mark. Empty where nothing is read.
+        let whatShows = { (part: CGRect) -> [(frame: CGRect, name: String)] in
+            if let frame = self.frameOnScreen(last) { return [(frame: frame, name: lastId)] }
+            let marks = (self.newListMarks(at: CGPoint(x: part.midX, y: part.midY)) ?? [:]).filter { part.intersects($0.value) }
+            return marks.map { (frame: $0.value, name: $0.key) }.sorted { $0.name < $1.name }
+        }
+        // The screenful before this one: what showed before its drag, and that drag's number and points. Nil before the
+        // first drag.
+        var earlier: (shown: [(frame: CGRect, name: String)], drag: String)?
         for number in 1...Self.screenfulLimit {
             picture("n2-\(screen)-\(number)-\(look.name)", settling: mark)
             for id in watched where wholeOnShow(element(id)) {
@@ -371,19 +405,27 @@ final class N2PicturesTests: UITestCase {
                 XCTFail("\(screen): no part of the screen to drag in could be measured after \(number) pictures in the look \(look.name); on show: \(newScreenOnShow())")
                 return seen
             }
-            let before = frameOnScreen(last)
-            dragUp(part.height * 0.55, in: part)
-            let after = frameOnScreen(last)
-            if let before, let after, abs(after.minY - before.minY) < 1 {
-                still += 1
-            } else {
-                still = 0
+            let shown = whatShows(part)
+            // The end is told first, above: where [lastId] is wholly on show, the pictures end there, whether the drag
+            // before moved the screen or the screen already stood at its end. Past it, a screenful that shows what the one
+            // before showed, each thing read with its name and within a point of where it was, follows a drag that left
+            // the screen where it stood: no drag moves it, so the test fails at once and no other drag is made. It is read
+            // after the picture's settling, so the screen is at rest.
+            if let earlier, !shown.isEmpty, shown.count == earlier.shown.count {
+                let stood = zip(earlier.shown, shown).allSatisfy({ (pair) -> Bool in
+                    let (was, now) = pair
+                    return was.name == now.name && abs(was.frame.minX - now.frame.minX) < 1 && abs(was.frame.minY - now.frame.minY) < 1
+                })
+                if stood {
+                    let what = shown.map { "\($0.name) at \($0.frame)" }.joined(separator: "; ")
+                    dumpTree(app, as: "n2-pictures-still-" + screen)
+                    XCTFail("\(screen): \(earlier.drag), after \(number - 1) pictures in the look \(look.name), left the screen where it stood, with \(lastId) not wholly on show; what did not move, read in the part that shows, \(part): \(what); no other drag is made; on show: \(newScreenOnShow())")
+                    return seen
+                }
             }
-            if still >= 2 {
-                dumpTree(app, as: "n2-pictures-still-" + screen)
-                XCTFail("\(screen): two drags in a row left \(lastId) where it was, not wholly on show, after \(number) pictures in the look \(look.name); on show: \(newScreenOnShow())")
-                return seen
-            }
+            let ran = dragUp(part.height * 0.55, in: part)
+            let points = ran.map { "from (\($0.x), \($0.from)) to (\($0.x), \($0.to))" } ?? "not made, as the app's frame could not be read"
+            earlier = (shown: shown, drag: "drag \(number), \(points)")
         }
         dumpTree(app, as: "n2-pictures-too-long-" + screen)
         XCTFail("\(screen): \(lastId) was not wholly on show after \(Self.screenfulLimit) pictures in the look \(look.name); on show: \(newScreenOnShow())")
@@ -407,18 +449,22 @@ final class N2PicturesTests: UITestCase {
         }
     }
 
-    /// One slow drag up by [move] points, 24 at least and 55 hundredths of [part] at most, in the strip of padding at
-    /// [part]'s leading edge, where no control lies, from eight tenths of its height down, as the drivers drag. The
-    /// finger stands still before it lifts, so the rows stop where it lets go.
-    private func dragUp(_ move: CGFloat, in part: CGRect) {
-        guard let whole = (try? app.snapshot())?.frame, whole.width >= 1, whole.height >= 1 else { return }
+    /// One slow drag up by [move] points, 24 at least and 55 hundredths of [part] at most, at [part]'s own leading
+    /// edge, where no control lies, from eight tenths of its height down, as the drivers drag. The
+    /// finger stands still before it lifts, so the rows stop where it lets go. Gives the drag's x and the heights it ran
+    /// from and to, or nil where the app's frame could not be read and no drag was made.
+    @discardableResult
+    private func dragUp(_ move: CGFloat, in part: CGRect) -> (x: CGFloat, from: CGFloat, to: CGFloat)? {
+        guard let whole = (try? app.snapshot())?.frame, whole.width >= 1, whole.height >= 1 else { return nil }
         let distance = min(part.height * 0.55, max(24, move))
-        let strip = part.minX + 8
+        // A drag beside the rows must not start where a row takes the touch, so it starts at the part's own edge.
+        let strip = part.minX
         let from = part.minY + part.height * 0.8
         let point = { (y: CGFloat) in
             self.app.coordinate(withNormalizedOffset: CGVector(dx: (strip - whole.minX) / whole.width, dy: (y - whole.minY) / whole.height))
         }
         point(from).press(forDuration: 0.1, thenDragTo: point(from - distance), withVelocity: .slow, thenHoldForDuration: 0.2)
+        return (x: strip, from: from, to: from - distance)
     }
 
     /// The part of the scroll view holding [element] that shows, above the keyboard where one is up, as the drivers

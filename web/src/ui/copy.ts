@@ -41,7 +41,14 @@ export const GATE_BASELINE = "This server will store your encrypted vault and se
 export const GATE_CALLS_ITSELF = "It calls itself “{0}” — nobody you know has vouched for it";
 export const GATE_ENTERING_PASSWORD = "You're about to enter your master password for this server.";
 export const GATE_KIND_CHANGE = "{0} ({1}) now says it is a {2} server. This changes who can be offered operator recovery. Continue only if you expected this.";
-export const MASTER_PASSWORD_FOR = "Master password for {0} on {1} ({2})";
+/** Approved wording: the master-password field's label at sign-in and unlock; the account and the server stand above it. */
+export const MASTER_PASSWORD = "Master password";
+/** Approved wording: the account line as a screen reader says it ({0}: the account's email). Its words before {0} are hidden; the email shows. */
+export const ACCOUNT_LINE_SPOKEN = "Account, {0}";
+/** Approved wording: the server line as a screen reader says it ({0}: the server's full address, alone). Also the password field's description while no email is known. */
+export const SERVER_LINE_SPOKEN = "Server, {0}";
+/** Approved wording: the master-password field's description ({0}: the account's email, {1}: the server's full address). */
+export const PASSWORD_FIELD_DESCRIBED = "Account, {0}, Server, {1}";
 export const CARD_FORK = "This server's identity changed in a way andvari can't verify. Don't continue. If you trust the operator, ask them what happened.";
 export const FORGET_THIS_SERVER = "Forget this server";
 /** §4.4 "'Forget this server' says plainly that it deletes this copy". */

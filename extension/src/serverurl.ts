@@ -101,16 +101,3 @@ export function originMatchPattern(origin: string): string | null {
   const u = new URL(origin);
   return `${u.protocol}//${u.hostname}/*`;
 }
-
-/**
- * Middle-truncate an origin for the popup header's anti-phishing display: the raw origin is always shown, but a long
- * one is elided in the MIDDLE, so its beginning and its final labels both stay visible. The full origin rides the
- * element's title/aria-label. The ellipsis is the single-char U+2026, so it never reads as a dot.
- */
-export function middleTruncateOrigin(origin: string, max = 34): string {
-  if (max < 5 || origin.length <= max) return origin;
-  const keep = max - 1;
-  const head = Math.ceil(keep / 2);
-  const tail = Math.floor(keep / 2);
-  return origin.slice(0, head) + "…" + origin.slice(origin.length - tail);
-}

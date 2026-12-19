@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import io.silencelen.andvari.core.app.ActionResult
+import io.silencelen.andvari.core.app.content.ContentNoticeKind
+import io.silencelen.andvari.core.app.content.FakeVaultContent
 import io.silencelen.andvari.core.app.content.LockCutKind
 import io.silencelen.andvari.core.client.items.ItemFailure
 import io.silencelen.andvari.desktop.trust.EditorGenerateRig.Bed
@@ -31,15 +33,15 @@ import org.jetbrains.skia.Surface as SkiaSurface
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
  * The generate offer's words and the lock's words on the computer's drawn vault page, byte for byte, each under its
- * condition and drawn both ways. The saved-first line only after the offer's save reached the server; the site step
- * alone only after a save that waits on this computer, under the content's own waiting notice; neither after a failed
- * save, which leaves the login's editor open with the new password. At the next unlock the content's lock notice draws
+ * condition and drawn both ways. The saved-first line only after the offer's save reached the server; neither it nor
+ * the site step after a save out of reach (sent first, it fails at once and nothing waits) or a failed save, each of
+ * which leaves the login's editor open with the new password. At the next unlock the content's lock notice draws
  * the edit's line (the item named) and the new item's line, for one or more; nothing where no lock cut an editor.
  * The failed offer's own line stands at the editor's top, above Cancel and the title, the first line to be said and the
  * first stop of the focus walk, never taking the focus by itself; a Save pressed in the editor that fails says so right
@@ -72,21 +74,22 @@ class GenerateOfferWordsOnTheComputerTest {
     @Test
     fun theSavedFirstLineFollowsASaveThatReachedTheServerAndNoOther() {
         val (_, up) = offerPressed(SAVED_SITE_STEP)
-        val (_, waits) = offerPressed(SITE_STEP) { it.fake.setOffline(true) }
+        val (_, waits) = offerPressed(save) { it.fake.setOffline(true) }
         val (_, failed) = offerPressed(save) { it.fake.failNextWith(ItemFailure.Refused("forbidden", 403)) }
         assertTrue(SAVED_SITE_STEP in up, "a save that reached the server: the saved-first line: $up")
         assertFalse(SITE_STEP in up, "and not the waiting save's site step: $up")
-        assertFalse(SAVED_SITE_STEP in waits, "a save that waits: never the saved-first line: $waits")
+        assertFalse(SAVED_SITE_STEP in waits, "a save out of reach: never the saved-first line: $waits")
         assertFalse(SAVED_SITE_STEP in failed, "a failed save: never the saved-first line: $failed")
     }
 
     @Test
-    fun theSiteStepAloneFollowsTheContentsWaitingNoticeAndNothingElse() {
-        val (bed, waits) = offerPressed(SITE_STEP) { it.fake.setOffline(true) }
-        val notice = assertNotNull(bed.fake.state.notice, "control: the content says the save waits")
-        val at = waits.indexOf(notice)
-        assertTrue(at >= 0, "the content's waiting notice is drawn: $waits")
-        assertTrue(waits.indexOf(SITE_STEP) > at, "the site step under it: $waits")
+    fun theSiteStepFollowsNeitherASaveOutOfReachNorAFailedOne() {
+        val (bed, away) = offerPressed(save) { it.fake.setOffline(true) }
+        assertNotEquals(ContentNoticeKind.QUEUED, bed.fake.state.noticeKind, "control: nothing of the offer's save waits on this computer")
+        assertFalse(bed.bank in bed.fake.waitingChanges(FakeVaultContent.PERSONAL_VAULT_ID), "control: nothing of it waits in the queue")
+        assertFalse(SITE_STEP in away, "a save out of reach: never the site step: $away")
+        assertFalse(SAVED_SITE_STEP in away, "nor the saved-first line: $away")
+        assertTrue(save in away, "a save out of reach leaves the login's editor open, holding the new password: $away")
         val (_, failed) = offerPressed(save) { it.fake.failNextWith(ItemFailure.Refused("forbidden", 403)) }
         assertFalse(SITE_STEP in failed, "a failed save: never the site step: $failed")
         assertTrue(save in failed, "a failed save leaves the login's editor open, holding the new password: $failed")

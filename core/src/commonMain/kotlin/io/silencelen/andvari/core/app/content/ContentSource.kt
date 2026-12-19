@@ -111,6 +111,28 @@ internal interface ContentSource {
         /** [ItemEngine.save]'s: the save counts only once the server took it; nothing waits in a queue for it. */
         mustReachServer: Boolean = false,
     ): ItemResult<SavedItem>
+
+    /**
+     * [io.silencelen.andvari.core.client.items.ItemEngine.saveWatched]: the put of [itemId] sent first, from
+     * [baseItemRev] under [mutationId], its one send followed by [watch]. A source with no engine saves it sent first
+     * and tells [watch] nothing.
+     */
+    suspend fun saveSentFirst(
+        itemId: String,
+        doc: ItemDoc,
+        vaultId: String?,
+        baseItemRev: Long,
+        mutationId: String,
+        watch: io.silencelen.andvari.core.client.items.FirstSendWatch,
+    ): ItemResult<SavedItem> = save(itemId, doc, vaultId, emptyList(), null, null, baseItemRev, null, mutationId, mustReachServer = true)
+
+    /**
+     * The settle's re-send ([io.silencelen.andvari.core.client.items.ItemEngine.sendAgain]): the put [record] keeps,
+     * sent again exactly as it went, under its change id, from its base revision. Only from the device id it went from:
+     * under any other id (the server keys a change by device and change id together), and for a record that keeps no
+     * whole put, nothing is sent, [io.silencelen.andvari.core.client.items.SentAgain.UNSETTLED_LASTING].
+     */
+    suspend fun sendAgain(record: OfferSendRecord): ItemResult<io.silencelen.andvari.core.client.items.SentAgain>
     suspend fun remove(itemId: String): ItemResult<Written>
 
     /** [ItemEngine.sealedPut]; a source without the engine's seal seals nothing. */
@@ -245,6 +267,33 @@ internal class EngineContentSource(private val engine: ItemEngine) : ContentSour
         mutationId: String?,
         mustReachServer: Boolean,
     ): ItemResult<SavedItem> = engine.save(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, onQueued, mutationId, mustReachServer)
+    override suspend fun saveSentFirst(
+        itemId: String,
+        doc: ItemDoc,
+        vaultId: String?,
+        baseItemRev: Long,
+        mutationId: String,
+        watch: io.silencelen.andvari.core.client.items.FirstSendWatch,
+    ): ItemResult<SavedItem> = engine.saveWatched(itemId, doc, vaultId, baseItemRev, mutationId, watch)
+    /**
+     * The settle's re-send of [record]'s put, only from the device id it went from. A null device id on either side, the
+     * record's or this session's, is never read as this device: it answers UNSETTLED_LASTING with nothing sent, as
+     * another device's id does. Nothing is ever sent again under an unknown id.
+     */
+    override suspend fun sendAgain(record: OfferSendRecord): ItemResult<io.silencelen.andvari.core.client.items.SentAgain> {
+        val nothingSent = ItemResult.Ok(io.silencelen.andvari.core.client.items.SentAgain.UNSETTLED_LASTING)
+        val here = engine.sendDevice?.invoke()
+        if (here == null || record.deviceId == null || here != record.deviceId) return nothingSent
+        val put = io.silencelen.andvari.core.model.wire.ItemUpload(
+            record.formatVersion ?: return nothingSent,
+            record.attachmentIds ?: return nothingSent,
+            record.blob ?: return nothingSent,
+        )
+        val m = io.silencelen.andvari.core.model.wire.Mutation(
+            record.changeId, io.silencelen.andvari.core.model.wire.MutationOp.PUT, record.itemId, record.vaultId, record.baseRev, put,
+        )
+        return engine.sendAgain(m)
+    }
     override suspend fun remove(itemId: String): ItemResult<Written> = engine.remove(itemId)
     override fun sealedPut(mutationId: String, itemId: String, doc: ItemDoc, vaultId: String, baseItemRev: Long, isNew: Boolean, top: Long?) =
         engine.sealedPut(mutationId, itemId, doc, vaultId, baseItemRev, isNew, top)

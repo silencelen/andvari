@@ -42,6 +42,7 @@ import io.silencelen.andvari.core.app.VaultChoiceOwner
 import io.silencelen.andvari.core.app.VaultChoiceView
 import io.silencelen.andvari.core.app.content.ContentCopy
 import io.silencelen.andvari.core.app.content.ContentState
+import io.silencelen.andvari.core.app.content.LockCutKind
 import io.silencelen.andvari.core.app.content.emptyLine
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.content.VaultSyncState
@@ -135,6 +136,10 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
     // What vault health's offer of a new password said once its save answered, over the login's detail; of a failed save
     // made while an editor the person had open kept the login's editor from opening, only the fact (no password).
     var offerSaid by remember(opening) { mutableStateOf(first?.offerSaid?.takeUnless { it.step == NewPasswordStep.FAILED }) }
+    // A save the offer made while an editor was on show, which reached the server: no step waits behind that editor for the
+    // login's page (the person may leave by another page, or a lock may come first). The login it was for, and only that:
+    // its end is said once above whichever vault screen is on show, until its Close, in words read as it is drawn.
+    var offerEnd by remember(opening) { mutableStateOf<String?>(null) }
     // The offer's save runs here, not in the health page it is pressed on: that page closes as the offer is taken.
     val offerScope = rememberCoroutineScope()
     // While the offer's save runs, nothing opens an editor (Add, an item's Edit): one opened meanwhile could be replaced by
@@ -212,6 +217,7 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
             val above: @Composable (Boolean) -> Unit = { told ->
                 header()
                 VaultNotice(model, c, state, told)
+                offerEnd?.let { id -> c.itemDetail(id)?.let { OfferSavedLine(ContentCopy.offerEnd(LockCutKind.OFFER_SAVED, it.name)) { offerEnd = null } } }
                 (barAnswer ?: transfer.answer)?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
             }
             val listState = androidx.compose.runtime.remember(opening) { androidx.compose.foundation.lazy.LazyListState() }
@@ -240,7 +246,11 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
                                                 s.step != NewPasswordStep.FAILED -> {
                                                     // An editor of the login open since before the save: its Save is refused.
                                                     editing?.takeIf { it.itemId == itemId }?.offerLanded = true
-                                                    offerSaid = s
+                                                    // With an editor on show, no page step is set: a save that reached
+                                                    // the server is said above the screen on show ([offerEnd]); one that
+                                                    // waits is the content's own to say.
+                                                    if (editing == null) offerSaid = s
+                                                    else if (s.step == NewPasswordStep.SAVED_THEN_SITE) offerEnd = itemId
                                                     open = itemId
                                                 }
                                                 // An editor the person has open is never replaced, and no password is
@@ -533,9 +543,22 @@ private fun NewPasswordStepLine(s: NewPasswordShown, onClose: () -> Unit) {
         NewPasswordStep.WAITING_THEN_SITE -> Placeholder.HEALTH_NEW_PASSWORD_SITE_STEP
         NewPasswordStep.FAILED -> return
     }
+    StepCard(UiText.ph(line), onClose)
+}
+
+/**
+ * The end of vault health's offer of a new password whose save reached the server while an editor was on show: core's
+ * line for it ([ContentCopy.offerEnd]), above whichever vault screen is on show, in the step's card, with its Close.
+ */
+@Composable
+private fun OfferSavedLine(line: String, onClose: () -> Unit) = StepCard(UiText.Plain(line), onClose)
+
+/** The card a step of the offer is said in, with its Close. */
+@Composable
+private fun StepCard(text: UiText, onClose: () -> Unit) {
     androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, colors = andvariCardColors()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Say(UiText.ph(line), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+            Column(Modifier.weight(1f)) { Say(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
             TextButton(onClick = onClose, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { Say(UiText.ph(Placeholder.CLOSE)) }
         }
     }
@@ -1444,7 +1467,9 @@ private fun AutofillSavesSection(c: VaultContent, state: ContentState, ask: AskA
         Say(Placeholder.APPLIED_SAVES, style = MaterialTheme.typography.titleSmall)
         state.appliedSaves.forEach { a ->
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                Text(a.host + (if (a.username.isEmpty()) "" else "  ·  " + a.username), style = MaterialTheme.typography.bodyLarge)
+                (addressWrap(a.host) + (if (a.username.isEmpty()) "" else "  " + Char(0xB7) + "  " + a.username)).let { appliedShown ->
+                    Text(appliedShown, Modifier.heardWithoutBreakMarks(appliedShown), style = MaterialTheme.typography.bodyLarge)
+                }
                 a.replaced?.let { Quiet(UiText.ph(Placeholder.APPLIED_SAVE_REPLACED, it)) }
                 if (a.plainHttp) Quiet(UiText.ph(Placeholder.PENDING_SAVE_HTTP))
                 Quieter(UiText.ph(Placeholder.APPLIED_SAVE_UNDO), enabled = !state.busy) { act { c.undoAppliedSave(a.id) } }
@@ -1462,7 +1487,7 @@ private fun AutofillSavesSection(c: VaultContent, state: ContentState, ask: AskA
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 // An app's package on the first line breaks only before its dots; the line is read aloud as it is.
                 val firstLine = p.host + (if (p.username.isEmpty()) "" else "  " + Char(0xB7) + "  " + p.username)
-                val drawnLine = if (p.app == null) firstLine else packageBreaks(p.host) + firstLine.substring(p.host.length)
+                val drawnLine = (if (p.app == null) addressWrap(p.host) else packageBreaks(p.host)) + firstLine.substring(p.host.length)
                 Text(drawnLine, Modifier.readAloudAs(firstLine, drawnLine), style = MaterialTheme.typography.bodyLarge)
                 // The update step carries no sentence but its own.
                 if (p.app == null) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1531,7 +1556,7 @@ private fun ItemDetailView(model: TrustModel, c: VaultContent, state: ContentSta
     d.username?.let { u -> PlainCopyRow(Placeholder.ITEM_USERNAME, u, clearSeconds) { copy("username", u) } }
     if (d.hasPassword) SecretRow(Placeholder.ITEM_PASSWORD, SecretField.PASSWORD, c, d, shown, clearSeconds, model.askAgain, ::copy)
     if (d.hasTotp) OneTimeCodeRow(c, d.itemId, clearSeconds, model.askAgain, ::copy)
-    d.uris.forEach { LabelledValue(Placeholder.ITEM_ADDRESS, it) }
+    d.uris.forEach { LabelledValue(Placeholder.ITEM_ADDRESS, it, address = true) }
     // A login's passkey record, in whichever vault it is: after the web addresses, data only (never the key or the handle).
     passkeyRow(d, state)?.let { PasskeyRow(c, d, it, removable = passkeyRemoveOffered(d, state)) }
     d.card?.let { card ->
@@ -1650,12 +1675,20 @@ private fun ExpiryRow(expiry: io.silencelen.andvari.core.app.content.CardExpiryV
     }
 }
 
-/** A field's label above its value, read only (the current app's ReadOnlyRow). */
+/**
+ * A field's label above its value, read only (the current app's ReadOnlyRow). An [address] (an item's website) is
+ * drawn as [addressWrap] draws it and read aloud as it is held.
+ */
 @Composable
-private fun LabelledValue(label: Placeholder, value: String, mono: Boolean = false) {
+internal fun LabelledValue(label: Placeholder, value: String, mono: Boolean = false, address: Boolean = false) {
     Column(Modifier.padding(vertical = 6.dp)) {
         Say(UiText.ph(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontFamily = if (mono) FontFamily.Monospace else null)
+        if (address) {
+            val drawnValue = addressWrap(value)
+            Text(drawnValue, Modifier.heardWithoutBreakMarks(drawnValue), fontFamily = if (mono) FontFamily.Monospace else null)
+        } else {
+            Text(value, fontFamily = if (mono) FontFamily.Monospace else null)
+        }
     }
 }
 

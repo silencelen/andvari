@@ -11,6 +11,7 @@ import io.silencelen.andvari.core.app.HealthView
 import io.silencelen.andvari.core.app.LoginInput
 import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.Subscription
+import io.silencelen.andvari.core.app.content.ContentCopy
 import io.silencelen.andvari.core.app.content.ContentNoticeKind
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.FakeVaultContent
@@ -20,6 +21,8 @@ import io.silencelen.andvari.core.app.fake.FakeScene
 import io.silencelen.andvari.core.app.fake.FakeScenes
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.LoginData
+import io.silencelen.andvari.core.client.items.ItemFailure
+import io.silencelen.andvari.core.client.net.NoAnswerKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -300,21 +304,30 @@ class IphoneHealthOfferSavesFirstTest {
         }
     }
 
-    /** Attack: a save that waits said as saved, the site step before the content's waiting line, or no site step. */
+    /**
+     * Attack: the offer's save out of reach left waiting in the queue or under a waiting notice, said as saved or with
+     * the site step, the made password lost or held by no editor, or no words of why.
+     */
     @Test
-    fun aSaveThatWaitsSaysTheContentsWaitingLineThenTheSiteStep() {
+    fun aSaveOutOfReachFailsAtOnceAndOpensTheLoginsEditorHoldingTheMadePassword() {
         val b = Bed()
         b.content().setOffline(true)
         b.offer()
         assertEquals(listOf("offer:bad:true", "close", "generate", "save"), b.api.asked, "saved once")
         val state = assertNotNull(b.m.content.value).state
-        assertEquals(ContentNoticeKind.QUEUED, state.noticeKind, "the bed: the content says the save waits")
-        assertEquals(SITE_LINE, b.step(), "the site step alone: ${b.ids()}")
-        val ids = b.ids()
-        val notice = ids.indexOfFirst { it.startsWith("${IphoneVaultRows.CONTENT_NOTICE}.") }
-        assertTrue(notice >= 0 && notice < ids.indexOf(STEP), "the content's waiting line first: $ids")
-        assertNull(b.m.itemOnShow.value?.editor, "no editor")
-        assertEquals(MADE, b.stored(), "the login holds the made password on this device")
+        assertNotEquals(ContentNoticeKind.QUEUED, state.noticeKind, "no waiting notice: nothing of it waits")
+        assertFalse(b.login in b.content().waitingChanges(FakeVaultContent.PERSONAL_VAULT_ID), "nothing of it waits in the queue")
+        assertNull(b.step(), "never the site step, never the saved line: ${b.ids()}")
+        val editor = assertNotNull(b.m.itemOnShow.value?.editor, "the login's editor stands: ${b.ids()}")
+        val root = EDIT + editor.number
+        assertEquals(
+            ContentCopy.forFailure(ItemFailure.Unreachable(NoAnswerKind.TRANSPORT), ContentCopy.During.SAVE),
+            assertIs<IphoneRow.Line>(b.row("$root.said"), "the failure's own words").text.shown(),
+        )
+        assertEquals(listOf(true), b.api.told, "the editor holds work not saved yet, told once")
+        val field = assertIs<IphoneRow.Input>(b.row("$root.password"))
+        assertEquals(MADE, assertNotNull(field.start, "the field has a start").start(), "the editor holds the made password")
+        assertEquals(STORED, b.stored(), "nothing saved: the login keeps its password")
         b.crashes.none()
     }
 

@@ -61,8 +61,10 @@ jobs:
 
       # :core:compileCommonMainKotlinMetadata compiles the shared code as the iPhone targets see it: a JVM-only call
       # in common code passes every JVM suite and breaks only the iPhone build.
+      # gradle.properties gives the Kotlin compiler 1536m, sized for 8-12 GB build hosts. Here the shared and the JVM
+      # compiles run side by side in that one compiler and ran out of memory at 1536m, so this job asks for 4g.
       - name: Tests
-        run: ./gradlew --no-daemon --console=plain --stacktrace :core:compileCommonMainKotlinMetadata :core:jvmTest
+        run: ./gradlew --no-daemon --console=plain --stacktrace -Pkotlin.daemon.jvmargs=-Xmx4g :core:compileCommonMainKotlinMetadata :core:jvmTest
 
       - name: Keep the test report
         if: failure()

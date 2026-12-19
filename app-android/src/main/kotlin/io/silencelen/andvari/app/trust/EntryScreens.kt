@@ -345,7 +345,9 @@ internal fun trustGateTitle(prompt: TrustGatePrompt): UiText =
 @Composable
 internal fun TrustGateBody(prompt: TrustGatePrompt) {
     Title(trustGateTitle(prompt))
-    Text(prompt.origin, style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.padding(vertical = 8.dp))
+    addressWrap(prompt.origin).let { originShown ->
+        Text(originShown, style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.padding(vertical = 8.dp).heardWithoutBreakMarks(originShown))
+    }
     if (prompt.punycodeCaution) {
         Text(PUNYCODE_CAUTION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         Gap(8)

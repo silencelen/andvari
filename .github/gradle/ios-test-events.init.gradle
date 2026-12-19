@@ -1,0 +1,12 @@
+// Used by .github/workflows/ios-core.yml only. Prints a line as each test of the iOS simulator test task starts, and
+// one as it passes, is skipped or fails, so a run cut at its job's time limit still shows how far its tests got and,
+// if one hangs, which test it is.
+allprojects {
+    tasks.withType(AbstractTestTask).configureEach {
+        if (name == 'iosSimulatorArm64Test') {
+            testLogging {
+                events 'started', 'passed', 'skipped', 'failed'
+            }
+        }
+    }
+}

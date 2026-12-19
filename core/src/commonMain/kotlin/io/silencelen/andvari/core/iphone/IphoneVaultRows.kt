@@ -281,6 +281,9 @@ internal object IphoneVaultRows {
     const val SETTINGS_PAGES_IMPORT = "$SETTINGS_PAGES.import"
     const val SETTINGS_PAGES_GAP = "$SETTINGS_PAGES.gap"
 
+    /** The gap that opens the section of Settings' cards that open as pages, Two-step sign-in to Recovery ([settingsRows]). */
+    const val SETTINGS_CARDS_GAP = "vault.settings.cards.gap"
+
     /** The system symbols that lead the words of Settings' first section's presses ([IphoneRow.Press.symbol]), one each. */
     const val SYMBOL_PAGES_SHARING = "person.2"
     const val SYMBOL_PAGES_HEALTH = "checkmark.shield"
@@ -548,12 +551,19 @@ internal object IphoneVaultRows {
             rows += lockPress(form, s, actions)
             return rows
         }
-        // The Settings page of this content stands in place of the search, the items and the list's bar presses.
+        // The Settings page of this content stands in place of the search, the items and the list's bar presses. Where one
+        // of Settings' four cards is open, that card's own page stands in place of Settings' rows, in the same frame and
+        // inside the same sheet ([openSettingsCard]).
         if (base == null && content != null && account != null && model.settingsOnShow()) {
-            form.page("settings")
+            val card = openSettingsCard(model, account)
+            form.page(card?.page ?: "settings")
             rows += top(CardPresses.SETTINGS)
             rows += openVaultLines(form, model, s, content.state, actions)
-            rows += settingsRows(form, model, account, s, content.state, model.backupSaid, actions)
+            rows += if (card == null) {
+                settingsRows(form, model, account, s, content.state, model.backupSaid, actions)
+            } else {
+                settingsCardRows(card, form, model, account, s, content.state.busy, actions)
+            }
             return rows
         }
         form.page("list")
@@ -920,6 +930,46 @@ internal object IphoneVaultRows {
         return form.press(SETTINGS, label, null, IphonePressStyle.QUIET, enabled, false, emptyList(), action)
     }
 
+    /** Settings' four cards that open as pages of Settings, in Settings' order, each with the name of its page. */
+    private enum class SettingsCard(val page: String) {
+        TWO_STEP("settings.twoStep"),
+        DEVICES("settings.devices"),
+        PASS_CHANGE("settings.passChange"),
+        RECOVERY("settings.recovery"),
+    }
+
+    /**
+     * The card of Settings drawn as Settings' page: the first, in Settings' order (Two-step sign-in, Your devices, Change
+     * master password, Recovery), that Settings offers as [settingsRows] offers it and that is open; null while none is,
+     * and Settings draws its own rows. Three are open while the engine's screen for them stands ([AccountSnapshot.twoStep],
+     * [AccountSnapshot.devices], [AccountSnapshot.recovery]); Change master password while the model holds it open
+     * ([IphoneTrustModel.passwordChangeOpen]). Its offer is read at every drawing of Settings, as Settings' own rows read
+     * it, since that read lets go a change that is no longer offered ([IphoneTrustModel.passwordChangeOffered]). The page
+     * of a card's way back is the next open card's, or Settings' own.
+     */
+    private fun openSettingsCard(model: IphoneTrustModel, account: AccountSnapshot): SettingsCard? {
+        val passChangeOpen = model.passwordChangeOffered(account) && model.passwordChangeOpen
+        return when {
+            IphoneTwoStepRows.offered(account) && account.twoStep != null -> SettingsCard.TWO_STEP
+            IphoneDevicesRows.offered(account) && account.devices != null -> SettingsCard.DEVICES
+            passChangeOpen -> SettingsCard.PASS_CHANGE
+            IphoneRecoveryRows.offered(account) && account.recovery != null -> SettingsCard.RECOVERY
+            else -> null
+        }
+    }
+
+    /**
+     * The page of Settings' open [card]: the card's own rows, which open begin with its way back, which closes the card,
+     * and the page's title. It draws no Done: Settings' Done stands on Settings' own page.
+     */
+    private fun settingsCardRows(card: SettingsCard, form: IphoneForm, model: IphoneTrustModel, account: AccountSnapshot, s: AppSnapshot, contentBusy: Boolean, actions: IphoneActions): List<IphoneRow> =
+        when (card) {
+            SettingsCard.TWO_STEP -> IphoneTwoStepRows.rows(form, model, account.twoStep, s, contentBusy, actions)
+            SettingsCard.DEVICES -> IphoneDevicesRows.rows(form, model, account.devices, s, contentBusy, actions)
+            SettingsCard.PASS_CHANGE -> IphonePassChangeRows.rows(form, model, s, actions)
+            SettingsCard.RECOVERY -> IphoneRecoveryRows.rows(form, model, account.recovery, s, contentBusy, actions)
+        }
+
     /**
      * The Settings page, in Android's order: its way out to the list, Done in the bar as Settings' sheet has it
      * ([IphoneForm.backWords], [IphoneActions.closeSettings]), and its title; its first section, the presses that open
@@ -932,7 +982,10 @@ internal object IphoneVaultRows {
      * ([policyLines]); the section Vault backup: its title, the answer of its last press [said] where there is one, in the
      * error look, and its two presses, enabled as [backupEnabled] says; the account's space on its server ([storageRows]),
      * only while the content's [state] holds meters the server served; the card AutoFill ([IphoneAutofillRows]); the cards
-     * that follow it up to the account's recovery; a press that opens the product's privacy page in the system's browser
+     * that follow it up to the account's recovery, of which Two-step sign-in, Your devices, Change master password and
+     * Recovery stand here only closed, each as the press that opens its own page ([openSettingsCard]), in a section of
+     * their own that a gap opens ([SETTINGS_CARDS_GAP]); a press that opens
+     * the product's privacy page in the system's browser
      * ([LinkUrl.PRIVACY_PAGE]), always enabled; the account's deletion ([IphoneDeletionRows]); the note that old data is still on this device with its Try again ([oldDataRows]); a Lock as the
      * list's; and the lock screen's sign-out ([IphoneLockRows.signOut]), its press or its question, enabled
      * only while neither the engine nor the content ([state]) is busy.
@@ -978,10 +1031,16 @@ internal object IphoneVaultRows {
         rows += IphoneQuickUnlockRows.rows(form, model, account.quickUnlock, s, contentBusy, actions)
         // The ask before a secret is shown or copied, in the section with quick unlock, where the engine asks.
         rows += IphoneAskAgainRows.setting(form, model, s)
-        if (IphoneTwoStepRows.offered(account)) rows += IphoneTwoStepRows.rows(form, model, account.twoStep, s, contentBusy, actions)
-        if (IphoneDevicesRows.offered(account)) rows += IphoneDevicesRows.rows(form, model, account.devices, s, contentBusy, actions)
-        if (model.passwordChangeOffered(account)) rows += IphonePassChangeRows.rows(form, model, s, actions)
-        if (IphoneRecoveryRows.offered(account)) rows += IphoneRecoveryRows.rows(form, model, account.recovery, s, contentBusy, actions)
+        // The four cards that open as pages stand together, in a section of their own that a gap opens.
+        val twoStep = IphoneTwoStepRows.offered(account)
+        val devices = IphoneDevicesRows.offered(account)
+        val passChange = model.passwordChangeOffered(account)
+        val recovery = IphoneRecoveryRows.offered(account)
+        if (twoStep || devices || passChange || recovery) rows += IphoneRow.Gap(SETTINGS_CARDS_GAP)
+        if (twoStep) rows += IphoneTwoStepRows.rows(form, model, account.twoStep, s, contentBusy, actions)
+        if (devices) rows += IphoneDevicesRows.rows(form, model, account.devices, s, contentBusy, actions)
+        if (passChange) rows += IphonePassChangeRows.rows(form, model, s, actions)
+        if (recovery) rows += IphoneRecoveryRows.rows(form, model, account.recovery, s, contentBusy, actions)
         // Asks nothing of the engine or the server: drawn in every state of the page, a stopped copy's too.
         rows += form.addressPress(SETTINGS_PRIVACY, IphoneSentences.placeholder(IphonePlaceholder.PRIVACY_POLICY), null, IphonePressStyle.QUIET, true) { LinkUrl.PRIVACY_PAGE }
         if (IphoneDeletionRows.offered(account)) rows += IphoneDeletionRows.rows(form, model, account.deletion, s, contentBusy, actions)

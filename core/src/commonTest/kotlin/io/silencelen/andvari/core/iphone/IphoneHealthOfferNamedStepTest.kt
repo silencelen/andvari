@@ -33,8 +33,8 @@ import kotlin.test.assertTrue
  * The offer of a new password whose save answered done after the login's page that asked for it was gone (a lock took
  * the page while the save ran): the next step is said once, in the form that names the login by its stored name,
  * wherever the person is once the vault is open again, without the login being opened again, and never a second time.
- * The page that still stands says its own step only; a save that failed, or that still waits on this device, says no
- * named form; a login whose name shows nothing takes the form for a login with no name.
+ * The page that still stands says its own step only; a save that failed says no named form (an offer's save never
+ * waits on this device: it is sent first); a login whose name shows nothing takes the form for a login with no name.
  */
 class IphoneHealthOfferNamedStepTest {
     /** The fake with its ask, handing its open content with a health view this bed sets; its save can be held or answered. */
@@ -193,7 +193,6 @@ class IphoneHealthOfferNamedStepTest {
         const val NAMED_FORM = "GENERATE_SAVED_ELSEWHERE"
         const val UNNAMED_FORM = "GENERATE_SAVED_ELSEWHERE_UNNAMED"
         const val SAVED_LINE = "HEALTH_NEW_PASSWORD_SAVED"
-        const val SITE_LINE = "HEALTH_NEW_PASSWORD_SITE_STEP"
         const val NAME = "named-bank"
         const val USER = "named-user"
         const val STORED = "named-old1"
@@ -282,21 +281,18 @@ class IphoneHealthOfferNamedStepTest {
     /** Attack: the page that asked, still standing, saying the named form, or the named form said once that page is left. */
     @Test
     fun thePageThatAskedStillStandingSaysItsOwnStepOnly() {
-        for (waits in listOf(false, true)) {
-            val what = if (waits) "a save that waits" else "a save"
-            val b = Bed()
-            if (waits) b.content().setOffline(true)
-            b.offer()
-            assertEquals(if (waits) SITE_LINE else SAVED_LINE, b.step(), "$what: the page's own step")
-            assertEquals(emptyList(), b.named(), "$what: never the named form while the page stands")
-            b.actions.closeItem()
-            b.seen()
-            assertEquals(emptyList(), b.named(), "$what: nor once the page is left")
-            b.lock()
-            b.unlock()
-            assertEquals(emptyList(), b.named(), "$what: nor after a lock")
-            b.crashes.none()
-        }
+        val what = "a save"
+        val b = Bed()
+        b.offer()
+        assertEquals(SAVED_LINE, b.step(), "$what: the page's own step")
+        assertEquals(emptyList(), b.named(), "$what: never the named form while the page stands")
+        b.actions.closeItem()
+        b.seen()
+        assertEquals(emptyList(), b.named(), "$what: nor once the page is left")
+        b.lock()
+        b.unlock()
+        assertEquals(emptyList(), b.named(), "$what: nor after a lock")
+        b.crashes.none()
     }
 
     /** Attack: a failed save said in the named form, where its page stood or where a lock took it. */
@@ -317,17 +313,6 @@ class IphoneHealthOfferNamedStepTest {
             assertEquals(emptyList(), b.named(), "$what: no named form")
             b.crashes.none()
         }
-    }
-
-    /** Attack: a save that still waits on this device said as saved, in the named form, after a lock took its page. */
-    @Test
-    fun aSaveThatStillWaitsSaysNoNamedForm() {
-        val b = Bed()
-        b.content().setOffline(true)
-        b.answeredAfterALock()
-        assertEquals(MADE, b.stored(), "the bed: the made password is kept on this device")
-        assertEquals(emptyList(), b.named(), "said by the content's own notice and nothing more")
-        b.crashes.none()
     }
 
     /** Attack: a login whose name shows nothing named by an empty pair of quotes, or said in no form at all. */

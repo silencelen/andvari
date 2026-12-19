@@ -102,7 +102,6 @@ class IphonePageMarkTest {
         const val KIND = "vault.sortFilter.kind"
         const val SORT = "vault.sortFilter.sort"
         const val TWO_STEP_OPEN = "vault.settings.twoStep.open"
-        const val TWO_STEP_CLOSE = "vault.settings.twoStep.close"
         const val TURN_ON_FIELD = "vault.settings.twoStep.turnOnPassword"
         const val TURN_ON = "vault.settings.twoStep.turnOn"
         const val TYPED_WORD = "k9-typed-pagemark"
@@ -190,9 +189,12 @@ class IphonePageMarkTest {
         b.crashes.none()
     }
 
-    /** Attack: Settings' mark moves as its two-step card opens, its password is typed and sent, a setup starts, the clock ticks. */
+    /**
+     * Attack: the two-step card's page drawn under Settings' own mark, or its mark moves as its password is typed and
+     * sent, a setup starts, the clock ticks; its Back not giving Settings' mark again, or the card opened again another.
+     */
     @Test
-    fun settingsPageMarkHoldsWhileTheTwoStepCardOpensIsTypedIntoAndStartsASetup() {
+    fun settingsPageMarkChangesOnceAsTheTwoStepCardOpensThenHoldsWhileTypedIntoAndStartingASetup() {
         val b = PageMarkBed()
         val list = b.mark()
         b.openSettings()
@@ -201,7 +203,8 @@ class IphonePageMarkTest {
 
         b.tap(TWO_STEP_OPEN)
         val screen = assertNotNull(assertNotNull(b.api.snapshot.account).twoStep, "the bed: the card is open")
-        b.mark()
+        val card = b.mark()
+        assertNotEquals(settings, card, "the open card is a page of its own")
         b.screens.typed(TURN_ON_FIELD, TYPED_WORD)
         b.mark()
         // Turn on pressed with a word the engine refuses: an answer is said on the card.
@@ -219,15 +222,15 @@ class IphonePageMarkTest {
             b.tickAfter(1000)
             b.mark()
         }
-        // The card closed and opened again.
-        b.tap(TWO_STEP_CLOSE)
-        assertNull(b.api.snapshot.account?.twoStep, "the bed: closed")
-        b.mark()
-        b.tap(TWO_STEP_OPEN)
-        b.mark()
-
         assertTrue(b.marks.size in 8..1000, "bounded: ${b.marks.size}")
-        for (m in b.marks) assertEquals(settings, m, "one page, one mark")
+        for (m in b.marks) assertEquals(card, m, "one page, one mark")
+
+        // The card closed by its Back and opened again: Settings' own mark, then the card's again.
+        b.back(IphoneTwoStepRows.BACK)
+        assertNull(b.api.snapshot.account?.twoStep, "the bed: closed")
+        assertEquals(settings, b.mark(), "closed: Settings' own mark")
+        b.tap(TWO_STEP_OPEN)
+        assertEquals(card, b.mark(), "opened again: the card's mark")
         assertTrue(b.m.settingsOnShow(), "the bed: Settings still")
         assertNotEquals(list, settings)
         b.crashes.none()

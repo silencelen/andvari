@@ -81,7 +81,7 @@ describe("(c) a profile the server signed out", () => {
   const render = (knownEmail?: string) =>
     renderToStaticMarkup(
       createElement(FreshStart, {
-        ctx: {} as never, policy: { signup: { mode: "open", full: false } } as never, policyError: false, onRetryPolicy: async () => {}, mode: { fresh: true } as never,
+        ctx: { origin: "https://vault.example.org" } as never, policy: { signup: { mode: "open", full: false } } as never, policyError: false, onRetryPolicy: async () => {}, mode: { fresh: true } as never,
         onReady: () => {}, onForget: () => {}, pin, cardNotice: null, ...(knownEmail ? { knownEmail } : {}),
       }),
     );

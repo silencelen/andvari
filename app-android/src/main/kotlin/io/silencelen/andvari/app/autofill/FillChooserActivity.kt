@@ -10,8 +10,7 @@ import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -37,11 +36,17 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import io.silencelen.andvari.app.AndvariTheme
 import io.silencelen.andvari.app.andvariCardColors
 import io.silencelen.andvari.app.trust.Placeholder
+import io.silencelen.andvari.app.trust.TrustModel
+import io.silencelen.andvari.app.trust.TrustSeam
 import io.silencelen.andvari.app.trust.UiText
 import io.silencelen.andvari.app.trust.nameLines
+import io.silencelen.andvari.core.app.FillCredential
+import io.silencelen.andvari.core.app.FillOnePick
+import io.silencelen.andvari.core.client.CardData
 import io.silencelen.andvari.core.client.VaultItem
 import io.silencelen.andvari.core.client.autofill.AppFillGate
 import io.silencelen.andvari.core.client.autofill.BrowserCertPins
@@ -59,14 +64,30 @@ import io.silencelen.andvari.core.client.autofill.BrowserCertPins
  * So there is one way in: the app holds one sender, which opens this list, and cannot raise the confirm for an item
  * of its choosing. Root cause G: the form, the app's identity and the kind come from the service's bake in the base
  * intent ([FillBinding], [AppFillBinding.bakeGate], [bake]); nothing the host app delivers is read. Nothing is released
- * before the pick: the values of the picked item are asked for at the pick ([ContentFill.loginById],
- * [ContentFill.cardById]).
+ * before the pick: the picked item's values are asked for at the pick, through the one pick ([FillOnePick]), naming the
+ * form as the one asking for them. When the ask to fill is due, it is drawn for THAT item over this window ([FillAsk])
+ * and Fill stays disarmed while it waits. The answer is taken once, and the identity is read again at the answer before
+ * any value goes out (N7b). Back, or leaving the window while the pick waits, cancels the ask and hands back nothing; an
+ * ask that ends with nothing finishes the chooser (one pick per window, as the gate).
  */
-class FillChooserActivity : ComponentActivity() {
+class FillChooserActivity : FragmentActivity() {
+    private val model: TrustModel by lazy { TrustSeam.model(applicationContext) }
     private val armed = mutableStateOf(false)
     private val picked = mutableStateOf<FillRow<AutofillId>?>(null)
+
+    /** True while the one pick waits on its answer; the answer is taken once. */
+    private val waiting = mutableStateOf(false)
+
+    /** The ask to fill for the item picked here, made at the pick for that item: the list itself names no item. */
+    private val pickAsk = mutableStateOf<FillAsk?>(null)
+
+    /**
+     * The person ended the wait (the ask's Cancel, Back, or leaving the window), marked only by [stopWaiting]: nothing
+     * is handed back, with no toast. Any other end of the ask shows the not-filled words.
+     */
+    private var ownCancel = false
     private val handler = Handler(Looper.getMainLooper())
-    private val arm = Runnable { armed.value = true }
+    private val arm = Runnable { if (!waiting.value) armed.value = true }
     private var focused = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,10 +117,13 @@ class FillChooserActivity : ComponentActivity() {
             finish(); return
         }
         val byId = items.associateBy { it.itemId }
+        // Back reads the state at the press, as both confirms do: while the pick waits it cancels the ask ([stopWaiting]);
+        // on a confirm it returns to the list; on the list it closes with nothing.
+        onBackPressedDispatcher.addCallback(this) { if (waiting.value || picked.value != null) back() else finish() }
         setContent {
             AndvariTheme {
                 val p = picked.value
-                BackHandler(enabled = p != null) { back() }
+                val ask = pickAsk.value
                 when (p) {
                     is FillRow.LoginConfirm -> ConfirmCard(
                         bake = AppFillBinding.bakeFor(gate, p.itemId, p.pageDomain),
@@ -117,6 +141,8 @@ class FillChooserActivity : ComponentActivity() {
                     )
                     else -> ChooserList(kind, gate, rows, byId, cardLines, onPick = { pick(form, gate, it) }, onCancel = { finish() })
                 }
+                // Only while this window's pick waits, over the confirm or the list, for the picked item alone.
+                if (waiting.value) ask?.OnShow()
             }
         }
     }
@@ -134,6 +160,7 @@ class FillChooserActivity : ComponentActivity() {
     }
 
     private fun back() {
+        if (waiting.value) { stopWaiting(); return }
         picked.value = null
         rearm()
     }
@@ -155,14 +182,70 @@ class FillChooserActivity : ComponentActivity() {
     private fun content() = (ContentFillSession.access(applicationContext) as? ContentFillSession.Access.Open)?.content
 
     /**
-     * One login, released now: [confirmed] after the app-fill confirm's armed tap, or without it for a row the gate
-     * lets fill silently (a vetted app's own login). Remembered as the app-fill confirm remembers it, only for a
-     * confirmed fill into the app itself (never a page inside it).
+     * One login, asked for through the one pick: [confirmed] after the app-fill confirm's armed tap, or without it for a
+     * row the gate lets fill silently (a vetted app's own login), which goes straight to the ask, as the gate does.
      */
     private fun fillLogin(form: ParsedForm, gate: AppFillBinding.AppGate, itemId: String, pageDomain: String?, confirmed: Boolean) {
         if (confirmed && !armed.value) return // the state layer refuses an unarmed tap, not only the disabled button
         if (!identityHolds(gate)) return
-        val item = content()?.let { ContentFill.loginById(it, itemId) }
+        // A second tap starts no second pick; Fill stays disarmed while the pick waits.
+        if (waiting.value) return
+        waiting.value = true
+        val own = java.util.concurrent.atomic.AtomicBoolean(true).also { ownPick = it }
+        armed.value = false
+        pickAsk.value = FillAsk(this, model, itemId, ownPickWaiting = { ownPick.get() }, onCancel = ::stopWaiting)
+        // A pick that needs no ask answers inside this call.
+        val picking = (model.api as? FillOnePick)?.fillOnePick(itemId, requester = fillRequester(form)) { cred ->
+            own.set(false)
+            runOnUiThread { answerLogin(form, gate, itemId, pageDomain, confirmed, cred) }
+        }
+        if (picking == null && waiting.value) {
+            // No one pick on this app interface: nothing is handed back.
+            waiting.value = false
+            deliver(null)
+        }
+    }
+
+    /** One card, asked for through the one pick after the card confirm's armed tap. An app is never remembered for cards. */
+    private fun fillCard(form: ParsedForm, gate: AppFillBinding.AppGate, itemId: String) {
+        if (!armed.value) return
+        if (!identityHolds(gate)) return
+        // A second tap starts no second pick; Fill stays disarmed while the pick waits.
+        if (waiting.value) return
+        waiting.value = true
+        val own = java.util.concurrent.atomic.AtomicBoolean(true).also { ownPick = it }
+        armed.value = false
+        pickAsk.value = FillAsk(this, model, itemId, ownPickWaiting = { ownPick.get() }, onCancel = ::stopWaiting)
+        // A pick that needs no ask answers inside this call.
+        val picking = (model.api as? FillOnePick)?.fillOneCardPick(itemId, requester = fillRequester(form)) { card ->
+            own.set(false)
+            runOnUiThread { answerCard(form, gate, itemId, card) }
+        }
+        if (picking == null && waiting.value) {
+            // No one pick on this app interface: nothing is handed back.
+            waiting.value = false
+            deliver(null)
+        }
+    }
+
+    /**
+     * The login pick's answer, taken once: [cred] gives this login's values for the form; null gives nothing. Remembered
+     * as the app-fill confirm remembers it, only for a confirmed fill into the app itself (never a page inside it).
+     */
+    private fun answerLogin(form: ParsedForm, gate: AppFillBinding.AppGate, itemId: String, pageDomain: String?, confirmed: Boolean, cred: FillCredential?) {
+        if (!waiting.value) return
+        waiting.value = false
+        if (cred == null) {
+            // Only the person's own cancel ([stopWaiting]: the ask's Cancel, Back, or leaving the window) is silent. Any
+            // other end (a lock, a sign-out, another ask overtaking this one) says nothing was filled. Either way the
+            // chooser finishes: a new pick asks again.
+            if (!ownCancel) Toast.makeText(applicationContext, UiText.ph(Placeholder.FILL_CHOOSER_NOT_FILLED).shown(), Toast.LENGTH_SHORT).show()
+            finish(); return
+        }
+        // N7b: the identity again at the ANSWER, before any value goes out; the ask can last as long as typing the
+        // master password.
+        if (!identityHolds(gate)) return
+        val item = content()?.let { ContentFill.loginWithPicked(it, itemId, cred) }
         val dataset = item?.let { runCatching { DatasetBuilder.appLoginResultDataset(it, form, pageDomain) }.getOrNull() }
         if (dataset != null && confirmed && pageDomain == null) {
             gate.identity.signerDigest?.let { digest -> AppSignerBindings.remember(applicationContext, gate.identity.pkg, digest) }
@@ -170,11 +253,18 @@ class FillChooserActivity : ComponentActivity() {
         deliver(dataset)
     }
 
-    /** One card, released after the card confirm's armed tap. An app is never remembered for cards. */
-    private fun fillCard(form: ParsedForm, gate: AppFillBinding.AppGate, itemId: String) {
-        if (!armed.value) return
+    /** The card pick's answer, taken once: [card] gives this card's values for the form; null gives nothing. */
+    private fun answerCard(form: ParsedForm, gate: AppFillBinding.AppGate, itemId: String, card: CardData?) {
+        if (!waiting.value) return
+        waiting.value = false
+        if (card == null) {
+            // As for a login: silent only for the person's own cancel, and the chooser finishes.
+            if (!ownCancel) Toast.makeText(applicationContext, UiText.ph(Placeholder.FILL_CHOOSER_NOT_FILLED).shown(), Toast.LENGTH_SHORT).show()
+            finish(); return
+        }
+        // N7b: the identity again at the ANSWER, before any value goes out.
         if (!identityHolds(gate)) return
-        val item: VaultItem? = content()?.let { ContentFill.cardById(it, itemId) }
+        val item = content()?.let { ContentFill.cardWithPicked(it, itemId, card) }
         deliver(item?.let { runCatching { DatasetBuilder.cardResultDataset(it, form) }.getOrNull() })
     }
 
@@ -195,7 +285,27 @@ class FillChooserActivity : ComponentActivity() {
         if (hasFocus) handler.postDelayed(arm, AppFillConfirmActivity.ARM_DELAY_MS) else armed.value = false
     }
 
+    /** This window's own pick still waits: set false first thing in the pick's callback, whatever answers it. */
+    private var ownPick = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The pick still waits: its ask to fill is cancelled, and the window finishes with nothing, with no toast. */
+    private fun stopWaiting() {
+        if (!waiting.value) return
+        ownCancel = true
+        pickAsk.value?.cancelIfOurs()
+        // Taken once: the cancel may already have answered the pick with nothing.
+        if (!waiting.value) return
+        waiting.value = false
+        finish()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (waiting.value) stopWaiting()
+    }
+
     override fun onDestroy() {
+        stopWaiting()
         handler.removeCallbacks(arm)
         super.onDestroy()
     }

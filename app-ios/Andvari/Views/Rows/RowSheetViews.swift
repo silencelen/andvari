@@ -127,6 +127,51 @@ struct RowInert: ViewModifier {
     }
 }
 
+/// Hides from accessibility, while [hidden], the navigation stack it is drawn in: the stack's bar with its presses and
+/// the search field in its drawer, which UIKit draws and SwiftUI's own modifier does not reach, and the list under
+/// them. A sheet's frozen base sets it, so nothing of the base is in the tree while the sheet stands; the sheet itself is
+/// presented from outside that stack and keeps its own elements.
+struct RowHiddenStack: UIViewControllerRepresentable {
+    let hidden: Bool
+
+    func makeUIViewController(context: Context) -> RowHiddenStackController {
+        RowHiddenStackController()
+    }
+
+    func updateUIViewController(_ controller: RowHiddenStackController, context: Context) {
+        controller.hidden = hidden
+        controller.apply()
+    }
+}
+
+/// The controller of `RowHiddenStack`: an empty view that takes no touch and is no element for a screen reader. Each
+/// time it joins a parent, appears or is told anew, it sets the view of the navigation controller above it hidden from
+/// accessibility, or not.
+final class RowHiddenStackController: UIViewController {
+    var hidden = false
+
+    override func loadView() {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        self.view = view
+    }
+
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        apply()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        apply()
+    }
+
+    func apply() {
+        navigationController?.view.accessibilityElementsHidden = hidden
+    }
+}
+
 /// Turns a swipe down of the sheet it stands in into [onAttempt]. The sheet refuses to be swiped away
 /// (`interactiveDismissDisabled`), so UIKit tells its presentation controller's delegate each time a person tries; a
 /// relay stands in as that delegate, hands every call on to the delegate SwiftUI set, and runs [onAttempt] after it.

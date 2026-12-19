@@ -25,6 +25,10 @@ final class RowPressKindTests: XCTestCase {
             "vault.settings.pages.health",
             "vault.settings.pages.trash",
             "vault.settings.pages.import",
+            "vault.settings.twoStep.open",
+            "vault.settings.devices.open",
+            "vault.settings.passChange.open",
+            "vault.settings.recovery.open",
         ] {
             XCTAssertEqual(quiet(id), .quietPage, id)
         }
@@ -82,27 +86,15 @@ final class RowPressKindTests: XCTestCase {
         }
     }
 
-    func testTheCardsOfSettingsAndThePressesOfAnItemsPageAreActionRows() {
+    func testThePressesOfAnItemsPageAreActionRowsAndTheDeletionKeepsItsLook() {
         for id in [
-            "vault.settings.passChange.open",
-            "vault.settings.twoStep.open",
-            "vault.settings.devices.open",
-            "vault.settings.recovery.open",
             "vault.item.history.open.item-a",
             "vault.item.move.item-a",
         ] {
             XCTAssertEqual(quiet(id), .quietAction, id)
         }
         XCTAssertEqual(quiet("vault.settings.deletion.open"), .quietRowDanger)
-        for id in [
-            "vault.settings.passChange.close",
-            "vault.settings.twoStep.close",
-            "vault.settings.devices.close",
-            "vault.settings.recovery.close",
-            "vault.settings.deletion.close",
-        ] {
-            XCTAssertEqual(quiet(id), .quietLink, id)
-        }
+        XCTAssertEqual(quiet("vault.settings.deletion.close"), .quietLink)
     }
 
     func testSignOutHasDangerWordsInSettingsAndIsALinkOnTheLockScreen() {

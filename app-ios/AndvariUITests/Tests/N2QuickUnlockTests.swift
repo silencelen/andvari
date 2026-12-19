@@ -13,13 +13,17 @@ final class N2QuickUnlockTests: UITestCase {
 
     /// Settings offers to turn quick unlock on; the prompt needs a matching face, and then the card offers to turn it
     /// off. Lock in Settings leads to the lock screen, which offers quick unlock, and a matching face opens the vault
-    /// with no password typed.
+    /// with no password typed. The test sets quick unlock's state itself, on and then off before it turns it on, so
+    /// what the test before left does not decide it. Known failing (andvari issue #171): quick unlock turned off and
+    /// on again offers no quick unlock until the master password is typed once, so the lock screen's checks are
+    /// expected to fail until that issue is fixed; then the expectation itself fails, and the mark comes off.
     func test01_TurningQuickUnlockOnInSettingsLetsAFaceOpenTheVault() {
         launchNewScreens()
         step("vault") {
             reachNewVault()
         }
         step("settings-offers-turn-on") {
+            turnOnNewQuickUnlock()
             turnOffNewQuickUnlock()
             if !newQuickTurnOn.exists {
                 dumpTree(app, as: "no-quick-turn-on")
@@ -31,10 +35,25 @@ final class N2QuickUnlockTests: UITestCase {
         }
         step("locked-offers-quick-unlock") {
             lockNewFromSettings()
-            expectNewLockQuick()
-        }
-        step("vault-by-face") {
-            openNewVaultByFace()
+            // Only the known failure is expected: the lock screen offering no quick unlock, and then, should the test go
+            // on, the face's open failing for want of that press. Any failure before the first of these counts as it
+            // always would.
+            var noQuickPress = false
+            let known = XCTExpectedFailure.Options()
+            known.issueMatcher = { issue in
+                let words = issue.compactDescription
+                if words.contains("the lock screen did not offer quick unlock within") {
+                    noQuickPress = true
+                    return true
+                }
+                return noQuickPress
+                    && (words.contains("the lock screen's quick unlock press stayed disabled for")
+                        || words.contains("a matching face did not open the vault within"))
+            }
+            XCTExpectFailure("Known to fail until andvari issue #171 is fixed: quick unlock turned off and on again can't be used until the next master password", options: known) {
+                expectNewLockQuick()
+                openNewVaultByFace()
+            }
         }
     }
 

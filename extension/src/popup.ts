@@ -21,9 +21,9 @@ import { type ItemReplayShown, itemReplayShown } from "./itemreplay";
 import { clearLiveMsg, messageBlocks, renderBlocks, setLiveMsg, setLiveMsgBlocks } from "./livemsg";
 import { send, type CardItem, type FillFailCode, type MatchItem, type Req, type Res, type ServerBlockWire, type UnlockNotice } from "./messages";
 import type { OtherSiteQuestion } from "./othersite";
-import { middleTruncateOrigin, originMatchPattern } from "./serverurl";
+import { originMatchPattern } from "./serverurl";
 import { PUBLIC_INSTANCE } from "./publicinstance";
-import { masterPasswordLabel } from "./trustgate";
+import { addressNodes, addressSentence, emailAsShown, passwordFieldDescription, quietLineElements, serverOriginShown } from "./trustgate";
 import { offerDownloadUrl } from "./updateoffer";
 import { BROAD_ORIGIN_PATTERN, shouldRouteToOptions } from "./grantflow";
 import { BUILD_TARGET, selfUpdateChannelAllowed } from "./buildtarget";
@@ -193,6 +193,7 @@ function showView(unlocked: boolean): void {
   el("lock").hidden = !unlocked;
   el("sign-out").hidden = !unlocked; // spec 01 §8.4 — full sign-out, distinct from Lock
   el("count").hidden = !unlocked;
+  syncHeaderOrigin(); // a change of screen: the header's origin follows it
   if (!unlocked) {
     stopTotp();
     el("grants-waiting").hidden = true; // unlocked-session chrome — refresh() re-derives it
@@ -222,7 +223,7 @@ async function refresh(): Promise<void> {
   // A15 review F1: while a server is pending the worker signs in nowhere, so the popup leads with the confirm route
   // INSTEAD of any sign-in form (and opens no server page). Asked first, on every render.
   const info = await ask({ type: "serverInfo" });
-  passwordLabelServer = info && !info.block && typeof info.url === "string" && info.url !== "" ? { name: info.name ?? null, origin: info.url } : null;
+  passwordFieldOrigin = info && !info.block && typeof info.url === "string" ? serverOriginShown(info.url) : "";
   if (info?.block) {
     // §4.4 "A fork stops traffic, not reading": an unlocked vault stays readable under a fork, with the warning and
     // "Forget this server" in view (the card notice below); a locked one cannot be opened (that needs the server).
@@ -338,14 +339,29 @@ async function refresh(): Promise<void> {
   (email.value ? el("password") : email).focus();
 }
 
-/** The server the password label names (§4.4), from the last serverInfo; null while none is in effect. */
-let passwordLabelServer: { name: string | null; origin: string } | null = null;
+/** The server the password goes to (§4.4), from the last serverInfo: its origin as the browser serialises it
+ *  (trustgate.ts serverOriginShown), never the name it gives itself; "" while none is in effect. */
+let passwordFieldOrigin = "";
 
-/** §4.4: "Master password for *email* on *name* (*origin*)". */
+/**
+ * §4.4: the field's label is "Master password", always. The email is its own field on this screen, so only the server
+ * is a quiet line, above the email field; the password field is described by one visually hidden element,
+ * "Server, {origin}" while the email is empty and "Account, {email}, Server, {origin}" as it is typed (cleaned:
+ * emailAsShown). With no server known: no line and no description.
+ */
 function renderPasswordLabel(): void {
-  const s = passwordLabelServer;
-  el("password-label").textContent =
-    s === null || s.origin === "" ? T.MASTER_PASSWORD_LABEL : masterPasswordLabel(el<HTMLInputElement>("email").value, s.name, s.origin);
+  const origin = passwordFieldOrigin;
+  el("password-label").textContent = T.MASTER_PASSWORD_LABEL;
+  const quiet = el("master-quiet");
+  quiet.replaceChildren(...quietLineElements(document, "", origin));
+  quiet.hidden = origin === "";
+  quietOrigin = origin;
+  const described = origin === "" ? "" : passwordFieldDescription(emailAsShown(el<HTMLInputElement>("email").value), origin);
+  el("password-desc").textContent = described;
+  const field = el("password");
+  if (described === "") field.removeAttribute("aria-describedby");
+  else field.setAttribute("aria-describedby", "password-desc");
+  syncHeaderOrigin();
 }
 
 /** Render the self-update banner from the SW's SW-validated verdict. `latest` is non-null only
@@ -419,6 +435,7 @@ async function currentServer(): Promise<string | null> {
 function showConfirmServer(block: ServerBlockWire, storeKept: boolean): void {
   showView(false); // drops any unlocked chrome (and the master form's state)
   el("locked").hidden = true;
+  syncHeaderOrigin(); // the sign-in is not shown: the header follows
   el("open-vault").hidden = true; // no server page opens while a server is pending
   const box = el("confirm-server");
   box.hidden = false;
@@ -460,7 +477,7 @@ function showConfirmServer(block: ServerBlockWire, storeKept: boolean): void {
     el("confirm-server-h").textContent = block.kind === "fork" ? T.FORK_TITLE : CARD_RECORD_DAMAGED_TITLE;
     el("confirm-server-lead").hidden = true;
     origin.hidden = false;
-    origin.textContent = block.origin;
+    origin.replaceChildren(...addressNodes(document, block.origin)); // whole, by the address rule
     // The damaged record's two paragraphs stay two paragraphs: one element per line, each set as text.
     if (block.kind === "fork") el("confirm-server-body").textContent = `${SERVER_FORK} ${FORGET_DELETES_COPY}`;
     else renderBlocks(el("confirm-server-body"), messageBlocks(null, cardRecordDamagedCopy(block.origin)));
@@ -477,7 +494,7 @@ function showConfirmServer(block: ServerBlockWire, storeKept: boolean): void {
   el("confirm-server-lead").hidden = false;
   el("confirm-server-lead").textContent = T.PUBLIC_SERVER_LEAD;
   origin.hidden = false;
-  origin.textContent = PUBLIC_INSTANCE.origin;
+  origin.replaceChildren(...addressNodes(document, PUBLIC_INSTANCE.origin)); // whole, by the address rule
   el("confirm-server-body").textContent = T.OWN_SERVER_BODY;
   pub.hidden = false;
   pub.textContent = PUBLIC_INSTANCE.name;
@@ -1318,12 +1335,30 @@ function fillFailCode(code: FillFailCode | "master_password_only" | undefined): 
 }
 
 /**
+ * [template] as nodes with the other-site question's [values] in its slots: each host or origin drawn whole by the
+ * address rule (trustgate.ts addressSentence), the words around it as text. The page, at [values][pageSlot], is the
+ * worker's (othersite.ts): a host, an origin, or an origin marked as not secure (FILL_PAGE_NOT_SECURE), whose own words
+ * stay text too. The text read from the nodes is fillApproved(template, ...values).
+ */
+function otherSiteNodes(template: string, pageSlot: number, ...values: string[]): Node[] {
+  const page = values[pageSlot] ?? "";
+  const [before = "", after = ""] = T.FILL_PAGE_NOT_SECURE.split("{0}");
+  if (page.length > before.length + after.length && page.startsWith(before) && page.endsWith(after)) {
+    const marked = template.replace(`{${pageSlot}}`, T.FILL_PAGE_NOT_SECURE.replace("{0}", `{${pageSlot}}`));
+    const address = page.slice(before.length, page.length - after.length);
+    return addressSentence(document, marked, ...values.map((v, i) => (i === pageSlot ? address : v)));
+  }
+  return addressSentence(document, template, ...values);
+}
+
+/**
  * Every build: a login saved for one site is about to be filled on another. Nothing has been filled yet; this names both
  * sites as the worker named them (the schemes where the hosts are the same, a plain-http page as not secure) and, under a
- * long host, the site the page belongs to, and fills only on a second, explicit tap. Every string is textContent; the
- * box lets a host with no break point wrap (popup.css). The question is named by its own words, Tab stays on its two
- * presses while it is open, and Fill, Cancel or Escape gives the focus back to the press that asked. Closing the login's
- * view removes the question with it.
+ * long host, the site the page belongs to, and fills only on a second, explicit tap. Every string is text: each host or
+ * origin is drawn whole by the address rule (otherSiteNodes) and the words around it are text nodes; the box lets a part
+ * wider than the line wrap (popup.css). The question is named by its own words, Tab stays on its two presses while it is
+ * open, and Fill, Cancel or Escape gives the focus back to the press that asked. Closing the login's view removes the
+ * question with it.
  */
 function confirmOtherSite(itemId: string, q: OtherSiteQuestion): void {
   document.getElementById("other-site-confirm")?.remove();
@@ -1336,18 +1371,18 @@ function confirmOtherSite(itemId: string, q: OtherSiteQuestion): void {
   const text = document.createElement("p");
   text.id = "other-site-question";
   text.style.margin = "0 0 8px";
-  text.textContent = fillApproved(T.FILL_OTHER_SITE, q.savedFor, q.page);
+  text.replaceChildren(...otherSiteNodes(T.FILL_OTHER_SITE, 1, q.savedFor, q.page));
   const lines: HTMLElement[] = [text];
   if (q.domain !== null) {
     const site = document.createElement("p");
     site.style.margin = "0 0 8px";
-    site.textContent = fillApproved(T.FILL_OTHER_SITE_DOMAIN, q.domain);
+    site.replaceChildren(...addressSentence(document, T.FILL_OTHER_SITE_DOMAIN, q.domain));
     lines.push(site);
   }
   const fill = document.createElement("button");
   fill.type = "button";
   fill.className = "primary";
-  fill.textContent = fillApproved(T.FILL_ON, q.page);
+  fill.replaceChildren(...otherSiteNodes(T.FILL_ON, 0, q.page));
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.className = "link dim";
@@ -2179,6 +2214,7 @@ function enterTotpChallenge(withInstruction: boolean): void {
   el("totp-challenge").hidden = false;
   el("qu-master-form").hidden = true;
   el("qu-locked").hidden = true;
+  syncHeaderOrigin(); // the code step shows no origin: the header's shows
   setTotpKeepalive(true);
   const code = el<HTMLInputElement>("totp-code");
   code.value = "";
@@ -2295,6 +2331,7 @@ function renderQuickUnlock(qu: Res<"status">["quickUnlock"], unlocked: boolean):
   el("qu-locked").hidden = !pinView;
   el("qu-bio-locked").hidden = !bioView;
   el("qu-master-form").hidden = armedView;
+  syncHeaderOrigin(); // the master form shown or not: the header's origin follows (shown wherever the form is not)
   if (!unlocked) return; // showView already hid the unlocked-only offer/enroll/settings chrome
 
   el("qu-settings").hidden = false;
@@ -2344,6 +2381,7 @@ el("qu-use-master").addEventListener("click", () => {
   pinFallback = true;
   el("qu-locked").hidden = true;
   el("qu-master-form").hidden = false;
+  renderPasswordLabel(); // the master form with its server line, as on every sign-in; the header follows (syncHeaderOrigin)
   const email = el<HTMLInputElement>("email");
   (email.value ? el("password") : email).focus();
 });
@@ -2385,6 +2423,7 @@ el("qu-bio-use-master").addEventListener("click", () => {
   pinFallback = true;
   el("qu-bio-locked").hidden = true;
   el("qu-master-form").hidden = false;
+  renderPasswordLabel(); // the master form with its server line, as on every sign-in; the header follows (syncHeaderOrigin)
   const email = el<HTMLInputElement>("email");
   (email.value ? el("password") : email).focus();
 });
@@ -2589,9 +2628,27 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/** Persistent anti-phishing origin display (design §5.1): render the RAW configured origin in the
- *  header, middle-truncated to fit, with the FULL origin on title + aria-label (hover/focus). Asked
- *  of the worker every open — never cached — so it shows the origin the worker actually dials. */
+/** The origin the header shows now; "" while it shows the words for none, a stopped or an unknown one. */
+let headerOrigin = "";
+/** The origin the master form's server line (#master-quiet) was last drawn with; "" when it shows none. */
+let quietOrigin = "";
+
+/**
+ * The header's origin is hidden exactly where the screen shows that same origin itself: the sign-in and the lock, where
+ * the master form is shown with its server line (#master-quiet) drawn with the very origin the header holds, character
+ * for character. There the header is the name mark and its connection dot only. Every other screen keeps the origin,
+ * and so does a form whose line shows another origin or none (the two come from two asks of the worker, which can
+ * differ); the words for no server, a stopped or an unknown one always show. The one rule both renderServerOrigin and
+ * renderPasswordLabel use, and each change of screen, so the two stay in step.
+ */
+function syncHeaderOrigin(): void {
+  const screenShowsOrigin = !el("locked").hidden && !el("qu-master-form").hidden && !el("master-quiet").hidden;
+  el("server-origin").hidden = headerOrigin !== "" && screenShowsOrigin && quietOrigin === headerOrigin;
+}
+
+/** Persistent anti-phishing origin display (design §5.1): render the RAW configured origin in the header, whole (never
+ *  cut or shortened), drawn by the address rule (trustgate.ts addressNodes), with the same full origin on title +
+ *  aria-label. Asked of the worker every open — never cached — so it shows the origin the worker actually dials. */
 async function renderServerOrigin(): Promise<void> {
   const info = await ask({ type: "serverInfo" });
   const node = el("server-origin");
@@ -2610,6 +2667,8 @@ async function renderServerOrigin(): Promise<void> {
     node.title = why;
     node.setAttribute("role", "note");
     node.setAttribute("aria-label", why);
+    headerOrigin = "";
+    syncHeaderOrigin();
     if (BUILD_TARGET === "safari") void renderServerDetails(node, info === undefined);
     return;
   }
@@ -2617,7 +2676,9 @@ async function renderServerOrigin(): Promise<void> {
   // whether the native handler's process survived between the unlock and a fill.
   if (BUILD_TARGET === "safari") void renderServerDetails(node, false);
   else document.getElementById("server-details")?.remove();
-  node.textContent = middleTruncateOrigin(origin);
+  node.replaceChildren(...addressNodes(document, origin));
+  headerOrigin = origin;
+  syncHeaderOrigin();
   node.title = origin;
   // a11y-webext--5: the element is a bare <span> (role=generic), and aria-label is PROHIBITED on a
   // generic role — some AT drops it, which would silently defeat the whole point of exposing the
@@ -2641,7 +2702,7 @@ async function renderServerDetails(after: HTMLElement, serverInfoSilent: boolean
   const box = document.createElement("details");
   box.id = "server-details";
   box.dataset["silent"] = String(serverInfoSilent);
-  box.style.cssText = "font-size:11px;margin-top:4px;word-break:break-word";
+  box.style.cssText = "font-size:11px;margin-top:4px;overflow-wrap:anywhere";
   const summary = document.createElement("summary");
   summary.textContent = T.DETAILS;
   const body = document.createElement("div");
@@ -2653,11 +2714,18 @@ async function renderServerDetails(after: HTMLElement, serverInfoSilent: boolean
   });
 }
 
-/** The Details' lines, gathered when the disclosure is opened (and again each time it is reopened). */
+/** The Details' lines, gathered when the disclosure is opened (and again each time it is reopened). A line that ends in
+ *  an address (a server's URL, a page's or a frame's origin) is [its words, the address]: the words are text and the
+ *  address is drawn whole by the address rule (trustgate.ts addressNodes); the text read is the lines joined by "\n". */
 async function fillServerDetails(body: HTMLElement, serverInfoSilent: boolean): Promise<void> {
-  const lines: string[] = [`Worker answered serverInfo: ${serverInfoSilent ? "no" : "yes"}`];
+  const lines: (string | readonly [string, string])[] = [`Worker answered serverInfo: ${serverInfoSilent ? "no" : "yes"}`];
   const show = (): void => {
-    body.textContent = lines.join("\n");
+    body.replaceChildren(
+      ...lines.flatMap((line, i) => [
+        ...(i > 0 ? [document.createTextNode("\n")] : []),
+        ...(typeof line === "string" ? [document.createTextNode(line)] : [document.createTextNode(line[0]), ...addressNodes(document, line[1])]),
+      ]),
+    );
   };
   show();
   const d = await ask({ type: "serverDiag" });
@@ -2669,14 +2737,14 @@ async function fillServerDetails(body: HTMLElement, serverInfoSilent: boolean): 
       `Worker start: ${d.stage}${d.migration ? ` (migration: ${d.migration})` : ""}`,
       `Block: ${d.block ?? "none"}`,
       `Store opened: ${d.store ? "yes" : "no"}`,
-      `Worker's server: ${d.url}`,
+      ["Worker's server: ", `${d.url}`],
       `App ask (worker): ${d.native}${d.nativeError ? ` — ${d.nativeError}` : ""}`,
       `App answered: ${d.app ?? "–"}`,
       `Adoption: ${d.adopt ?? "–"}`,
       `Handler at unlock: ${d.vaultOpen ?? "–"}`,
       `Handler at last fill or copy: ${d.vaultSecret ?? "–"}`,
-      `Page origin: ${d.pageOrigin ?? "no page has asked yet"}`,
-      `Payment frame origin: ${d.providerFrame ?? "no payment frame has reported yet"}`,
+      typeof d.pageOrigin === "string" ? ["Page origin: ", d.pageOrigin] : "Page origin: no page has asked yet",
+      typeof d.providerFrame === "string" ? ["Payment frame origin: ", d.providerFrame] : "Payment frame origin: no payment frame has reported yet",
     );
     // A run where the worker answers shows the recorded senders too, and nothing else of the background record.
     show();
@@ -2684,8 +2752,8 @@ async function fillServerDetails(body: HTMLElement, serverInfoSilent: boolean): 
   }
   show();
   const own = await askAppServerDetailed(nativeSender(globalThis as Parameters<typeof nativeSender>[0], IOS_APP_BUNDLE_ID));
-  const said = own.answer.kind === "set" ? own.answer.url : own.answer.kind;
-  lines.push(`App ask (popup): ${own.call}${own.error ? ` — ${own.error}` : ""}; answer: ${said}`);
+  const asked = `App ask (popup): ${own.call}${own.error ? ` — ${own.error}` : ""}; answer: `;
+  lines.push(own.answer.kind === "set" ? [asked, own.answer.url] : `${asked}${own.answer.kind}`);
   show();
 }
 
@@ -2813,6 +2881,7 @@ function renderAppLocked(unlocked: boolean): void {
   for (const id of ["qu-locked", "qu-bio-locked", "qu-master-form"]) el(id).hidden = true;
   el("app-locked").hidden = unlocked;
   el("sign-out").hidden = true;
+  syncHeaderOrigin(); // no master form here: the header keeps its origin
 }
 
 /** An unlock is in flight: Face ID is up, or its answer is on its way. */
@@ -2891,6 +2960,7 @@ if (BUILD_TARGET === "safari") {
     try {
       el("locked").hidden = false;
       el("app-locked").hidden = false;
+      syncHeaderOrigin();
       showMsg("err", fillApproved(T.UNEXPECTED_PROBLEM, String(what instanceof Error ? `${what.name}: ${what.message}` : what).slice(0, 300)));
     } catch {
       /* the page is too broken to say so */

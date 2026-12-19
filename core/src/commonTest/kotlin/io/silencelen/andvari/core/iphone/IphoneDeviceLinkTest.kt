@@ -235,7 +235,6 @@ class IphoneDeviceLinkTest {
         const val PAGE = "vault.deviceLink."
         const val SETTINGS = "vault.settings"
         const val OPEN = "vault.settings.devices.open"
-        const val CLOSE = "vault.settings.devices.close"
         const val FIELD = "vault.settings.devices.password"
         const val REVOKE = "vault.settings.devices.revoke."
         const val LINK_ON = "vault.settings.devices.requireLink.on"
@@ -271,11 +270,11 @@ class IphoneDeviceLinkTest {
 
     /** Attack: the press out of place, sending a field, asked twice, asked off the card or over a link, or an answer left unsaid. */
     @Test
-    fun addADeviceStandsBeforeCloseAndAsksOnceOnlyWhereEverythingHolds() {
+    fun addADeviceStandsLastAndAsksOnceOnlyWhereEverythingHolds() {
         val b = Bed()
         b.two()
         val card = b.card()
-        assertEquals(listOf(ADD, CLOSE), card.takeLast(2), "after the setting, before Close: $card")
+        assertEquals(ADD, card.last(), "after the setting, the last: $card")
         assertTrue(card.indexOf(LINK_OFF) < card.indexOf(ADD), "after the setting's presses: $card")
         val add = b.press(ADD)
         assertEquals(IphonePlaceholder.DEVICE_ADD, assertIs<IphoneText.Ph>(add.label).placeholder)
@@ -323,10 +322,13 @@ class IphoneDeviceLinkTest {
             b.seen()
             assertEquals(before, b.asks.starts, what)
         }
-        b.tap(CLOSE)
+        assertIs<IphoneRow.Back>(b.all().single { it.id == IphoneDevicesRows.BACK }).tap.press(emptyMap())
+        b.seen()
         direct("the card closed")
         b.openCard()
-        assertIs<IphoneRow.Back>(b.all().single { it.id == "$SETTINGS.back" }).tap.press(emptyMap())
+        // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+        // leaves Settings while the card stays open.
+        b.m.closeSettings()
         b.seen()
         direct("Settings not drawn")
         b.open()
@@ -359,9 +361,14 @@ class IphoneDeviceLinkTest {
     @Test
     fun theDispatcherDrawsTheLinksPageOnlyWhenTheLinkIsTheOnlyReason() {
         val b = Bed()
+        // A card's page draws only that card: the presses of the other cards are kept from Settings' own page, drawn
+        // before the card opened, and the card's presses and its Back from its page.
+        b.open()
+        val own = b.screens.rows
         b.two()
         val settings = b.screens.rows
-        val kept = b.all(settings).filterIsInstance<IphoneRow.Press>()
+        val kept = b.all(settings).filterIsInstance<IphoneRow.Press>() + b.all(own).filterIsInstance<IphoneRow.Press>().filter { !it.id.startsWith(CARD) }
+        val keptBack = assertIs<IphoneRow.Back>(b.all(settings).single { it.id == IphoneDevicesRows.BACK })
         assertTrue(kept.any { it.id == ADD } && kept.any { it.id.startsWith(REVOKE) } && kept.any { !it.id.startsWith(CARD) }, "the bed: presses of the card and of another card")
         b.tap(ADD)
         val ids = b.ids()
@@ -372,6 +379,7 @@ class IphoneDeviceLinkTest {
         // A kept press of Settings asks nothing while the link stands.
         val starts = b.asks.starts
         for (p in kept) p.tap.press(mapOf(FIELD to FakeScenes.PASSWORD))
+        keptBack.tap.press(emptyMap())
         b.seen()
         assertEquals(starts, b.asks.starts, "no second link")
         assertNotNull(b.api.snapshot.account?.devices, "the card stays open")

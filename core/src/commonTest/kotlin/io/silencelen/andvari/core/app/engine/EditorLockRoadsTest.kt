@@ -306,17 +306,22 @@ class EditorLockRoadsTest {
     }
 
     @Test
-    fun theAppsOwnCloseNotesNothing() = bounded {
+    fun theAppsOwnCloseLeavesTheEditorsKeyAlone_andTheNextUnlockSaysTheNamelessLineOnce() = bounded {
         val d = Device()
         d.start()
         editing(d)
         val s = assertNotNull(d.app.keeper.session)
         d.app.close()
         assertFalse(d.app.stores.holdsUnsaved(s.origin, s.userId), "nothing noted")
-        assertNull(d.disk.records[d.unsavedName(s.origin, s.userId)]?.read(), "nothing at rest")
+        assertEquals("{\"saves\":0,\"importKept\":0,\"importLost\":0,\"cuts\":[],\"editorOpen\":1}", d.disk.records[d.unsavedName(s.origin, s.userId)]?.read()?.decodeToString(), "the editor's key alone at rest")
         val again = d.start()
         assertEquals(VaultUnlockResult.DONE, again.unlock(assertNotNull(again.snapshot.locked), strong))
-        assertNothingSaid(assertNotNull(again.content), "the next start's unlock")
+        val next = assertNotNull(again.content)
+        assertEquals(CopyKey.EDITOR_LOST_AT_REST.english, next.state.notice, "the next start's unlock says the nameless line")
+        assertEquals(ContentNoticeKind.RECORDS, next.state.noticeKind)
+        assertTrue(next.state.lockCut.isEmpty(), "not a lock's cut: ${next.state.lockCut}")
+        next.noticeShown(assertNotNull(next.state.noticeToken))
+        assertNothingSaid(lockAndUnlock(d), "said once")
     }
 
     @Test

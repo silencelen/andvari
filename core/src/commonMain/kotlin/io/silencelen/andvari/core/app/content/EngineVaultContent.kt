@@ -61,6 +61,9 @@ class EngineVaultContent private constructor(private val controller: ContentCont
     /** [ContentController.settled]. */
     internal suspend fun settled() = controller.settled()
 
+    /** [ContentController.offerKeptChangeId]. */
+    internal fun offerKeptChangeId(itemId: String): String? = controller.offerKeptChangeId(itemId)
+
     /** How many opens of kept forms this content holds a record of; [close] wipes them. */
     internal val keptOpensHeld: Int get() = controller.keptOpensHeld
 

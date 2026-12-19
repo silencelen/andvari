@@ -24,10 +24,10 @@
 // - The window never closes itself when its link to the worker drops: every field is emptied and takes no more
 //   typing, and a last state says what happened, until the person closes the window (OK, Escape or its close box).
 import * as T from "./copy.ts";
-import { fillApproved, unlockErrorCopy, unlockErrorMessage } from "./errors.ts";
+import { unlockErrorCopy, unlockErrorMessage } from "./errors.ts";
 import { shownName } from "./itemtext.ts";
 import { setLiveMsgBlocks } from "./livemsg.ts";
-import { MASTER_PASSWORD_FOR_ON } from "./trustgate.ts";
+import { addressSentence, emailAsShown, passwordFieldDescription, quietLineElements } from "./trustgate.ts";
 import { FORGET_SECOND_STEP_AFTER_MS, pressTooSoon } from "./unsavedarm.ts";
 
 /** The one prompt call, as the worker makes it (testing/pkxseam.ts PromptCall, field for field). */
@@ -49,7 +49,9 @@ export type PasskeyPromptAnswer =
   | { kind: "deny" }
   | { kind: "timeout" };
 
-/** The andvari account the window names (in the vault lines, and in the master-password field's label). */
+/** The andvari account the window names, in the quiet lines above the master-password field: its email, and
+ *  its server's origin as the browser serialises it (background.ts promptAccount; "" when none: no server line).
+ *  serverName, the name the server gives itself, is never shown. */
 export type PromptAccount = { email: string; serverName: string | null; serverOrigin: string };
 
 /** The window's last state: after a create's allow, saved or replaced, or not kept; saved or replaced, but the site
@@ -60,26 +62,27 @@ export type PromptAccount = { email: string; serverName: string | null; serverOr
 export type PromptEnd = "saved" | "replaced" | "notSaved" | "savedSiteGone" | "replacedSiteGone" | "cannotTell" | "siteGone" | "lockedAfterWrong" | "locked";
 
 /** The words of the last state [end] for [site]. */
-function endWords(end: PromptEnd, site: string): string {
+/** A last state's words as nodes, the site in its slot drawn by the address rule (addressSentence): never cut. */
+function endWords(doc: Document, end: PromptEnd, site: string): Node[] {
   switch (end) {
     case "saved":
-      return fillApproved(T.PASSKEY_PROMPT_SAVED, site);
+      return addressSentence(doc, T.PASSKEY_PROMPT_SAVED, site);
     case "replaced":
-      return fillApproved(T.PASSKEY_PROMPT_SAVED_REPLACED, site);
+      return addressSentence(doc, T.PASSKEY_PROMPT_SAVED_REPLACED, site);
     case "notSaved":
-      return fillApproved(T.PASSKEY_PROMPT_NOT_SAVED, site);
+      return addressSentence(doc, T.PASSKEY_PROMPT_NOT_SAVED, site);
     case "savedSiteGone":
-      return fillApproved(T.PASSKEY_PROMPT_SAVED_SITE_GONE, site);
+      return addressSentence(doc, T.PASSKEY_PROMPT_SAVED_SITE_GONE, site);
     case "replacedSiteGone":
-      return fillApproved(T.PASSKEY_PROMPT_REPLACED_SITE_GONE, site);
+      return addressSentence(doc, T.PASSKEY_PROMPT_REPLACED_SITE_GONE, site);
     case "cannotTell":
-      return fillApproved(T.PASSKEY_PROMPT_CANNOT_TELL, site);
+      return addressSentence(doc, T.PASSKEY_PROMPT_CANNOT_TELL, site);
     case "siteGone":
-      return fillApproved(T.PASSKEY_PROMPT_SITE_GONE, site);
+      return addressSentence(doc, T.PASSKEY_PROMPT_SITE_GONE, site);
     case "lockedAfterWrong":
-      return T.PASSKEY_PROMPT_LOCKED_WRONG;
+      return addressSentence(doc, T.PASSKEY_PROMPT_LOCKED_WRONG);
     case "locked":
-      return fillApproved(T.PASSKEY_PROMPT_LOCKED_END, site);
+      return addressSentence(doc, T.PASSKEY_PROMPT_LOCKED_END, site);
   }
 }
 
@@ -126,15 +129,6 @@ export interface PasskeyPrompt {
 /** The account name a site gave (or a stored passkey's user name), as one safe line. */
 export function siteAccountLine(raw: string): string {
   return shownName(raw.normalize("NFKC"));
-}
-
-/** The andvari account as the extension names it elsewhere: its email on its server, the server as the password label
- *  names it (trustgate.ts masterPasswordLabel). */
-function accountShown(a: PromptAccount): string {
-  return fillApproved(T.PASSKEY_PROMPT_ACCOUNT_ON, a.email, serverShown(a));
-}
-function serverShown(a: PromptAccount): string {
-  return a.serverName === null || a.serverName === "" ? a.serverOrigin : `${a.serverName} (${a.serverOrigin})`;
 }
 
 /** The words of [template] before and after its slot [slot] ("{1}"): the label before a value drawn apart. */
@@ -211,13 +205,18 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
     host.close();
   });
 
-  /** The question's first line, which takes the focus where no field does. */
-  const questionLine = (text: string, className = "pk-q"): HTMLHeadingElement => {
-    const h = make("h1", className, text);
+  /** The question's first line, which takes the focus where no field does: [words] as nodes (siteWords, endWords). */
+  const questionLine = (words: Node[], className = "pk-q"): HTMLHeadingElement => {
+    const h = make("h1", className);
+    h.append(...words);
     h.id = "pk-q";
     h.tabIndex = -1;
     return h;
   };
+
+  /** [template]'s words with the site in its slot, drawn by the address rule (addressSentence): never cut, and broken
+   *  only where that rule allows; the line reads as fillApproved(template, site). */
+  const siteWords = (template: string, site: string): Node[] => addressSentence(doc, template, site);
 
   /** "Account on the site: {1}": the label as andvari's words, the name apart as the site's own text. */
   const siteAccount = (raw: string): HTMLParagraphElement => {
@@ -268,10 +267,18 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
     return b;
   };
 
-  /** The master-password field, labelled "Master password for {email} on {server}". */
-  const passwordField = (account: PromptAccount): { wrap: HTMLDivElement; input: HTMLInputElement } => {
+  /** The master-password field: its label "Master password" and its description, one visually hidden element:
+   *  "Account, {email}, Server, {origin}" (PASSWORD_FIELD_DESCRIBED), or "Server, {origin}" (SERVER_LINE_SPOKEN) while
+   *  no email is known. The quiet lines (the account's email, then its server's origin) stand in the field's own wrap
+   *  above its label when [linesInField] (they hide with the field), else they come back apart for the caller to place. */
+  const passwordField = (account: PromptAccount, linesInField: boolean): { lines: HTMLDivElement | null; wrap: HTMLDivElement; input: HTMLInputElement } => {
+    const email = emailAsShown(account.email);
+    const found = quietLineElements(doc, email, account.serverOrigin);
+    const lines = found.length > 0 ? make("div", "quiet-lines") : null;
+    if (lines !== null) lines.append(...found);
     const wrap = make("div", "pk-field");
-    const label = make("label", "pk-field-label", fillApproved(MASTER_PASSWORD_FOR_ON, account.email, serverShown(account)));
+    if (linesInField && lines !== null) wrap.append(lines);
+    const label = make("label", "pk-field-label", T.MASTER_PASSWORD_LABEL);
     label.htmlFor = "pk-pw";
     const input = make("input", "pk-pw");
     input.id = "pk-pw";
@@ -279,7 +286,14 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
     input.autocomplete = "current-password";
     fields.push(input);
     wrap.append(label, input);
-    return { wrap, input };
+    const described = passwordFieldDescription(email, account.serverOrigin);
+    if (described !== "") {
+      const desc = make("span", "visually-hidden", described);
+      desc.id = "pk-pw-desc";
+      input.setAttribute("aria-describedby", desc.id);
+      wrap.append(desc);
+    }
+    return { lines: linesInField ? null : lines, wrap, input };
   };
 
   /** Puts [parts] on screen as the new question: the guard's clock restarts, and [focus] takes the focus. */
@@ -309,8 +323,9 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
   };
 
   function drawLocked(call: PasskeyPromptCall, account: PromptAccount): void {
-    const q = questionLine(fillApproved(call.kind === "create" ? T.PASSKEY_PROMPT_UNLOCK_CREATE : T.PASSKEY_PROMPT_UNLOCK_SIGNIN, call.site));
-    const { wrap, input } = passwordField(account);
+    const q = questionLine(siteWords(call.kind === "create" ? T.PASSKEY_PROMPT_UNLOCK_CREATE : T.PASSKEY_PROMPT_UNLOCK_SIGNIN, call.site));
+    // The unlock in place: who and where right above the field, hidden with it while the two-step code is asked.
+    const { wrap, input } = passwordField(account, true);
     const msg = msgLine();
     const unlock = make("button", "", T.UNLOCK);
     unlock.className = "primary pk-unlock";
@@ -448,7 +463,7 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
   // A passkey on the create's exclude list: told before any press, naming the site from the call. Its allow (OK,
   // guarded) gives the site InvalidStateError and carries no master password, even where the call's verify is true.
   function drawExcluded(call: PasskeyPromptCall): void {
-    const q = questionLine(fillApproved(T.PASSKEY_PROMPT_ALREADY_HAS, call.site));
+    const q = questionLine(siteWords(T.PASSKEY_PROMPT_ALREADY_HAS, call.site));
     const yes = guardedPress(T.OK, () => true, () => answer({ kind: "allow", choice: null }));
     stand([q, presses(yes.button, otherOptions())], q, yes.refresh);
   }
@@ -459,7 +474,7 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
   function drawQuestion(call: PasskeyPromptCall, account: PromptAccount, wrongBefore: boolean): void {
     const create = call.kind === "create";
     const parts: HTMLElement[] = [];
-    const q = questionLine(fillApproved(create ? T.PASSKEY_PROMPT_CREATE_TITLE : T.PASSKEY_PROMPT_SIGNIN_TITLE, call.site));
+    const q = questionLine(siteWords(create ? T.PASSKEY_PROMPT_CREATE_TITLE : T.PASSKEY_PROMPT_SIGNIN_TITLE, call.site));
     parts.push(q);
     let chosen: unknown = undefined;
     let hasChoice = create;
@@ -499,14 +514,18 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
       }
       parts.push(heading, list);
     }
-    const [vaultBefore, vaultAfter] = aroundSlot(create ? T.PASSKEY_PROMPT_CREATE_VAULT : T.PASSKEY_PROMPT_SIGNIN_VAULT, "{2}");
-    const vault = make("p", "", `${vaultBefore}${accountShown(account)}${vaultAfter}`);
+    // Which vault only: the account and its server are the quiet lines above the master-password field.
+    const vault = make("p", "", create ? T.PASSKEY_PROMPT_CREATE_VAULT : T.PASSKEY_PROMPT_SIGNIN_VAULT);
     vault.className = "pk-line pk-vault";
     parts.push(vault);
     let field: HTMLInputElement | null = null;
     if (call.verify) {
-      parts.push(make("p", "pk-verify", fillApproved(create ? T.PASSKEY_PROMPT_VERIFY_CREATE : T.PASSKEY_PROMPT_VERIFY_SIGNIN, call.site)));
-      const f = passwordField(account);
+      const f = passwordField(account, false);
+      // Who and where stand under the vault line, as one group with it; the ask stands on its field.
+      if (f.lines !== null) parts.push(f.lines);
+      const verifyLine = make("p", "pk-verify");
+      verifyLine.append(...siteWords(create ? T.PASSKEY_PROMPT_VERIFY_CREATE : T.PASSKEY_PROMPT_VERIFY_SIGNIN, call.site));
+      parts.push(verifyLine);
       field = f.input;
       parts.push(f.wrap);
       if (wrongBefore) {
@@ -515,7 +534,9 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
         const wrong = msgLine();
         setLiveMsgBlocks(wrong, "pk-msg err", "alert", null, T.PASSKEY_PROMPT_WRONG_PASSWORD);
         f.input.setAttribute("aria-invalid", "true");
-        f.input.setAttribute("aria-describedby", wrong.id);
+        // The wrong-password line first, then the field's own description (who and where).
+        const own = f.input.getAttribute("aria-describedby");
+        f.input.setAttribute("aria-describedby", own === null ? wrong.id : `${wrong.id} ${own}`);
         f.input.value = "";
         parts.push(wrong);
       }
@@ -553,8 +574,9 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
     });
   }
 
-  /** A last state: [words] where the question stood, red when [failed], with OK that closes the window. */
-  const drawLast = (words: string, failed: boolean): void => {
+  /** A last state: [words] (as nodes, the site drawn by the address rule) where the question stood, red when [failed],
+   *  with OK that closes the window. */
+  const drawLast = (words: Node[], failed: boolean): void => {
     ended = true;
     const q = questionLine(words, failed ? "pk-q pk-failed" : "pk-q pk-done");
     const ok = make("button", "", T.OK);
@@ -593,7 +615,7 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
       allowed = null;
       // Failed answers to the person's own press take red words where the question stood. A passkey saved after the
       // site stopped waiting is one: the site never got it. So is a save whose answer was lost: the site is refused.
-      drawLast(endWords(end, site), end !== "saved" && end !== "replaced");
+      drawLast(endWords(doc, end, site), end !== "saved" && end !== "replaced");
     },
     get ended() {
       return ended;
@@ -615,7 +637,7 @@ export function passkeyPrompt(host: PromptHost): PasskeyPrompt {
       if (lastSite === null) return;
       const words = allowed === "create" ? T.PASSKEY_PROMPT_CANNOT_TELL : allowed === "signIn" ? T.PASSKEY_PROMPT_LINK_LOST_SIGNIN : T.PASSKEY_PROMPT_LINK_LOST;
       allowed = null;
-      drawLast(fillApproved(words, lastSite), true);
+      drawLast(siteWords(words, lastSite), true);
     },
   };
 }

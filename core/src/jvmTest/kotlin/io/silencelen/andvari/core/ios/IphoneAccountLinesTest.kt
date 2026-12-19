@@ -12,8 +12,8 @@ import kotlin.test.fail
  * its own, which a reader can take for a character of the address and type with it. Checked here from the Swift
  * sources, as the iPhone's own tests run only on the Mac:
  *
- * 1. Every row the shared code draws with the account's email as its words, and the rows that name the account and its
- *    server, are in the set of account lines.
+ * 1. Every row the shared code draws with the account's email as its words is in the set of account lines. The two
+ *    quiet lines that name the account and its server are drawn by a view of their own, not as account lines.
  * 2. Each id this set adds is still a row of the shared code, so a row renamed there cannot leave the set naming
  *    nothing.
  * 3. A small title in that set, a section's header, is drawn with the same breaking, not as the plain header.
@@ -50,7 +50,7 @@ class IphoneAccountLinesTest {
     @Test
     fun everyRowThatNamesTheAccountIsAnAccountLine() {
         val lines = accountLines()
-        for (id in EMAIL_ROWS + ACCOUNT_ROWS) assertTrue(id in lines, "$id is not one of the account lines: $lines")
+        for (id in EMAIL_ROWS) assertTrue(id in lines, "$id is not one of the account lines: $lines")
     }
 
     /** Attack: a row renamed in the shared code while the set keeps its old id, which then names no row. */
@@ -94,9 +94,6 @@ class IphoneAccountLinesTest {
             IphoneVaultRows.SETTINGS_EMAIL, "signUpCode.email", "operatorHelp.email", "replacePassword.title",
             "frame.kitWiped.account", "vault.kit.email",
         )
-
-        /** The lock screen's title and the kit page's line of the account a new kit is for: each names the account. */
-        val ACCOUNT_ROWS = listOf("lock.title", "vault.kit.account")
 
         /** The ids the set adds that the shared code writes out whole. */
         val WRITTEN_OUT = listOf(

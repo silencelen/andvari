@@ -129,8 +129,12 @@ class ItemEngine(
     private val store = ItemStore(cache)
     private val codec = ItemCodec(crypto)
 
-    /** Never leaves this class: the one way an operation stops early, turned into [ItemResult.Failed] at its boundary. */
-    private class Stop(val why: ItemFailure) : Exception()
+    /**
+     * Never leaves this class: the one way an operation stops early, turned into [ItemResult.Failed] at its boundary.
+     * [again]: at [sendFirst]'s two refusal sites, what that refusal means for a kept put sent again ([sendAgain]); null
+     * everywhere else. Only [sendAgain] reads it.
+     */
+    private class Stop(val why: ItemFailure, val again: SentAgain? = null) : Exception()
 
     private inline fun <T> guard(block: () -> T): ItemResult<T> = try {
         ItemResult.Ok(block())
@@ -4453,11 +4457,40 @@ class ItemEngine(
          * as kept.
          */
         mustReachServer: Boolean = false,
+    ): ItemResult<SavedItem> = saveWith(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, onQueued, mutationId, mustReachServer, null)
+
+    /**
+     * [save] of the put of [itemId] sent first ([sendFirst]), from [baseItemRev] under the change id [mutationId], with
+     * [watch] following that one send: told the put and this device's id right before the put goes, and told when the
+     * push got no answer and no request of it left this device. [save] passes no watch, so no other write reads that.
+     */
+    internal suspend fun saveWatched(
+        itemId: String,
+        doc: ItemDoc,
+        vaultId: String?,
+        baseItemRev: Long,
+        mutationId: String,
+        watch: FirstSendWatch,
+    ): ItemResult<SavedItem> = saveWith(itemId, doc, vaultId, emptyList(), null, null, baseItemRev, null, mutationId, true, watch)
+
+    /** [save]'s body; [watch], the one send's watch of [saveWatched], null for every other save. */
+    private suspend fun saveWith(
+        itemId: String?,
+        doc: ItemDoc,
+        vaultId: String?,
+        uploads: List<NewAttachment>,
+        onProgress: ((done: Int, total: Int) -> Unit)?,
+        draftItemId: String?,
+        baseItemRev: Long?,
+        onQueued: (() -> Unit)?,
+        mutationId: String?,
+        mustReachServer: Boolean,
+        watch: FirstSendWatch?,
     ): ItemResult<SavedItem> {
         // Whether the put was sealed and queued here: a lock before that keeps nothing of the change (LockedBeforeKept).
         var kept = false
         try {
-            return saveKept(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, mutationId, mustReachServer) {
+            return saveKept(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, mutationId, mustReachServer, watch) {
                 kept = true
                 onQueued?.invoke()
             }
@@ -4466,6 +4499,12 @@ class ItemEngine(
             throw LockedBeforeKept(0)
         }
     }
+
+    /**
+     * The device id a watched first send records with its put ([FirstSendWatch.sending]): the session's, read as the put
+     * goes; null where none is known.
+     */
+    internal var sendDevice: (() -> String?)? = null
 
     private suspend fun saveKept(
         itemId: String?,
@@ -4477,6 +4516,7 @@ class ItemEngine(
         baseItemRev: Long?,
         mutationId: String?,
         mustReachServer: Boolean,
+        watch: FirstSendWatch?,
         queued: () -> Unit,
     ): ItemResult<SavedItem> = guard {
         live()
@@ -4542,7 +4582,7 @@ class ItemEngine(
                 val above = if (flaggedBase(id, target, base) != null) archivedTop(id, target) else null
                 val m = putMutation(provenance, id, doc, base, mutationId, above)
                 putId = m.mutationId
-                return@withLock sendFirst(m).also { sent = m.item?.blob }
+                return@withLock sendFirst(m, watch).also { sent = m.item?.blob }
             }
             // Queue coalescing (spec 03 §5): the item's unsent puts fold into this one, which carries the OLDEST
             // dropped row's base rev under a fresh mutationId. The rows are dequeued only once the seal succeeded.
@@ -4735,21 +4775,30 @@ class ItemEngine(
      * revision it answered ([takenAtOnce]). Every other answer (denied, rejected, a refusal, no answer, an answer without
      * [m]'s result) and a lock, a close or a halt while it was out write nothing and throw. When the server took it and
      * its answer was lost, the server holds it while the save failed here; the next read brings it.
+     *
+     * [watch] ([saveWatched]) is told the put right before it goes; a watch that could not record it stops the save
+     * with nothing sent. Only a watched send reads whether a push that got no answer never left this device.
      */
-    private suspend fun sendFirst(m: Mutation): Written {
+    private suspend fun sendFirst(m: Mutation, watch: FirstSendWatch? = null): Written {
         live()
         if (keys.access(m.vaultId)?.standing != VaultStanding.VERIFIED) refuse(ItemRefusal.VAULT_NOT_OPEN)
+        if (watch != null && !watch.sending(m.item, sendDevice?.invoke())) {
+            throw Stop(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.TRANSPORT))
+        }
         val r = when (val answer = transport.push(listOf(m))) {
             is WireResult.Ok -> answer.value.results.firstOrNull { it.mutationId == m.mutationId }
-            is WireResult.NoAnswer -> throw Stop(ItemFailure.Unreachable(answer.kind))
-            is WireResult.Refused -> throw Stop(ItemFailure.Refused(answer.code, answer.status, answer.retryAfterSeconds))
+            is WireResult.NoAnswer -> {
+                if (watch != null && answer.neverLeft) watch.stayedHere()
+                throw Stop(ItemFailure.Unreachable(answer.kind))
+            }
+            is WireResult.Refused -> throw Stop(ItemFailure.Refused(answer.code, answer.status, answer.retryAfterSeconds), SentAgain.ofRequest(answer.status, answer.code))
         } ?: throw Stop(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.UNDECODABLE))
         when (r.status) {
             MutationStatus.APPLIED, MutationStatus.CONFLICT -> Unit
-            MutationStatus.DENIED -> throw Stop(ItemFailure.Denied(1))
+            MutationStatus.DENIED -> throw Stop(ItemFailure.Denied(1), SentAgain.ofChange(denied = true, reason = r.status))
             else -> {
                 val reason = r.reason ?: r.status
-                throw Stop(ItemFailure.Refused(reason, if (reason == WireErrors.ITEM_ATTACHMENT_QUOTA || reason == WireErrors.BODY_TOO_LARGE) 413 else 400))
+                throw Stop(ItemFailure.Refused(reason, if (reason == WireErrors.ITEM_ATTACHMENT_QUOTA || reason == WireErrors.BODY_TOO_LARGE) 413 else 400), SentAgain.ofChange(denied = false, reason = reason))
             }
         }
         // A lock, a close or a halt while it was out: the copy takes nothing of it.
@@ -4774,6 +4823,35 @@ class ItemEngine(
             }
         }
         return Written.APPLIED
+    }
+
+    /**
+     * The put [m] of a watched first send whose answer was lost ([saveWatched]), sent again at the settle of the
+     * weak-password offer's save exactly as it was first sent: [sendFirst]'s own body over [m], with its change id, base
+     * revision, format version, file ids and envelope. Nothing is sealed, and no draft, editor or document is read; no
+     * watch follows it, so whether a push that got no answer never left this device is not read.
+     *
+     * Under the sync lock, after [live]: while the login has changes waiting unsent it waits ([SentAgain.TRY_AGAIN]),
+     * with nothing sent. Its end is read where [sendFirst] stops at a refusal ([Stop.again]): the request refused
+     * ([SentAgain.ofRequest]), or the change itself ([SentAgain.ofChange]). The server took it: [SentAgain.TAKEN], and
+     * the copy holds the row by [sendFirst]'s own write. Every other stop (no answer, an answer without this put's
+     * result or a revision, a vault not verified): [SentAgain.TRY_AGAIN]. A lock while it runs throws
+     * [KeysGoneException], as for every send.
+     */
+    internal suspend fun sendAgain(m: Mutation): ItemResult<SentAgain> = guard {
+        syncMutex.withLock {
+            live()
+            if (store.pending().any { it.itemId == m.itemId }) return@withLock SentAgain.TRY_AGAIN
+            try {
+                sendFirst(m)
+                SentAgain.TAKEN
+            } catch (e: Stop) {
+                e.again ?: SentAgain.TRY_AGAIN
+            } finally {
+                // Only a save reads whether its change id was answered from an earlier landing ([SavedItem.earlier]).
+                answeredEarlier.remove(m.mutationId)
+            }
+        }
     }
 
     /**
@@ -6199,3 +6277,18 @@ object ItemCacheNames {
 
 /** One row of an item in the durable queue ([ItemEngine.queueRowsOf]): its id, and the envelope a put carries (null for a deletion). */
 internal class QueueRow(val id: String, val sealed: String?)
+
+/**
+ * The watch of one put sent first ([ItemEngine.saveWatched]), told by the engine as that one send goes. Every other
+ * save, the queue and a passkey's send first pass none.
+ */
+internal interface FirstSendWatch {
+    /**
+     * The put [put] (its format version, file ids and envelope, as sent) goes now, from the device [deviceId] (null: none
+     * known). False: it could not be recorded, and the save stops with nothing sent.
+     */
+    fun sending(put: ItemUpload?, deviceId: String?): Boolean
+
+    /** The push got no answer, and no request of it left this device: nothing of the put reached the server. */
+    fun stayedHere()
+}

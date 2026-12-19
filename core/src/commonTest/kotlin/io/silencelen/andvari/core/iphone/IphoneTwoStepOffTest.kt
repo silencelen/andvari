@@ -187,8 +187,8 @@ class IphoneTwoStepOffTest {
             seen()
         }
 
-        fun back() {
-            assertIs<IphoneRow.Back>(all().single { it.id == BACK }, BACK).tap.press(emptyMap())
+        fun back(id: String = BACK) {
+            assertIs<IphoneRow.Back>(all().single { it.id == id }, id).tap.press(emptyMap())
             seen()
         }
 
@@ -239,7 +239,6 @@ class IphoneTwoStepOffTest {
         const val STATE = "vault.settings.twoStep.state"
         const val TURN_ON_FIELD = "vault.settings.twoStep.turnOnPassword"
         const val TURN_ON = "vault.settings.twoStep.turnOn"
-        const val CLOSE = "vault.settings.twoStep.close"
         const val MASTER = "vault.settings.twoStep.password"
         const val CODE = "vault.settings.twoStep.code"
         const val TURN_OFF = "vault.settings.twoStep.turnOff"
@@ -265,8 +264,8 @@ class IphoneTwoStepOffTest {
     fun theOnCardDrawsTheTwoFieldsTurnOffAndTheQuietNewKeyPress() {
         val b = Bed()
         val on = b.built(TwoStepScreen(true, null), IphoneText.Plain("said-b"))
-        assertEquals(listOf(TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY, SAID, CLOSE), on.map { it.id })
-        assertEquals(listOf(TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY, CLOSE), b.built(TwoStepScreen(true, null)).map { it.id })
+        assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY, SAID), on.map { it.id })
+        assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY), b.built(TwoStepScreen(true, null)).map { it.id })
         assertEquals(IphonePlaceholder.TWO_STEP_ON, entry(on, STATE))
         val master = assertIs<IphoneRow.Input>(on.single { it.id == MASTER })
         assertEquals(IphoneInputKind.MASTER_PASSWORD, master.kind)
@@ -285,18 +284,18 @@ class IphoneTwoStepOffTest {
         assertEquals(IphonePressStyle.QUIET, assertIs<IphoneRow.Press>(on.single { it.id == NEW_KEY }).style)
 
         val busy = b.built(TwoStepScreen(true, null), appBusy = true)
-        assertFalse(assertIs<IphoneRow.Press>(busy.single { it.id == CLOSE }).enabled, "busy: Close not enabled")
+        assertFalse(assertIs<IphoneRow.Back>(busy.single { it.id == IphoneTwoStepRows.BACK }).enabled, "busy: Back not enabled")
         assertFalse(assertIs<IphoneRow.Press>(busy.single { it.id == TURN_OFF }).enabled, "busy: Turn off not enabled")
 
-        assertEquals(listOf(TITLE, STATE, TURN_ON_FIELD, TURN_ON, CLOSE), b.built(TwoStepScreen(false, null)).map { it.id }, "off")
+        assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, TURN_ON_FIELD, TURN_ON), b.built(TwoStepScreen(false, null)).map { it.id }, "off")
         for (enabled in listOf(true, false)) {
             val enrolled = b.built(TwoStepScreen(enabled, TwoStepEnrolment()))
-            assertEquals(listOf(TITLE, STATE, IphoneTwoStepRows.KEY_GONE, CLOSE), enrolled.map { it.id }, "with an enrolment and no key")
+            assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, IphoneTwoStepRows.KEY_GONE), enrolled.map { it.id }, "with an enrolment and no key")
         }
 
         // On the page, from the engine's own state.
         b.on()
-        assertEquals(listOf(TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY, CLOSE), b.card())
+        assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY), b.card())
         b.noOtherAsked()
         b.crashes.none()
     }
@@ -342,14 +341,17 @@ class IphoneTwoStepOffTest {
         assertEquals(0, c.asks.offs, "busy")
 
         // The card closed.
-        c.tap(CLOSE)
+        c.back(IphoneTwoStepRows.BACK)
         assertNull(c.twoStep(), "the bed: closed")
         c.direct()
         assertEquals(0, c.asks.offs, "closed")
 
         // Settings not drawn.
         c.openCard()
-        c.back()
+        // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+        // leaves Settings while the card stays open.
+        c.m.closeSettings()
+        c.seen()
         assertFalse(c.m.settingsOnShow())
         c.direct()
         assertEquals(0, c.asks.offs, "the list stands")

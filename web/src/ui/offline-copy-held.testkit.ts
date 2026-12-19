@@ -84,8 +84,15 @@ export function tabOfU(push: (b: Mutation[]) => Promise<PushResponse>, sync?: Re
   return { client: { getTokens: () => ({}), boundUserId: U }, wire: wire as unknown as OwnCopyTab["wire"], mayWrite: () => true, pushed };
 }
 
+/**
+ * How long a removal here waits for the browser's answer to its deletion: longer than any test runs (the longest delay a
+ * timer takes), so the answer itself (deleted, or refused) ends the wait and a slow run never reads as a deletion held
+ * up by an open connection. A deletion held up for good would end its test at the test's own time limit: a red.
+ */
+export const UNTIL_ANSWERED = 2 ** 31 - 1;
+
 /** The server's rule read as forbidding the copy in [tab]: what waits is sent once with the tab's session, then the copy goes. */
-export function ruleForbids(tab: OwnCopyTab, limits: PolicyWipeLimits = { deleteWaitMs: 50 }) {
+export function ruleForbids(tab: OwnCopyTab, limits: PolicyWipeLimits = { deleteWaitMs: UNTIL_ANSWERED }) {
   const send = senderForCopy(tab.client, tab.wire, U, tab.mayWrite);
   return applyOrgOfflineCachePolicy(false, U, { send, server: SERVER, mayWrite: tab.mayWrite }, limits);
 }

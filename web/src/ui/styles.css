@@ -287,6 +287,12 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
 }
 .navbtn:focus-visible { outline-offset: -2px; }
 input.mono, textarea.mono { font-family: var(--mono); font-size: 13px; }
+/* The item editor: every field at one size, 16 px, in both faces and at every width (under 16 px, iPhone Safari zooms
+   the page when a field is tapped). The monospace only where a person reads characters one by one: the password, the
+   one-time code setup key, the card number, the expiry and the security code; the name, username, website and notes
+   in the sans. */
+.item-editor :is(input, textarea, select) { font-size: 16px; }
+.item-editor select.mono { font-family: var(--mono); }
 /* H52 (audit 2026-09-13) — the port of the popup's a11y 7b rule that web never got: with no
    author colour, placeholders fell to the UA default, which on the light theme's #fff inputs is
    Chromium's darkgray at ≈2.4:1 (Firefox: the text colour at 0.54 alpha, ≈3.6:1) — and differs
@@ -304,9 +310,10 @@ button.primary {
   box-shadow: 0 6px 18px -8px rgba(208, 169, 74, 0.6); transition: 0.15s;
 }
 button.primary:hover { filter: brightness(1.06); }
-/* Cut A: pure opacity left light-mode disabled buttons looking pressable — desaturating
-   reads as "off" in both themes. (Disabled is WCAG-exempt; this is an affordance fix.) */
-button.primary:disabled { opacity: 0.55; cursor: not-allowed; filter: saturate(0.3); }
+/* A disabled main button is the gold at half strength, the one rule for every main button (the sign-in's Sign in
+   before anything is typed among them). The desaturation it had, which read as a muddy beige, is gone. (Disabled is
+   WCAG-exempt; this is the look.) */
+button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
 
 button.ghost {
   font: inherit; color: var(--ink-dim); background: transparent;
@@ -334,6 +341,28 @@ button.secondary:disabled:hover { background: transparent; }
 .device-list button { flex: none; }
 /* Two link buttons in a row ("Forgot your master password?" then "Back") stand apart instead of running together. */
 button.link + button.link { margin-left: 16px; }
+/* The sign-in's links, 16 px under its button: "Forgot your master password?" at the left, "Back" at the right, one row;
+   under 400 px each is centred on a row of its own, 12 px apart. */
+.signin-links { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-top: 16px; }
+.signin-links > button.link + button.link { margin-left: 0; }
+@media (max-width: 399px) {
+  .signin-links { flex-direction: column; align-items: center; gap: 12px; }
+}
+
+/* ---- who and where, above a master-password field ---- */
+/* Two quiet lines, centred: a person icon and the account's email; a server icon and the server's full address in the
+   fixed-width face (it tells rn from m and l from 1). 13 px in --ink-dim, 4 px apart, 12 px above the field's label.
+   Neither is ever cut: each wraps where addressbreak.ts puts its break points (after a "/" or a "."), a held pair never
+   parts, and a part wider than the whole line breaks inside it only then (never break-all, which could break before a
+   "."). The icons take the text's size and colour, set against the first line. */
+.quiet-lines { margin: 0 0 12px; }
+.quiet-line { display: flex; justify-content: center; align-items: flex-start; gap: 6px; margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-dim); }
+.quiet-line + .quiet-line { margin-top: 4px; }
+.quiet-icon { flex: none; margin-top: 2.5px; }
+.quiet-value { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+.quiet-address .quiet-value { font-family: var(--mono); }
+/* Characters an address holds together (addressbreak.ts): never parted by a line's end. */
+.addr-hold { white-space: nowrap; }
 /* A column of choices (the first screen): the buttons stand apart instead of touching. */
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .stack > p { margin: 4px 0 0; }
@@ -450,6 +479,9 @@ label.prompt { font-size: 13px; color: var(--ink-dim); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 22px 0 16px; }
 .toolbar input { flex: 1 1 200px; min-width: 160px; }
 .toolbar > button, .toolbar .menu-wrap > button { white-space: nowrap; }
+/* An icon button's word (Import, Export, Trash): shown beside its icon from 1024 px wide (the rule in the wide block
+   below); narrower, the icon alone, its word the tooltip and the spoken name. */
+.toolbar .tool-word { display: none; }
 /* Sort/facet row — tucks under the toolbar, which owns the top
    margin; small selects so it reads as list furniture, not another action row. */
 .listctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: -6px 0 16px; }
@@ -576,7 +608,7 @@ label.prompt { font-size: 13px; color: var(--ink-dim); }
    the field's name and that it is hidden. Clicks go through them to the field. */
 .kept-mask {
   position: absolute; left: 0; top: 0; padding: 12px 14px;
-  font-family: var(--mono); font-size: 13px; color: var(--ink);
+  font-family: var(--mono); font-size: 16px; color: var(--ink);
   pointer-events: none; white-space: nowrap;
 }
 /* H53: a website row in Detail is a link (or inert text) beside its Copy — it takes the input's
@@ -593,6 +625,12 @@ label.prompt { font-size: 13px; color: var(--ink-dim); }
 .actions { display: flex; gap: 10px; margin-top: 22px; }
 .actions .primary { width: auto; flex: 1; }
 .spacer { flex: 1; }
+/* A shared vault's page: the back link above the one box; the box's heading row holds the vault's name in the serif
+   and, at the row's right end, its quiet Rename link. */
+.page-back { margin-top: 16px; }
+.vault-head { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; }
+.vault-head h2 { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.vault-head .link { flex: none; }
 .link { color: var(--link); cursor: pointer; background: none; border: 0; font: inherit; padding: 0; }
 .link:hover { color: var(--gold-bright); text-decoration: underline; }
 
@@ -810,12 +848,20 @@ input.token { font-size: 15px; color: var(--gold-bright); }
   .wrap:has(> .panes) { max-width: 1328px; padding: 0 24px; }
   .panes { display: grid; grid-template-columns: 400px minmax(520px, 1fr); align-items: start; }
   .pane-list { min-width: 0; padding-right: 24px; }
-  /* The list pane's toolbar in three rows: the search alone; "+ New" with Import, Export and Trash at the row's end
-     (a read-only copy, with no add and no import, keeps Export and Trash there); then sort and the filters in one row
-     at equal width, a long choice cut at its end, as at phone width. */
-  .pane-list .toolbar > input { flex: 1 1 100%; }
+  /* The list pane's toolbar in three rows: the search with "+ New" beside it; then Import, Export and Trash, each with
+     its word, at the row's end (a read-only copy, with no add and no import: the search alone, then Export and Trash);
+     then sort and the filters in one row at equal width, a long choice cut at its end, as at phone width. The second
+     row starts after an empty item as wide as the row; that item's own line has no height, and the rows no gap but the
+     second row's own top margin. */
+  .pane-list .toolbar { row-gap: 0; }
+  .pane-list .toolbar > input { flex: 1 1 0; min-width: 0; }
+  .toolbar .tool-word { display: inline; margin-left: 6px; }
   .pane-list .toolbar > button[aria-label="Import"],
   .pane-list .toolbar:not(:has(> button[aria-label="Import"])) > .menu-wrap:has(> button[aria-label="Export"]) { margin-left: auto; }
+  .pane-list .toolbar::after { content: ""; flex: 0 0 100%; order: 1; }
+  .pane-list .toolbar > button[aria-label="Import"],
+  .pane-list .toolbar > .menu-wrap:has(> button[aria-label="Export"]),
+  .pane-list .toolbar > button[aria-label="Trash"] { order: 2; margin-top: 10px; }
   /* "+ New" starts its row, so its menu opens from its left edge, under it inside the pane. */
   .pane-list .toolbar > .menu-wrap:has(> button[aria-label="New item"]) > .menu { left: 0; right: auto; }
   .pane-list .listctl { flex-wrap: nowrap; }

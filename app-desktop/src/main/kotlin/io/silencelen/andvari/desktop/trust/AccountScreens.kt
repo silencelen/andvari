@@ -12,13 +12,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import io.silencelen.andvari.desktop.wordmarkWidth
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -263,7 +281,9 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
     if (exporting && page != SignedInPage.VAULT) page = SignedInPage.VAULT
     // This build too old for the session's server: the vault stays open and readable, and nothing offers a save.
     CompositionLocalProvider(LocalSavesHeld provides model.updateRequiredOn(s)) {
-        SignedInPages(model, s, account, page) { page = it }
+        // Any page other than the vault closes an open editor: typing not saved there is asked about first. Going back to
+        // the vault page is never held; Import, Export and Lock do not come this way.
+        SignedInPages(model, s, account, page) { to -> if (to == SignedInPage.VAULT) page = to else model.leaveEditorFirst { page = to } }
     }
     // The name this account's links carry, asked for over whichever page a link road started on ([LinkNameAsk]).
     LinkNameWindow(model, s)
@@ -461,30 +481,51 @@ private fun SignedInColumn(vault: Boolean, content: @Composable ColumnScope.() -
 /**
  * The vault's toolbar, as the current app's: the name, then import, sharing, trash, vault health, Settings, the console
  * (the operator account's alone, §9.1), sync (a spinner in its place while a sync runs) and lock. Under a fork only the
- * name and lock are left: the vault is the only page and nothing syncs or is sent (design point 7).
+ * name and lock are left: the vault is the only page and nothing syncs or is sent (design point 7). Every control draws
+ * its word beside its icon when the bar has the room for all of them ([BarBox]); otherwise none does, and each icon
+ * names itself in a tooltip.
  */
 @Composable
 private fun SignedInTopBar(model: TrustModel, fork: Boolean, operator: Boolean, go: (SignedInPage) -> Unit) {
     val content by model.content.collectAsState()
     val scope = rememberWorkScope()
     var answer by remember(content) { mutableStateOf<String?>(null) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val c = content
+    // The vault's state, read once and only under the guard the controls below are drawn under.
+    val held = if (!fork && c != null) c.states.collectAsState() else null
+    val shown = held?.value
+    // The bar's controls in drawing order, from the same conditions their calls below use: under a fork, or with no
+    // content open, Lock alone. Sync now counts with its word while a sync runs too, as the spinner keeps its room.
+    val controls = buildList {
+        if (shown != null) {
+            if (canSave(shown)) add(Placeholder.IMPORT_PASSWORDS)
+            add(Placeholder.SHARING)
+            add(Placeholder.TRASH)
+            add(Placeholder.HEALTH)
+            add(Placeholder.SETTINGS)
+            if (operator) add(Placeholder.OPERATOR_CONSOLE)
+            add(Placeholder.SYNC_NOW)
+        }
+        add(Placeholder.LOCK)
+    }
+    BarBox(controls) {
         // The drawn name at the start of the slot the icons leave it, at the size of the title style. Under a width
         // where the icons leave it less than its natural width (below the window's floor, where no window manager
         // holds it) it is drawn smaller, whole and in proportion, never broken or cut.
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { Wordmark(MaterialTheme.typography.titleLarge.fontSize) }
-        val c = content
         if (!fork && c != null) {
-            val state by c.states.collectAsState()
+            val state by checkNotNull(held)
             // The menu's Import and this icon open the same file dialog ([ImportRequests]); only where a save is possible.
-            if (canSave(state)) BarIcon(Icons.Default.FileUpload, Placeholder.IMPORT_PASSWORDS, enabled = !state.busy) { model.requestImport() }
+            if (canSave(state)) BarIcon(Icons.Default.FileDownload, Placeholder.IMPORT_PASSWORDS, enabled = !state.busy) { model.requestImport() }
             BarIcon(Icons.Default.Group, Placeholder.SHARING) { go(SignedInPage.SHARING) }
-            BarIcon(Icons.Default.Delete, Placeholder.TRASH, enabled = !state.busy) { scope.launch { answer = sentence(c.openTrash()) } }
-            BarIcon(Icons.Default.VerifiedUser, Placeholder.HEALTH, enabled = !state.busy) { c.openHealth() }
+            // Trash and Password health open in the vault page in place of an open editor: typing not saved there is asked
+            // about first.
+            BarIcon(Icons.Default.Delete, Placeholder.TRASH, enabled = !state.busy) { model.leaveEditorFirst { scope.launch { answer = sentence(c.openTrash()) } } }
+            BarIcon(Icons.Default.VerifiedUser, Placeholder.HEALTH, enabled = !state.busy) { model.leaveEditorFirst { c.openHealth() } }
             BarIcon(Icons.Default.Settings, Placeholder.SETTINGS) { go(SignedInPage.SETTINGS) }
             if (operator) BarIcon(Icons.Default.AdminPanelSettings, Placeholder.OPERATOR_CONSOLE) { go(SignedInPage.OPERATOR) }
             if (state.syncing) {
-                Box(Modifier.size(BAR_ICON), contentAlignment = Alignment.Center) {
+                SyncSlot {
                     CircularProgressIndicator(
                         Modifier.size(18.dp).semantics { contentDescription = UiText.ph(Placeholder.SYNC_NOW).shown(); stateDescription = "syncing" },
                         strokeWidth = 2.dp,
@@ -502,11 +543,112 @@ private fun SignedInTopBar(model: TrustModel, fork: Boolean, operator: Boolean, 
 /** A toolbar icon: 44 dp, so all of them and the name fit the window's 480 dp floor, the console's included. */
 internal val BAR_ICON = 44.dp
 
+/**
+ * A control of the bar: its icon and its word when the bar draws words ([BarLook.words]); otherwise the icon alone,
+ * named by its description and, while the pointer rests on it, by a tooltip.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BarIcon(icon: ImageVector, label: Placeholder, enabled: Boolean = true, onClick: () -> Unit) {
-    val (source, mark) = focusMark(UiText.ph(label).shown(), androidx.compose.foundation.shape.CircleShape)
-    IconButton(onClick = guarded(onClick = onClick), enabled = enabled, modifier = Modifier.size(BAR_ICON).then(mark), interactionSource = source) {
-        Icon(icon, UiText.ph(label).shown())
+    if (LocalBarLook.current.words) {
+        BarWordedControl(icon, label, enabled, onClick)
+    } else {
+        val (source, mark) = focusMark(UiText.ph(label).shown(), androidx.compose.foundation.shape.CircleShape)
+        TooltipArea(tooltip = { BarTooltip(UiText.ph(label).shown()) }) {
+            IconButton(onClick = guarded(onClick = onClick), enabled = enabled, modifier = Modifier.size(BAR_ICON).then(mark), interactionSource = source) {
+                Icon(icon, UiText.ph(label).shown())
+            }
+        }
+    }
+}
+
+/**
+ * A control of the worded bar: its icon, then its word, which alone names it, in a text button drawn in the colour the
+ * icons have. Its height is held to an icon's, so the bar keeps its height whichever way it is drawn.
+ */
+@Composable
+private fun BarWordedControl(icon: ImageVector, label: Placeholder, enabled: Boolean, onClick: () -> Unit) {
+    val words = UiText.ph(label).shown()
+    val (source, mark) = focusMark(words, ButtonDefaults.textShape)
+    val tone = LocalContentColor.current
+    TextButton(
+        onClick = guarded(onClick = onClick),
+        enabled = enabled,
+        modifier = Modifier.width(barWordedWidth(label)).heightIn(max = BAR_ICON).then(mark),
+        interactionSource = source,
+        colors = ButtonDefaults.textButtonColors(contentColor = tone, disabledContentColor = tone.copy(alpha = 0.38f)),
+    ) {
+        Icon(icon, null)
+        Spacer(Modifier.width(BAR_WORD_GAP))
+        Text(words, maxLines = 1, softWrap = false)
+    }
+}
+
+/** The room between a worded control's icon and its word. */
+private val BAR_WORD_GAP = 8.dp
+
+/**
+ * The width of a worded control of the bar: the text button's start and end padding, its 24 dp icon, the gap, and its
+ * word in the style a text button gives its text, never less than a button's least width. The control is drawn at this
+ * width and the bar adds it up to decide its words, so the two cannot drift.
+ */
+@Composable
+private fun barWordedWidth(label: Placeholder): Dp {
+    val measurer = rememberTextMeasurer()
+    val word = measurer.measure(AnnotatedString(UiText.ph(label).shown()), MaterialTheme.typography.labelLarge, softWrap = false, maxLines = 1)
+    val pad = ButtonDefaults.TextButtonContentPadding
+    val direction = LocalLayoutDirection.current
+    val wordWidth = with(LocalDensity.current) { word.size.width.toDp() }
+    return maxOf(ButtonDefaults.MinWidth, pad.calculateStartPadding(direction) + pad.calculateEndPadding(direction) + 24.dp + BAR_WORD_GAP + wordWidth)
+}
+
+/** An icon's name over the window while the pointer rests on it, in Material's tooltip look. */
+@Composable
+private fun BarTooltip(words: String) {
+    Surface(color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shape = MaterialTheme.shapes.small) {
+        Text(words, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/**
+ * Sync now's place while a sync runs: the [spinner], with no word, centred in the room the worded Sync now takes when
+ * the bar draws its words (so nothing after it moves), in an icon's room otherwise.
+ */
+@Composable
+private fun SyncSlot(spinner: @Composable () -> Unit) {
+    val look = LocalBarLook.current
+    Box(Modifier.size(width = if (look.words) look.syncSlot else BAR_ICON, height = BAR_ICON), contentAlignment = Alignment.Center) {
+        spinner()
+    }
+}
+
+/**
+ * How the bar draws its controls, decided once for all of them ([BarBox]): with their words or as icons alone, and the
+ * width of the worded Sync now, which the spinner holds while a sync runs.
+ */
+private data class BarLook(val words: Boolean = false, val syncSlot: Dp = BAR_ICON)
+
+private val LocalBarLook = compositionLocalOf { BarLook() }
+
+/** The room at each end of the bar's row. */
+private val BAR_PADDING = 12.dp
+
+/**
+ * The bar's ordinary row, composed once, in a box that gives its width. The bar needs its row's padding, the name at
+ * its natural width and each of [controls] (the shown ones, in drawing order) with its word; when the box has that
+ * width every control draws its word, otherwise none does. The decision is made in the same frame, before the row is
+ * measured.
+ */
+@Composable
+private fun BarBox(controls: List<Placeholder>, content: @Composable RowScope.() -> Unit) {
+    // The name's size is the one its call in the bar gives it.
+    val name = wordmarkWidth(MaterialTheme.typography.titleLarge.fontSize, LocalDensity.current)
+    val need = BAR_PADDING * 2 + name + controls.fold(0.dp) { sum, label -> sum + barWordedWidth(label) }
+    val syncSlot = barWordedWidth(Placeholder.SYNC_NOW)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        CompositionLocalProvider(LocalBarLook provides BarLook(words = need <= maxWidth, syncSlot = syncSlot)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = BAR_PADDING, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+        }
     }
 }
 

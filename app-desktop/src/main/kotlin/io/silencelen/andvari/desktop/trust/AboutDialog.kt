@@ -93,7 +93,7 @@ internal fun AboutDialog(origin: String?, updateAvailable: String?, logPath: Str
                 origin?.let {
                     Spacer(Modifier.height(4.dp))
                     Text("Server", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                    AddressText(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                 }
                 updateAvailable?.let {
                     Spacer(Modifier.height(12.dp))

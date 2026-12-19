@@ -55,7 +55,7 @@ class CardFillRulingTest {
         when (r) {
             is FillRow.Login -> r.values.map { it.second }
             is FillRow.LoginConfirm -> emptyList()
-            is FillRow.Card -> r.values.map { it.second.toString() }
+            is FillRow.Card -> emptyList()
             is FillRow.CardConfirm -> emptyList()
             is FillRow.Choose -> emptyList()
         }
@@ -101,8 +101,8 @@ class CardFillRulingTest {
         val chrome = "com.android.chrome"
         val rows = FillPlan.rows(items, form(chrome, focused = "pan", domain = "shop.example"), FillPlan.Asker.VerifiedBrowser)
         val cards = rows.filterIsInstance<FillRow.Card<String>>()
-        assertEquals(listOf("c1", "c2"), cards.map { it.itemId }, "one pick fills: the values ride the row")
-        assertEquals(CardFill.Value.Text("4242424242424242"), cards.first().values.first { it.first == "pan" }.second)
+        assertEquals(listOf("c1", "c2"), cards.map { it.itemId }, "one pick fills: the gate plans the values at the pick")
+        assertEquals(CardFill.Value.Text("4242424242424242"), FillPlan.cardPick(cards.first(), visa, form(chrome, focused = "pan", domain = "shop.example")).first { it.first == "pan" }.second)
         assertTrue(cards.first().title.contains("4242") && !cards.first().title.contains("424242424242"), "the row names the brand and last four only")
         val unverified = FillPlan.rows(items, form(chrome, focused = "pan", domain = "shop.example"), FillPlan.Asker.UnverifiedBrowser)
         assertTrue(unverified.none { it is FillRow.Card || it is FillRow.CardConfirm })
@@ -136,7 +136,7 @@ class CardFillRulingTest {
         assertEquals(1, Regex("DatasetBuilder\\.responseForUnlocked\\(").findAll(unlock).count())
         val db = code("DatasetBuilder.kt")
         assertTrue(db.contains("val asker = FillPlan.asker(form.appPackage, trusted, appGate?.verdict)"))
-        assertTrue(db.contains("val rows = if (throughApp) FillPlan.resultRows(items, form, asker, release = standIn) else FillPlan.rows(items, form, asker, release = standIn)"))
+        assertTrue(db.contains("val rows = if (throughApp) FillPlan.resultRows(items, form, asker, cardLine = cardLine) else FillPlan.rows(items, form, asker, cardLine = cardLine)"))
         assertFalse(db.contains("CardFill.plan("), "card values are planned only in FillPlan")
     }
 

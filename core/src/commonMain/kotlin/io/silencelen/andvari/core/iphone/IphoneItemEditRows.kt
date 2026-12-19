@@ -13,7 +13,7 @@ import io.silencelen.andvari.core.app.content.ContentState
  * code and postal code, each starting with the item's value read at the ask only
  * ([IphoneTrustModel.editorStart]); for every kind the notes (a note's text), of many lines, starting the same way; and
  * directly after the notes, as Android's editor has it, the item's files with a Remove each and the limits ([fileRows]); the engine's message of a save that
- * was not done, where one is held; and the save press, which changes what was typed alone. While the question for leaving stands, it is the editor's last row, in place; while a save
+ * was not done, where one is held; and the save press, which changes what was typed alone. While the question for leaving stands, it is the editor's last row, drawn over the screen as the system's own question; while a save
  * runs, neither the way back nor the question's answers are enabled. Every id carries the editor's number
  * ([IphoneTrustModel.ItemEditor.number]), so nothing kept from one editor (a press, a start, a typed text) is read or
  * acts in another.
@@ -299,7 +299,8 @@ internal object IphoneItemEditRows {
     }
 
     /**
-     * The question for leaving the editor, in place: its yes in the danger style closes the editor
+     * The question for leaving the editor, drawn over the screen as the system's own question ([IphoneRow.Ask.over]), so
+     * that it is in sight whatever part of the editor's list is on show: its yes in the danger style closes the editor
      * ([IphoneActions.leaveItemEditor]) and its no, Keep editing, closes the question ([IphoneActions.keepItemEditor]).
      */
     private fun leaveAsk(form: IphoneForm, id: String, itemId: String, number: Long, answering: Boolean, actions: IphoneActions): IphoneRow.Ask {
@@ -313,6 +314,6 @@ internal object IphoneItemEditRows {
             run.done()
         }
         val body = listOf(IphoneRow.Line("$ask.line", IphoneSentences.placeholder(IphonePlaceholder.ITEM_DISCARD_BODY), IphoneLineLook.PLAIN))
-        return IphoneRow.Ask(ask, IphoneSentences.placeholder(IphonePlaceholder.ITEM_DISCARD_TITLE), body, yes, no, false)
+        return IphoneRow.Ask(ask, IphoneSentences.placeholder(IphonePlaceholder.ITEM_DISCARD_TITLE), body, yes, no, true)
     }
 }

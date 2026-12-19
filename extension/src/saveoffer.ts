@@ -1,6 +1,6 @@
 import * as T from "./copy.ts";
 import type { CopyLeftOut, CopyToast, CopyWaits, PendingSave } from "./messages";
-import { SLOT_MAX, slotText } from "./slottext.ts";
+import { SLOT_MAX, slotClean, slotText } from "./slottext.ts";
 import { shownVaultName } from "./vaultname.ts";
 
 /**
@@ -15,12 +15,22 @@ export interface OfferPart {
   /** A highlighted slot's value apart from the quotation marks around it, for the page to draw the value inside an
    *  isolate (content-ui.ts appendParts); `text` is open + value + close. */
   slot?: { open: string; value: string; close: string };
+  /** The slot holds an address (a host): its value is cleaned as every slot's is but never cut, and the page draws it
+   *  by the address rule (content-ui.ts appendParts). */
+  address?: true;
 }
+
+/** A slot value that is an address (a host), for slotParts: cleaned, never cut, and marked on its part. */
+export interface AddressSlot {
+  readonly address: string;
+}
+const addr = (value: string): AddressSlot => ({ address: value });
 
 export { SLOT_MAX, slotText };
 
-/** Design 2026-11-15 §12.2 rule 4: the extension writes only to the personal vault, so a changed password for a
- *  login in a shared vault is not an Update offer: it is this notice, and its one button only closes the banner. */
+/** A changed password for a login in a shared vault the write gate refuses (a reader's, or one not verified now) is not
+ *  an Update offer: it is this notice, and its one button only closes the banner. A login in a shared vault this
+ *  person may write to gets an Update offer that names the vault (background.ts marks only a refused one shared). */
 export function sharedLoginNotice(p: PendingSave): boolean {
   return p.updatesItemId !== null && p.vaultShared !== false;
 }
@@ -28,19 +38,22 @@ export function sharedLoginNotice(p: PendingSave): boolean {
 /**
  * [template]'s words as parts, each `{n}` slot a highlighted part holding `values[n]` (as text, never markup). A slot
  * with quotation marks around it in the template ("“{1}”") takes them into the highlight. Empty text parts are left
- * out, so a line's parts read exactly as the line. Every value passes through slotText.
+ * out, so a line's parts read exactly as the line. Every value passes through slotText; an address (AddressSlot) is
+ * cleaned the same way but never cut, and its part is marked as an address.
  */
-export function slotParts(template: string, ...values: string[]): OfferPart[] {
+export function slotParts(template: string, ...values: (string | AddressSlot)[]): OfferPart[] {
   const parts: OfferPart[] = [];
   const re = /“?\{(\d+)\}”?/g;
   let at = 0;
   for (const m of template.matchAll(re)) {
     const i = m.index ?? 0;
     if (i > at) parts.push({ text: template.slice(at, i), hl: false });
-    const v = slotText(values[Number(m[1])] ?? m[0]);
+    const raw = values[Number(m[1])] ?? m[0];
+    const isAddress = typeof raw !== "string";
+    const v = isAddress ? slotClean(raw.address) : slotText(raw);
     const open = m[0].startsWith("“") ? "“" : "";
     const close = m[0].endsWith("”") ? "”" : "";
-    parts.push({ text: `${open}${v}${close}`, hl: true, slot: { open, value: v, close } });
+    parts.push({ text: `${open}${v}${close}`, hl: true, slot: { open, value: v, close }, ...(isAddress ? { address: true as const } : {}) });
     at = i + m[0].length;
   }
   if (at < template.length) parts.push({ text: template.slice(at), hl: false });
@@ -65,7 +78,7 @@ export function saveOfferCopy(p: PendingSave): { parts: OfferPart[]; primary: st
   // A new login whose vault the write gate refuses (only a shared vault ever is): the banner says so, and its one press
   // saves this login in the personal vault; a change of the popup's switch offers the banner again.
   if (!p.updatesItemId && p.vaultRefused === true) {
-    const parts = sharedName !== null ? slotParts(T.SAVE_LOGIN_VAULT_NOT_WRITABLE, p.host, sharedName) : slotParts(T.SAVE_LOGIN_VAULT_NOT_WRITABLE_UNNAMED, p.host);
+    const parts = sharedName !== null ? slotParts(T.SAVE_LOGIN_VAULT_NOT_WRITABLE, addr(p.host), sharedName) : slotParts(T.SAVE_LOGIN_VAULT_NOT_WRITABLE_UNNAMED, addr(p.host));
     return { parts, primary: T.SAVE_IN_PERSONAL, action: "savePersonal" };
   }
   if (p.updatesItemId) {
@@ -75,7 +88,7 @@ export function saveOfferCopy(p: PendingSave): { parts: OfferPart[]; primary: st
     const user = p.updatesItemUsername || null;
     // The saved login's own host, which says which login would change (on a sibling host the page's is another). A
     // pending an older worker kept carries none: then the page's host, whose site the login shares.
-    const at = p.updatesItemHost || p.host;
+    const at = addr(p.updatesItemHost || p.host);
     // The login's vault by kind: the personal vault only where the worker says so from the vault id (an update with no
     // kind, such as one an older worker kept, is a shared vault); never the stored name of either.
     const parts =
@@ -97,11 +110,11 @@ export function saveOfferCopy(p: PendingSave): { parts: OfferPart[]; primary: st
   const parts =
     p.vaultShared === true
       ? sharedName !== null
-        ? slotParts(T.SAVE_LOGIN_OFFER_IN_SHARED, p.host, sharedName)
-        : slotParts(T.SAVE_LOGIN_OFFER_IN_SHARED_UNNAMED, p.host)
+        ? slotParts(T.SAVE_LOGIN_OFFER_IN_SHARED, addr(p.host), sharedName)
+        : slotParts(T.SAVE_LOGIN_OFFER_IN_SHARED_UNNAMED, addr(p.host))
       : named !== null && named !== ""
-        ? slotParts(T.SAVE_LOGIN_OFFER_IN, p.host, T.VAULT_ROW_PERSONAL)
-        : slotParts(T.SAVE_LOGIN_OFFER, p.host);
+        ? slotParts(T.SAVE_LOGIN_OFFER_IN, addr(p.host), T.VAULT_ROW_PERSONAL)
+        : slotParts(T.SAVE_LOGIN_OFFER, addr(p.host));
   return { parts, primary: T.SAVE, action: "save" };
 }
 

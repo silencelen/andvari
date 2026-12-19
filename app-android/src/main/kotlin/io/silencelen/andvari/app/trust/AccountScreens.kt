@@ -424,7 +424,7 @@ private fun ServerSection(model: TrustModel, s: AppSnapshot, instance: io.silenc
     SectionDivider()
     Say(Placeholder.SERVER_SECTION, style = sectionTitleStyle())
     // As the current app's: the address can be selected and copied.
-    SelectionContainer { InstanceName(instance.label, MaterialTheme.typography.bodyLarge) }
+    CopyAsHeld { SelectionContainer { InstanceName(instance.label, MaterialTheme.typography.bodyLarge) } }
     Say(Placeholder.OPERATOR_KEY, style = MaterialTheme.typography.labelSmall)
     Text(instance.details.operatorKeyShort.chunked(4).joinToString(" "), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
     // The card's number in its chain, said as what it is (it read as a bare "#0" after the key).
@@ -481,4 +481,22 @@ internal fun SignOutButton(model: TrustModel, s: AppSnapshot) {
     // As the current app's "Sign out of this device?": its body says what signing out removes, then the lines about
     // changes not sent.
     SignOutConfirm(ask, s, UiText.ph(Placeholder.SIGN_OUT_CONFIRM), warning = null, dismiss = UiText.ph(Placeholder.STAY_SIGNED_IN), body = UiText.ph(Placeholder.SIGN_OUT_BODY))
+}
+
+/**
+ * [content] with a clipboard that takes the drawn break marks back out ([withoutBreakMarks]) of whatever it copies,
+ * so selecting and copying a drawn address copies the address as it is held.
+ */
+@Composable
+internal fun CopyAsHeld(content: @Composable () -> Unit) {
+    val inner = androidx.compose.ui.platform.LocalClipboardManager.current
+    val asHeld = androidx.compose.runtime.remember(inner) { ClipboardAsHeld(inner) }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalClipboardManager provides asHeld, content = content)
+}
+
+/** A clipboard that copies text with its drawn break marks taken out, and otherwise does what [inner] does. */
+internal class ClipboardAsHeld(private val inner: androidx.compose.ui.platform.ClipboardManager) :
+    androidx.compose.ui.platform.ClipboardManager by inner {
+    override fun setText(annotatedString: androidx.compose.ui.text.AnnotatedString) =
+        inner.setText(androidx.compose.ui.text.AnnotatedString(withoutBreakMarks(annotatedString.text)))
 }

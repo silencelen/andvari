@@ -58,6 +58,8 @@ internal class IphoneGallery(private val form: IphoneForm) {
         add(IphoneRow.Title("words.title.shrink", g("a title that shrinks at large type"), false, true))
         addAll(said("words"))
         for (look in IphoneLineLook.entries) add(IphoneRow.Line("words.line." + look.name.lowercase(), g("a line", look.name.lowercase()), look))
+        add(IphoneRow.Naming("words.naming", "alex@example.com", "https://vault.andvaripass.com", g("the account line, spoken"), g("the server line, spoken")))
+        add(IphoneRow.Naming("words.naming.server", null, "https://vault.andvaripass.com", null, g("the server line alone, spoken")))
         add(IphoneRow.Moment("words.moment", g("a moment"), MOMENT_MS))
         add(IphoneRow.Gap("words.gap"))
         add(IphoneRow.Code("words.code.numbered", g("a numbered code"), listOf("ABCD", "EFGH", "JKMN", "PQRS", "TUVW"), true, false))

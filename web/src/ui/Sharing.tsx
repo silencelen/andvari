@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiClient, ApiError, TrafficStoppedError } from "../api/client";
 import type { Account } from "../vault/account";
 import { logActionText } from "./logactiontext";
@@ -162,12 +162,10 @@ export function Sharing({ account, store, client, onSynced, onBackup, settingsVa
 
       {settingsVault && settingsContent !== null ? (
         <>
-          {/* DN-1 header: the layer's in-app back affordance; hardware/gesture Back closes it
-              too, via Vault's closeTop (A1). The doubled vault name (this header + the panel's
-              own H2) is the one accepted cosmetic drift (A10). */}
-          <div className="sheet">
+          {/* The page's back link, above the vault's one box and in no box of its own; the box's heading is the vault's
+              name. Hardware or gesture Back closes it too, through the vault view's closeTop. */}
+          <div className="page-back">
             <BackLink label="Back to vaults" onClick={onCloseSettings} />
-            <h2 style={{ marginTop: 12, marginBottom: 0 }}>{shownName(settingsVault.name)}</h2>
           </div>
           {needsServer("layer", settingsContent === "owner" ? (
             <MemberPanel
@@ -185,14 +183,10 @@ export function Sharing({ account, store, client, onSynced, onBackup, settingsVa
               onMovedNote={setMovedNote}
             />
           ) : (
-            <>
-              {/* F20: non-owners see WHO ELSE is in a shared vault they belong to (read-only). */}
-              <MemberRosterPanel key={settingsVault.vaultId} vault={settingsVault} store={store} client={client} />
-              {/* DN-1: Leave, re-homed off the vault row into the member vault's settings. */}
-              <div className="sheet">
-                <LeaveControl vault={settingsVault} store={store} onChanged={refresh} />
-              </div>
-            </>
+            // A member sees who else is in the vault (read-only), with Leave at the foot of the same box.
+            <MemberRosterPanel key={settingsVault.vaultId} vault={settingsVault} store={store} client={client}>
+              <LeaveControl vault={settingsVault} store={store} onChanged={refresh} />
+            </MemberRosterPanel>
           ))}
         </>
       ) : (
@@ -1001,12 +995,14 @@ function RosterNotes({ roster }: { roster: Roster | null }) {
  * A writer/reader's read-only view of who else is in a shared vault they belong to, from the verified log (§3.9):
  * no role selects, no remove, no transfer, no add, no delete. Management stays owner-only in MemberPanel above.
  */
-function MemberRosterPanel({ vault, store, client }: { vault: VaultInfo; store: VaultStore; client: ApiClient }) {
+export function MemberRosterPanel({ vault, store, client, children }: { vault: VaultInfo; store: VaultStore; client: ApiClient; children?: ReactNode }) {
   const serverNames = useServerNames(client, vault.vaultId);
   const roster = store.memberRoster(vault.vaultId);
   return (
     <div className="sheet">
-      <h2>“{shownName(vault.name)}” members</h2>
+      <div className="vault-head">
+        <h2>{shownName(vault.name)}</h2>
+      </div>
       <p className="muted" style={{ marginTop: 0 }}>
         You're a {vault.role ?? "member"} of this shared vault. Only its owner can add, remove, or
         change who has access.
@@ -1020,6 +1016,12 @@ function MemberRosterPanel({ vault, store, client }: { vault: VaultInfo; store: 
               <span className="tag">{r.role}</span>
             </div>
           ))}
+        </div>
+      )}
+      {children && (
+        <div className="actions" style={{ marginTop: 18 }}>
+          <div className="spacer" />
+          {children}
         </div>
       )}
     </div>
@@ -1095,10 +1097,10 @@ function RenameHeader({ vault, store, onRenamed, locked = false }: { vault: Vaul
 
   if (!editing || locked) {
     return (
-      <h2 style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        “{shownName(vault.name)}” members
+      <div className="vault-head">
+        <h2>{shownName(vault.name)}</h2>
         {!locked && <button type="button" className="link" onClick={() => { setName(vault.name); setEditing(true); }}>Rename</button>}
-      </h2>
+      </div>
     );
   }
   return (

@@ -180,8 +180,9 @@ private fun textsOf(r: IphoneRow): List<String> = when (r) {
     is IphoneRow.Press -> listOf(r.label.shown())
     is IphoneRow.Code -> listOf(r.label.shown()) + r.groups
     is IphoneRow.Waiting -> listOf(r.text.shown())
-    is IphoneRow.Input -> listOf(r.label.shown())
+    is IphoneRow.Input -> listOfNotNull(r.label.shown(), r.described?.shown())
     is IphoneRow.Picture -> listOfNotNull(r.label?.shown())
+    is IphoneRow.Naming -> listOfNotNull(r.account, r.origin, r.spokenAccount?.shown(), r.spokenServer.shown())
     else -> emptyList()
 } + r.id
 
@@ -255,7 +256,7 @@ class IphoneKitPageTest {
             val kit = assertNotNull(b.kit, what)
             if (kit.step != KitStep.NOT_MADE) continue
             val p = prefixOf(b)
-            assertEquals(listOf(p + "notMade", p + "notMadeGap", p + "account", p + "password", p + "retry"), b.ids(), what)
+            assertEquals(listOf(p + "notMade", p + "notMadeGap", p + "naming", p + "password", p + "retry"), b.ids(), what)
             assertEquals(IphoneSentences.placeholder(IphonePlaceholder.KIT_NOT_MADE).shown(), b.row<IphoneRow.Line>(p + "notMade").text.shown(), what)
             val field = b.row<IphoneRow.Input>(p + "password")
             assertEquals(IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD).shown(), field.label.shown(), what)
@@ -265,7 +266,9 @@ class IphoneKitPageTest {
             val retry = b.row<IphoneRow.Press>(p + "retry")
             assertEquals(IphonePressStyle.MAIN, retry.style, what)
             assertEquals(IphoneSentences.placeholder(IphonePlaceholder.KIT_RETRY).shown(), retry.label.shown(), what)
-            assertEquals(IphoneText.of(CopyKey.MASTER_PASSWORD_FOR, kit.email, kit.instance.name, kit.instance.origin).shown(), b.row<IphoneRow.Line>(p + "account").text.shown(), what)
+            val lines = b.row<IphoneRow.Naming>(p + "naming")
+            assertEquals(kit.email, lines.account, "$what: the kit's account")
+            assertEquals(kit.instance.origin, lines.origin, "$what: the kit's server, exactly as held")
             b.crashes.none()
         }
         val b = PageBed(FakeScene.KIT_NOT_MADE)
@@ -279,11 +282,17 @@ class IphoneKitPageTest {
             val want = if (reason == KitReason.REPLACED_ELSEWHERE) IphonePlaceholder.KIT_REPLACED_ELSEWHERE else IphonePlaceholder.KIT_NOT_MADE
             assertEquals(IphoneSentences.placeholder(want).shown(), b.row<IphoneRow.Line>(IphoneKitRows.ENTRY + "notMade", list).text.shown(), "$reason: the line by the reason")
             val all = b.all(list)
-            assertEquals(listOf("notMade", "notMadeGap", "account", "password", "retry").map { IphoneKitRows.ENTRY + it }, all.map { it.id }.filter { it.startsWith(IphoneKitRows.ENTRY) })
+            assertEquals(listOf("notMade", "notMadeGap", "naming", "password", "retry").map { IphoneKitRows.ENTRY + it }, all.map { it.id }.filter { it.startsWith(IphoneKitRows.ENTRY) })
             assertTrue(all.none { it.id.contains("Ann") || it.id.contains('\n') || it.id.contains('\u202E') }, "$reason: no name in an id")
-            val account = b.row<IphoneRow.Line>(IphoneKitRows.ENTRY + "account", list).text.shown()
-            assertTrue(account.contains(hostile), "$reason: the name stays whole in its line")
-            assertEquals(1, all.count { it is IphoneRow.Line && it.text.shown().contains(hostile) }, "$reason: in that line only")
+            val lines = b.row<IphoneRow.Naming>(IphoneKitRows.ENTRY + "naming", list)
+            val cleaned = "Annkit.account" + IphoneSentences.placeholder(IphonePlaceholder.KIT_RETRY).shown() + "{0}"
+            assertEquals(cleaned, lines.account, "$reason: the email stays whole in its line, its hidden characters taken out")
+            assertEquals("https://$hostile", lines.origin, "$reason: the address stays whole in its line, exactly as held")
+            // The password field's description speaks the line's own account and address by design: they are taken out of
+            // that one text before the check, and every other text is read whole.
+            val spoken = b.row<IphoneRow.Input>(IphoneKitRows.ENTRY + "password", list).described?.shown()
+            val besideLine = { t: String -> if (t == spoken) t.replace(lines.origin, "").replace(cleaned, "") else t }
+            assertTrue(all.none { r -> r !is IphoneRow.Naming && textsOf(r).map(besideLine).any { it.contains(hostile) || it.contains(cleaned) } }, "$reason: in that line only")
         }
         b.crashes.none()
     }
@@ -1153,7 +1162,7 @@ class IphoneKitPageTest {
     }
 
     /** The rows of a not-made kit under the journey's prefix, in their order. */
-    private val notMadeIds = listOf("notMade", "notMadeGap", "account", "password", "retry").map { IphoneKitRows.ENTRY + it }
+    private val notMadeIds = listOf("notMade", "notMadeGap", "naming", "password", "retry").map { IphoneKitRows.ENTRY + it }
 
     /** Attack: after the third wrong entry the page says the kit could not be saved, which is untrue there. */
     @Test

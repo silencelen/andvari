@@ -27,7 +27,11 @@ enum class ContentNoticeKind {
     /** What this device keeps for later (kept saves, unfinished moves, the automatic saves) could not be read or carried over. */
     RECORDS,
 
-    /** What a lock cut short before it finished, said at the next unlock: [ContentState.lockCut] lists each. */
+    /**
+     * What a lock cut short before it finished, said at the next unlock, and the end of a weak-password offer's save that
+     * no screen that stood was told ([LockCutKind.OFFER_SAVED], [LockCutKind.OFFER_NOT_SAVED]), said at the next
+     * opening or where the person is: [ContentState.lockCut] lists each.
+     */
     LOCK,
 
     /**
@@ -91,6 +95,28 @@ enum class LockCutKind {
      * item was not saved. It has no name; [LockCut.total] is how many such editors, named or told from the record at rest.
      */
     ADDING,
+
+    /**
+     * The weak-password offer's save of the login [LockCut.name] (its stored name) ended with the server taking the made
+     * password (applied, or the conflict answer that keeps it), and no screen that stood was told.
+     */
+    OFFER_SAVED,
+
+    /**
+     * The weak-password offer's save of the login [LockCut.name] (its stored name) ended with nothing stored: stopped
+     * before its put went, a put whose request never left this device, or a change the server refused; no screen that
+     * stood was told.
+     */
+    OFFER_NOT_SAVED,
+
+    /** The weak-password offer's save of the login [LockCut.name] (its stored name) whose end the server's word cannot settle. */
+    OFFER_UNKNOWN,
+
+    /**
+     * Not an end. The offer's save of the login [LockCut.name] (its stored name) was sent and its answer was lost.
+     * Said once, by the content, while the vault stays open. Never at rest, never told from the record at rest.
+     */
+    OFFER_WAITING,
 }
 
 /**
@@ -131,8 +157,12 @@ class LockCut internal constructor(
  * the account, or the account is deleted ([ContentStores.drop]); a sign-out or a policy's removal of the copy keeps it.
  *
  * Beside it, [rest] keeps kinds and numbers only, so that an app the system ends while it is locked still tells it at
- * the next opening: how many saves were not kept, an import's kept and lost, and for each piece of other work cut
- * short its kind, done and total. No name of an item, a file or a vault, and no item's id. It is written before the
+ * the next opening: how many saves were not kept, an import's kept and lost, for each piece of other work cut short
+ * its kind, done and total, and the mark of unshown lines ([markUnshown]): how many lines of loss and copy notices an
+ * opening whose record of them is not at rest, or could not be read, still had to show. No name of an item, a file or
+ * a vault, no item's id,
+ * and no text of a line; and the mark of an open editor holding work not saved ([editorOpen]), 1 or 0. It is written
+ * before the
  * call that notes something returns, and holds everything this holder still has to tell and everything [taken] gave
  * out that is neither reported shown ([shown]) nor given back ([giveBack]). A holder made in a new process starts
  * from it: what it holds is told from the counts alone, and since this process never held their names, nothing is
@@ -157,11 +187,37 @@ class UnsavedAtLock internal constructor(
     private val out = ArrayList<Taken>()
 
     /**
+     * The mark of unshown lines, kept in [rest]: a count, and nothing else (no name, no id, no text). It counts the lines
+     * of loss and the copy notices an opening still had to show when its own record of them ([ContentKeeping.unshown])
+     * was not at rest, or lay at rest and could not be read, so that the next opening, in this process or a later one,
+     * says one plain line that earlier
+     * messages could not be shown. It goes when that opening keeps them at rest or they are shown ([markUnshown] 0), when
+     * the next opening takes it ([takeUnshownMark]), and with [dropNotices] and [clear]. Declared before [load] runs.
+     */
+    private var unshown = 0
+
+    /**
      * Notices said once of conflict copies that an opening held, not put away and not shown, when it closed: the next
      * opening of the account says them again ([takeNotices]). In this process's memory only, never in [rest]: a process
      * that ends drops them. They go with [clear] and [dropNotices].
      */
     private val notices = ArrayList<io.silencelen.andvari.core.client.items.ItemNotice>()
+
+    /**
+     * The mark of an open editor that holds work not saved yet, set by this process ([editorOpen]): 1 or 0, and nothing
+     * else (no name, no id, no text). Kept in [rest] as the key `"editorOpen":1`, so that when the process ends with no
+     * lock first (the app's own close, or the system ending it), the next process's opening still says, once and with no
+     * name, that the work was not kept. It goes with [editorOpen] false, with a lock's note of that editor ([editor]),
+     * and with [dropEditors], [dropNotices] and [clear]. Declared before [load] runs.
+     */
+    private var editorMark = 0
+
+    /**
+     * The same mark as an earlier process left it in [rest], read by [load] and kept apart from [editorMark]: an opening
+     * says only a mark an earlier process left, never one this process set. Given out once ([takeEditorFromRest]); every
+     * write of [rest] keeps it until then. Declared before [load] runs.
+     */
+    private var restEditor = 0
 
     init {
         synchronized(lock) { load() }
@@ -184,8 +240,11 @@ class UnsavedAtLock internal constructor(
         persist()
     }
 
-    /** Work of [kind] a lock cut short ([LockCut]). */
+    /** Work of [kind] a lock cut short ([LockCut]). The offer's waiting line ([LockCutKind.OFFER_WAITING]) is ignored. */
     internal fun cut(kind: LockCutKind, name: String, target: String = "", done: Int = 0, total: Int = 0) = synchronized(lock) {
+        // The waiting line lives in the content's memory alone: noted here it would reach rest and be said at an unlock.
+        // It is ignored, never thrown at (this holder never throws).
+        if (kind == LockCutKind.OFFER_WAITING) return@synchronized
         val label = if (kind == LockCutKind.FILE) name else ItemText.label(name)
         cuts += LockCut(kind, label, target, done, total)
         persist()
@@ -226,7 +285,11 @@ class UnsavedAtLock internal constructor(
      */
     internal fun editor(kind: LockCutKind, name: String): LockCut = synchronized(lock) {
         LockCut(kind, ItemText.label(name), "", 0, 1).also {
+            // As at [cut]: the waiting line is never noted, so never at rest; the entry is handed back unkept, no throw.
+            if (kind == LockCutKind.OFFER_WAITING) return@also
             cuts += it
+            // The lock tells this editor itself: this process's mark of an open editor goes in the same write.
+            editorMark = 0
             persist()
         }
     }
@@ -237,12 +300,23 @@ class UnsavedAtLock internal constructor(
     }
 
     /**
-     * The account signed out: the editors a lock closed ([LockCutKind.EDIT], [LockCutKind.ADDING]) go, here and at
-     * rest, since the person ended that session themselves. Everything else this holder holds stays, as before. What a
-     * notice took and no report marked was given back by the vault's close before the sign-out, so it is among them.
+     * The account signed out: the editors a lock closed ([LockCutKind.EDIT], [LockCutKind.ADDING]) and the ends of the
+     * offer's saves ([LockCutKind.OFFER_SAVED], [LockCutKind.OFFER_NOT_SAVED], [LockCutKind.OFFER_UNKNOWN]) go, here
+     * and at rest, since the person ended that session themselves. Everything else this holder holds stays, as before.
+     * What a notice took and no report marked was given back by the vault's close before the sign-out, so it is among them.
+     * The marks of an open editor ([editorMark], [restEditor]) go too.
      */
     internal fun dropEditors() = synchronized(lock) {
-        if (cuts.removeAll { it.kind == LockCutKind.EDIT || it.kind == LockCutKind.ADDING }) persist()
+        val editors = cuts.removeAll { it.kind == LockCutKind.EDIT || it.kind == LockCutKind.ADDING || it.kind in OFFER_ENDS }
+        if (dropEditorMarks() || editors) persist()
+    }
+
+    /** Both marks of an open editor cleared in memory; true when either was set. The caller writes [rest]. */
+    private fun dropEditorMarks(): Boolean {
+        val had = editorMark != 0 || restEditor != 0
+        editorMark = 0
+        restEditor = 0
+        return had
     }
 
     /**
@@ -293,6 +367,10 @@ class UnsavedAtLock internal constructor(
         restSaves = 0
         out.clear()
         notices.clear()
+        lines.clear()
+        linesKind = null
+        unshown = 0
+        dropEditorMarks()
         persist()
     }
 
@@ -306,10 +384,128 @@ class UnsavedAtLock internal constructor(
         notices.toList().also { notices.clear() }
     }
 
-    /** The account signed out, or a policy removed its copy: what [carryNotices] holds goes. */
-    internal fun dropNotices() = synchronized(lock) { notices.clear() }
+    /**
+     * Lines of loss an opening said and no report or dismiss covered when it closed ([ContentController.giveBackUnseen]),
+     * in the order said, with the kind of the last of them: the next opening of the account tells them once
+     * ([takeLines]). Like [notices], in this process's memory only, never in [rest]: a process that ends drops them. They
+     * go with [clear] and [dropNotices].
+     */
+    private val lines = ArrayList<String>()
+    private var linesKind: ContentNoticeKind? = null
 
-    /** True when this holder has anything to tell or anything told and not yet reported. */
+    /** [said] waits for the next opening, under [kind]; a line held already is not held twice. */
+    internal fun carryLines(said: List<String>, kind: ContentNoticeKind) = synchronized(lock) {
+        if (said.isEmpty()) return@synchronized
+        for (l in said) if (l !in lines) lines += l
+        linesKind = kind
+    }
+
+    /** What [carryLines] holds and its kind, given out once, for the opening that tells it; null when it holds none. */
+    internal fun takeLines(): Pair<List<String>, ContentNoticeKind>? = synchronized(lock) {
+        val kind = linesKind
+        val out = if (lines.isEmpty() || kind == null) null else lines.toList() to kind
+        lines.clear()
+        linesKind = null
+        out
+    }
+
+    /**
+     * The account signed out, or a policy removed its copy: what [carryNotices] and [carryLines] hold goes, and so do
+     * the mark of unshown lines and the marks of an open editor, here and at rest.
+     */
+    internal fun dropNotices() = synchronized(lock) {
+        notices.clear()
+        lines.clear()
+        linesKind = null
+        val editor = dropEditorMarks()
+        if (unshown != 0 || editor) {
+            unshown = 0
+            persist()
+        }
+    }
+
+    /**
+     * The mark of unshown lines is [n] (none below 1: 0 clears it), here and at rest: set by an opening whose record of
+     * them is not at rest, or could not be read, to how many it still has to show, and to 0 by one that keeps them at
+     * rest.
+     */
+    internal fun markUnshown(n: Int) = synchronized(lock) {
+        val v = if (n > 0) n else 0
+        if (v != unshown) {
+            unshown = v
+            persist()
+        }
+    }
+
+    /** The mark of unshown lines, given out once to the opening that reads it, and cleared here and at rest; 0: none. */
+    internal fun takeUnshownMark(): Int = synchronized(lock) {
+        val n = unshown
+        if (n != 0) {
+            unshown = 0
+            persist()
+        }
+        n
+    }
+
+    /** The mark of unshown lines as it stands, only read: nothing is cleared or written; 0: none. */
+    internal fun unshownMark(): Int = synchronized(lock) { unshown }
+
+    /**
+     * [n] more unshown lines on the mark, here and at rest, in one write: the mark of a record that the account's records
+     * moved onto ([ContentStores.carry]) and wrote over. Nothing below 1 changes it.
+     */
+    internal fun addUnshown(n: Int) = synchronized(lock) {
+        if (n > 0) {
+            unshown = if (unshown > Int.MAX_VALUE - n) Int.MAX_VALUE else unshown + n
+            persist()
+        }
+    }
+
+    /**
+     * An open editor holds work not saved yet ([open] true), or no longer does: this process's mark of it
+     * ([editorMark]), here and at rest, written only when it changes. The mark an earlier process left ([restEditor])
+     * is not touched.
+     */
+    internal fun editorOpen(open: Boolean) = synchronized(lock) {
+        val v = if (open) 1 else 0
+        if (v != editorMark) {
+            editorMark = v
+            persist()
+        }
+    }
+
+    /**
+     * The mark of an open editor that an earlier process left at rest ([restEditor]), given out once to the opening that
+     * says it, and cleared here and at rest; this process's own mark ([editorMark]) stays. False: none.
+     */
+    internal fun takeEditorFromRest(): Boolean = synchronized(lock) {
+        val had = restEditor != 0
+        if (had) {
+            restEditor = 0
+            persist()
+        }
+        had
+    }
+
+    /** This process's mark of an open editor and the one read from rest, as they stand: nothing cleared or written. */
+    internal fun editorMarks(): Pair<Int, Int> = synchronized(lock) { editorMark to restEditor }
+
+    /**
+     * The marks of an open editor ([editorMarks]) of a holder or record that the account's records moved onto or from
+     * ([ContentStores.carry]), joined to this holder's, each with its own kind: this process's with this process's, and
+     * one read from rest with the one read from rest. One write, only when either changes.
+     */
+    internal fun joinEditor(marks: Pair<Int, Int>) = synchronized(lock) {
+        val own = if (marks.first > 0) 1 else editorMark
+        val fromRest = if (marks.second > 0) 1 else restEditor
+        if (own != editorMark || fromRest != restEditor) {
+            editorMark = own
+            restEditor = fromRest
+            persist()
+        }
+    }
+
+    /** True when this holder has anything to tell or anything told and not yet reported. Neither mark counts. */
     internal fun holdsAny(): Boolean = synchronized(lock) {
         names.isNotEmpty() || restSaves > 0 || importKept > 0 || importLost > 0 || cuts.isNotEmpty() || out.isNotEmpty()
     }
@@ -331,13 +527,18 @@ class UnsavedAtLock internal constructor(
         restSaves = held.saves
         importKept = held.importKept
         importLost = held.importLost
-        held.cuts.forEach { (kind, done, total) -> cuts += LockCut(kind, "", "", done, total, named = false) }
+        // A waiting line never lies at rest; one found there (a stray or damaged record) is skipped, so an unlock never says it.
+        held.cuts.forEach { (kind, done, total) -> if (kind != LockCutKind.OFFER_WAITING) cuts += LockCut(kind, "", "", done, total, named = false) }
+        unshown = held.unshown
+        restEditor = if (held.editorOpen > 0) 1 else 0
     }
 
     /**
      * [rest] made to say what this holder holds, in kinds and numbers: every item noted once (one noted again since its
      * notice was taken is one change, as [giveBack] counts it), the saves of an earlier run, the import's counts and
-     * each cut. Nothing to say removes it. A write that fails is not thrown: the holder in memory still tells it.
+     * each cut, the mark of unshown lines, and the mark of an open editor (this process's, or else the one read from rest
+     * and not yet taken: every write keeps it). Nothing to say removes it. A write that fails is not thrown: the holder in
+     * memory still tells it.
      */
     private fun persist() {
         val store = rest ?: return
@@ -348,11 +549,12 @@ class UnsavedAtLock internal constructor(
         val kept = importKept + out.sumOf { it.importKept }
         val lost = importLost + out.sumOf { it.importLost }
         val all = out.flatMap { it.rawCuts } + cuts
-        if (saves == 0 && kept == 0 && lost == 0 && all.isEmpty()) {
+        val editor = if (editorMark > 0 || restEditor > 0) 1 else 0
+        if (saves == 0 && kept == 0 && lost == 0 && all.isEmpty() && unshown == 0 && editor == 0) {
             runCatching { store.delete() }
             return
         }
-        runCatching { store.write(encode(AtRest(saves, kept, lost, all.map { Triple(it.kind, it.done, it.total) }))) }
+        runCatching { store.write(encode(AtRest(saves, kept, lost, all.map { Triple(it.kind, it.done, it.total) }, unshown, editor))) }
     }
 
     /** [text] and [cuts] are what is said; the rest is what [giveBack] puts back as it was. */
@@ -367,21 +569,43 @@ class UnsavedAtLock internal constructor(
         val restSaves: Int = 0,
     )
 
-    /** The record at rest: kinds and numbers only. */
-    internal class AtRest(val saves: Int, val importKept: Int, val importLost: Int, val cuts: List<Triple<LockCutKind, Int, Int>>)
+    /**
+     * The record at rest: kinds and numbers only. [unshown]: the mark of unshown lines, a count with nothing else.
+     * [editorOpen]: the mark of an open editor holding work not saved, 1 or 0, with nothing else.
+     */
+    internal class AtRest(
+        val saves: Int,
+        val importKept: Int,
+        val importLost: Int,
+        val cuts: List<Triple<LockCutKind, Int, Int>>,
+        val unshown: Int = 0,
+        val editorOpen: Int = 0,
+    )
 
     internal companion object {
-        /** `{"saves":n,"importKept":n,"importLost":n,"cuts":[["KIND",done,total],…]}` */
+        /** The ends of the weak-password offer's saves, noted for whoever is shown next. */
+        val OFFER_ENDS = setOf(LockCutKind.OFFER_SAVED, LockCutKind.OFFER_NOT_SAVED, LockCutKind.OFFER_UNKNOWN)
+
+        /**
+         * `{"saves":n,"importKept":n,"importLost":n,"cuts":[["KIND",done,total],…]}`, with `,"unshown":n` only when the
+         * mark of unshown lines is above 0, and after it `,"editorOpen":n` only when the mark of an open editor is above 0:
+         * a record with neither mark is written byte for byte as before them.
+         */
         fun encode(r: AtRest): ByteArray = JsonObject(
-            mapOf(
-                "saves" to JsonPrimitive(r.saves),
-                "importKept" to JsonPrimitive(r.importKept),
-                "importLost" to JsonPrimitive(r.importLost),
-                "cuts" to JsonArray(r.cuts.map { (k, d, t) -> JsonArray(listOf(JsonPrimitive(k.name), JsonPrimitive(d), JsonPrimitive(t))) }),
-            ),
+            buildMap<String, JsonElement> {
+                put("saves", JsonPrimitive(r.saves))
+                put("importKept", JsonPrimitive(r.importKept))
+                put("importLost", JsonPrimitive(r.importLost))
+                put("cuts", JsonArray(r.cuts.map { (k, d, t) -> JsonArray(listOf(JsonPrimitive(k.name), JsonPrimitive(d), JsonPrimitive(t))) }))
+                if (r.unshown > 0) put("unshown", JsonPrimitive(r.unshown))
+                if (r.editorOpen > 0) put("editorOpen", JsonPrimitive(r.editorOpen))
+            },
         ).toString().encodeToByteArray()
 
-        /** [bytes] as a record, or null where anything in it is not as [encode] writes it. */
+        /**
+         * [bytes] as a record, or null where anything in it is not as [encode] writes it. Each mark is optional: absent is
+         * 0; present, it is a number of at least 0, never a string.
+         */
         fun decode(bytes: ByteArray): AtRest? = runCatching {
             val o = Json.parseToJsonElement(bytes.decodeToString()) as JsonObject
             fun count(e: JsonElement?): Int = (e as JsonPrimitive).also { require(!it.isString) }.int.also { require(it >= 0) }
@@ -391,7 +615,9 @@ class UnsavedAtLock internal constructor(
                 val kind = (a[0] as JsonPrimitive).also { require(it.isString) }.content
                 Triple(LockCutKind.entries.first { it.name == kind }, count(a[1]), count(a[2]))
             }
-            AtRest(count(o["saves"]), count(o["importKept"]), count(o["importLost"]), cuts)
+            val unshown = if (o.containsKey("unshown")) count(o["unshown"]) else 0
+            val editorOpen = if (o.containsKey("editorOpen")) count(o["editorOpen"]) else 0
+            AtRest(count(o["saves"]), count(o["importKept"]), count(o["importLost"]), cuts, unshown, editorOpen)
         }.getOrNull()
     }
 }

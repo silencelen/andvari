@@ -41,7 +41,7 @@ internal class RestorePageStatesTest : RestoreTestKit() {
 
     private fun button(n: Int, on: Boolean = true) = "<" + RestoreFlow.confirmLine(n).shown() + ">" + if (on) "" else " (off)"
 
-    private val made = "Made on 12 November 2026 from vault.example.org."
+    private val made = "Made on 12 November 2026 from " + addressWrap("vault.example.org") + "."
     private val files = "Attached files: 1 (69 KB)."
     private val notInBackup get() = ph(Placeholder.RESTORE_NOT_IN_BACKUP)
     private val oneComputer get() = ph(Placeholder.RESTORE_ONE_COMPUTER)

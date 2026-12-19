@@ -87,16 +87,10 @@ final class N2SettingsEditorTests: UITestCase {
         step("01-leave-onto-the-page") {
             guard let road = found else { return }
             swipeSheetDown(by: element(road.root + ".back"), "the editor's sheet")
-            let yes = element(road.root + ".leave.yes")
-            if !waitUntil(15, { yes.exists }) {
-                dumpTree(app, as: "n2-sheet-no-second-question")
-                XCTFail("no question before leaving came after the second swipe down; \(newItemLifeOnShow())")
-                return
-            }
-            pressNew(yes, "the yes of the editor's question before leaving")
+            pressNewOver(road.root + ".leave.yes", words: "Leave", "the yes of the editor's question before leaving")
             var listShowed = false
             let landed = waitUntil(30) {
-                if self.newVaultSearchField.exists { listShowed = true }
+                if self.newVaultListStands { listShowed = true }
                 return !self.element(road.root + ".back").exists && self.newItemBack.exists
             }
             if !landed {
@@ -104,7 +98,9 @@ final class N2SettingsEditorTests: UITestCase {
                 XCTFail("the login's page did not come within 30 s of the question's yes; \(newItemLifeOnShow())")
                 return
             }
-            XCTAssertFalse(listShowed || newVaultSearchField.exists, "the vault list showed between the editor and the login's page")
+            // The list frozen under Settings' sheet keeps its search field in the tree, disabled: only a list that stands
+            // (its field there and enabled) is the vault list on show.
+            XCTAssertFalse(listShowed || newVaultListStands, "the vault list showed between the editor and the login's page")
             XCTAssertTrue(atBarHeight(newItemBack, road.bar), "the login's page is not in Settings' sheet: its way back stands at \(middleOf(newItemBack)), Settings' bar at \(road.bar.midY)")
             held("edit road leave onto the page in the same sheet")
         }
@@ -402,11 +398,10 @@ final class N2SettingsEditorTests: UITestCase {
         XCTAssertEqual(currentNewScreen(), .itemEditor, "the editor is not on show; \(newItemLifeOnShow())", file: file, line: line)
     }
 
-    /// The question before leaving stands in the editor of [road], [when], and the editor stays in Settings' sheet: its
-    /// Cancel is still there, at the height of Settings' bar.
+    /// The question before leaving stands over the editor of [road], as the system's alert, [when], and the editor stays
+    /// in Settings' sheet: its Cancel is still there, at the height of Settings' bar.
     private func questionStands(_ road: Road, _ when: String, file: StaticString = #filePath, line: UInt = #line) {
-        let keep = element(road.root + ".leave.keep")
-        if !waitUntil(15, { keep.exists }) {
+        if newOverButton(road.root + ".leave.keep", words: "Keep editing", "the no of the editor's question before leaving", timeout: 15, anywhere: false, required: false, file: file, line: line) == nil {
             dumpTree(app, as: "n2-sheet-no-leave-question")
             XCTFail("no question before leaving came \(when); \(newItemLifeOnShow())", file: file, line: line)
             return
@@ -454,17 +449,16 @@ final class N2SettingsEditorTests: UITestCase {
         return (try? item.snapshot())?.frame
     }
 
-    /// The question before leaving stands in the editor of the id root [root], [when]; its no closes it and the editor
-    /// stays in its sheet with its Cancel.
+    /// The question before leaving stands over the editor of the id root [root], as the system's alert, [when]; its no
+    /// closes it and the editor stays in its sheet with its Cancel.
     private func leaveQuestionKeeps(_ root: String, _ when: String, file: StaticString = #filePath, line: UInt = #line) {
-        let keep = element(root + ".leave.keep")
-        if !waitUntil(15, { keep.exists }) {
+        guard let keep = newOverButton(root + ".leave.keep", words: "Keep editing", "the no of the editor's question before leaving", timeout: 15, anywhere: false, required: false, file: file, line: line) else {
             dumpTree(app, as: "sheet-no-leave-question")
             XCTFail("no question before leaving came \(when); \(newItemLifeOnShow())", file: file, line: line)
             return
         }
         XCTAssertTrue(element(root + ".back").exists, "the editor closed \(when) while its question stood", file: file, line: line)
-        pressNew(keep, "the no of the editor's question before leaving", file: file, line: line)
+        keep.tap()
         XCTAssertTrue(waitUntil(15, { !keep.exists }), "the question before leaving stayed after its no", file: file, line: line)
         XCTAssertTrue(element(root + ".back").exists, "the editor closed with the no of its question \(when)", file: file, line: line)
         XCTAssertEqual(currentNewScreen(), .itemEditor, "the editor's sheet is not on show after the no of its question \(when)", file: file, line: line)

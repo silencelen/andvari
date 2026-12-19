@@ -761,6 +761,29 @@ class NoteInput(
         next.keptOpenId = openId
         return next
     }
+
+    /**
+     * A save of this form is an editor's own Save, which takes that editor's files with it: true for every form, except
+     * one made by [fromNoEditor]. The engine's own.
+     */
+    internal val fromEditor: Boolean get() = !noEditor
+
+    private var noEditor = false
+
+    /**
+     * This form, everything held kept carried over, as a save that comes from no editor makes it: its save takes no file
+     * an open editor added or took off, and keeps nothing to finish after a lock. Made last: [edited] and [keptAt] make
+     * an editor's form again.
+     */
+    internal fun noEditorForm(): NoteInput {
+        val next = NoteInput(name, text, favorite)
+        next.kept = kept
+        next.keptRev = keptRev
+        next.keptItemId = keptItemId
+        next.keptOpenId = keptOpenId
+        next.noEditor = true
+        return next
+    }
 }
 
 /**
@@ -775,6 +798,9 @@ fun NoteInput.edited(name: String = this.name, favorite: Boolean = this.favorite
     val typed = setOfNotNull(SecretField.NOTES.takeIf { text != null })
     return next.keptAt(from, rev, keptFields - typed, openId)
 }
+
+/** This form for a save that is not an editor's own Save: such a save takes no editor's draft of files with it. */
+fun NoteInput.fromNoEditor(): NoteInput = noEditorForm()
 
 /** The fields of a card being added or edited, as typed. Not a data class: no toString of the number. */
 class CardInput(
@@ -821,6 +847,29 @@ class CardInput(
         next.keptOpenId = openId
         return next
     }
+
+    /**
+     * A save of this form is an editor's own Save, which takes that editor's files with it: true for every form, except
+     * one made by [fromNoEditor]. The engine's own.
+     */
+    internal val fromEditor: Boolean get() = !noEditor
+
+    private var noEditor = false
+
+    /**
+     * This form, everything held kept carried over, as a save that comes from no editor makes it: its save takes no file
+     * an open editor added or took off, and keeps nothing to finish after a lock. Made last: [edited] and [keptAt] make
+     * an editor's form again.
+     */
+    internal fun noEditorForm(): CardInput {
+        val next = CardInput(name, cardholder, number, expMonth, expYear, securityCode, postalCode, notes, favorite)
+        next.kept = kept
+        next.keptRev = keptRev
+        next.keptItemId = keptItemId
+        next.keptOpenId = keptOpenId
+        next.noEditor = true
+        return next
+    }
 }
 
 /**
@@ -849,6 +898,9 @@ fun CardInput.edited(
     )
     return next.keptAt(from, rev, keptFields - typed, openId)
 }
+
+/** This form for a save that is not an editor's own Save: such a save takes no editor's draft of files with it. */
+fun CardInput.fromNoEditor(): CardInput = noEditorForm()
 
 /** A secret field of an item, read only on an explicit reveal or copy. */
 enum class SecretField { PASSWORD, NOTES, TOTP_SECRET, CARD_NUMBER, CARD_CODE }
@@ -929,6 +981,26 @@ class LoginInput(
         next.noEditor = true
         return next
     }
+
+    /**
+     * A save of this form counts only once the server took it: its put is sent first, outside the queue, and never
+     * waits there. True only for a form made by [fromOffer], which is a form from no editor as well ([fromEditor] false).
+     * The engine's own.
+     */
+    internal val sendsFirst: Boolean get() = sendFirst
+
+    private var sendFirst = false
+
+    /**
+     * This form as [noEditorForm] makes it, and sent first ([sendsFirst]): the form of a save that is no editor's and
+     * must reach the server. Made last, as [noEditorForm] is: [edited] and [keptAt] make an editor's form again, with
+     * neither mark.
+     */
+    internal fun offerForm(): LoginInput {
+        val next = noEditorForm()
+        next.sendFirst = true
+        return next
+    }
 }
 
 /**
@@ -951,6 +1023,9 @@ fun LoginInput.edited(name: String = this.name, username: String = this.username
 
 /** This form for a save that is not an editor's own Save: such a save takes no editor's draft of files with it. */
 fun LoginInput.fromNoEditor(): LoginInput = noEditorForm()
+
+/** This form for the weak-password offer's save: it takes no editor's draft, and must reach the server first. */
+fun LoginInput.fromOffer(): LoginInput = offerForm()
 
 /** The enroll form. Not a data class: no toString of the password. */
 class EnrollForm(

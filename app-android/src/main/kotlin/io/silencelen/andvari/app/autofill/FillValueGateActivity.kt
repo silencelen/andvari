@@ -15,10 +15,8 @@ import androidx.fragment.app.FragmentActivity
 import io.silencelen.andvari.app.AndvariTheme
 import io.silencelen.andvari.app.trust.TrustModel
 import io.silencelen.andvari.app.trust.TrustSeam
-import io.silencelen.andvari.core.app.AskState
 import io.silencelen.andvari.core.app.FillCredential
 import io.silencelen.andvari.core.app.FillOnePick
-import io.silencelen.andvari.core.app.SecretUse
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.client.CardData
 import io.silencelen.andvari.core.client.VaultItem
@@ -73,13 +71,17 @@ class FillValueGateActivity : FragmentActivity() {
         this.form = form
         this.itemId = itemId
         waiting = true
+        val own = java.util.concurrent.atomic.AtomicBoolean(true).also { ownPick = it }
+        val ask = FillAsk(this, model, itemId, ownPickWaiting = { ownPick.get() }, onCancel = ::stopWaiting).also { fillAsk = it }
         // A pick that needs no ask answers inside this call, and the window finishes here, having drawn nothing.
         val picking = if (kind == Kind.CARD) {
             (model.api as? FillOnePick)?.fillOneCardPick(itemId, requester = fillRequester(form)) { card ->
+                own.set(false)
                 runOnUiThread { answerCard(card) }
             }
         } else {
             (model.api as? FillOnePick)?.fillOnePick(itemId, requester = fillRequester(form)) { cred ->
+                own.set(false)
                 runOnUiThread { answer(cred) }
             }
         }
@@ -90,7 +92,6 @@ class FillValueGateActivity : FragmentActivity() {
         }
         if (isFinishing) return
         onBackPressedDispatcher.addCallback(this) { stopWaiting() }
-        val ask = FillAsk(this, model, onCancel = ::stopWaiting)
         setContent { AndvariTheme { Box(Modifier.fillMaxSize()) { ask.OnShow() } } }
     }
 
@@ -121,10 +122,16 @@ class FillValueGateActivity : FragmentActivity() {
         kind?.takeIf { ContentFill.offersFor(content, form, trusted).any { it.itemId == itemId } }
     }.getOrNull()
 
+    /** This window's own pick still waits: set false first thing in the pick's callback, whatever answers it. */
+    private var ownPick = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** This window's ask UI: its stop cancels only this window's own ask. */
+    private var fillAsk: FillAsk? = null
+
     /** The pick still waits: its ask to fill is cancelled, and the window finishes with nothing. */
     private fun stopWaiting() {
         if (!waiting) return
-        if ((model.api.snapshot.ask as? AskState.Asking)?.use == SecretUse.FILL) model.cancelAsk()
+        fillAsk?.cancelIfOurs()
         answer(null)
     }
 

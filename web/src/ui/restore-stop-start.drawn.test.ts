@@ -441,6 +441,7 @@ describe("what a start keeps as it is", () => {
       r.onsuccess = () => resolve(r.result);
     });
     try {
+      // Finite on purpose: the copy's database is held open above, so only this wait ends the deletion, as blocked.
       expect(await applyOrgOfflineCachePolicy(false, userId, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: 50 })).toBeNull();
       localStorage.removeItem("andvari.orgCacheOff"); // the server's policy allows the copy again by this start
       await start();

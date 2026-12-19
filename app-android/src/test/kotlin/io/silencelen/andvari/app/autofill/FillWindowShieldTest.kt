@@ -97,10 +97,14 @@ class FillWindowShieldTest {
         assertTrue(entry.contains("android:exported=\"false\""), "only andvari can start the gate: $entry")
         assertTrue(entry.contains("android:noHistory=\"true\""), "the gate keeps no history: $entry")
         assertTrue(entry.contains("android:excludeFromRecents=\"true\""), "the gate stays out of recents: $entry")
-        assertTrue(
-            entry.contains("android:configChanges=\"orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|uiMode|locale|fontScale\""),
-            "a fold or unfold mid-ask keeps the same gate and its ask: $entry",
-        )
+        val keepsTheWindow = "android:configChanges=\"orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|uiMode|locale|fontScale\""
+        assertTrue(entry.contains(keepsTheWindow), "a fold or unfold mid-ask keeps the same gate and its ask: $entry")
+        // The app confirm, the card confirm and the chooser wait on the same ask: each keeps the same attribute, verbatim.
+        val pkg = valueGate.substringBeforeLast('.')
+        val bare = listOf("AppFillConfirmActivity", "CardFillConfirmActivity", "FillChooserActivity").map { w ->
+            w to manifest.substringAfter("android:name=\"$pkg.$w\"", "").substringBefore(">")
+        }.filterNot { (_, e) -> e.isNotBlank() && e.contains(keepsTheWindow) }
+        assertTrue(bare.isEmpty(), "a fold or unfold mid-ask keeps the same window and its ask: ${bare.joinToString("; ") { (w, e) -> "$w: $e" }}")
         val src = code("${valueGate.substringAfterLast('.')}.kt")
         val onCreate = src.substringAfter("override fun onCreate(").substringBefore("companion object")
         // It draws the fill ask and nothing else, and only when the ask is due: a pick an unlock or a yes covers has its

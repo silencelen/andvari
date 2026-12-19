@@ -82,8 +82,8 @@ final class N1AppFlowTests: UITestCase {
         }
         step("sign-in-names-the-server") {
             expectNewScreen(.signIn)
-            require(newSignInOrigin, "the sign-in's origin")
-            XCTAssertEqual(withoutBreakMarks(newSignInOrigin.label), Fixture.serverOrigin, "the sign-in must name the server that was chosen")
+            require(newSignInOrigin, "the sign-in's server line")
+            XCTAssertEqual(newSignInOrigin.label, "Server, " + Fixture.serverOrigin, "the sign-in must name the server that was chosen, heard whole with no break mark")
         }
         step("credentials-typed") {
             clearField(newSignInEmailField)

@@ -64,7 +64,7 @@ class VerifiedBrowsersStillFillTest {
             val case = if (throughApp) "Chrome, result" else "Chrome, direct"
             val r = DatasetBuilder.buildUnlockedResponse(
                 ctx, ContentFill.offersFor(v.content, form, trusted), form, trusted, inlineRequest = null, throughApp = throughApp,
-            ) { id -> ContentFill.release(v.content, id) }
+            ) { id -> ContentFill.cardLine(v.content, id) }
             val rows = rig.datasets(r)
             assertEquals(1, rows.size, "$case: one row, the site's login")
             val row = rows.single()

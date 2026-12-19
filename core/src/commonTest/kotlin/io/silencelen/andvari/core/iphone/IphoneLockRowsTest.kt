@@ -102,9 +102,13 @@ private class LockBed(scene: FakeScene = FakeScene.LOCKED) {
                     r.dismiss?.let { out += it.label.shown() }
                     r.action?.let { out += it.label.shown() }
                 }
-                is IphoneRow.Input -> out += r.label.shown()
+                is IphoneRow.Input -> {
+                    out += r.label.shown()
+                    r.described?.let { out += it.shown() }
+                }
                 is IphoneRow.Waiting -> out += r.text.shown()
                 is IphoneRow.Ask -> out += r.question.shown()
+                is IphoneRow.Naming -> out += listOfNotNull(r.account, r.origin, r.spokenAccount?.shown(), r.spokenServer.shown())
                 else -> Unit
             }
         }
@@ -112,7 +116,7 @@ private class LockBed(scene: FakeScene = FakeScene.LOCKED) {
     }
 
     companion object {
-        const val TITLE = "lock.title"
+        const val NAMING = "lock.naming"
         const val FIELD = "lock.password"
         const val UNLOCK = "lock.unlock"
         const val UNLOCKING = "lock.unlocking"
@@ -126,9 +130,9 @@ private class LockBed(scene: FakeScene = FakeScene.LOCKED) {
 }
 
 /**
- * The lock screen drawn as rows in the phone's order: the title, the server's stop, the end and the account's lines, the
- * password field and its unlock, the second ways on, the sign-out. The typed text goes to the engine once per press, for
- * the lock screen on show, and nowhere else.
+ * The lock screen drawn as rows in the phone's order: the two quiet lines that name the account and the server, the
+ * server's stop, the end and the account's lines, the password field and its unlock, the second ways on, the sign-out.
+ * The typed text goes to the engine once per press, for the lock screen on show, and nowhere else.
  */
 class IphoneLockRowsTest {
     private fun placeholderOf(t: IphoneText, what: String): IphonePlaceholder = assertIs<IphoneText.Ph>(t, what).placeholder
@@ -141,7 +145,7 @@ class IphoneLockRowsTest {
         val l = b.list()
         val ids = b.ids(l)
         assertEquals(ids.distinct(), ids, "no id twice: $ids")
-        assertEquals(listOf("lock.mark", TITLE_FIRST), ids.take(2), "the Mark, then the title")
+        assertEquals(listOf("lock.mark", NAMING_FIRST), ids.take(2), "the Mark, then the two quiet lines")
         val field = b.row<IphoneRow.Input>(LockBed.FIELD, l)
         assertEquals(IphoneInputKind.MASTER_PASSWORD, field.kind, "a secret field")
         assertEquals(IphonePlaceholder.PASSWORD_FIELD, placeholderOf(field.label, "the field's label"))
@@ -456,6 +460,6 @@ class IphoneLockRowsTest {
     }
 
     private companion object {
-        const val TITLE_FIRST = LockBed.TITLE
+        const val NAMING_FIRST = LockBed.NAMING
     }
 }

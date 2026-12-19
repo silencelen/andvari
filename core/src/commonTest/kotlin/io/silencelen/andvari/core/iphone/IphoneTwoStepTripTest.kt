@@ -120,7 +120,6 @@ class IphoneTwoStepTripTest {
         const val SETTINGS = "vault.settings"
         const val BACK = "vault.settings.back"
         const val OPEN = "vault.settings.twoStep.open"
-        const val CLOSE = "vault.settings.twoStep.close"
         const val TURN_ON_FIELD = "vault.settings.twoStep.turnOnPassword"
         const val TURN_ON = "vault.settings.twoStep.turnOn"
         const val KEY = "vault.settings.twoStep.key"
@@ -138,7 +137,13 @@ class IphoneTwoStepTripTest {
         val key = b.fakeKey(enrolment)
         val opens = b.asks.opens
 
-        b.back()
+        // The set-up's page draws no way out of Settings but its Back, which closes the card and the set-up with it: the
+        // model's own call leaves Settings while the set-up stands.
+        b.m.closeSettings()
+        b.seen()
+        assertFalse(b.m.settingsOnShow(), "the list stands")
+        assertTrue(SETTINGS in b.ids(), "the Settings press is drawn on the list")
+        assertFalse(b.ids().any { it.startsWith(ROOT) }, "no card on the list")
         // A few seconds on the list, the clock's beat running, before the press.
         for (second in 0 until 3) {
             b.now += 1000
@@ -179,7 +184,8 @@ class IphoneTwoStepTripTest {
     fun aTwoStepTripAfterTheSetUpWasClosedOpensSettingsWithNoKey() {
         val b = Bed()
         b.turnOn()
-        b.tap(CLOSE)
+        assertIs<IphoneRow.Back>(b.all().single { it.id == IphoneTwoStepRows.BACK }, IphoneTwoStepRows.BACK).tap.press(emptyMap())
+        b.seen()
         assertNull(b.twoStep(), "the bed: the card closed")
         val closes = b.asks.closes
 
@@ -206,7 +212,13 @@ class IphoneTwoStepTripTest {
         val on = assertNotNull(b.twoStep(), "the bed: the card stands")
         assertTrue(on.enabled && on.enrolment == null, "the bed: on")
 
-        b.back()
+        // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call leaves
+        // Settings while the card stands.
+        b.m.closeSettings()
+        b.seen()
+        assertFalse(b.m.settingsOnShow(), "the list stands")
+        assertTrue(SETTINGS in b.ids(), "the Settings press is drawn on the list")
+        assertFalse(b.ids().any { it.startsWith(ROOT) }, "no card on the list")
         b.pressSettings()
         assertTrue(b.m.settingsOnShow(), "Settings opens again")
         val again = assertNotNull(b.twoStep(), "the card stands")

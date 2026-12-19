@@ -239,6 +239,22 @@ sealed class IphoneRow(val id: String) {
         val announceKey: String? = null,
     ) : IphoneRow(id)
 
+    /**
+     * The two quiet lines that name whose vault and which server a master-password step is for, as one row with no
+     * taps. [account] is the account's email, cleaned of hidden characters, or null where the screen names no account:
+     * the server line then stands alone. [origin] is the full address the password is sent to, exactly as the client
+     * holds it, never the name the server gives itself. Both are raw values with no break marks; the view marks the text
+     * it draws. [spokenAccount] and [spokenServer] are each line's label for a screen reader; [spokenAccount] is null
+     * where there is no account line.
+     */
+    class Naming internal constructor(
+        id: String,
+        val account: String?,
+        val origin: String,
+        val spokenAccount: IphoneText?,
+        val spokenServer: IphoneText,
+    ) : IphoneRow(id)
+
     /** A moment in time, written after [label] in the phone's own way of writing dates; [atMs] is since the epoch. */
     class Moment internal constructor(id: String, val label: IphoneText, val atMs: Long) : IphoneRow(id)
 
@@ -372,6 +388,11 @@ sealed class IphoneRow(val id: String) {
         inBar: Boolean = false,
         /** What a change of the typed text tells ([changed]); null where it tells nothing. */
         private val onChange: (() -> Unit)? = null,
+        /**
+         * Spoken only, never drawn: the field's description, which a screen reader reads after its label. Null where the
+         * field has none.
+         */
+        val described: IphoneText? = null,
     ) : IphoneRow(id) {
         /**
          * Swift calls this at every change of the typed text, of any kind, and hands nothing of the text: an editor's

@@ -4,7 +4,15 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -125,6 +133,7 @@ import io.silencelen.andvari.core.app.content.ContentCopy
 import io.silencelen.andvari.core.app.content.ContentNoticeKind
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.ContentVault
+import io.silencelen.andvari.core.app.content.LockCutKind
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.client.CardDisplay
 import androidx.compose.foundation.layout.widthIn
@@ -156,6 +165,10 @@ internal fun VaultItemsSection(model: TrustModel, endLineStands: Boolean = false
     // What vault health's offer of a new password said once its save answered, over the login's detail; of a failed save
     // made while an editor the person had open kept the login's editor from opening, only the fact (no password).
     var offerSaid by remember(unlocks) { mutableStateOf<NewPasswordShown?>(null) }
+    // A save the offer made while an editor was on show, which reached the server: no step waits behind that editor for the
+    // login's page (the person may leave by another page, or a lock may come first). The login it was for, and only that:
+    // its end is said once at the top of whichever vault view is on show, until its Close, in words read as it is drawn.
+    var offerEnd by remember(unlocks) { mutableStateOf<String?>(null) }
     // The offer's save runs here, not in the health page it is pressed on: that page closes as the offer is taken.
     val offerScope = rememberWorkScope()
     // While the offer's save runs, nothing opens an editor (Add, an item's Edit): one opened meanwhile could be replaced by
@@ -170,6 +183,12 @@ internal fun VaultItemsSection(model: TrustModel, endLineStands: Boolean = false
         VaultOpening()
     }
     val state by c.states.collectAsState()
+    // The header, then the end of an offer whose save reached the server while an editor was on show ([offerEnd]): at the
+    // top of the list and of every other view.
+    val top: @Composable () -> Unit = {
+        header()
+        offerEnd?.let { id -> guardedRead(null, null) { c.itemDetail(id) }?.let { OfferSavedLine(ContentCopy.offerEnd(LockCutKind.OFFER_SAVED, it.name)) { offerEnd = null } } }
+    }
     // A read the shared code makes throw is said ("something went wrong") and the list stays.
     val detail = open?.let { id -> guardedRead(null, null) { c.itemDetail(id) } }
     val e = editing
@@ -199,8 +218,8 @@ internal fun VaultItemsSection(model: TrustModel, endLineStands: Boolean = false
     // Every view but the list is a column that scrolls under the toolbar, with what needs the person at its top. The
     // same column is drawn in place of the list and, in a wide window, in the item pane beside it.
     val opened: @Composable () -> Unit = { WritesHeldColumn(writesHeld, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        // Beside the list the header stands over the list.
-        if (!twoPanes) header()
+        // Beside the list the header (and an offer's end, [top]) stands over the list.
+        if (!twoPanes) top()
         offerSaid?.takeIf { e == null && detail?.itemId == it.itemId }?.let { s ->
             // A save that waits is said by the content's own notice first (the detail draws none), then the site step.
             if (s.step == NewPasswordStep.WAITING_THEN_SITE) ContentSaid(model, c, state, told = false)
@@ -222,7 +241,11 @@ internal fun VaultItemsSection(model: TrustModel, endLineStands: Boolean = false
                                     s.step != NewPasswordStep.FAILED -> {
                                         // An editor of the login open since before the save: its Save is refused.
                                         editing?.takeIf { it.itemId == itemId }?.offerLanded = true
-                                        offerSaid = s
+                                        // With an editor on show, no page step is set: a save that reached the server
+                                        // is said at the top of the view on show ([offerEnd]); one that waits is the
+                                        // content's own to say.
+                                        if (editing == null) offerSaid = s
+                                        else if (s.step == NewPasswordStep.SAVED_THEN_SITE) offerEnd = itemId
                                         open = itemId
                                     }
                                     // An editor the person has open is never replaced, and no password is held for
@@ -253,29 +276,39 @@ internal fun VaultItemsSection(model: TrustModel, endLineStands: Boolean = false
             }) { open = null }
         }
     } }
+    // Whether the list's new-item menu is open, held here so Ctrl+N anywhere on the page around the list can open it. The
+    // key opens it only while the list offers its button: items can be saved and the offer's save is not running.
+    val newMenu = remember(c) { mutableStateOf(false) }
+    val newOffered = canSave(state) && !offerSaving
     if (twoPanes) {
         val d = detail
-        return TwoPaneFrame(
-            rows = rows.value, selected = open, editing = e != null, listState = paneList,
-            onSelect = { open = it },
-            onEnter = { if (d != null && d.editable && !offerSaving) editing = Editing(d.type, d.itemId) },
-            onEscape = { escapes++ },
-            list = {
-                VaultItemsList(
-                    model, c, state, header, onNew = { if (!offerSaving) editing = Editing(it, null) }, listState = paneList,
-                    endLineStands = endLineStands, addOffered = !offerSaving, selectable = true, selected = open, onRows = { rows.value = it },
-                ) { open = it }
-            },
-        ) {
-            // Nothing open: the empty mark and its line while the list shows a row, and nothing while it shows none.
-            if (history == null && e == null && detail == null) {
-                if (rows.value.isNotEmpty()) ItemPaneEmpty()
-            } else ItemPaneContent(opened)
+        return Box(Modifier.newMenuKey(newMenu, newOffered)) {
+            TwoPaneFrame(
+                rows = rows.value, selected = open, editing = e != null, listState = paneList,
+                onSelect = { open = it },
+                onEnter = { if (d != null && d.editable && !offerSaving) editing = Editing(d.type, d.itemId) },
+                onEscape = { escapes++ },
+                list = {
+                    VaultItemsList(
+                        // New beside an open editor takes its place: typing not saved there is asked about first.
+                        model, c, state, top, onNew = { if (!offerSaving) model.leaveEditorFirst { editing = Editing(it, null) } }, listState = paneList,
+                        endLineStands = endLineStands, addOffered = !offerSaving, selectable = true, selected = open, onRows = { rows.value = it },
+                        newMenu = newMenu,
+                    ) { open = it }
+                },
+            ) {
+                // Nothing open: the empty mark and its line while the list shows a row, and nothing while it shows none.
+                if (history == null && e == null && detail == null) {
+                    if (rows.value.isNotEmpty()) ItemPaneEmpty()
+                } else ItemPaneContent(opened)
+            }
         }
     }
     // The list is the only one that scrolls by itself (a lazy list, as the current app's).
     if (health == null && importing == null && exporting == null && trash == null && history == null && e == null && detail == null) {
-        return VaultItemsList(model, c, state, header, onNew = { if (!offerSaving) editing = Editing(it, null) }, endLineStands = endLineStands, addOffered = !offerSaving) { open = it }
+        return Box(Modifier.newMenuKey(newMenu, newOffered)) {
+            VaultItemsList(model, c, state, top, onNew = { if (!offerSaving) editing = Editing(it, null) }, endLineStands = endLineStands, addOffered = !offerSaving, newMenu = newMenu) { open = it }
+        }
     }
     PageFrame(wide, opened)
 }
@@ -367,6 +400,13 @@ private fun NewPasswordStepLine(s: NewPasswordShown, onClose: () -> Unit) {
     }
     NoticeBar(UiText.ph(line), onClose)
 }
+
+/**
+ * The end of vault health's offer of a new password whose save reached the server while an editor was on show: core's
+ * line for it ([ContentCopy.offerEnd]), at the top of whichever vault view is on show, in the notice bar, with its Close.
+ */
+@Composable
+private fun OfferSavedLine(line: String, onClose: () -> Unit) = NoticeBar(UiText.Plain(line), onClose)
 
 /**
  * An editor's fields as typed, held by the window and not by the content: a content the shared code composes again while
@@ -533,20 +573,18 @@ internal val TYPE_FILTERS: List<Pair<String?, Placeholder>> =
 /** The rows the type filter lets through, in the content's order (null: all). */
 internal fun itemsOfType(items: List<ItemSummary>, type: String?): List<ItemSummary> = if (type == null) items else items.filter { it.type == type }
 
-/** Under this width the add buttons go on a line of their own under the search box, so the box is never squeezed. */
-internal val SEARCH_ROW_MIN_WIDTH = 600.dp
-
 /**
  * The vault's list, as the current app's: what needs the person at the top; then, held at the top once scrolled to, the
- * search box with Add, Add note and Add card beside it and the type filter under it; the content's lines; a card per
- * item; and "Recently removed". A lazy list, so a large vault draws only what is in view.
+ * search box, the "+ New" button under it (its menu open while [newMenu] holds true) and the type filter under that; the
+ * content's lines; a card per item; and "Recently removed". A lazy list, so a large vault draws only what is in view.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun VaultItemsList(
     model: TrustModel, c: VaultContent, state: ContentState, header: @Composable () -> Unit, onNew: (String) -> Unit,
     listState: LazyListState = rememberLazyListState(), endLineStands: Boolean = false, addOffered: Boolean = true,
-    selectable: Boolean = false, selected: String? = null, onRows: (List<String>) -> Unit = {}, onOpen: (String) -> Unit,
+    selectable: Boolean = false, selected: String? = null, onRows: (List<String>) -> Unit = {},
+    newMenu: MutableState<Boolean> = remember { mutableStateOf(false) }, onOpen: (String) -> Unit,
 ) {
     // As the current app's: fresh at each unlock (a filter that outlived a session would read as missing items).
     var typeFilter by remember(c) { mutableStateOf<String?>(null) }
@@ -564,7 +602,7 @@ internal fun VaultItemsList(
         stickyHeader(key = "search") {
             // The page's own colour (the window's surface), so the held search box hides the rows scrolling under it.
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(bottom = 8.dp)) {
-                SearchAndAdd(c, state, onNew, addOffered)
+                SearchAndAdd(c, state, onNew, addOffered, newMenu)
                 // The current app's row under the search box: the sort, the type, and the vault when there is a choice.
                 Actions {
                     SortChoice(sort) { sort = it }
@@ -613,40 +651,51 @@ internal fun VaultItemsList(
 }
 
 /**
- * The search box with its magnifier, and the three add buttons (beside it, or under it in a narrow window); the buttons
- * are drawn disabled while [addOffered] is false (vault health's offer of a new password is saving).
+ * The search box with its magnifier across the pane; under it, on a row of its own, the outlined "+ New" button, whose
+ * menu offers a new login, note or card (open while [newMenu] holds true). The button is drawn disabled while
+ * [addOffered] is false (vault health's offer of a new password is saving).
  */
 @Composable
-private fun SearchAndAdd(c: VaultContent, state: ContentState, onNew: (String) -> Unit, addOffered: Boolean) {
-    val search = @Composable { m: Modifier ->
+private fun SearchAndAdd(c: VaultContent, state: ContentState, onNew: (String) -> Unit, addOffered: Boolean, newMenu: MutableState<Boolean>) {
+    Column(Modifier.fillMaxWidth()) {
         OutlinedTextField(
-            state.query, guardedChange(onChange = { q: String -> c.setQuery(q) }), m,
+            state.query, guardedChange(onChange = { q: String -> c.setQuery(q) }), Modifier.fillMaxWidth(),
             label = { Say(UiText.ph(Placeholder.VAULT_SEARCH)) }, singleLine = true,
             leadingIcon = { Icon(Icons.Default.Search, null) },
         )
-    }
-    val adds = @Composable {
         if (canSave(state)) {
-            // Each with the focus mark every control of the path has.
-            for ((kind, words) in listOf("login" to Placeholder.ITEM_ADD, "note" to Placeholder.ITEM_ADD_NOTE, "card" to Placeholder.ITEM_ADD_CARD)) {
-                val (source, mark) = focusMark(UiText.ph(words).shown())
-                Button(onClick = guarded(onClick = { onNew(kind) }), enabled = addOffered, modifier = mark, interactionSource = source) { ButtonWords(UiText.ph(words)) }
+            // A menu left open when the button goes away would come back by itself with the button.
+            DisposableEffect(Unit) { onDispose { newMenu.value = false } }
+            Box(Modifier.padding(top = 8.dp)) {
+                // The focus mark every control of the path has, logged with the drawn words; the role says the button
+                // opens a list to choose from.
+                val (source, mark) = focusMark(UiText.ph(Placeholder.ITEM_NEW_MENU).shown())
+                OutlinedButton(
+                    onClick = { newMenu.value = true }, enabled = addOffered,
+                    modifier = mark.semantics { role = Role.DropdownList }, interactionSource = source,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                ) {
+                    // Drawn "+ New" in the gold; a screen reader says only the spoken words, never the "+".
+                    Box(Modifier.spokenAs(UiText.ph(Placeholder.ITEM_NEW_MENU_SPOKEN).shown())) { ButtonWords(UiText.ph(Placeholder.ITEM_NEW_MENU)) }
+                }
+                // Each entry is the title of the editor it opens; a pick closes the menu first.
+                DropdownMenu(expanded = newMenu.value, onDismissRequest = { newMenu.value = false }) {
+                    for (kind in listOf("login", "note", "card")) {
+                        val title = itemEditorTitle(null, kind)
+                        MarkedMenuItem(title.shown(), onClick = guarded(onClick = { newMenu.value = false; onNew(kind) })) { Say(title) }
+                    }
+                }
             }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth >= SEARCH_ROW_MIN_WIDTH) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                search(Modifier.weight(1f))
-                adds()
-            }
-        } else {
-            Column(Modifier.fillMaxWidth()) {
-                search(Modifier.fillMaxWidth())
-                Box(Modifier.fillMaxWidth().padding(top = 8.dp)) { Actions { adds() } }
-            }
-        }
-    }
+}
+
+/**
+ * Ctrl+N on what this modifies, or on anything inside it with the focus, opens the new-item menu while its button is
+ * [offered], and is used up only then; every other key passes on.
+ */
+private fun Modifier.newMenuKey(menu: MutableState<Boolean>, offered: Boolean): Modifier = onKeyEvent { ev ->
+    (offered && ev.type == KeyEventType.KeyDown && ev.isCtrlPressed && ev.key == Key.N).also { if (it) menu.value = true }
 }
 
 /** A filled button's words: a placeholder keeps its brackets and italics in the button's own tone. */
@@ -1069,6 +1118,14 @@ internal fun rowSecondLine(item: ItemSummary): UiText? = when (item.type) {
 }
 
 /**
+ * [rowSecondLine] as drawn: a login's site, when it stands alone on the line, with its breaks ([addressWrap]); spoken
+ * as it is held.
+ */
+internal fun rowSecondLineDrawn(item: ItemSummary): UiText? = rowSecondLine(item)?.let { line ->
+    if (item.type == "login" && item.username.isNullOrBlank() && line is UiText.Plain) UiText.Plain(addressWrap(line.text)) else line
+}
+
+/**
  * A login's health, as the current phone app's line under a login's name (the current desktop app has none): its
  * strength, in the error tone when it is weak; how many other logins have the same password and the breaches it was
  * seen in, both in the error tone; when it was last used. The values are the shared code's ([VaultContent.itemHealth]),
@@ -1107,7 +1164,7 @@ private fun ItemRow(item: ItemSummary, shared: UiText?, health: ItemHealthLine?,
             ItemTile(item, Modifier.padding(end = 12.dp))
             Column(Modifier.weight(1f)) {
                 Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                rowSecondLine(item)?.let { Say(it, Modifier.spokenAs(rowSecondLineSpoken(item)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                rowSecondLineDrawn(item)?.let { Say(it, Modifier.spokenAs(rowSecondLineSpoken(item)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (item.type == "login") health?.let { HealthLine(it) }
             }
             if (item.pendingSync) Say(UiText.ph(Placeholder.ITEM_WAITING), Modifier.padding(end = 8.dp), MaterialTheme.typography.labelSmall)
@@ -1209,7 +1266,7 @@ private fun ItemDetailView(model: TrustModel, c: VaultContent, state: ContentSta
     d.username?.let { u -> ValueRow(UiText.ph(Placeholder.ITEM_USERNAME), u, mono = true) { copy(u) } }
     if (d.hasPassword) SecretRow(Placeholder.ITEM_PASSWORD, SecretField.PASSWORD, c, d, shown, ::copy, model.askAgain)
     if (d.hasTotp) OneTimeCodeRow(c, d.itemId, model.askAgain, ::copy)
-    d.uris.forEach { ValueRow(UiText.ph(Placeholder.ITEM_ADDRESS), it, mono = false, copy = null) }
+    d.uris.forEach { ValueRow(UiText.ph(Placeholder.ITEM_ADDRESS), it, mono = false, address = true, copy = null) }
     d.card?.let { card ->
         card.cardholder?.let { h -> ValueRow(UiText.ph(Placeholder.ITEM_CARDHOLDER), h, mono = false) { copy(h) } }
         if (card.hasNumber) SecretRow(Placeholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, c, d, shown, ::copy, model.askAgain)
@@ -1298,13 +1355,16 @@ internal fun ExpiryRow(e: CardExpiryView, copy: (String) -> Unit) {
     }
 }
 
-/** A field of an item's view, as the current app's row: its label above, the value, and Copy at the right. */
+/**
+ * A field of an item's view, as the current app's row: its label above, the value, and Copy at the right. An [address]
+ * (a website) stands alone: drawn with its breaks and spoken as it is held ([AddressText]).
+ */
 @Composable
-private fun ValueRow(label: UiText, value: String, mono: Boolean, copy: (() -> Unit)?) {
+private fun ValueRow(label: UiText, value: String, mono: Boolean, address: Boolean = false, copy: (() -> Unit)?) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Say(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(value, Modifier.weight(1f), fontFamily = if (mono) FontFamily.Monospace else null)
+            if (address) AddressText(value, Modifier.weight(1f)) else Text(value, Modifier.weight(1f), fontFamily = if (mono) FontFamily.Monospace else null)
             copy?.let { CopyPress(it) }
         }
     }
@@ -1534,6 +1594,7 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
     // The editor closes after a Save that was kept or a Discard: it holds no unsaved work then.
     val onDone: () -> Unit = {
         Overtaken.read(fault, null, Unit) { c.editorUnsaved(false) }
+        model.editorUnsaved(false)
         onClose()
     }
     // An edit opens through the kept form: no secret is read into the editor. A secret set in the item stays kept (the
@@ -1619,13 +1680,17 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
     LaunchedEffect(escapes) { if (escapes > escapesBefore && !state.busy) discard = true }
     val (cancelSource, cancelMark) = focusMark(UiText.ph(Placeholder.EDITOR_CANCEL).shown())
     TextButton(onClick = { discard = true }, enabled = !state.busy, modifier = cancelMark, interactionSource = cancelSource) { Say(UiText.ph(Placeholder.EDITOR_CANCEL)) }
-    if (discard) {
+    // A road that would close this editor (the window's close, Quit, another page) is held until this same question is
+    // answered: Keep editing drops it, Leave ends the editor as its own Leave does and then the road goes on.
+    val held by model.leaveAsked.collectAsState()
+    if (discard || held != null) {
         AlertDialog(
-            onDismissRequest = { discard = false },
+            onDismissRequest = { discard = false; model.keepEditing() },
             title = { Say(UiText.ph(Placeholder.EDITOR_DISCARD_TITLE), style = MaterialTheme.typography.titleLarge) },
             text = { Say(Placeholder.EDITOR_DISCARD_BODY) },
-            dismissButton = { DialogButton(UiText.ph(Placeholder.EDITOR_KEEP_EDITING)) { discard = false } },
-            confirmButton = { DialogButton(UiText.ph(Placeholder.EDITOR_DISCARD)) { discard = false; onDone() } },
+            dismissButton = { DialogButton(UiText.ph(Placeholder.EDITOR_KEEP_EDITING)) { discard = false; model.keepEditing() } },
+            // Leave throws the typing away: it takes the press that gives something up, in the danger colour.
+            confirmButton = { GiveUpPress(UiText.ph(Placeholder.EDITOR_DISCARD)) { discard = false; onDone(); model.leaveAfterQuestion() } },
         )
     }
     Say(itemEditorTitle(e.itemId, kind), style = MaterialTheme.typography.headlineMedium)
@@ -1690,8 +1755,12 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
     // lock that closes the editor is said at the next unlock.
     DisposableEffect(c, key, unsaved) {
         Overtaken.read(fault, null, Unit) { c.editorUnsaved(unsaved) }
+        model.editorUnsaved(unsaved)
         onDispose {}
     }
+    // Leaving composition by any road (a lock, the layout drawn again) clears the model's yes and drops a held road: no
+    // road waits on a question no editor is drawn to ask.
+    DisposableEffect(Unit) { onDispose { model.editorUnsaved(false); model.keepEditing() } }
     answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
     Main(UiText.ph(Placeholder.ITEM_SAVE), enabled = canSave(state) && !state.busy && name.isNotBlank(), busy = state.busy) {
         val fav = draft.favorite

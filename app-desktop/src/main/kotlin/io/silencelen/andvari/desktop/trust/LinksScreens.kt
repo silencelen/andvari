@@ -129,7 +129,7 @@ private fun OwnLinkView(model: TrustModel, s: AppSnapshot, link: OwnLinkRow) {
     Say(linkKindLine(link.kind, link.shares.size))
     if (url != null) {
         QrImage(url)
-        Text(url, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+        AddressText(url, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
         // A copied link is treated like a secret: it is cleared after the policy's window (as on Android).
         Quieter(UiText.ph(Placeholder.LINK_COPY)) { copyFailed = !copyWithAutoClear(url, clipboardSeconds(model)) }
         if (copyFailed) Say(UiText.Plain(CLIPBOARD_COPY_FAILED), color = MaterialTheme.colorScheme.error)

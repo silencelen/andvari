@@ -108,7 +108,7 @@ class IphoneSettingsStorageTest {
             "vault.settings.quick.turnOff",
             "vault.settings.ask.switch",
             "vault.settings.ask.line",
-            "vault.settings.twoStep.title",
+            "vault.settings.cards.gap",
             "vault.settings.twoStep.open",
             "vault.settings.devices.open",
             "vault.settings.passChange.open",

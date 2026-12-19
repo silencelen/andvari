@@ -332,7 +332,7 @@ class AutofillUnlockActivity : FragmentActivity() {
             if (!form.fillable) {
                 null
             } else {
-                DatasetBuilder.responseForUnlocked(this, form, ContentFill.offersFor(content, form, trusted), inlineRequest, trace) { id -> ContentFill.release(content, id) }
+                DatasetBuilder.responseForUnlocked(this, form, ContentFill.offersFor(content, form, trusted), inlineRequest, trace) { id -> ContentFill.cardLine(content, id) }
             }
         }.onFailure { recordException(it); logExit(FillLog.UnlockResult.FAULT) }.getOrNull())
     }

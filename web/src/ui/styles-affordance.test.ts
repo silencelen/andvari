@@ -54,10 +54,12 @@ describe("H49 — the caption caps are scoped OUT of sentence-length labels", ()
     expect(scanned).toBeGreaterThan(20);
     expect("Type the FIRST 32 characters of the fingerprint on your printed recovery sheet".length).toBeGreaterThan(SENTENCE_LEN);
     // Welcome's sentence-length labels are filled from the design's copy, so they are expressions the scan above
-    // cannot read: each of them carries the opt-in by hand.
+    // cannot read: each of them carries the opt-in by hand. The master-password fields are labelled "Master password"
+    // alone (the account and the server stand above them), so the kit's paste field is the one left; any label filled
+    // from a template must still opt in.
     const welcome = readFileSync(here("./Welcome.tsx"), "utf8");
-    for (const m of welcome.matchAll(/<Field label=\{(fill\(MASTER_PASSWORD_FOR|KIT_PASTE_LABEL)[^>]*>/g)) expect(m[0]).toMatch(/\sprompt(?=[\s>])/);
-    expect([...welcome.matchAll(/<Field label=\{(fill\(MASTER_PASSWORD_FOR|KIT_PASTE_LABEL)/g)]).toHaveLength(3);
+    for (const m of welcome.matchAll(/<Field label=\{(fill\(|KIT_PASTE_LABEL)[^>]*>/g)) expect(m[0]).toMatch(/\sprompt(?=[\s>])/);
+    expect([...welcome.matchAll(/<Field label=\{(fill\(|KIT_PASTE_LABEL)/g)]).toHaveLength(1);
     const sharing = readFileSync(here("./Sharing.tsx"), "utf8");
     expect(sharing).toContain('<label className="prompt" style={{ marginTop: 10 }}>Type the vault\'s name to delete it:</label>');
   });
@@ -87,8 +89,11 @@ describe("H51 — every disabled control looks and hovers disabled, not just but
     expect(body).toContain("cursor: not-allowed");
   });
 
-  it("the primary's own rule is untouched (the sibling that was right)", () => {
-    expect(rule("button.primary:disabled")).toContain("filter: saturate(0.3)");
+  it("the primary's own rule: the gold at half strength, not desaturated", () => {
+    const body = rule("button.primary:disabled");
+    expect(body).toContain("opacity: 0.5;");
+    expect(body).toContain("cursor: not-allowed");
+    expect(body).not.toContain("saturate");
   });
 });
 

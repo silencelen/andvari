@@ -137,6 +137,12 @@ class ContentStores(
         val keptSaves = InMemoryFillSnapshots()
         val files = InMemoryBlobs()
         val applied = InMemoryFillSnapshots()
+
+        /** The records of the offer's first sends ([ContentKeeping.offerSends]), sealed; never carried to rest. */
+        val offerSends = InMemoryFillSnapshots()
+
+        /** The marks of the offer's ends known after a lock ([ContentKeeping.offerMarks]), unsealed; never carried to rest. */
+        val offerMarks = InMemoryFillSnapshots()
     }
 
     private val memory = HashMap<String, Held>()
@@ -215,14 +221,22 @@ class ContentStores(
         if (offlineCacheAllowed && disk != null && held == null) {
             return ContentKeeping(
                 account, movesOf(disk, prefix, account), savesOf(disk, prefix, account), disk.blobs("$prefix$FILES"),
-                disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost, uses, passkeys,
-            )
+                disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost, uses, passkeys, disk.record("$prefix$UNSHOWN_LINES"),
+                unshownAtRest = true,
+            ).also {
+                it.offerSends = disk.record("$prefix$OFFER_SENDS")
+                it.offerMarks = disk.record("$prefix$OFFER_MARKS")
+            }
         }
         // Nothing is removed before it is counted: what [disk] holds for the account stays where
         // it is, unread by this opening, until the policy's own run counts and removes it ([drop]) or a policy that allows
         // a copy brings it back into use. This opening keeps its records in memory.
         val h = held ?: Held(beside = disk != null).also { memory[prefix] = it }
         return ContentKeeping(account, h.moves, h.keptSaves, h.files, h.applied, queue, fillSnapshots, lost, uses, passkeys)
+            .also {
+                it.offerSends = h.offerSends
+                it.offerMarks = h.offerMarks
+            }
     }
 
     /**
@@ -352,7 +366,8 @@ class ContentStores(
         savesToRest(h, d.record("$prefix$KEPT_SAVES"), d.blobs("$prefix$FILES"), records)
         recordToRest(h.moves, d.record("$prefix$MOVES")) { a, b -> ContentMoves.SealedStore.joined(records, a, b) }
         recordToRest(h.applied, d.record("$prefix$APPLIED")) { a, b -> ContentSaves.joinedApplied(a, b) }
-        h.moves.bytes == null && h.keptSaves.bytes == null && h.files.ids().isEmpty() && h.applied.bytes == null
+        // The offer's send records are not carried: a holder that has any stays, and its opening keeps them in memory.
+        h.moves.bytes == null && h.keptSaves.bytes == null && h.files.ids().isEmpty() && h.applied.bytes == null && h.offerSends.bytes == null
     }
 
     /**
@@ -460,7 +475,9 @@ class ContentStores(
         }
         // The copy notices an opening carried across its close ([UnsavedAtLock.carryNotices]) go on every such road, a
         // sign-out and a policy's removal of the copy included: they are said only to the opening that follows a lock.
-        if (memoryToo) unsaved[prefix]?.dropNotices()
+        // The mark of unshown lines goes with them, at rest too: from the holder of a new process as well, which this
+        // process has not made yet.
+        if (memoryToo) (unsaved[prefix] ?: UnsavedAtLock(unsavedRecord(prefix))).dropNotices()
         if (memoryToo && !keepsUnsaved) unsaved.remove(prefix)?.clear()
         // An editor a lock closed is not kept through the person's own sign-out : its entries go, here and at rest.
         if (memoryToo && why == CopyDeletion.SIGNED_OUT) (unsaved[prefix] ?: UnsavedAtLock(unsavedRecord(prefix))).dropEditors()
@@ -471,6 +488,8 @@ class ContentStores(
             h.keptSaves.delete()
             h.files.clear()
             h.applied.delete()
+            h.offerSends.delete()
+            h.offerMarks.delete()
         }
         restoresHeld.remove(prefix)?.delete()
         disk?.let { deleteDisk(it, prefix, keepsUnsaved) }
@@ -521,11 +540,26 @@ class ContentStores(
         // The holder goes with the records as it always did, its record at rest with it: one held under [new] already
         // (in memory, or a record at rest that holds something) keeps its place, and the one from [old] is let go.
         (unsaved.remove(old) ?: UnsavedAtLock(unsavedRecord(old))).let { moving ->
-            val there = unsaved[new] ?: UnsavedAtLock(unsavedRecord(new)).takeIf { it.holdsAny() }
+            val held = unsaved[new]
+            val atRest = if (held == null) UnsavedAtLock(unsavedRecord(new)) else null
+            val there = held ?: atRest?.takeIf { it.holdsAny() }
             if (there == null) {
+                // A record at [new] that holds only a mark of unshown lines is not "there" (holdsAny counts no mark), and
+                // refile writes over it: its mark is read first and added to the moving holder's after, at rest too, so
+                // the next opening at [new] still says the plain line. The moving holder keeps its own counts.
+                // The mark of an open editor at [new] is joined the same way.
+                val mark = atRest?.unshownMark() ?: 0
+                val editor = atRest?.editorMarks()
                 moving.refile(unsavedRecord(new))
+                moving.addUnshown(mark)
+                editor?.let { moving.joinEditor(it) }
                 unsaved[new] = moving
             } else {
+                // The mark of unshown lines goes where their sealed record goes: into the holder kept at [new]. The marks
+                // of an open editor go there too, joined to its own.
+                val mark = moving.takeUnshownMark()
+                if (mark > 0) there.markUnshown(there.takeUnshownMark() + mark)
+                there.joinEditor(moving.editorMarks())
                 moving.clear()
             }
         }
@@ -544,7 +578,9 @@ class ContentStores(
             restoresHeld[new] = held
         }
         val disk = disk ?: return true
-        for (suffix in listOf(MOVES, KEPT_SAVES, APPLIED, RESTORES)) if (!carryRecord(disk.record("$old$suffix"), disk.record("$new$suffix"))) return false
+        // The offer's send records and their marks go too, as they lie (sealed to the account, not to the origin): the
+        // first settle at the new origin ends each record as unknown, so nothing of it stays under the old name.
+        for (suffix in listOf(MOVES, KEPT_SAVES, APPLIED, RESTORES, OFFER_SENDS, OFFER_MARKS, UNSHOWN_LINES)) if (!carryRecord(disk.record("$old$suffix"), disk.record("$new$suffix"))) return false
         return carryFiles(disk.blobs("$old$FILES"), disk.blobs("$new$FILES"))
     }
 
@@ -677,6 +713,11 @@ class ContentStores(
         runCatching { disk.blobs("$prefix$FILES").clear() }
         runCatching { disk.record("$prefix$APPLIED").delete() }
         runCatching { disk.record("$prefix$RESTORES").delete() }
+        runCatching { disk.record("$prefix$OFFER_SENDS").delete() }
+        runCatching { disk.record("$prefix$OFFER_MARKS").delete() }
+        // The record of unshown lines goes on every such road, a sign-out and a policy's removal included: no name of it
+        // outlasts them, as the lines and notices the holder carried in memory go there too ([UnsavedAtLock.dropNotices]).
+        runCatching { disk.record("$prefix$UNSHOWN_LINES").delete() }
         if (!keepsUnsaved) runCatching { unsavedRecord(prefix).delete() }
     }
 
@@ -692,6 +733,22 @@ class ContentStores(
 
         /** The suffix of the record of what a lock overtook ([UnsavedAtLock]): kinds and numbers only. */
         const val UNSAVED = "-unsaved"
+
+        /** The suffix of the record of the offer's first sends ([ContentOfferSends]): sealed ids and ciphertext only. */
+        const val OFFER_SENDS = "-offer-sends"
+
+        /**
+         * The suffix of the record of the marks of the offer's ends known after a lock ([OfferEndMarks]): change ids and
+         * kinds only, unsealed; never a name or anything of an item.
+         */
+        const val OFFER_MARKS = "-offer-marks"
+
+        /**
+         * The suffix of the account's record of unshown lines ([ContentUnshownLines]): the lines of loss and the conflict
+         * copies' notices not yet seen, sealed to the account. Written by the open content, removed when nothing is left
+         * in it, and taken by [drop] on every road; it moves with the other records at [carry].
+         */
+        const val UNSHOWN_LINES = "-unshown-lines"
     }
 }
 

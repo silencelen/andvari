@@ -131,6 +131,7 @@ import { applyServerSwitch, isTrustRecord, moveNamespaceRecords, purgeOriginReco
 import { BUILD_TARGET, selfUpdateChannelAllowed } from "./buildtarget";
 import { appServerToAdopt, appServerToForget, askAppServerDetailed, IOS_APP_BUNDLE_ID, nativeSender, parseAppServerReply, type AppServerAnswer } from "./appserver";
 import { queueSaveToApp, savesThroughApp } from "./appsave";
+import { serverOriginShown } from "./trustgate";
 import { AppVault, vaultFromApp, type AppVaultAsk, type AppVaultCardFields, type CardFieldName } from "./appvault";
 
 /**
@@ -6622,7 +6623,7 @@ function promptAnswerOf(a: unknown): PromptAnswer {
 async function promptAccount(): Promise<{ email: string; serverName: string | null; serverOrigin: string }> {
   let email = session?.email ?? null;
   if (email === null) email = await readRememberedEmail().catch(() => null);
-  return { email: email ?? "", serverName: currentPin === null ? null : nameText(currentPin.pin.name), serverOrigin: serverUrl };
+  return { email: email ?? "", serverName: currentPin === null ? null : nameText(currentPin.pin.name), serverOrigin: serverOriginShown(serverUrl) };
 }
 
 /**

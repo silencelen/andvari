@@ -70,11 +70,11 @@ final class N9jNoPasswordOfferTests: UITestCase {
             XCTAssertTrue(newTwoStepTurnOnField.exists, "two-step sign-in did not turn off; \(newFeatureOnShow(newTwoStepTurnOn))")
         }
         step("back-to-list") {
-            if !expectNewFeatureRow(newTwoStepClose, "the two-step card's Close press") { return }
-            pressNew(newTwoStepClose, "the two-step card's Close press")
+            if !expectNewFeatureRow(newTwoStepBack, "the Back of the two-step card's page") { return }
+            pressNew(newTwoStepBack, "the Back of the two-step card's page")
             if !waitUntil(30, { self.newTwoStepOpen.exists && !self.newTwoStepState.exists }) {
                 dumpTree(app, as: "two-step-card-not-closed")
-                XCTFail("the two-step card did not close within 30 s of its Close press; \(newFeatureOnShow(newTwoStepState))")
+                XCTFail("the two-step card's page did not go within 30 s of its Back; \(newFeatureOnShow(newTwoStepState))")
                 return
             }
             leaveNewSettingsPage()
@@ -327,7 +327,10 @@ final class N9jNoPasswordOfferTests: UITestCase {
             enter(code, into: codeField, what: "the two-step card's code field of Turn off")
             pressNew(press, "the two-step card's Turn off press")
             watchForOffer(after: "the two-step Turn off press with the master password typed", since: Date())
-            if waitUntil(60, { self.newTwoStepTurnOnField.exists }) { return true }
+            if waitUntil(60, { self.newTwoStepTurnOnField.exists }) {
+                TwoStepLeftOn.clear()
+                return true
+            }
             print("feature: two-step sign-in was still on 60 s after Turn off, try \(attempt) of 2; \(newFeatureOnShow(newTwoStepSaid))")
         }
         dumpTree(app, as: "two-step-not-off")

@@ -604,11 +604,12 @@ private fun textsOf(rows: List<IphoneRow>): List<String> = rows.flatMap { r ->
         is IphoneRow.Notice -> listOf(r.text.shown())
         is IphoneRow.Press -> listOfNotNull(r.label.shown(), r.under?.shown())
         is IphoneRow.Back -> listOf(r.label.shown())
-        is IphoneRow.Input -> listOf(r.label.shown())
+        is IphoneRow.Input -> listOfNotNull(r.label.shown(), r.described?.shown())
         is IphoneRow.Waiting -> listOf(r.text.shown())
         is IphoneRow.Many -> r.entries.flatMap { listOfNotNull(it.title.shown(), it.detail?.shown(), it.mark?.shown()) }
         is IphoneRow.Header -> listOf(r.line.shown())
         is IphoneRow.Field -> listOf(r.label.shown(), r.value.shown())
+        is IphoneRow.Naming -> listOfNotNull(r.account, r.origin, r.spokenAccount?.shown(), r.spokenServer.shown())
         else -> emptyList()
     }
 }

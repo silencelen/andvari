@@ -112,6 +112,16 @@ export class FakeDocument {
   createElement(tag: string): FakeElement {
     return new FakeElement(this, tag);
   }
+  /** An element made in a namespace (an SVG icon's), as a browser's document makes it; the namespace is kept as `ns`. */
+  createElementNS(ns: string, tag: string): FakeElement {
+    return Object.assign(new FakeElement(this, tag), { ns });
+  }
+  /** A text node: an element named "#text" whose own text is [text]. */
+  createTextNode(text: string): FakeElement {
+    const n = new FakeElement(this, "#text");
+    n.ownText = text;
+    return n;
+  }
   addEventListener(type: string, fn: Listener): void {
     (this.listeners[type] ??= []).push(fn);
   }

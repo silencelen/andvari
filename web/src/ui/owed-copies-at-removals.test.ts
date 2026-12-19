@@ -85,6 +85,12 @@ const EMAIL = "bob@example.org";
 const SERVER = "srv";
 const CLIENT = { getTokens: (): unknown => ({}), boundUserId: BOB as string | null };
 const everyVault = (): boolean => true;
+/**
+ * How long a removal here waits for the browser's answer to its deletion: longer than any test runs (the longest delay a
+ * timer takes), so the answer itself (deleted, or refused) ends the wait and a slow run never reads as a deletion held
+ * up by an open connection. A deletion held up for good would end its test at the test's own time limit: a red.
+ */
+const UNTIL_ANSWERED = 2 ** 31 - 1;
 /** A put of a conflict copy: a new row, sent with no base. */
 const copyPut = (m: { op: string; baseItemRev?: number }): boolean => m.op === "put" && m.baseItemRev === 0;
 
@@ -310,7 +316,7 @@ describe("a server's policy that forbids the copy", () => {
     const x = await owedCopy(g);
     lock(g);
     const at = g.server.tried.length;
-    const n = await applyOrgOfflineCachePolicy(false, BOB, policySend(g, false), { deleteWaitMs: 50 });
+    const n = await applyOrgOfflineCachePolicy(false, BOB, policySend(g, false), { deleteWaitMs: UNTIL_ANSWERED });
     expect(n).toMatchObject({ unsent: 0, unsure: 0, owed: 1 });
     expect(policyWipeText(n!)).toBe(`${fill(POLICY_WIPE_ALL_SENT, SERVER)} ${OWED_COPIES_AT_REST_REMOVED_ONE}`);
     expect(triedOtherPuts(g.server, x, at).filter(copyPut), "nothing of the copy was sent").toEqual([]);
@@ -329,7 +335,7 @@ describe("a server's policy that forbids the copy", () => {
     g.server.noAnswerFor = null;
     expect(triedOtherPuts(g.server, x, at).filter(copyPut).length, "the page's own was sent once").toBe(1);
     const page = g.bob.store;
-    const n = await applyOrgOfflineCachePolicy(false, BOB, policySend(g, true), { deleteWaitMs: 50, owedGoneWith: (ids) => page.owedCopiesGoneWith(ids) });
+    const n = await applyOrgOfflineCachePolicy(false, BOB, policySend(g, true), { deleteWaitMs: UNTIL_ANSWERED, owedGoneWith: (ids) => page.owedCopiesGoneWith(ids) });
     expect(n, "only the other page's, which went with the copy").toMatchObject({ owed: 1 });
     expect(n?.owedUnsure, "the page kept its own: not said, though its put got no answer").toBeUndefined();
     expect(policyWipeText(n!)).toBe(`${fill(POLICY_WIPE_ALL_SENT, SERVER)} ${OWED_COPIES_AT_REST_REMOVED_ONE}`);
@@ -355,7 +361,7 @@ describe("a server's policy that forbids the copy", () => {
       g.server.beforePush = null;
       vi.spyOn(g.cache!, "moveCopyRecords").mockRejectedValue(new Error("the move does not commit"));
       const page = g.bob.store;
-      const n = await applyOrgOfflineCachePolicy(false, BOB, policySend(g, true), { deleteWaitMs: 50, owedGoneWith: (ids) => page.owedCopiesGoneWith(ids) });
+      const n = await applyOrgOfflineCachePolicy(false, BOB, policySend(g, true), { deleteWaitMs: UNTIL_ANSWERED, owedGoneWith: (ids) => page.owedCopiesGoneWith(ids) });
       expect(policyWipeText(n!), answer).toBe(`${fill(POLICY_WIPE_ALL_SENT, SERVER)} ${answer === "none" ? fill(OWED_COPIES_UNSURE_ONE, SERVER) : OWED_COPIES_AT_REST_REMOVED_ONE}`);
       expect(page.copySourceOf(x), `${answer}: the page lets go of it`).toBeNull();
       vi.restoreAllMocks();

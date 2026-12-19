@@ -45,29 +45,13 @@
       "file": "errors.ts",
       "text": "This device can't do biometric quick unlock — set up a PIN instead."
     },
-    "BTN_ADD": {
-      "file": "copy.ts",
-      "text": "add"
-    },
-    "BTN_COPY": {
-      "file": "copy.ts",
-      "text": "copy"
-    },
     "BTN_FILL": {
       "file": "copy.ts",
       "text": "Fill"
     },
-    "BTN_HIDE": {
-      "file": "copy.ts",
-      "text": "hide"
-    },
     "BTN_PASS": {
       "file": "copy.ts",
       "text": "Password"
-    },
-    "BTN_SHOW": {
-      "file": "copy.ts",
-      "text": "show"
     },
     "BTN_USER": {
       "file": "copy.ts",

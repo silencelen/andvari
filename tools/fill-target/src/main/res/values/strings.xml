@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fill target</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="sign_in">Sign in</string>
+    <string name="signed_in">Signed in</string>
+    <string name="open_card">Card form</string>
+    <string name="card_number">Card number</string>
+    <string name="card_expiry">Expiry</string>
+    <string name="card_code">Security code</string>
+    <string name="card_done">Done</string>
+    <string name="card_done_shown">Done</string>
+</resources>

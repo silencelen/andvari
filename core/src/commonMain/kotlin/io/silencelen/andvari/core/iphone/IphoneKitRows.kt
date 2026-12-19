@@ -16,8 +16,8 @@ import io.silencelen.andvari.core.app.deviceDay
  * again; the fault's cover on the reveal or confirm step, its line alone. Otherwise, above every step: the line that an earlier kit no longer works,
  * in the error look, or, for a new kit made after three wrong entries, a plain status line ([IphoneRow.Line.announceKey]); the refusal's lines and
  * the idle warning, each in the error look; then the step. Making: its line with a spinner.
- * Not made: the line by the kit's reason, with the vault open what the recovery section said of it, the line that names
- * the account and the server, the master password and the main press that makes the kit again. The reveal draws the kit from the model's hold and its press on to the confirming
+ * Not made: the line by the kit's reason, with the vault open what the recovery section said of it, the two quiet lines
+ * that name the account and the server, the master password and the main press that makes the kit again. The reveal draws the kit from the model's hold and its press on to the confirming
  * ([reveal]); the confirm draws the fields to type groups back and its one press ([confirm]). While the phone's screen
  * is captured ([IphoneTrustModel.screenCaptured]), the reveal is not built: one line stands in its place.
  */
@@ -219,8 +219,10 @@ internal object IphoneKitRows {
     /**
      * The step on which the kit was not made: the line by its reason, or, where three wrong entries on the check voided
      * the kit ([KitScreen.checkFailed]), whatever the reason, the line that the master password makes a new kit; directly after it, where [said] is given, why the
-     * kit was not made, in the error look the Recovery card gives its own answer; the account and the server the master
-     * password is for (each a value in its slot, never in an id); the master password, hidden, its return key the press;
+     * kit was not made, in the error look the Recovery card gives its own answer; the two quiet lines ([IphoneRow.Naming])
+     * the master password is for: whose account, the kit's email, cleaned, and which server, by the full origin this
+     * phone holds for it, never the name the server gives itself (each a value of the row, never in an id); the master
+     * password, hidden, its return key the press, which a screen reader describes by the same account and server;
      * the main press, which asks [IphoneActions.retryKit] once for [kit], the kit at the tap, with the password exactly as
      * typed, and lets the field go at every end. An empty field asks nothing. The press's own answer is said above the
      * page, and asking it lets go of [said], so the two never stand together.
@@ -233,12 +235,13 @@ internal object IphoneKitRows {
             kit.reason == KitReason.REPLACED_ELSEWHERE -> IphoneSentences.placeholder(IphonePlaceholder.KIT_REPLACED_ELSEWHERE)
             else -> IphoneSentences.placeholder(IphonePlaceholder.KIT_NOT_MADE)
         }
+        val named = naming(kit.email, kit.instance)
         return listOfNotNull(
             IphoneRow.Line(p + "notMade", line, IphoneLineLook.PLAIN),
             said?.let { IphoneRow.Line(p + "notMadeSaid", it, IphoneLineLook.ERROR) },
             IphoneRow.Gap(p + "notMadeGap"),
-            IphoneRow.Line(p + "account", IphoneText.of(CopyKey.MASTER_PASSWORD_FOR, kit.email, kit.instance.name, kit.instance.origin), IphoneLineLook.PLAIN),
-            form.input(field, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.MASTER_PASSWORD, false, true, false, false, retry),
+            named.row(p + "naming"),
+            form.input(field, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.MASTER_PASSWORD, false, true, false, false, retry, described = named.fieldDescription),
             form.press(retry, IphoneSentences.placeholder(IphonePlaceholder.KIT_RETRY), null, IphonePressStyle.MAIN, !s.busy, s.busy, listOf(field)) { texts, run ->
                 val typed = texts[field].orEmpty()
                 if (typed.isEmpty()) run.done() else actions.retryKit(kit, typed) { run.answered(listOf(field)) }

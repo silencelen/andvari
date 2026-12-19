@@ -31,8 +31,8 @@ describe("Vault.tsx Detail website rows (source pin)", () => {
   it("renders each uri through safeSiteHref — a navigable one is a link that records a use, a rejected one is inert text", () => {
     expect(start, "the website block moved — update the pin").toBeGreaterThan(-1);
     expect(block).toContain("const href = safeSiteHref(uri);");
-    expect(block).toContain('<a className="link site-uri" href={href} target="_blank" rel="noreferrer" onClick={onUsed}>{uri} ↗</a>');
-    expect(block).toContain('<span className="site-uri">{uri}</span>');
+    expect(block).toContain('<a className="link site-uri" href={href} target="_blank" rel="noreferrer" onClick={onUsed}><Address value={uri} /> ↗</a>');
+    expect(block).toContain('<span className="site-uri"><Address value={uri} /></span>');
   });
 
   it("carries the row Copy button, for parity with username / password / TOTP", () => {

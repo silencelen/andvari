@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -73,14 +74,19 @@ private val WordmarkVector: ImageVector by lazy {
  */
 @Composable
 internal fun Wordmark(fontSize: TextUnit, color: Color = MaterialTheme.colorScheme.onSurface, modifier: Modifier = Modifier) {
-    val height = with(LocalDensity.current) { (fontSize * 0.98f).toDp() }
+    val density = LocalDensity.current
+    val height = with(density) { (fontSize * 0.98f).toDp() }
     Image(
         rememberVectorPainter(WordmarkVector),
         contentDescription = "andvari",
         colorFilter = ColorFilter.tint(color),
-        modifier = modifier.size(width = height * (WORDMARK_WIDTH / WORDMARK_HEIGHT), height = height),
+        modifier = modifier.size(width = wordmarkWidth(fontSize, density), height = height),
     )
 }
+
+/** The width [Wordmark] takes at [fontSize]: its height, 0.98 of the em, in the drawing's proportion. */
+internal fun wordmarkWidth(fontSize: TextUnit, density: Density): Dp =
+    with(density) { (fontSize * 0.98f).toDp() } * (WORDMARK_WIDTH / WORDMARK_HEIGHT)
 
 /** ux-error--3 failure feedback — byte-twin of web/extension errors.ts CLIPBOARD_FAILED; kept
  *  desktop-local (not in core's HouseholdCopy — the canon maps errors, not clipboard outcomes).

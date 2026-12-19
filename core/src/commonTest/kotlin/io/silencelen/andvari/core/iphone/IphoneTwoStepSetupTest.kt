@@ -188,8 +188,8 @@ class IphoneTwoStepSetupTest {
             seen()
         }
 
-        fun back() {
-            assertIs<IphoneRow.Back>(all().single { it.id == BACK }, BACK).tap.press(emptyMap())
+        fun back(id: String = BACK) {
+            assertIs<IphoneRow.Back>(all().single { it.id == id }, id).tap.press(emptyMap())
             seen()
         }
 
@@ -244,7 +244,6 @@ class IphoneTwoStepSetupTest {
         const val STATE = "vault.settings.twoStep.state"
         const val TURN_ON_FIELD = "vault.settings.twoStep.turnOnPassword"
         const val TURN_ON = "vault.settings.twoStep.turnOn"
-        const val CLOSE = "vault.settings.twoStep.close"
         const val MASTER = "vault.settings.twoStep.password"
         const val CODE = "vault.settings.twoStep.code"
         const val TURN_OFF = "vault.settings.twoStep.turnOff"
@@ -286,8 +285,8 @@ class IphoneTwoStepSetupTest {
         for (enabled in listOf(false, true)) {
             val screen = TwoStepScreen(enabled, TwoStepEnrolment())
             val rows = b.built(screen, sample, IphoneText.Plain("said-c"))
-            assertEquals(listOf(TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, FIELD, VERIFY, SAID, CLOSE), plain(rows.map { it.id }), "with a key")
-            assertEquals(listOf(TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), plain(b.built(screen, sample).map { it.id }))
+            assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, FIELD, VERIFY, SAID), plain(rows.map { it.id }), "with a key")
+            assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, FIELD, VERIFY), plain(b.built(screen, sample).map { it.id }))
             assertEquals(if (enabled) IphonePlaceholder.TWO_STEP_ON else IphonePlaceholder.TWO_STEP_OFF, entry(rows, STATE))
             assertEquals(IphonePlaceholder.TWO_STEP_SCAN, entry(rows, SCAN))
             assertEquals(IphoneLineLook.PLAIN, assertIs<IphoneRow.Line>(rows.single { it.id == SCAN }).look)
@@ -307,15 +306,15 @@ class IphoneTwoStepSetupTest {
             assertFalse(assertIs<IphoneRow.Press>(b.built(screen, sample, appBusy = true).single { it.id.startsWith("$VERIFY.") }).enabled, "busy")
 
             val gone = b.built(screen, null)
-            assertEquals(listOf(TITLE, STATE, KEY_GONE, CLOSE), gone.map { it.id }, "with no key")
+            assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, KEY_GONE), gone.map { it.id }, "with no key")
             assertEquals(IphonePlaceholder.TWO_STEP_KEY_GONE, entry(gone, KEY_GONE))
         }
-        assertEquals(listOf(TITLE, STATE, TURN_ON_FIELD, TURN_ON, CLOSE), b.built(TwoStepScreen(false, null), sample).map { it.id }, "off: no key drawn")
+        assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, TURN_ON_FIELD, TURN_ON), b.built(TwoStepScreen(false, null), sample).map { it.id }, "off: no key drawn")
 
         // On the page, from the engine's own state.
         val enrolment = b.enrol()
         val fakeKey = b.fakeKey(enrolment)
-        assertEquals(listOf(TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, FIELD, VERIFY, CLOSE), plain(b.card().filter { it != SAID }))
+        assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, SCAN, QR, TYPE_KEY, KEY, FIELD, VERIFY), plain(b.card().filter { it != SAID }))
         assertEquals(fours(fakeKey.secret), b.line(KEY).text.shown())
         assertEquals(IphoneLineLook.MONO, b.line(KEY).look)
         val card = b.card()
@@ -323,7 +322,7 @@ class IphoneTwoStepSetupTest {
 
         // The engine drops the key: the next drawing says it has expired.
         b.asks.dropped = true
-        assertEquals(listOf(TITLE, STATE, KEY_GONE, CLOSE), b.card().filter { it != SAID })
+        assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, KEY_GONE), b.card().filter { it != SAID })
         b.noOtherAsked()
         b.crashes.none()
     }
@@ -365,15 +364,17 @@ class IphoneTwoStepSetupTest {
         b.screens.actions.closeExport()
         b.seen()
 
-        // Settings not drawn.
-        b.back()
+        // Settings not drawn. The set-up's page draws no way out of Settings but its Back, which closes the card: the
+        // model's own call leaves Settings while the set-up stands.
+        b.m.closeSettings()
+        b.seen()
         assertFalse(b.m.settingsOnShow())
         b.direct(enrolment)
         assertEquals(1, b.asks.confirms, "the list stands")
         b.open()
 
         // The card closed: the enrolment goes with it.
-        if (b.twoStep() != null) b.tap(CLOSE)
+        if (b.twoStep() != null) b.back(IphoneTwoStepRows.BACK)
         assertNull(b.twoStep(), "the bed: closed")
         b.direct(enrolment)
         assertEquals(1, b.asks.confirms, "closed")
@@ -433,8 +434,10 @@ class IphoneTwoStepSetupTest {
         b.screens.actions.closeItem()
         b.seen()
 
-        // The vault's list.
-        b.back()
+        // The vault's list. The set-up's page draws no way out of Settings but its Back, which closes the card: the
+        // model's own call leaves Settings while the set-up stands.
+        b.m.closeSettings()
+        b.seen()
         assertFalse(b.m.settingsOnShow())
         keys = b.asks.keys
         b.all()
@@ -443,7 +446,7 @@ class IphoneTwoStepSetupTest {
 
         // The card closed.
         b.open()
-        if (b.twoStep() != null) b.tap(CLOSE)
+        if (b.twoStep() != null) b.back(IphoneTwoStepRows.BACK)
         assertNull(b.twoStep(), "the bed: closed")
         keys = b.asks.keys
         b.all()
@@ -605,7 +608,7 @@ class IphoneTwoStepSetupTest {
         b.seen()
 
         // The card closed.
-        b.tap(CLOSE)
+        b.back(IphoneTwoStepRows.BACK)
         assertNull(b.twoStep(), "the bed: closed")
         val closed = b.m.codeBeat.value
         b.tickAfter(1000)
@@ -645,7 +648,7 @@ class IphoneTwoStepSetupTest {
             if (text == null) assertFalse(SAID in b.card()) else assertEquals(text.shown(), b.line(SAID).text.shown())
         }
         assertEquals(IphonePlaceholder.TWO_STEP_ON, ph(b.line(STATE).text, "on").placeholder)
-        assertEquals(listOf(TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY, CLOSE), b.card().filter { it != SAID })
+        assertEquals(listOf(IphoneTwoStepRows.BACK, TITLE, STATE, MASTER, CODE, TURN_OFF, NEW_KEY), b.card().filter { it != SAID })
         b.noOtherAsked()
         b.crashes.none()
     }
@@ -752,7 +755,7 @@ class IphoneTwoStepSetupTest {
                 }
                 "ran out" -> b.asks.dropped = true
                 "closed" -> {
-                    b.tap(CLOSE)
+                    b.back(IphoneTwoStepRows.BACK)
                     assertNull(b.twoStep(), "the bed: closed")
                 }
                 "a new key" -> {

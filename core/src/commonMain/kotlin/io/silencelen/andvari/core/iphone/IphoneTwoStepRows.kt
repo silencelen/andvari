@@ -8,14 +8,14 @@ import io.silencelen.andvari.core.app.TwoStepResult
 import io.silencelen.andvari.core.app.TwoStepScreen
 
 /**
- * Settings' card Two-step sign-in, in Android's order. Closed, it is the title and one quiet press that asks the engine
- * to open the two-step screen ([IphoneActions.openTwoStep]), with the answer said under it. Open, it is the title; the
+ * Settings' card Two-step sign-in, in Android's order. Closed, it is one quiet press, named as its page, that asks the
+ * engine to open the two-step screen ([IphoneActions.openTwoStep]), with the answer said under it. Open, it is its own
+ * page of Settings: Back, which closes the screen ([IphoneActions.closeTwoStep]), and the page's title; then the
  * line that two-step sign-in is on or off; while a setup is under way, its key as text, the code and Verify
  * ([IphoneActions.confirmTwoStep]), or the line that the key has expired once the engine dropped it; while it is on with
  * no setup under way, the master password, the code, Turn off ([IphoneActions.turnOffTwoStepWithPassword]) and Get a
  * new key ([IphoneActions.replaceTwoStepKey]), which starts a setup while it stays on; while it is off with no setup under way, the master password
- * and Turn on ([IphoneActions.startTwoStep]), which starts a setup; the answer said at the card; and Close last
- * ([IphoneActions.closeTwoStep]).
+ * and Turn on ([IphoneActions.startTwoStep]), which starts a setup; and the answer said at the card.
  */
 internal object IphoneTwoStepRows {
     const val ROOT = "vault.settings.twoStep"
@@ -26,7 +26,7 @@ internal object IphoneTwoStepRows {
     const val SYMBOL_OPEN = "lock.shield"
     const val SAID = "$ROOT.said"
     const val STATE = "$ROOT.state"
-    const val CLOSE = "$ROOT.close"
+    const val BACK = "$ROOT.back"
     const val MASTER_FIELD = "$ROOT.password"
     const val CODE_FIELD = "$ROOT.code"
     const val TURN_OFF = "$ROOT.turnOff"
@@ -44,20 +44,24 @@ internal object IphoneTwoStepRows {
     /** The card is offered as Android offers it: not on a copy stopped at a jump of the server's counter. */
     fun offered(account: AccountSnapshot): Boolean = account.restoredStop.isEmpty()
 
-    /** The closed card's press is enabled: neither the engine nor the content is busy and no open is awaited. */
-    fun openEnabled(appBusy: Boolean, contentBusy: Boolean, awaited: Boolean): Boolean = !appBusy && !contentBusy && !awaited
+    /**
+     * The closed card's press is enabled: neither the engine nor the content is busy, no open is awaited and the account's
+     * deletion is not under way ([deleting]), so that the card's page never stands over it.
+     */
+    fun openEnabled(appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, deleting: Boolean): Boolean = !appBusy && !contentBusy && !awaited && !deleting
 
     /** The card for the two-step screen [screen] of the snapshot [s], with what [model] says in the two-step section. */
     fun rows(form: IphoneForm, model: IphoneTrustModel, screen: TwoStepScreen?, s: AppSnapshot, contentBusy: Boolean, actions: IphoneActions): List<IphoneRow> {
         val said = model.saidIn(s, SaidSection.TWO_STEP)?.let { saidText(it) }
         // The key is read here only, for this build; the rows built are handed out and nothing here keeps them.
         val key = screen?.enrolment?.let { model.twoStepKeyForBuild(it) }
-        return card(form, screen, s.busy, contentBusy, model.twoStepOpenAwaited, said, actions, key) { model.twoStepKeyUriToShow(it) }
+        return card(form, screen, s.busy, contentBusy, model.twoStepOpenAwaited, said, actions, key, model.deletionUnderWay) { model.twoStepKeyUriToShow(it) }
     }
 
     /**
      * The card for [screen]; [uriNow] answers, at each drawing of the picture to scan, the bytes of the URI of the key of
-     * the set-up it is given while that set-up still stands, null otherwise.
+     * the set-up it is given while that set-up still stands, null otherwise. [deleting]: the account's deletion is under
+     * way ([IphoneTrustModel.deletionUnderWay]), which holds the closed card's press.
      */
     fun card(
         form: IphoneForm,
@@ -68,17 +72,22 @@ internal object IphoneTwoStepRows {
         said: IphoneText?,
         actions: IphoneActions,
         key: TwoStepKey? = null,
+        deleting: Boolean = false,
         uriNow: (TwoStepEnrolment) -> ByteArray? = { null },
     ): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
-        rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_TITLE), true, false)
         if (screen == null) {
-            rows += form.press(OPEN, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_OPEN), null, IphonePressStyle.QUIET, openEnabled(appBusy, contentBusy, awaited), false, emptyList(), emptyList(), symbol = SYMBOL_OPEN) { _, run ->
+            // The press reads as the page it opens, as the other cards' presses do.
+            rows += form.press(OPEN, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_TITLE), null, IphonePressStyle.QUIET, openEnabled(appBusy, contentBusy, awaited, deleting), false, emptyList(), emptyList(), symbol = SYMBOL_OPEN) { _, run ->
                 actions.openTwoStep { run.done() }
             }
             said?.let { rows += IphoneRow.Line(SAID, it, IphoneLineLook.ERROR) }
             return rows
         }
+        // The open card is its own page of Settings: its way back closes the screen, enabled while the engine is not busy,
+        // and its title is the page's.
+        rows += form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), !appBusy) { actions.closeTwoStep() }
+        rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.TWO_STEP_TITLE), false, false)
         val state = if (screen.enabled) IphonePlaceholder.TWO_STEP_ON else IphonePlaceholder.TWO_STEP_OFF
         rows += IphoneRow.Line(STATE, IphoneSentences.placeholder(state), IphoneLineLook.PLAIN)
         val enrolment = screen.enrolment
@@ -90,10 +99,6 @@ internal object IphoneTwoStepRows {
             rows += offRows(form, appBusy, awaited, actions)
         }
         said?.let { rows += IphoneRow.Line(SAID, it, IphoneLineLook.ERROR) }
-        rows += form.press(CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, !appBusy, false, emptyList()) { _, run ->
-            actions.closeTwoStep()
-            run.done()
-        }
         return rows
     }
 

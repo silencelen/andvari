@@ -225,9 +225,10 @@ jobs:
           # Tests/N*Tests.swift, each named as its file. The T classes drive the old screens, whose client cannot
           # sign in to this server, so they stay in the tree and run only when a run names them.
           # Each class runs in the part app-ios/uitest/parts.txt gives it, and one it gives part 0 runs in none of
-          # the three (the pictures job runs it, over the demo vault). The file's lines are read first: a line that
-          # is not a part and a class with a file of the new screens stops the job, as do a class of the new screens
-          # the file does not name (so a new class never falls into a part unseen) and a part that would run no class.
+          # the three (the pictures job runs it, over the demo vault). The file's lines are read first. The job stops
+          # at a line that is not a part and a class, a class with no file, a class named twice, a class of the new
+          # screens the file does not name (so a new class never falls into a part unseen), or a part that would run
+          # no class.
           if [ "${#only[@]}" -eq 0 ]; then
             parts=app-ios/uitest/parts.txt
             named=" "
@@ -266,7 +267,10 @@ jobs:
           # TEST_RUNNER_X reaches the test runner as X. The runner is a simulator process and writes its
           # screenshots and summary straight into out/.
           # A test that runs past its time cap fails instead of holding the Mac (a hung test once held one for 2 hours).
+          # UITEST_STATE_DIR is a folder outside out/ that this job's runs share and that is never uploaded: it holds
+          # what a test must tell a later one even when it is stopped at its time cap (TwoStepLeftOn, NewScreensDriver.swift).
           env TEST_RUNNER_UITEST_OUT_DIR="$PWD/out" \
+              TEST_RUNNER_UITEST_STATE_DIR="$RUNNER_TEMP/uitest-state" \
               TEST_RUNNER_UITEST_SERVER_ORIGIN="$UITEST_SERVER_ORIGIN" \
               TEST_RUNNER_UITEST_EMAIL="$UITEST_EMAIL" \
               TEST_RUNNER_UITEST_PASSWORD="$UITEST_PASSWORD" \
@@ -369,6 +373,7 @@ jobs:
           xcrun simctl spawn "$udid" notifyutil -p com.apple.BiometricKit.enrollmentChanged
           app-ios/uitest/wait-destination.sh "$udid" "$dir/destinations.txt"
           env TEST_RUNNER_UITEST_OUT_DIR="$PWD/$dir" \
+              TEST_RUNNER_UITEST_STATE_DIR="$RUNNER_TEMP/uitest-state" \
               TEST_RUNNER_UITEST_SERVER_ORIGIN="$UITEST_SERVER_ORIGIN" \
               TEST_RUNNER_UITEST_EMAIL="$UITEST_EMAIL" \
               TEST_RUNNER_UITEST_PASSWORD="$UITEST_PASSWORD" \
@@ -442,8 +447,9 @@ jobs:
   # a large phone, dark, with the status bar at 9:41. A Debug build that links the debug Kotlin framework, whose bridge
   # hands out the demo; no server, no test site and no cache of any kind. The pages shown as sheets (SheetPagesTests)
   # and each class app-ios/uitest/parts.txt gives part 0 need the same build over the same demo vault, so they run here
-  # on every push. The time limit fits them: about 20 minutes to build, 5 for each of their 11 tests (each test's own
-  # cap), and 5 to spare. The pictures outlast that: they run only in a manual run that names DemoPicturesTests alone.
+  # on every push. The time limit fits them: about 20 minutes to build, 10 for each test the step runs (up to 18 with
+  # the accessibility matrix), and 5 to spare. The pictures outlast that: they run only in a manual run that names
+  # DemoPicturesTests alone.
   # A red run of this job never turns the run red, and its pictures and logs are kept either way. A manual run that
   # names other tests skips it.
   pictures:
@@ -451,7 +457,7 @@ jobs:
     if: ${{ !inputs.only || inputs.only == 'DemoPicturesTests' }}
     runs-on: macos-26
     continue-on-error: true
-    timeout-minutes: ${{ inputs.only == 'DemoPicturesTests' && 180 || 80 }}
+    timeout-minutes: ${{ inputs.only == 'DemoPicturesTests' && 180 || 205 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -519,12 +525,13 @@ jobs:
             esac
           done < app-ios/uitest/parts.txt
           echo "Running only: ${only[*]}"
-          # As below, with a time cap that fits one page shown as a sheet.
+          # As below, with the parts' time cap: a reach that stops moving fails at once on its own, so the cap only
+          # holds a test that is slow but moving.
           env TEST_RUNNER_UITEST_OUT_DIR="$PWD/out" \
             xcodebuild test-without-building -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
               -destination "id=$UITEST_UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
               -parallel-testing-enabled NO \
-              -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 600 \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
               "${only[@]}" \
               > out/xcodebuild-sheets.log 2>&1
           status=$?
@@ -565,6 +572,8 @@ jobs:
           name: ios-demo-pictures
           path: |
             out/screenshots
+            out/trees
+            out/ax-audit
             out/xcodebuild-sheets.log
             out/xcodebuild-test.log
             out/xcodebuild-build.log

@@ -11,13 +11,14 @@ import io.silencelen.andvari.core.app.WhoCanRecover
 
 /**
  * Settings' card Recovery in its first form, in Android's order. Closed, it is one quiet press that asks the engine to
- * open the recovery screen ([IphoneActions.openRecovery]), with the answer said under it. Open, it is the title; the
- * takeover lines in the error look, only while the screen holds no warning; who can recover the account; where there
+ * open the recovery screen ([IphoneActions.openRecovery]), with the answer said under it. Open, it is its own page of
+ * Settings: Back, which closes the screen ([IphoneActions.closeRecovery]), and the page's title; then the takeover
+ * lines in the error look, only while the screen holds no warning; who can recover the account; where there
  * are live requests for the operator's help, the alert, then for each its line, its flag lines and a quiet Cancel
  * ([IphoneActions.cancelRecoveryRequest]); the lines under the list; the answer said at the card; for the choice its one
  * press ([IphoneActions.openOperatorRecoveryWarning]), for a standing warning its rows ([warningRows]); the engine's note
- * where Android draws Turn off's; with no warning standing, the master password, Turn off while the operator can
- * recover, and Make a new kit ([changeRows]); and Close last ([IphoneActions.closeRecovery]).
+ * where Android draws Turn off's; and with no warning standing, the master password, Turn off while the operator can
+ * recover, and Make a new kit ([changeRows]).
  */
 internal object IphoneRecoveryRows {
     const val ROOT = "vault.settings.recovery"
@@ -42,7 +43,7 @@ internal object IphoneRecoveryRows {
     const val TURN_OFF = "$ROOT.turnOff"
     const val KIT_VOIDS = "$ROOT.kitVoids"
     const val MAKE_KIT = "$ROOT.makeKit"
-    const val CLOSE = "$ROOT.close"
+    const val BACK = "$ROOT.back"
     const val CHOICE = "$ROOT.choice"
     const val WARNING = "$ROOT.warning"
     const val WARNING_TAKEOVER = "$WARNING.takeover"
@@ -57,29 +58,36 @@ internal object IphoneRecoveryRows {
     /** The card is offered where the two-step card is: not on a copy stopped at a jump of the server's counter. */
     fun offered(account: AccountSnapshot): Boolean = IphoneTwoStepRows.offered(account)
 
-    /** The closed card's press is enabled: neither the engine nor the content is busy and no ask of the card is awaited. */
-    fun openEnabled(appBusy: Boolean, contentBusy: Boolean, awaited: Boolean): Boolean = !appBusy && !contentBusy && !awaited
+    /**
+     * The closed card's press is enabled: neither the engine nor the content is busy, no ask of the card is awaited and the
+     * account's deletion is not under way ([deleting]), so that the card's page never stands over it.
+     */
+    fun openEnabled(appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, deleting: Boolean): Boolean = !appBusy && !contentBusy && !awaited && !deleting
 
     /** The card for the recovery screen [screen] of the snapshot [s], with what [model] says in the recovery section. */
     fun rows(form: IphoneForm, model: IphoneTrustModel, screen: RecoveryScreen?, s: AppSnapshot, contentBusy: Boolean, actions: IphoneActions): List<IphoneRow> {
         val said = model.saidIn(s, SaidSection.RECOVERY)?.let { IphoneSentences.said(it) }
-        return card(form, screen, s.busy, contentBusy, model.recoveryAwaited, said, actions, model.promptAsking())
+        return card(form, screen, s.busy, contentBusy, model.recoveryAwaited, said, actions, model.promptAsking(), model.deletionUnderWay)
     }
 
     /**
      * The card for [screen]. [promptAsking]: an answer of the section of prompts above the vault's pages runs
-     * ([IphoneTrustModel.promptAsking]), so each request's Cancel is drawn off, as its act refuses meanwhile.
+     * ([IphoneTrustModel.promptAsking]), so each request's Cancel is drawn off, as its act refuses meanwhile. [deleting]:
+     * the account's deletion is under way ([IphoneTrustModel.deletionUnderWay]), which holds the closed card's press.
      */
-    fun card(form: IphoneForm, screen: RecoveryScreen?, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, said: IphoneText?, actions: IphoneActions, promptAsking: Boolean = false): List<IphoneRow> {
+    fun card(form: IphoneForm, screen: RecoveryScreen?, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, said: IphoneText?, actions: IphoneActions, promptAsking: Boolean = false, deleting: Boolean = false): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
         if (screen == null) {
-            rows += form.press(OPEN, IphoneSentences.placeholder(IphonePlaceholder.RECOVERY_SETTINGS), null, IphonePressStyle.QUIET, openEnabled(appBusy, contentBusy, awaited), false, emptyList(), emptyList(), symbol = SYMBOL_OPEN) { _, run ->
+            rows += form.press(OPEN, IphoneSentences.placeholder(IphonePlaceholder.RECOVERY_SETTINGS), null, IphonePressStyle.QUIET, openEnabled(appBusy, contentBusy, awaited, deleting), false, emptyList(), emptyList(), symbol = SYMBOL_OPEN) { _, run ->
                 actions.openRecovery { run.done() }
             }
             said?.let { rows += IphoneRow.Line(SAID, it, IphoneLineLook.ERROR) }
             return rows
         }
-        rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.RECOVERY_SETTINGS), true, false)
+        // The open card is its own page of Settings: its way back closes the screen, enabled while the engine is not busy
+        // and no ask of the card is awaited, and its title is the page's.
+        rows += form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), !appBusy && !awaited) { actions.closeRecovery() }
+        rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.RECOVERY_SETTINGS), false, false)
         if (screen.warning == null) {
             screen.question?.takeoverTitle?.let { title ->
                 rows += IphoneRow.Line(TAKEOVER_TITLE, IphoneSentences.line(title), IphoneLineLook.ERROR)
@@ -106,10 +114,6 @@ internal object IphoneRecoveryRows {
             Offer.NOTHING -> Unit
         }
         if (screen.warning == null) rows += changeRows(form, screen, appBusy, contentBusy, awaited, actions)
-        rows += form.press(CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, !appBusy && !awaited, false, emptyList()) { _, run ->
-            actions.closeRecovery()
-            run.done()
-        }
         return rows
     }
 

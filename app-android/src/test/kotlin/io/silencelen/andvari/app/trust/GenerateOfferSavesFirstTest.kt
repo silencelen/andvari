@@ -23,8 +23,9 @@ import kotlin.test.assertTrue
 /**
  * Vault health's offer of a new password, on the phone, saves the new password first: through the editor's own save
  * (an edit of the same login, every other field kept), before any step is shown. A save that reached the server shows the
- * step that says it is saved and to change it on the site; a save that waits shows its waiting outcome and never that
- * saved-first line; a failed save shows its own failure and never a step about the site. Once the save is made the
+ * step that says it is saved and to change it on the site; a save out of reach fails at once, leaves nothing waiting
+ * and shows its own failure, never that saved-first line; a failed save shows its own failure and never a step about
+ * the site. Once the save is made the
  * offer makes no report of unsaved work of its own. Run through [EditorGenerateSeam.takeGenerateOffer] over the fake content; read through
  * the content's calls, its answers and the steps by kind, never through a sentence.
  */
@@ -92,16 +93,18 @@ class GenerateOfferSavesFirstTest {
     }
 
     @Test
-    fun aSaveThatWaitsOfflineShowsItsWaitingOutcomeAndNeverTheSavedLine() {
+    fun aSaveOutOfReachFailsAtOnceShowsItsOwnFailureAndLeavesNothingWaiting() {
         val r = take { it.setOffline(true) }
         assertEquals(1, r.shown.size, "one step: ${r.events}")
-        assertTrue(
-            r.shown.single() == Next.WAITING || r.shown.single() == Next.WAITING_THEN_SITE,
-            "a save that waits: its waiting outcome (the site step may follow it), never the saved-first line: ${r.events}",
+        assertEquals(
+            Next.FAILED, r.shown.single(),
+            "a save out of reach: its own failure, never the saved-first line, never a step about the site: ${r.events}",
         )
-        assertEquals(ActionResult.Ok, r.save.result, "control: the save was taken")
-        assertEquals(ContentNoticeKind.QUEUED, r.save.noticeKind, "control: the save waits on this device")
-        assertEquals(r.w.generated.lastOrNull(), r.save.input.password, "what waits is the password generated")
+        assertIs<ActionResult.Failed>(r.save.result, "control: the save failed at once")
+        assertNotEquals(ContentNoticeKind.QUEUED, r.save.noticeKind, "control: nothing waits on this device")
+        assertFalse(r.bed.bank in r.bed.fake.waitingChanges(FakeVaultContent.PERSONAL_VAULT_ID), "nothing of it waits in the queue")
+        assertEquals(r.w.generated.lastOrNull(), r.save.input.password, "what was asked is the password generated")
+        assertEquals(OLD_PW, r.bed.fake.revealSecret(r.bed.bank, SecretField.PASSWORD), "control: the login keeps its password")
     }
 
     @Test
@@ -128,7 +131,7 @@ class GenerateOfferSavesFirstTest {
     }
 
     @Test
-    fun theOffersSaveThatWaitsMakesNoReportOfItsOwn() {
-        assertNoReportOfItsOwnAfterTheSave(take { it.setOffline(true) }, "a save that waits, kept on this device")
+    fun theOffersSaveOutOfReachMakesNoReportOfItsOwn() {
+        assertNoReportOfItsOwnAfterTheSave(take { it.setOffline(true) }, "a save out of reach, nothing kept")
     }
 }

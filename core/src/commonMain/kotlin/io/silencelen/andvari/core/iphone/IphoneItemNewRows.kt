@@ -11,7 +11,8 @@ import io.silencelen.andvari.core.app.content.VaultContent
  * password, which starts only with the password its Generate press made ([IphoneItemEditRows.generateRows]); directly
  * after the notes, as Android's editor has it, the new item's files with a Remove each and the limits ([IphoneItemEditRows.fileRows]); the engine's message of a save that was not done, where one is held; and the save press, Save in the bar
  * ([IphoneForm.barWords]). While the
- * question for leaving stands, it is the editor's last row, in place; while a save runs, neither the way back, the
+ * question for leaving stands, it is the editor's last row, drawn over the screen as the system's own question; while a
+ * save runs, neither the way back, the
  * vault's choices nor the question's answers are enabled. Every id carries the editor's number
  * ([IphoneTrustModel.AddingItem.number]), so nothing kept from one editor acts in another.
  */
@@ -121,7 +122,8 @@ internal object IphoneItemNewRows {
     }
 
     /**
-     * The question for leaving the editor, in place, with the words of the item editor's own: its yes in the danger
+     * The question for leaving the editor, drawn over the screen as the system's own question ([IphoneRow.Ask.over]), so
+     * that it is in sight whatever part of the editor's list is on show, with the words of the item editor's own: its yes in the danger
      * style closes the editor with nothing saved ([IphoneActions.leaveAddingItem]) and its no closes the question
      * ([IphoneActions.keepAddingItem]).
      */
@@ -136,6 +138,6 @@ internal object IphoneItemNewRows {
             run.done()
         }
         val body = listOf(IphoneRow.Line("$ask.line", IphoneSentences.placeholder(IphonePlaceholder.ITEM_DISCARD_BODY), IphoneLineLook.PLAIN))
-        return IphoneRow.Ask(ask, IphoneSentences.placeholder(IphonePlaceholder.ITEM_DISCARD_TITLE), body, yes, no, false)
+        return IphoneRow.Ask(ask, IphoneSentences.placeholder(IphonePlaceholder.ITEM_DISCARD_TITLE), body, yes, no, true)
     }
 }

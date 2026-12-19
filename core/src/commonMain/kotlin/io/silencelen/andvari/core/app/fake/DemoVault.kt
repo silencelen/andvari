@@ -5,6 +5,7 @@ import io.silencelen.andvari.core.app.CardInput
 import io.silencelen.andvari.core.app.NoteInput
 import io.silencelen.andvari.core.app.RoleInVault
 import io.silencelen.andvari.core.app.content.FakeVaultContent
+import io.silencelen.andvari.core.app.fromNoEditor
 import io.silencelen.andvari.core.client.ItemCheck
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.LoginData
@@ -74,9 +75,10 @@ object DemoVault {
         login(home.vaultId, "Disney+", "home@example.com", "Demo-Home-Castle-Rocket-19", "https://www.disneyplus.com", 160, 33)
         fun ok(r: ActionResult) = check(r == ActionResult.Ok) { "the fake refused a save: $r" }
         runBlocking {
-            ok(c.saveCard(null, CardInput("Everyday Visa", "Jordan", "4242424242424242", "08", "29", "", "", "", false), personal))
-            ok(c.saveNote(null, NoteInput("Home Wi-Fi", "Network: JordanHome-Demo\nPassword: Demo-Wifi-Maple-Otter-40", false), personal))
-            ok(c.saveNote(null, NoteInput("Alarm code", "Demo code: 0000 (not a real code)", false), home.vaultId))
+            // Seeded as saves from no editor, each form marked at its call: no editor's draft of files goes with them.
+            ok(c.saveCard(null, CardInput("Everyday Visa", "Jordan", "4242424242424242", "08", "29", "", "", "", false).fromNoEditor(), personal))
+            ok(c.saveNote(null, NoteInput("Home Wi-Fi", "Network: JordanHome-Demo\nPassword: Demo-Wifi-Maple-Otter-40", false).fromNoEditor(), personal))
+            ok(c.saveNote(null, NoteInput("Alarm code", "Demo code: 0000 (not a real code)", false).fromNoEditor(), home.vaultId))
         }
         val built = Built(api, c, home.vaultId)
         c.setUpdatedAt(built.itemId("Everyday Visa"), now - 60 * DAY)

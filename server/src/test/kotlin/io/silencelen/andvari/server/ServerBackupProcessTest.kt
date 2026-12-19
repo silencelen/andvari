@@ -120,9 +120,13 @@ class ServerBackupProcessTest {
         val line = besideARunningServer(s) {
             Files.copy(File(stoppedWriter(other.nightly).path + "-journal").toPath(), File(s.db.path + "-journal").toPath())
             s.at(NIGHT_2)
-            Files.setPosixFilePermissions(s.db.toPath(), PosixFilePermissions.fromString("---------"))
+            // This test reads the bytes while the mode still lets its own user read them, and again once the mode is put
+            // back: only root reads past a mode that lets nobody read, and a test run is not always root's.
             val data = files()
+            val mode = Files.getPosixFilePermissions(s.db.toPath())
+            Files.setPosixFilePermissions(s.db.toPath(), PosixFilePermissions.fromString("---------"))
             val r = process("admin", "backup", "--env-file", s.env.path, before = withoutOverride())
+            Files.setPosixFilePermissions(s.db.toPath(), mode)
             assertEquals(data, files(), "the database, the journal and the backup folder keep every byte")
             assertOneLine(r, "andvari: backup stopped at the database: ")
         }

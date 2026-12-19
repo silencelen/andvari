@@ -1119,6 +1119,12 @@ enum class CopyKey(
     /** {0} saves a lock overtook before andvari was last closed; no item is named. */
     UNSAVED_AT_REST("{0} changes you made on this device before andvari was last closed weren't saved: andvari locked first, and this device no longer knows which items they were. Make them again."),
 
+    /**
+     * The account's record of lines not yet seen ([io.silencelen.andvari.core.app.content.ContentUnshownLines]) did not
+     * open as this account's own: nothing of it is told, and nothing is named.
+     */
+    UNSHOWN_LINES_UNREADABLE("Some earlier messages about changes that weren't fully saved couldn't be shown."),
+
     /** A move a lock cut short before andvari was last closed; no item and no vault is named. */
     LOCK_CUT_MOVE_AT_REST("Before andvari was last closed, it locked while an item was being moved into another vault, so the move may not have finished. Check your vaults: this device no longer knows which item it was."),
 
@@ -1136,6 +1142,12 @@ enum class CopyKey(
 
     /** An earlier version not put back because a lock came first, before andvari was last closed; no item is named. */
     LOCK_CUT_VERSION_AT_REST("Before andvari was last closed, an earlier version of an item wasn't put back: andvari locked first, and this device no longer knows which item it was. Put it back again from the item's history."),
+
+    /**
+     * An editor that held work not saved yet when andvari's process ended with no lock first (its own close, or the
+     * system ending it), said once at the next opening; no item is named.
+     */
+    EDITOR_LOST_AT_REST("When andvari was last closed, you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
 
     /** An editor that held work not saved yet when a lock closed it, before andvari was last closed; no item is named. */
     LOCK_CUT_EDIT_AT_REST_ONE("Before andvari was last closed, it locked while you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
@@ -2139,6 +2151,40 @@ enum class CopyKey(
 
     /** {0}, {1} and {2} three of the items whose saves a lock overtook, {3} how many more. */
     UNSAVED_AT_LOCK_MORE("Your changes to “{0}”, “{1}”, “{2}” and {3} more weren't saved: andvari locked first. Make them again."),
+
+    /**
+     * The weak-password offer's save of a login ended with the server taking the made password (applied, or the
+     * conflict answer that keeps it), and no screen that stood said it: {0} the login's stored name.
+     */
+    GENERATE_SAVED_ELSEWHERE("The new password for “{0}” is saved. Now change it on the site. If the site doesn't take it, the old one is in that item's earlier versions."),
+
+    /** As [GENERATE_SAVED_ELSEWHERE], for a login whose stored name is blank. */
+    GENERATE_SAVED_ELSEWHERE_UNNAMED("The new password for a login with no name is saved. Now change it on the site. If the site doesn't take it, the old one is in that item's earlier versions."),
+
+    /**
+     * The weak-password offer's save of a login ended with nothing stored (stopped before its put went, a put whose
+     * request never left this device, or a change the server refused), and no screen that stood said it: {0} the
+     * login's stored name.
+     */
+    GENERATE_NOT_SAVED("The new password for “{0}” wasn't saved. That login still has its old password."),
+
+    /** As [GENERATE_NOT_SAVED], for a login whose stored name is blank. */
+    GENERATE_NOT_SAVED_UNNAMED("The new password for a login with no name wasn't saved. That login still has its old password."),
+
+    /** The weak-password offer's save of a login whose end the server's word cannot settle: {0} the login's stored name. */
+    GENERATE_SAVE_UNKNOWN("andvari couldn't find out whether the new password for “{0}” was saved. Open that login and make sure the site uses the password it has now. If its password changed, the old one is in that item's earlier versions."),
+
+    /** As [GENERATE_SAVE_UNKNOWN], for a login whose stored name is blank. */
+    GENERATE_SAVE_UNKNOWN_UNNAMED("andvari couldn't find out whether the new password for a login with no name was saved. Open that login and make sure the site uses the password it has now. If its password changed, the old one is in that item's earlier versions."),
+
+    /**
+     * Not an end: the offer's save was sent and its answer was lost; said once by the content, while the vault stays
+     * open: {0} the login's stored name.
+     */
+    GENERATE_SAVE_WAITING("andvari doesn't know yet whether the new password for “{0}” was saved. It will tell you when it knows."),
+
+    /** As [GENERATE_SAVE_WAITING], for a login whose stored name is blank. */
+    GENERATE_SAVE_WAITING_UNNAMED("andvari doesn't know yet whether the new password for a login with no name was saved. It will tell you when it knows."),
 
     /**
      * An import a lock stopped: one item saved, one not. One can be all it saved: a batch the server refuses as too large

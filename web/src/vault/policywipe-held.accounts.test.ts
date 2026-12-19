@@ -2,6 +2,7 @@
 // never touches them (nor that account's live copy), and the account's own ends take them (a sign-out, a deletion of the
 // account, "Forget this server", "Forget the earlier account on this device"). Real VaultStore, SharedLogSession and VaultLogStore against the fake server of
 // fakesyncserver.testkit.ts; Alice's copy here is one a tab of hers left, with one change in it.
+import { UNTIL_ANSWERED } from "../testing/deletewait.testkit";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Mutation } from "../api/types";
 import { initSodium } from "../crypto/sodium";
@@ -22,9 +23,10 @@ const alicesChange: Mutation = { mutationId: "alice-1", op: "delete", itemId: "a
 /** Alice's copy on this browser, with one change in it, removed by the rule as her own tab would run it. */
 async function alicesRemoval() {
   await rawCopyWith(ALICE, [alicesChange]);
-  const notice = await applyOrgOfflineCachePolicy(false, ALICE, { send: takesAll, server: SERVER, mayWrite: () => true }, { deleteWaitMs: 50 });
+  const notice = await applyOrgOfflineCachePolicy(false, ALICE, { send: takesAll, server: SERVER, mayWrite: () => true }, { deleteWaitMs: UNTIL_ANSWERED });
+  expect(notice, "rig: Alice's removal was made and is said").not.toBeNull();
   expect((await readWaiting(ALICE)).kind, "rig: Alice's copy was removed by the rule").toBe("none");
-  return notice;
+  return notice!;
 }
 
 /** The day of Bob's held copy of [vaultId] at rest; undefined where none is kept. */
@@ -43,7 +45,7 @@ describe("another account's removal in the same browser", () => {
     const personal = bob.account.personalVaultId;
     await offline(bob, () => bob.store.save(null, { type: "note", name: "mine", notes: "x" }, [], undefined, personal));
     const notice = await alicesRemoval();
-    expect(notice === null ? 0 : heldCountOf(notice), "Alice's notice counts none of Bob's copies").toBe(0);
+    expect(heldCountOf(notice), "Alice's notice counts none of Bob's copies").toBe(0);
     expect(await bobsDay(old), "Bob's held copy stays with its day").toBe(expungeAt);
     const bobs = await readWaiting(BOB);
     expect(bobs.kind === "read" ? bobs.pending.length : bobs.kind, "Bob's waiting change stays").toBe(1);
@@ -54,7 +56,7 @@ describe("another account's removal in the same browser", () => {
     await ruleForbids(bob);
     expect(await bobsDay(old), "kept through Bob's own removal").toBe(expungeAt);
     const notice = await alicesRemoval();
-    expect(notice === null ? 0 : heldCountOf(notice), "Alice's notice counts none of Bob's copies").toBe(0);
+    expect(heldCountOf(notice), "Alice's notice counts none of Bob's copies").toBe(0);
     expect(await bobsDay(old), "kept through Alice's removal").toBe(expungeAt);
     const again = await nextOpening(server, bob);
     expect(heldOf(again)).toEqual([old]);

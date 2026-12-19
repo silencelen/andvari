@@ -322,8 +322,10 @@ test("an All logins row's buttons sit over the right end of the row on its own b
   assert.equal(declOf(acts, "background"), declOf(rules.find((r) => r.sel === ".item")?.body ?? "", "background"));
 });
 
-test("the password label is never uppercased: it names an email and an origin", () => {
-  assert.ok(css.includes("#password-label { text-transform: none;"));
+test("the password label is a caption like every field label: it names neither an email nor an origin", () => {
+  assert.ok(!/#password-label\s*\{/.test(css), "no rule of its own: the label rule's caption");
+  assert.ok(popup.includes('el("password-label").textContent = T.MASTER_PASSWORD_LABEL;'), "the label is the field's name alone");
+  assert.ok(!/\.quiet-[a-z-]+\s*\{[^}]*text-transform/.test(css), "the quiet lines, which name the account and the origin, are never uppercased");
 });
 
 test("the first popup preselects neither choice, and its two buttons do not touch", () => {

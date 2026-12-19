@@ -2,6 +2,7 @@
 // conflict copy owed for an item whose own name ends with the conflict mark, the one attempt to send what waits before
 // the offline copy is wiped (a server's rule, or the person turning the copy off), and a save over a flagged row in a
 // browser that cannot keep a change at rest. Each runs the real store and the real roads against the counter rig.
+import { UNTIL_ANSWERED } from "../testing/deletewait.testkit";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mutation, PushResponse, WireItem } from "../api/types";
 import { initSodium } from "../crypto/sodium";
@@ -517,7 +518,7 @@ describe("the one attempt before the offline copy is wiped", () => {
       lock(g);
       const before = g.server.tried.length;
       const send = senderForCopy(CLIENT, g.server.wireFor(BOB), BOB, everyVault, g.bob.account);
-      const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite: everyVault }, { deleteWaitMs: 50 });
+      const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite: everyVault }, { deleteWaitMs: UNTIL_ANSWERED });
       expect(triedPutsOf(g.server, x, before)).toEqual([]);
       expect(notice).toEqual({ server: "srv", unsent: 1, unsure: 0, held: 0, parked: 0 });
     });
@@ -530,7 +531,7 @@ describe("the one attempt before the offline copy is wiped", () => {
       lock(g);
       const before = g.server.tried.length;
       const send = senderForCopy(CLIENT, g.server.wireFor(BOB), BOB, everyVault);
-      const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite: everyVault }, { deleteWaitMs: 50 });
+      const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite: everyVault }, { deleteWaitMs: UNTIL_ANSWERED });
       expect(triedPutsOf(g.server, x, before)).toEqual([]);
       expect(notice).toEqual({ server: "srv", unsent: 1, unsure: 0, held: 0, parked: 0 });
     });
@@ -601,7 +602,7 @@ describe("a flag learned from a push answer after a later put was queued over th
       lock(g);
       const before = g.server.tried.length;
       const send = senderForCopy(CLIENT, g.server.wireFor(BOB), BOB, everyVault, g.bob.account);
-      const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite: everyVault }, { deleteWaitMs: 50 });
+      const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite: everyVault }, { deleteWaitMs: UNTIL_ANSWERED });
       expect(triedPutsOf(g.server, x, before)).toEqual([]);
       expect(notice).toEqual({ server: "srv", unsent: 1, unsure: 0, held: 0, parked: 0 });
     });
@@ -626,7 +627,7 @@ describe("a flag learned from a push answer after a later put was queued over th
       lock(g);
       const before = g.server.tried.length;
       const send = senderForCopy(CLIENT, g.server.wireFor(BOB), BOB, everyVault, g.bob.account);
-      await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite: everyVault }, { deleteWaitMs: 50 });
+      await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite: everyVault }, { deleteWaitMs: UNTIL_ANSWERED });
       expect(triedPutsOf(g.server, x, before).map((m) => [m.mutationId, g.counterOfPut(m)])).toEqual([[put.mutationId, 6]]);
     });
   });

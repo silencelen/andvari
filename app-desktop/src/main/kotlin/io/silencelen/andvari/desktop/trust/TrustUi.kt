@@ -48,6 +48,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -189,7 +190,7 @@ internal fun QuietInstance(label: InstanceLabel) {
     val tone = MaterialTheme.colorScheme.onSurfaceVariant
     val centred = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center)
     if (label.name.isNotEmpty()) Text(label.name, Modifier.fillMaxWidth(), color = tone, style = centred)
-    Text(label.origin, Modifier.fillMaxWidth(), color = tone, style = centred.copy(fontFamily = FontFamily.Monospace))
+    AddressText(label.origin, Modifier.fillMaxWidth(), color = tone, style = centred.copy(fontFamily = FontFamily.Monospace))
     if (label.selfNamed) Say(CopyKey.AS_THE_SERVER_NAMES_ITSELF, Modifier.fillMaxWidth(), MaterialTheme.typography.bodySmall.copy(textAlign = TextAlign.Center), tone)
 }
 
@@ -407,10 +408,12 @@ internal fun Say(
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     color: Color = Color.Unspecified,
 ) {
+    // A web address in the line is drawn with its breaks ([addressBreaks]); the line is spoken as it is held.
+    val drawn = addressBreaks(text.shown())
     if (text.isPlaceholder) {
-        Text(text.shown(), modifier, style = style.copy(fontStyle = FontStyle.Italic), color = MaterialTheme.colorScheme.tertiary)
+        Text(drawn, modifier.spokenWithoutMarks(drawn), style = style.copy(fontStyle = FontStyle.Italic), color = MaterialTheme.colorScheme.tertiary)
     } else {
-        Text(text.shown(), modifier, style = style, color = color)
+        Text(drawn, modifier.spokenWithoutMarks(drawn), style = style, color = color)
     }
 }
 
@@ -432,10 +435,10 @@ internal fun Title(text: UiText) = Say(text, Modifier.padding(bottom = 8.dp), Ma
 @Composable
 internal fun Quiet(text: UiText) = Say(text, Modifier.padding(vertical = 4.dp), MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onSurfaceVariant)
 
-/** An origin, always whole and monospaced (§4.4: never a display name alone). */
+/** An origin, always whole and monospaced (section 4.4: never a display name alone), drawn with its breaks ([AddressText]). */
 @Composable
 internal fun Origin(origin: String, style: TextStyle = MaterialTheme.typography.bodyMedium) =
-    Text(origin, style = style.copy(fontFamily = FontFamily.Monospace))
+    AddressText(origin, style = style.copy(fontFamily = FontFamily.Monospace))
 
 /** [line] with the last [origin] in it monospaced, as an origin is everywhere; the words are unchanged. */
 internal fun monospacedOrigin(line: String, origin: String): AnnotatedString = buildAnnotatedString {
@@ -932,12 +935,55 @@ private fun wrapPointsAfter(text: String, from: Int, marks: String): String {
 }
 
 /**
- * [origin] as drawn: a wrap point after each "/" and "." after its scheme, so a long origin wraps there and a line ends
- * with the "/" or "." it wrapped after. A line that ended before a "." could look like a whole address of its own
- * ("https://andvaripass.com" over ".evil.example"). No line ends with one of its "-" ([hyphensKept]). Only the drawn
- * text carries these marks; what is spoken and what describes a field is the origin itself.
+ * [origin] as drawn: the one whole-value breaker ([addressWrap]). Only the drawn text carries its marks; what is spoken
+ * and what describes a field is the origin itself.
  */
-internal fun originBreaks(origin: String): String = wrapPointsAfter(origin, origin.indexOf("://").let { if (it < 0) 0 else it + 3 }, "/.")
+internal fun originBreaks(origin: String): String = addressWrap(origin)
+
+/**
+ * [value] as drawn when it stands alone (an address, a host, a website, a link): a wrap point right after its "://" and
+ * after each "/" and "." past it, never after its last character, so a long value wraps there and a line ends with the
+ * "/" or "." it wrapped after. A [NO_WRAP] follows each "-" past the scheme, so no line ends with one of its "-".
+ * Without the two marks it is [value] again.
+ */
+internal fun addressWrap(value: String): String {
+    val scheme = value.indexOf("://")
+    val start = if (scheme < 0) 0 else scheme + 3
+    val out = StringBuilder(value.length + 16).append(value, 0, start)
+    if (start > 0) out.append(WRAP_POINT)
+    for (i in start until value.length) {
+        val c = value[i]
+        out.append(c)
+        if ((c == '/' || c == '.') && i < value.length - 1) out.append(WRAP_POINT)
+        if (c == '-') out.append(NO_WRAP)
+    }
+    return out.toString()
+}
+
+/** [drawn] as it is spoken: the drawn text less exactly its [WRAP_POINT]s and [NO_WRAP]s. */
+internal fun withoutWrapMarks(drawn: String): String = drawn.filterNot { it == WRAP_POINT || it == NO_WRAP }
+
+/** A text drawn as [drawn] is spoken without its wrap marks ([withoutWrapMarks]); no description is added. */
+internal fun Modifier.spokenWithoutMarks(drawn: String): Modifier {
+    val spoken = withoutWrapMarks(drawn)
+    return if (spoken == drawn) this else semantics { this[SemanticsProperties.Text] = listOf(AnnotatedString(spoken)) }
+}
+
+/**
+ * A web address inside shown text, found as the Android app finds one: the scheme, then everything up to a space or a
+ * closing bracket or quote (a right double quotation mark, U+201D, and a right white square bracket, U+27E7, among them).
+ */
+private val WEB_ADDRESS = Regex("(?U)https?://[^\\s)\\]" + Char(0x201D) + "\"'" + Char(0x27E7) + "]+")
+
+/** [text] as drawn: each web address in it ([WEB_ADDRESS]) broken as a value standing alone ([addressWrap]). */
+internal fun addressBreaks(text: String): String = WEB_ADDRESS.replace(text) { addressWrap(withoutWrapMarks(it.value)) }
+
+/** [value] standing alone (an address, a host, a website, a link): drawn through [addressWrap], spoken as [value] itself. */
+@Composable
+internal fun AddressText(value: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, style: TextStyle = LocalTextStyle.current) {
+    val drawn = addressWrap(value)
+    Text(drawn, modifier.spokenWithoutMarks(drawn), color = color, style = style)
+}
 
 /**
  * [email] as drawn: a wrap point after each "@", "_", "." and "/", so a long email wraps there and a line ends with the

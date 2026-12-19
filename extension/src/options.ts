@@ -16,7 +16,7 @@ import { clearLiveMsg, messageBlocks, renderBlocks, setLiveMsg, setLiveMsgBlocks
 import { send, type Res } from "./messages";
 import { canonicalizeServerUrl, ORIGIN_REFUSED, originMatchPattern } from "./serverurl";
 import { readThemePref, setThemePref, type ThemePref } from "./theme";
-import { originBreakPieces, trustGateView } from "./trustgate";
+import { addressNodes, trustGateView } from "./trustgate";
 import { CARD_RECORD_DAMAGED_TITLE, cardRecordDamagedCopy, chooseServerCopy, chooseServerMessage, SERVER_FORK } from "./errors";
 import { PUBLIC_INSTANCE } from "./publicinstance";
 import * as T from "./copy";
@@ -93,7 +93,8 @@ async function renderCurrent(): Promise<void> {
   if (info === null) originNow.textContent = T.OPTIONS_SERVER_NOT_ANSWERING;
   else if (block?.kind === "unsettled") originNow.textContent = T.OPTIONS_SERVER_UNSETTLED;
   else if (block?.kind === "no_server" || block?.kind === "no_store" || info.url === "") originNow.textContent = T.OPTIONS_NO_SERVER_YET;
-  else originNow.textContent = info.url;
+  // The origin in force, whole: drawn by the address rule (trustgate.ts addressNodes), never cut.
+  else originNow.replaceChildren(...addressNodes(document, info.url));
   // A fork or a damaged record stops everything (§4.4); "Forget this server" is the only way on.
   const stop = block?.kind === "fork" || block?.kind === "pin_damaged" ? block : null;
   serverStop.hidden = stop === null;
@@ -260,8 +261,9 @@ async function openGate(began: PressBegan): Promise<void> {
     pendingHash = r.gate.hash;
     const view = trustGateView(r.gate.origin, r.gate);
     gateHeading.textContent = view.heading;
-    // Text nodes with a <wbr> between the origin's own pieces: the same characters, broken only at its punctuation.
-    gateOrigin.replaceChildren(...originBreakPieces(view.origin).flatMap((p, i) => (i === 0 ? [p] : [document.createElement("wbr"), p])));
+    // The origin drawn by the address rule (trustgate.ts addressNodes): the same characters, a line ending only after a
+    // "/" or a ".", never before a "." or after a "-".
+    gateOrigin.replaceChildren(...addressNodes(document, view.origin));
     gateCard.textContent = view.cardLine;
     gateOperator.textContent = view.operatorLine;
     gateOperator.hidden = view.operatorLine === "";

@@ -132,23 +132,23 @@ class IphoneNoticesAboveMarkTest {
         fun ids(): List<String> = IphoneLockRows.locked(form, m, "case", { set ?: api.snapshot }, screens.actions).rows.map { it.id }
     }
 
-    /** Attack: the lock screen's mark not first with nothing to say, or not directly over its title. */
+    /** Attack: the lock screen's mark not first with nothing to say, or not directly over its two quiet lines. */
     @Test
     fun withNoNoticeTheLockScreensMarkStandsFirst() {
         val b = RowsBed(FakeScene.LOCKED)
         b.m.onSnapshot(b.api.snapshot)
         val ids = top(b.screens.rows)
-        assertEquals(listOf("lock.mark", "lock.title"), ids.take(2), "the mark, then the title: $ids")
+        assertEquals(listOf("lock.mark", "lock.naming"), ids.take(2), "the mark, then the two quiet lines: $ids")
         b.crashes.none()
     }
 
-    /** Attack: the line of the session's end drawn under the mark, or the mark parted from its title. */
+    /** Attack: the line of the session's end drawn under the mark, or the mark parted from its two quiet lines. */
     @Test
     fun theLockScreensEndLineStandsAboveItsMark() {
         val b = LockBed()
         b.lockWith(b.screen(signedOutByServer = true, notConfirmed = true))
         val ids = b.ids()
-        assertEquals(listOf("lock.end", "lock.mark", "lock.title"), ids.take(3), "the notice, then the mark and its title: $ids")
+        assertEquals(listOf("lock.end", "lock.mark", "lock.naming"), ids.take(3), "the notice, then the mark and its two quiet lines: $ids")
         b.crashes.none()
     }
 
@@ -158,12 +158,12 @@ class IphoneNoticesAboveMarkTest {
         val b = LockBed()
         b.lockWith(b.screen(signedOutByServer = true, notConfirmed = true, previous = true, keys = CopyLine.of(CopyKey.UNLOCK_KEYS_AT_SERVER), deletion = true))
         val ids = b.ids()
-        assertEquals(listOf("lock.end", "lock.deletion", "lock.mark", "lock.title"), ids.filter { it in setOf("lock.end", "lock.deletion", "lock.mark", "lock.title") }, "the notices, then the mark and its title: $ids")
+        assertEquals(listOf("lock.end", "lock.deletion", "lock.mark", "lock.naming"), ids.filter { it in setOf("lock.end", "lock.deletion", "lock.mark", "lock.naming") }, "the notices, then the mark and its two quiet lines: $ids")
         val at = ids.indexOf("lock.mark")
         assertTrue(ids.take(at).all { it == "lock.end" || it.startsWith("lock.deletion") }, "only notices above the mark: $ids")
-        assertEquals("lock.title", ids[at + 1], "the title directly under the mark: $ids")
-        val under = ids.filter { it in setOf("lock.title", "lock.keysAtServer", "lock.previous", "lock.gap", "lock.password") }
-        assertEquals(listOf("lock.title", "lock.keysAtServer", "lock.previous", "lock.gap", "lock.password"), under, "the other lines under the title as before: $ids")
+        assertEquals("lock.naming", ids[at + 1], "the two quiet lines directly under the mark: $ids")
+        val under = ids.filter { it in setOf("lock.naming", "lock.keysAtServer", "lock.previous", "lock.gap", "lock.password") }
+        assertEquals(listOf("lock.naming", "lock.keysAtServer", "lock.previous", "lock.gap", "lock.password"), under, "the other lines under the two quiet lines as before: $ids")
         b.crashes.none()
     }
 
@@ -184,7 +184,7 @@ class IphoneNoticesAboveMarkTest {
         val ids = own(screens.rows)
         val at = ids.indexOf("lock.mark")
         assertEquals(listOf("lock.deletion", "lock.deletionForget.offer"), ids.take(at), "the deletion's line and its offer, then the mark: $ids")
-        assertEquals("lock.title", ids[at + 1], "the title directly under the mark: $ids")
+        assertEquals("lock.naming", ids[at + 1], "the two quiet lines directly under the mark: $ids")
         crashes.none()
     }
 

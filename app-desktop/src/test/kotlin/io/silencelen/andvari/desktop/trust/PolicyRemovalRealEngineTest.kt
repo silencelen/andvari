@@ -281,7 +281,9 @@ class PolicyRemovalRealEngineTest {
 
             // A new item's editor, opened from the list: what is typed there; its save meanwhile is refused with the line.
             val w = Items(m).also { items = it }
-            w.tabUntil(UiText.ph(Placeholder.ITEM_ADD).shown())
+            w.tabUntil(UiText.ph(Placeholder.ITEM_NEW_MENU).shown())
+            w.enter()
+            w.tabUntil(UiText.ph(Placeholder.ITEM_NEW, "login").shown())
             w.enter()
             val draft = w.drafts.last()
             draft.name = "Typed during the removal"

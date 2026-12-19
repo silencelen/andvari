@@ -1093,9 +1093,8 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
 
     // The current app's structure (the vault's toolbar, its list, an item's view, the editors, Settings, Sharing): the
     // labels its controls carry, none of them approved for the new line yet.
-    ITEM_ADD("add", words = "Add"),
-    ITEM_ADD_NOTE("add note", words = "Add note"),
-    ITEM_ADD_CARD("add card", words = "Add card"),
+    ITEM_NEW_MENU("new item menu", words = "+ New"),
+    ITEM_NEW_MENU_SPOKEN("new item menu, as spoken", words = "New item"),
     TYPE_ALL("all types", words = "All types"),
     TYPE_LOGINS("logins", words = "Logins"),
     TYPE_NOTES("notes", words = "Notes"),

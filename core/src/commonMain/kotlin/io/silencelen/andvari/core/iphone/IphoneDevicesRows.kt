@@ -9,14 +9,14 @@ import io.silencelen.andvari.core.app.content.ItemText
 
 /**
  * Settings' card Your devices, in Android's order. Closed, it is one quiet press that asks the engine to open the devices
- * screen ([IphoneActions.openDevices]); its answer is said where the model says an answer. Open, it is the title; the
- * engine's line on what signing a device out does; per device, this device first and the rest in the engine's order, one
+ * screen ([IphoneActions.openDevices]); its answer is said where the model says an answer. Open, it is its own page of
+ * Settings: Back, which closes the screen ([IphoneActions.closeDevices]), and the page's title; then the engine's line
+ * on what signing a device out does; per device, this device first and the rest in the engine's order, one
  * entry of its name and how it joined, with, for every device but this one, the press of its menu that signs it out
  * ([IphoneActions.revokeDevice]), then whether it is signed in; the one hidden password field those presses send; the setting that new devices must
  * be linked, its name, what it does, how it stands as this device knows it, and a press per choice that sends the same
- * field ([IphoneActions.setRequireLink]); while no device link stands, Add a device, which starts one
- * ([IphoneActions.startDeviceLink]) and sends no field; and Close last ([IphoneActions.closeDevices]). The link's own
- * page is [IphoneDeviceLinkRows].
+ * field ([IphoneActions.setRequireLink]); and while no device link stands, Add a device, which starts one
+ * ([IphoneActions.startDeviceLink]) and sends no field. The link's own page is [IphoneDeviceLinkRows].
  */
 internal object IphoneDevicesRows {
     const val ROOT = "vault.settings.devices"
@@ -29,7 +29,7 @@ internal object IphoneDevicesRows {
     const val ADD = "$ROOT.add"
     const val PASSWORD_FIELD = "$ROOT.password"
     const val REVOKE = "$ROOT.revoke"
-    const val CLOSE = "$ROOT.close"
+    const val BACK = "$ROOT.back"
     const val LINK_TITLE = "$ROOT.requireLink.title"
     const val LINK_BODY = "$ROOT.requireLink.body"
     const val LINK_STATE = "$ROOT.requireLink.state"
@@ -42,22 +42,32 @@ internal object IphoneDevicesRows {
     /** The card is offered as Android offers it: not on a copy stopped at a jump of the server's counter. */
     fun offered(account: AccountSnapshot): Boolean = account.restoredStop.isEmpty()
 
-    /** The closed card's press is enabled: neither the engine nor the content is busy and no open is awaited. */
-    fun openEnabled(appBusy: Boolean, contentBusy: Boolean, awaited: Boolean): Boolean = !appBusy && !contentBusy && !awaited
+    /**
+     * The closed card's press is enabled: neither the engine nor the content is busy, no open is awaited and the account's
+     * deletion is not under way ([deleting]), so that the card's page never stands over it.
+     */
+    fun openEnabled(appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, deleting: Boolean): Boolean = !appBusy && !contentBusy && !awaited && !deleting
 
     /** The card for the devices screen [screen] of the snapshot [s]. */
     fun rows(form: IphoneForm, model: IphoneTrustModel, screen: DevicesScreen?, s: AppSnapshot, contentBusy: Boolean, actions: IphoneActions): List<IphoneRow> =
-        card(form, screen, s.busy, contentBusy, model.devicesOpenAwaited, actions, s.account?.deviceLink != null)
+        card(form, screen, s.busy, contentBusy, model.devicesOpenAwaited, actions, s.account?.deviceLink != null, model.deletionUnderWay)
 
-    fun card(form: IphoneForm, screen: DevicesScreen?, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, actions: IphoneActions, linkStands: Boolean = false): List<IphoneRow> {
+    /**
+     * The card for [screen]. [deleting]: the account's deletion is under way ([IphoneTrustModel.deletionUnderWay]), which
+     * holds the closed card's press.
+     */
+    fun card(form: IphoneForm, screen: DevicesScreen?, appBusy: Boolean, contentBusy: Boolean, awaited: Boolean, actions: IphoneActions, linkStands: Boolean = false, deleting: Boolean = false): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
         if (screen == null) {
-            rows += form.press(OPEN, IphoneSentences.placeholder(IphonePlaceholder.DEVICES), null, IphonePressStyle.QUIET, openEnabled(appBusy, contentBusy, awaited), false, emptyList(), emptyList(), symbol = SYMBOL_OPEN) { _, run ->
+            rows += form.press(OPEN, IphoneSentences.placeholder(IphonePlaceholder.DEVICES), null, IphonePressStyle.QUIET, openEnabled(appBusy, contentBusy, awaited, deleting), false, emptyList(), emptyList(), symbol = SYMBOL_OPEN) { _, run ->
                 actions.openDevices { run.done() }
             }
             return rows
         }
-        rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.DEVICES), true, false)
+        // The open card is its own page of Settings: its way back closes the screen, enabled while the engine is not busy,
+        // and its title is the page's.
+        rows += form.back(BACK, IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), !appBusy) { actions.closeDevices() }
+        rows += IphoneRow.Title(TITLE, IphoneSentences.placeholder(IphonePlaceholder.DEVICES), false, false)
         rows += IphoneRow.Line(REVOKE_LINE, IphoneSentences.line(screen.revokeLine), IphoneLineLook.QUIET)
         // Each device is one entry of a row of its own, both of the model's number for the device, never its id, name or
         // version: its name line, how it joined as its second line, and its menu; its state line stands after it, its id
@@ -85,10 +95,6 @@ internal object IphoneDevicesRows {
         rows += IphoneRow.Line(LINK_STATE, IphoneSentences.placeholder(requireLinkState(screen)), IphoneLineLook.QUIET)
         for (next in requireLinkChoices(screen)) rows += requireLinkPress(form, next, appBusy, awaited, actions)
         if (!linkStands) rows += addPress(form, appBusy, awaited, actions)
-        rows += form.press(CLOSE, IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, !appBusy, false, emptyList()) { _, run ->
-            actions.closeDevices()
-            run.done()
-        }
         return rows
     }
 

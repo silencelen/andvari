@@ -387,9 +387,12 @@ class TrustModel(
     /** The menu's "Import" asked for the CSV import; the vault page opens its file dialog and calls [importTaken]. */
     val importRequested: StateFlow<Boolean> get() = importFlow
 
-    /** The menu's Import: only while a vault is open (it is the content that imports). */
+    /**
+     * The menu's Import: only while a vault is open (it is the content that imports). The import opens in place of an
+     * open editor, so typing not saved there is asked about first ([leaveEditorFirst]).
+     */
     fun requestImport() {
-        if (contentFlow.value != null) importFlow.value = true
+        leaveEditorFirst { if (contentFlow.value != null) importFlow.value = true }
     }
 
     fun importTaken() {
@@ -1277,18 +1280,65 @@ class TrustModel(
     @Volatile
     var quit: () -> Unit = {}
 
+    // ---- leaving an open item editor that holds typing not saved ----
+
+    private val editorUnsavedFlow = MutableStateFlow(false)
+
+    /**
+     * The open item editor says whether it holds typing not saved (the same yes or no it gives the shared code, never
+     * what was typed). It says no once it closes, by any road.
+     */
+    fun editorUnsaved(unsaved: Boolean) {
+        editorUnsavedFlow.value = unsaved
+    }
+
+    private val leaveAskedFlow = MutableStateFlow<(() -> Unit)?>(null)
+
+    /** A road held until the open editor's own leave question is answered ([leaveEditorFirst]); null while none waits. */
+    val leaveAsked: StateFlow<(() -> Unit)?> get() = leaveAskedFlow
+
+    /**
+     * A road that would close the open editor: with nothing typed and not saved it runs at once; otherwise it is held,
+     * and the editor asks its own leave question first.
+     */
+    fun leaveEditorFirst(road: () -> Unit) {
+        if (editorUnsavedFlow.value) leaveAskedFlow.value = road else road()
+    }
+
+    /** Keep editing (or the question closed, or the editor gone): the held road is dropped, nothing leaves. */
+    fun keepEditing() {
+        leaveAskedFlow.value = null
+    }
+
+    /** Leave, after the editor ended as its own Leave ends it: the held road goes on. Nothing held, nothing runs. */
+    fun leaveAfterQuestion() {
+        val road = leaveAskedFlow.value ?: return
+        leaveAskedFlow.value = null
+        editorUnsavedFlow.value = false
+        road()
+    }
+
     private val quitAskedFlow = MutableStateFlow<QuitAsk?>(null)
 
     /** The question before quitting, while on show ([askBeforeQuit]); null otherwise. */
     val quitAsked: StateFlow<QuitAsk?> get() = quitAskedFlow
 
     /**
-     * The person asked to quit (the window's close, the menu's Quit). Where changes made here wait in memory only, which
-     * quitting loses ([io.silencelen.andvari.core.app.AppApi.waitingInMemory]), the question comes first: with the number
-     * above 0, without one where the shared code cannot tell (null). With nothing waiting the app ends at once. A read
-     * that threw cannot tell either: asked without a number, never ended unasked.
+     * The person asked to quit (the window's close, the menu's Quit). An open editor holding typing not saved asks its
+     * own leave question first ([leaveEditorFirst]): Keep editing ends it there and nothing quits; Leave goes on to
+     * [askBeforeQuitOverWaiting].
      */
     fun askBeforeQuit() {
+        leaveEditorFirst(::askBeforeQuitOverWaiting)
+    }
+
+    /**
+     * Where changes made here wait in memory only, which quitting loses
+     * ([io.silencelen.andvari.core.app.AppApi.waitingInMemory]), the question comes first: with the number above 0,
+     * without one where the shared code cannot tell (null). With nothing waiting the app ends at once. A read that threw
+     * cannot tell either: asked without a number, never ended unasked.
+     */
+    private fun askBeforeQuitOverWaiting() {
         val waiting = try {
             api.waitingInMemory()
         } catch (t: Throwable) {

@@ -8,12 +8,15 @@ import io.silencelen.andvari.core.app.LockedScreen
 /**
  * The rows of the lock screen ([AppSnapshot.locked]): first its notices, where any stands, in their order (the line of the
  * session's end; the deletion's line, with the offer to forget an account whose deletion's outcome is unknown under it),
- * since a notice is read first; then the app's mark at its full size, at the top where no notice stands; the title; the
- * server's card where it is stopped or its record damaged, with "Forget this server" under a damaged record, and in its
+ * since a notice is read first; then the app's mark at its full size, at the top where no notice stands; right under it
+ * the two quiet lines ([IphoneRow.Naming]): whose account, the email the prompt names, cleaned, where it names one, and
+ * which server, by the full origin this phone holds for it, never the name the server gives itself; the server's card
+ * where it is stopped or its record damaged, with "Forget this server" under a damaged record, and in its
  * place, while a followed move has not finished, the move's line with the old and the new address and the press that
  * tries again; the line of keys kept at the server, the line that the ask before a secret locked the vault after wrong
  * answers (a status line, [IphoneRow.Line.announceKey]), the line of a previous password that still opens the copy; the
- * password field and its unlock; the second ways on; the sign-out. The master password typed here is read only at the unlock press and handed to the engine once per
+ * password field, which a screen reader describes by the same account and server, and its unlock; the second ways on;
+ * the sign-out. The master password typed here is read only at the unlock press and handed to the engine once per
  * press; the field is emptied after every answer of the engine, and kept after a throw. Every press acts only for the lock
  * screen object the newest list read showed: a tap made after another lock screen, another phase or another screen is on
  * show asks nothing, and the list is read again.
@@ -42,10 +45,11 @@ internal object IphoneLockRows {
             rows += IphoneRow.Line("lock.deletion", it, IphoneLineLook.ERROR)
         }
         if (locked.deletionOutcomeUnknown) rows += IphoneAskRows.forgetUnknown("lock.deletionForget", enabled, form, actions)
-        // Then the app's mark at its full size (at the top where no notice stands), and the title: the account the prompt
-        // names, or the server's name and address where the prompt carries no title of its own.
+        // Then the app's mark at its full size (at the top where no notice stands), and right under it the two quiet lines:
+        // the account the prompt names, where it names one, and the server by the full origin this phone holds.
+        val naming = promptNaming(locked.prompt)
         rows += IphoneRow.Mark("lock.mark", size = IphoneMarkSize.FULL)
-        rows += IphoneRow.Title("lock.title", title(locked), false, false)
+        rows += naming.row("lock.naming")
         val instance = s.instance
         val move = instance?.unfinishedMove
         // A followed move whose data has not reached the new address stands in place of the card; the unlock still
@@ -75,7 +79,7 @@ internal object IphoneLockRows {
         rows += IphoneRow.Gap("lock.gap")
         val field = "lock.password"
         val unlock = "lock.unlock"
-        rows += form.input(field, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.MASTER_PASSWORD, false, true, false, false, unlock)
+        rows += form.input(field, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.MASTER_PASSWORD, false, true, false, false, unlock, described = naming.fieldDescription)
         rows += form.press(unlock, IphoneSentences.placeholder(IphonePlaceholder.UNLOCK_BUTTON), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(field)) { texts, run ->
             val typed = texts[field]
             if (typed == null) {
@@ -121,10 +125,6 @@ internal object IphoneLockRows {
         IphoneBiometryKind.TOUCH_ID -> SYMBOL_TOUCH_ID
         IphoneBiometryKind.UNKNOWN -> null
     }
-
-    /** The title: the prompt's own, else [CopyKey.MASTER_PASSWORD_FOR] with the server's name and address. */
-    private fun title(locked: LockedScreen): IphoneText =
-        locked.prompt.title?.let { IphoneText.of(it) } ?: IphoneText.of(CopyKey.MASTER_PASSWORD_FOR, "", locked.prompt.instance.name, locked.prompt.instance.origin)
 
     /**
      * The line of the session's end: the engine's line beside a way out that signs the kept account out where one stands,

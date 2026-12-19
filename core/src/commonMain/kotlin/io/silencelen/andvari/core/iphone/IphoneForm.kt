@@ -1187,7 +1187,8 @@ internal class IphoneForm(
      * and is made with no eye, no strength and no return key, whatever was asked; a hidden kind is always of one line.
      * [kitText]: a recovery kit's text, or groups of one, typed here ([IphoneRow.Input.kitText]). [inBar]: asked to
      * stand in the page's top bar, which the row grants a search only ([IphoneRow.Input.inBar]). [changed]: what a change
-     * of the typed text tells, with nothing of the text ([IphoneRow.Input.changed]).
+     * of the typed text tells, with nothing of the text ([IphoneRow.Input.changed]). [described]: the field's spoken
+     * description, never drawn ([IphoneRow.Input.described]); null where the field has none.
      */
     fun input(
         id: String,
@@ -1203,6 +1204,7 @@ internal class IphoneForm(
         kept: IphoneText? = null,
         inBar: Boolean = false,
         changed: (() -> Unit)? = null,
+        described: IphoneText? = null,
         start: (() -> String?)? = null,
     ): IphoneRow.Input {
         if (start != null) startsMade[id] = start
@@ -1226,6 +1228,7 @@ internal class IphoneForm(
             kept,
             inBar,
             changed,
+            described,
         )
     }
 

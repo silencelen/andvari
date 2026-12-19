@@ -22,8 +22,10 @@
         <span id="conn-status" class="visually-hidden">Server status unknown</span>
       </div>
       <!-- Persistent anti-phishing origin display (design §5.1): the RAW server origin this popup
-           is bound to — its own full-width line (2026-07-18: sharing the brand row smushed both);
-           middle-truncation stays only as overflow safety; full origin rides title + aria-label. -->
+           is bound to, on its own full-width line (sharing the name row crowded both). The whole
+           origin is drawn, never cut: popup.ts draws it by the address rule (a line ends only after
+           a "/" or a "."), with the same full origin on title + aria-label. On the sign-in and the
+           lock, which show the full origin themselves, it is hidden (popup.ts syncHeaderOrigin). -->
       <span id="server-origin" class="server-origin" tabindex="0"></span>
     </header>
 
@@ -145,6 +147,9 @@
 
       <!-- The full master-password form. Hidden while an armed PIN entry is showing (the toggle above). -->
       <div id="qu-master-form">
+        <!-- The server the password goes to, as one quiet line above the email field (the email is its own field here);
+             drawn by popup.ts renderPasswordLabel, hidden while no server is known. -->
+        <div id="master-quiet" class="quiet-lines" hidden></div>
         <div class="field">
           <label for="email">Email</label>
           <input id="email" type="email" autocomplete="off" autocapitalize="off" spellcheck="false" />
@@ -152,6 +157,7 @@
         <div class="field">
           <label id="password-label" for="password">Master password</label>
           <input id="password" type="password" autocomplete="off" />
+          <span id="password-desc" class="visually-hidden"></span>
         </div>
         <button id="unlock" class="primary">Unlock</button>
         <button id="forget-earlier" class="link" type="button" hidden></button>

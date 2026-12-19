@@ -124,7 +124,7 @@ class TrustBrowserActivity : ComponentActivity() {
             runCatching {
                 // Trusted now: the frame domains count, as on the service's trusted path.
                 val items = ContentFill.offersFor(open.content, form, TrustedBrowsers.isTrusted(this, form.appPackage))
-                DatasetBuilder.responseForUnlocked(this, form, items, intent.inlineRequest(), null) { id -> ContentFill.release(open.content, id) }
+                DatasetBuilder.responseForUnlocked(this, form, items, intent.inlineRequest(), null) { id -> ContentFill.cardLine(open.content, id) }
             }.getOrNull()
         } else {
             null

@@ -311,7 +311,9 @@ internal fun DeviceLinkHostView(model: TrustModel, s: AppSnapshot, account: Acco
                 val qr = remember(link) { qrBitmap(link, 600) }
                 Image(qr.asImageBitmap(), contentDescription = UiText.ph(Placeholder.DEVICE_LINK_QR).shown(), filterQuality = FilterQuality.None, modifier = Modifier.size(220.dp))
                 Quiet(UiText.ph(Placeholder.DEVICE_LINK_AS_TEXT))
-                Text(link, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                addressWrap(link).let { linkShown ->
+                    Text(linkShown, Modifier.heardWithoutBreakMarks(linkShown), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                }
                 val context = LocalContext.current
                 Quieter(UiText.ph(Placeholder.DEVICE_LINK_COPY)) {
                     io.silencelen.andvari.app.copyToClipboard(context, "andvari device link", link, maxOf(1, (model.clipboardClearMs() / 1000).toInt()))

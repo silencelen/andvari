@@ -2,6 +2,7 @@
 // turning the rule off and on again, with a start of the app in between, not by removing the person and forbidding the
 // copy in the same moment (whichever the browser reads first), and not by forbidding first and removing later. Real VaultStore, SharedLogSession and VaultLogStore against the fake server of
 // fakesyncserver.testkit.ts.
+import { UNTIL_ANSWERED } from "../testing/deletewait.testkit";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { initSodium } from "../crypto/sodium";
 import { BOB, heldOf, namesIn } from "./fakesyncserver.testkit";
@@ -24,14 +25,14 @@ describe("the rule cannot be used to make a browser drop a held copy", () => {
     const { server, bob, old, expungeAt } = await bobHoldsFamily();
     for (let round = 1; round <= 3; round++) {
       await ruleForbids(bob);
-      await retryHeldPolicyWipes();
+      await retryHeldPolicyWipes({ deleteWaitMs: UNTIL_ANSWERED });
       expect(await dayAtRest(old), `round ${round}, forbidden`).toBe(expungeAt);
       await ruleAllows(BOB);
-      await retryHeldPolicyWipes();
+      await retryHeldPolicyWipes({ deleteWaitMs: UNTIL_ANSWERED });
       expect(await dayAtRest(old), `round ${round}, allowed again`).toBe(expungeAt);
     }
     await ruleForbids(bob);
-    await retryHeldPolicyWipes();
+    await retryHeldPolicyWipes({ deleteWaitMs: UNTIL_ANSWERED });
     expect(await dayAtRest(old), "forbidden at the end").toBe(expungeAt);
     const again = await nextOpening(server, bob);
     const row = again.store.heldVaults().find((h) => h.vaultId === old);
@@ -52,7 +53,7 @@ describe("the rule cannot be used to make a browser drop a held copy", () => {
     server.tamper = null;
     expect(box.run, "rig: the rule was read while Bob's browser pulled the removal").not.toBeNull();
     await box.run!;
-    await retryHeldPolicyWipes();
+    await retryHeldPolicyWipes({ deleteWaitMs: UNTIL_ANSWERED });
     expect((await heldAtRest(BOB)).find((h) => h.vaultId === old && !h.setAside)?.items, "the vault's copy is held at rest").toBe(1);
     const again = await nextOpening(server, bob);
     expect(again.store.heldVaults().find((h) => h.vaultId === old)?.itemCount, "the next opening reads it").toBe(1);
@@ -61,8 +62,9 @@ describe("the rule cannot be used to make a browser drop a held copy", () => {
   it("the owner has removed Bob at the server and the rule is read as forbidding BEFORE Bob's browser pulls: the copy of the vault is not wiped before the browser learns of the removal; it is held at rest and the next opening reads it", async () => {
     const { server, alice, bob, old } = await familyWithBobsCopy();
     await alice.store.removeVaultMember(old, BOB);
-    await ruleForbids(bob);
-    await retryHeldPolicyWipes();
+    expect((await ruleForbids(bob))?.held, "the run itself holds the vault's copy, before any later start").toBe(1);
+    expect((await heldAtRest(BOB)).find((h) => h.vaultId === old && !h.setAside)?.items, "held at rest by the run itself").toBe(1);
+    await retryHeldPolicyWipes({ deleteWaitMs: UNTIL_ANSWERED });
     const kept = (await heldAtRest(BOB)).find((h) => h.vaultId === old && !h.setAside);
     expect(kept?.items, "the vault's copy is held at rest").toBe(1);
     expect(kept!.blobs.some((b) => blobHolds(b, "bank") || blobHolds(b, "pw1")), "kept sealed").toBe(false);

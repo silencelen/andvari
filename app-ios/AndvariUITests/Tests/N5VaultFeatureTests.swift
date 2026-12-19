@@ -2,7 +2,7 @@ import XCTest
 
 /// A vault's features on the new engine's screens (a Debug build started with the new screens' argument): a login copied
 /// and a login moved into a shared vault made for the test, and the setup of two-step sign-in, whose key stays the same
-/// across a trip away from Settings, turned on with a code made from that key and turned off again. Each test starts the
+/// across a trip away from the app, turned on with a code made from that key and turned off again. Each test starts the
 /// app anew, reaches the open vault list by its own way, makes what it works on under names of its own for each run, and
 /// ends on the vault list.
 final class N5VaultFeatureTests: UITestCase {
@@ -110,10 +110,11 @@ final class N5VaultFeatureTests: UITestCase {
     }
 
     /// Two-step sign-in, set up from Settings with the account's password: the key the setup shows stands the same
-    /// after Settings is left for the vault list and opened again, and the same once more after the app was left, locked
-    /// with that and opened again with the password; a code made from that key turns two-step sign-in on; a later code
-    /// with the password turns it off again, as it was found.
+    /// after the app was left, locked with that and opened again with the password; a code made from that key turns
+    /// two-step sign-in on; a later code with the password turns it off again, as it was found.
     func test02_ATwoStepSetupKeepsItsKeyAcrossATripAwayAndTurnsOnThenOff() {
+        // A setup kept across a trip away and a lock, then turned on and off: on a slow simulator it ran past ten minutes.
+        executionTimeAllowance = 900
         var key = ""
         launchNewScreens()
         step("vault") {
@@ -124,18 +125,10 @@ final class N5VaultFeatureTests: UITestCase {
             if !openNewTwoStepCard() { return }
             guard let shown = startNewTwoStep() else { return }
             key = shown
+            XCTAssertFalse(newSettingsBack.exists, "Settings' Done stands on the two-step card's page; \(newFeatureOnShow())")
+            XCTAssertTrue(newTwoStepBack.exists && newTwoStepTitle.exists, "the two-step card's page has no Back or title; \(newFeatureOnShow())")
         }
         if key.isEmpty { return }
-        step("away-from-settings") {
-            leaveNewSettingsPage()
-            let keyRow = newTwoStepKey
-            XCTAssertFalse(keyRow.exists, "the setup's key still stands after Settings was left; \(newFeatureOnShow(keyRow))")
-        }
-        step("back-with-the-same-key") {
-            openNewSettingsPage()
-            guard let again = readNewTwoStepKey(afterATrip: true) else { return }
-            XCTAssertEqual(again, key, "the setup's key changed across the trip away from Settings; \(newFeatureOnShow(newTwoStepKey))")
-        }
         step("away-from-the-app") {
             let pressed = Date()
             XCUIDevice.shared.press(.home)
@@ -169,13 +162,13 @@ final class N5VaultFeatureTests: UITestCase {
             XCTAssertTrue(newTwoStepTurnOn.exists && newTwoStepTurnOnField.exists, "two-step sign-in did not turn off; \(newFeatureOnShow(newTwoStepTurnOn))")
         }
         step("back-to-list") {
-            if !expectNewFeatureRow(newTwoStepClose, "the two-step card's Close press") { return }
+            if !expectNewFeatureRow(newTwoStepBack, "the Back of the two-step card's page") { return }
             // The master password typed for Turn off can bring iOS's offer to keep it over the card; the waits answer it.
             // The card must then close.
-            pressNew(newTwoStepClose, "the two-step card's Close press")
+            pressNew(newTwoStepBack, "the Back of the two-step card's page")
             if !waitUntil(30, { self.newTwoStepOpen.exists && !self.newTwoStepState.exists }) {
                 dumpTree(app, as: "two-step-card-not-closed")
-                XCTFail("the two-step card did not close within 30 s of its Close press; \(newFeatureOnShow(newTwoStepState))")
+                XCTFail("the two-step card's page did not go within 30 s of its Back; \(newFeatureOnShow(newTwoStepState))")
                 return
             }
             leaveNewSettingsPage()

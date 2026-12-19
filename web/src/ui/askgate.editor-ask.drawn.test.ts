@@ -18,7 +18,7 @@ import { Editor } from "./Vault";
  */
 const MASK = "\u2022".repeat(8);
 const KEPT_LINE = ", unchanged. Type a new one to replace it.";
-const TOTP_LABEL = "One-time code setup key (otpauth:// link or text)";
+const TOTP_LABEL = "One-time code setup key";
 
 let clocks: AskClocks;
 let v: AskRigData;

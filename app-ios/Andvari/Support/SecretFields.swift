@@ -69,6 +69,9 @@ struct SecretTextField: UIViewRepresentable {
     /// While the field is empty, the words VoiceOver reads as its value in place of the placeholder (a kept secret's
     /// hint, whose stand-in is the placeholder); nil leaves the field's own value.
     var emptyValue: String? = nil
+    /// The field's description (a row input's), which VoiceOver reads after its label and value and which is never
+    /// drawn; nil for none.
+    var hint: String? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -102,6 +105,7 @@ struct SecretTextField: UIViewRepresentable {
         field.tintColor = UIColor(Palette.gold)
         if let identifier = identifier { field.accessibilityIdentifier = identifier }
         if let label = label { field.accessibilityLabel = label }
+        field.accessibilityHint = hint
         context.coordinator.speak(field)
         // Every key typed changes the binding, and every change runs this update. Focus is therefore applied only when the
         // caller's request changes: an update that merely repeats "false" must never resign the field the person is typing
