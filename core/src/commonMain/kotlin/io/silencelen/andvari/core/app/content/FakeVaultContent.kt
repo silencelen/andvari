@@ -1125,7 +1125,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
      * Send [q], or queue it with no answer: the engine's verdicts on a durable cache. As the engine does, a write that
      * gets through sends what waited before it too, so nothing is left waiting behind it.
      */
-    private fun sendOrQueue(q: Queued, mustReachServer: Boolean = false): ItemResult<Written> {
+    private fun sendOrQueue(q: Queued, mustReachServer: Boolean = false, enqueued: (() -> Unit)? = null): ItemResult<Written> {
         endsSessionAtNextSend?.let { end ->
             endsSessionAtNextSend = null
             // A write that counts only once the server took it is never queued, as the engine sends it first: nothing waits.
@@ -1138,6 +1138,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
             // closed by then, so a save says nothing, and a delete is said at the next opening as one that may still be
             // there, as on the engine.
             queue.add(q)
+            enqueued?.invoke()
             end()
             return ItemResult.Failed(ItemFailure.Refused(io.silencelen.andvari.core.model.wire.WireErrors.REFRESH_REUSE, 401))
         }
@@ -1145,10 +1146,15 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         if (offline) {
             if (mustReachServer) return ItemResult.Failed(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.TRANSPORT))
             queue.add(q)
+            enqueued?.invoke()
             return ItemResult.Ok(Written.QUEUED)
         }
-        // A write that must reach the server goes alone, as the engine sends it outside its queue.
-        if (!mustReachServer) drain()
+        // A write that must reach the server goes alone, as the engine sends it outside its queue. Any other is queued
+        // before it is sent, as the engine's push does.
+        if (!mustReachServer) {
+            enqueued?.invoke()
+            drain()
+        }
         apply(q)
         return ItemResult.Ok(Written.APPLIED)
     }
@@ -1164,6 +1170,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         onQueued: (() -> Unit)?,
         mutationId: String?,
         mustReachServer: Boolean,
+        onEnqueued: (() -> Unit)?,
     ): ItemResult<SavedItem> {
         if (stopped) return ItemResult.Failed(ItemFailure.Halted)
         val existing = itemId?.let { item(it) ?: return ItemResult.Failed(ItemFailure.NotAllowed(ItemRefusal.ITEM_GONE)) }
@@ -1182,7 +1189,7 @@ internal class FakeContentSource(val crypto: CryptoProvider) : ContentSource, Co
         // whose changes still wait unsent is refused at once, with nothing sent or written.
         if (mustReachServer && queue.any { it.itemId == id }) return ItemResult.Failed(ItemFailure.Unreachable(io.silencelen.andvari.core.client.net.NoAnswerKind.TRANSPORT))
         if (!mustReachServer) onQueued?.invoke()
-        return when (val r = sendOrQueue(Queued(id, target, doc), mustReachServer)) {
+        return when (val r = sendOrQueue(Queued(id, target, doc), mustReachServer, onEnqueued)) {
             is ItemResult.Ok -> ItemResult.Ok(SavedItem(id, r.value))
             is ItemResult.Failed -> r
         }

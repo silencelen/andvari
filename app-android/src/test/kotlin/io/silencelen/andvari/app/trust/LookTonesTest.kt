@@ -24,11 +24,12 @@ class LookTonesTest {
 
     @Test
     fun leaveAndDeleteAreDrawnInTheDangerColourWithNoChevron() {
-        val actions = body(src("VaultScreens.kt"), "private fun VaultActions(")
-        assertTrue("GiveUpPress(UiText.ph(Placeholder.VAULT_DELETE), enabled = !s.busy) { model.run({ vaults.deleteVault(v) }) }" in actions, "Delete this vault")
-        assertTrue("GiveUpPress(UiText.ph(Placeholder.VAULT_LEAVE), enabled = !s.busy) { leaving.press() }" in actions, "Leave this vault")
+        val actions = body(src("VaultScreens.kt"), "private fun VaultSettingsHead(")
+        assertTrue("DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_DELETE)) }, enabled = !s.busy, colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error), onClick = { menu = false; model.run({ vaults.deleteVault(v) }) })" in actions, "Delete this vault")
+        assertTrue("DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_LEAVE)) }, enabled = !s.busy, colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error), onClick = { menu = false; leaving.press() })" in actions, "Leave this vault")
         assertFalse("Quieter(UiText.ph(Placeholder.VAULT_DELETE)" in actions, "no longer the gold press")
         assertFalse("Quieter(UiText.ph(Placeholder.VAULT_LEAVE)" in actions, "no longer the gold press")
+        assertFalse("leadingIcon" in actions || "trailingIcon" in actions, "no icon or chevron on a menu item")
         val press = body(src("TrustUi.kt"), "internal fun GiveUpPress(")
         assertTrue("TextButton(" in press && "contentColor = MaterialTheme.colorScheme.error" in press, press)
         for (mark in listOf("Icon", "Chevron", "Arrow", "→", "›")) assertFalse(mark in press, "no $mark")

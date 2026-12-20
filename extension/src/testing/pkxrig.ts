@@ -75,7 +75,7 @@ async function bundled(entry) {
     const out = await esbuild.build({
       entryPoints: [new URL(`../${entry}`, import.meta.url).pathname],
       bundle: true,
-      format: "esm",
+      format: "iife",
       target: "es2022",
       minify: false,
       write: false,
@@ -327,6 +327,23 @@ export class PageFrame {
       ["window", "self", "globalThis", "navigator", "CredentialsContainer", "PublicKeyCredential", "AuthenticatorResponse", "AuthenticatorAttestationResponse", "AuthenticatorAssertionResponse", "Credential", "MessageChannel", "MessageEvent", "isSecureContext", "location", "document", "origin", "setTimeout", "clearTimeout"],
       [w, w, w, w.navigator, w.CredentialsContainer, w.PublicKeyCredential, w.AuthenticatorResponse, w.AuthenticatorAttestationResponse, w.AuthenticatorAssertionResponse, w.Credential, w.MessageChannel, w.MessageEvent, w.isSecureContext, w.location, w.document, w.origin, w.setTimeout, w.clearTimeout],
     );
+    return this;
+  }
+  /** Installs the page script, then the relay: the order Chrome runs them in at document_start (the page's own world
+   *  first, whatever the registration order; Chrome 149). Both bundles are made before either runs, so nothing but a
+   *  microtask checkpoint comes between the two, as between two scripts of one document_start. */
+  async loadPageFirst() {
+    if (!this.scripts) return this;
+    const w = this.win;
+    const page = await bundled("passkey-page.ts");
+    const relay = await bundled("passkey-relay.ts");
+    runScript(
+      page,
+      ["window", "self", "globalThis", "navigator", "CredentialsContainer", "PublicKeyCredential", "AuthenticatorResponse", "AuthenticatorAttestationResponse", "AuthenticatorAssertionResponse", "Credential", "MessageChannel", "MessageEvent", "isSecureContext", "location", "document", "origin", "setTimeout", "clearTimeout"],
+      [w, w, w, w.navigator, w.CredentialsContainer, w.PublicKeyCredential, w.AuthenticatorResponse, w.AuthenticatorAttestationResponse, w.AuthenticatorAssertionResponse, w.Credential, w.MessageChannel, w.MessageEvent, w.isSecureContext, w.location, w.document, w.origin, w.setTimeout, w.clearTimeout],
+    );
+    await Promise.resolve();
+    runScript(relay, ["window", "self", "globalThis", "chrome", "browser", "isSecureContext", "location", "document", "origin"], [w, w, w, this.chrome, this.chrome, w.isSecureContext, w.location, w.document, w.origin]);
     return this;
   }
   onChannel(ch) {

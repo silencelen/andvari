@@ -39,7 +39,7 @@ class RoleChangeConfirmTest {
         assertEquals(RoleInVault.READER, boInFake.role, "said: ${m.said.value?.text?.shown()}")
 
         val src = File("src/main/kotlin/io/silencelen/andvari/app/trust/VaultScreens.kt").readText()
-        assertTrue(src.contains("Quieter(UiText.ph(Placeholder.LINK_ROLE_SWITCH), enabled = !s.busy && m.role != RoleInVault.OWNER) { changingRole = m to next }"))
+        assertTrue(src.contains("DropdownMenuItem(text = { Say(UiText.ph(Placeholder.LINK_ROLE_SWITCH)) }, enabled = !s.busy && m.role != RoleInVault.OWNER, onClick = { menu = false; changingRole = m to next })"))
         assertEquals(1, Regex("vaults\\.changeRole\\(").findAll(src).count(), "the confirm is the one place a role is signed")
         assertTrue(src.substringAfter("internal fun confirmRoleChange(").substringBefore("\n\n").contains("vaults.changeRole(member, next)"))
     }

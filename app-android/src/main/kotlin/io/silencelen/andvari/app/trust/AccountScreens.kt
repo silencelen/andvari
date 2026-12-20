@@ -246,19 +246,11 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
     var page by rememberSaveable(account.accountId) { mutableStateOf(firstPage ?: landingPage(account)) }
     val enrolment = account.twoStep?.enrolment
     LaunchedEffect(enrolment) { if (enrolment != null) page = SignedInPage.SETTINGS }
-    // Sharing's page for one shared vault (the current app's vault settings): Back and the top bar's arrow return to
-    // the list first. A vault gone from the list (deleted, left, revoked elsewhere) falls back to the list.
-    val firstSharingVault = LocalFirstSharingVault.current
-    var sharingVaultId by rememberSaveable(account.accountId) { mutableStateOf(firstSharingVault) }
-    LaunchedEffect(page) { if (page != SignedInPage.SHARING) sharingVaultId = null }
-    val sharingVault = sharingVaultShown(account, sharingVaultId)
     // A comparison of codes is a screen of its own over whichever page opened it (the prompt that a contact's key
     // changed stands on every page; People opens it too), so the person who chose to compare sees the codes at once.
     // Back closes it and returns to that page, which is remembered above.
     account.comparing?.let { return ComparePage(model, s, it) }
-    ActiveBackHandler(model, enabled = page != SignedInPage.VAULT) {
-        if (page == SignedInPage.SHARING && sharingVault != null) sharingVaultId = null else page = SignedInPage.VAULT
-    }
+    ActiveBackHandler(model, enabled = page != SignedInPage.VAULT) { page = SignedInPage.VAULT }
     // The autofill set-up page opens from Settings, so Back there returns to Settings: a handler of its own, composed
     // after the one above, is asked first while it is enabled.
     ActiveBackHandler(model, enabled = page == SignedInPage.AUTOFILL) { page = SignedInPage.SETTINGS }
@@ -272,19 +264,14 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
             // A vault read-only on this device while its deletion by "Move everything" waits: the line above the items too.
             for (line in readOnlyVaultLines(account)) Quiet(line)
         }) { page = it }
-        SignedInPage.SHARING -> if (sharingVault != null) {
-            // The current app's vault settings: the vault's name in the top bar, its page in one card.
-            PageScaffold(UiText.Plain(vaultRowName(sharingVault)), onBack = { sharingVaultId = null }) {
-                header()
-                SettingsCard { SharedVaultSettings(model, s, account, sharingVault) }
-            }
-        } else PageScaffold(UiText.ph(Placeholder.SHARING), onBack = { page = SignedInPage.VAULT }) {
+        SignedInPage.SHARING -> PageScaffold(UiText.ph(Placeholder.SHARING), onBack = { page = SignedInPage.VAULT }) {
             header()
-            // The current app's Sharing: one full-width card per section, the vaults first.
-            SettingsCard { SharedVaultsSection(model, s, account) { sharingVaultId = it } }
-            SettingsCard { PeopleSection(model, s, account) }
-            SettingsCard { LinksSection(model, s, account) }
-            RecentlyDeletedVaultsSection(model)
+            // Sharing: a card for each shared vault, holding its settings and its members; Create as a card of its
+            // own; the uncompared share warning as a card of its own while there is one; then People, Links and the
+            // recently deleted shared vaults as one card of rows.
+            SharedVaultsSection(model, s, account)
+            ShareWarningCard(model, s, account)
+            SharingRowsCard(model, s, account)
         }
         SignedInPage.SETTINGS -> PageScaffold(UiText.ph(Placeholder.SETTINGS), onBack = { page = SignedInPage.VAULT }) {
             header()
@@ -384,9 +371,6 @@ internal enum class SignedInPage { VAULT, SHARING, SETTINGS, AUTOFILL }
  * a phone it is null and the account lands on [landingPage].
  */
 internal val LocalFirstPage = androidx.compose.runtime.staticCompositionLocalOf<SignedInPage?> { null }
-
-/** The shared vault whose page Sharing opens on, for the screen images only, as [LocalFirstPage]; null on a phone. */
-internal val LocalFirstSharingVault = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
 
 /** Settings: the account and its server, the settings sections, what is left of the old app, lock and sign out. */
 @Composable

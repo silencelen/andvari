@@ -34,7 +34,7 @@ class ItemTilePlacesTest {
 
     @Test
     fun sharingsVaultRowDrawsTheSameTile() {
-        val head = body(src("VaultScreens.kt"), "private fun SharedVaultRowHead(")
+        val head = body(src("VaultScreens.kt"), "private fun VaultSettingsHead(")
         assertTrue("ItemTile(TileMark.Letter(vaultRowMark(v)))" in head)
         assertFalse("FontFamily.Serif" in head, "no bare letter beside the tile")
     }

@@ -115,10 +115,11 @@ class UntrueLinesTest {
             assertNotEquals(UiText.ph(Placeholder.VAULT_NAME_NOT_KNOWN).shown(), vaultRowName(row), row.log.name)
             if (row.log != VaultLogState.CONNECT_FIRST && row.log != VaultLogState.CONFIRM_FIRST && row.log != VaultLogState.LINK_AGAIN) assertNull(nameOnceAcceptedLine(row), row.log.name)
         }
-        // The three places that show a vault's name read it from vaultRowName.
+        // The places that show a vault's name read it from vaultRowName: the card's head and its three-dot button's spoken
+        // name. Sharing's top bar names Sharing: no page per vault.
         val screens = File("src/main/kotlin/io/silencelen/andvari/app/trust/VaultScreens.kt").readText()
-        assertTrue(screens.contains("val name = vaultRowName(v)") && screens.contains("Text(vaultRowName(v), style = MaterialTheme.typography.titleLarge"))
-        assertTrue(File("src/main/kotlin/io/silencelen/andvari/app/trust/AccountScreens.kt").readText().contains("PageScaffold(UiText.Plain(vaultRowName(sharingVault))"))
+        assertTrue(screens.contains("Text(vaultRowName(v), style = MaterialTheme.typography.bodyLarge") && screens.contains("UiText.ph(Placeholder.VAULT_SETTINGS, vaultRowName(v))"))
+        assertTrue(File("src/main/kotlin/io/silencelen/andvari/app/trust/AccountScreens.kt").readText().contains("SignedInPage.SHARING -> PageScaffold(UiText.ph(Placeholder.SHARING), onBack = { page = SignedInPage.VAULT })"))
         assertTrue(screens.contains("nameOnceAcceptedLine(v)?.let { Quiet(it) }"))
     }
 

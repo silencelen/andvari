@@ -21,7 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -37,10 +37,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -109,6 +113,8 @@ internal val PAGE_MAX_WIDTH = 760.dp
 /**
  * What the vault's top bar offers, exactly as the current app's does: import, health, sharing, the trash, settings, and
  * no menu. The backups are in Settings and the recently deleted shared vaults in Sharing, where the current app has them.
+ * Each action is an icon whose words are its own label, given two ways: as the icon's long-press tooltip, and as its
+ * spoken label, which a screen reader reads out.
  */
 internal class VaultBarActions(
     val importCsv: (() -> Unit)?,
@@ -119,6 +125,12 @@ internal class VaultBarActions(
     val enabled: Boolean,
 )
 
+/**
+ * The vault's top bar: the drawn name, then the icons for import (only when it is offered), health, sharing, the trash
+ * and settings. Each icon's words are its own label, given two ways: Material's plain tooltip shows them when the icon
+ * is long-pressed, and they are the icon's spoken label, which a screen reader reads out. The import icon is an arrow
+ * coming in. While [working], a thin line runs under the bar.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VaultTopBar(a: VaultBarActions, working: Boolean) {
@@ -129,11 +141,43 @@ internal fun VaultTopBar(a: VaultBarActions, working: Boolean) {
             // shortened with an ellipsis, a drawing is never cut.
             title = { Wordmark(MaterialTheme.typography.titleLarge.fontSize) },
             actions = {
-                a.importCsv?.let { IconButton(onClick = it, enabled = a.enabled) { Icon(Icons.Default.FileUpload, UiText.ph(Placeholder.IMPORT_CSV).shown()) } }
-                IconButton(onClick = a.health, enabled = a.enabled) { Icon(Icons.Default.VerifiedUser, UiText.ph(Placeholder.HEALTH).shown()) }
-                IconButton(onClick = a.sharing) { Icon(Icons.Default.Group, UiText.ph(Placeholder.SHARING).shown()) }
-                IconButton(onClick = a.trash, enabled = a.enabled) { Icon(Icons.Default.Delete, UiText.ph(Placeholder.TRASH).shown()) }
-                IconButton(onClick = a.settings) { Icon(Icons.Default.Settings, UiText.ph(Placeholder.SETTINGS).shown()) }
+                a.importCsv?.let {
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                        tooltip = { PlainTooltip { Text(UiText.ph(Placeholder.IMPORT_CSV).shown()) } },
+                        state = rememberTooltipState(),
+                    ) {
+                        IconButton(onClick = it, enabled = a.enabled) { Icon(Icons.Default.FileDownload, UiText.ph(Placeholder.IMPORT_CSV).shown()) }
+                    }
+                }
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                    tooltip = { PlainTooltip { Text(UiText.ph(Placeholder.HEALTH).shown()) } },
+                    state = rememberTooltipState(),
+                ) {
+                    IconButton(onClick = a.health, enabled = a.enabled) { Icon(Icons.Default.VerifiedUser, UiText.ph(Placeholder.HEALTH).shown()) }
+                }
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                    tooltip = { PlainTooltip { Text(UiText.ph(Placeholder.SHARING).shown()) } },
+                    state = rememberTooltipState(),
+                ) {
+                    IconButton(onClick = a.sharing) { Icon(Icons.Default.Group, UiText.ph(Placeholder.SHARING).shown()) }
+                }
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                    tooltip = { PlainTooltip { Text(UiText.ph(Placeholder.TRASH).shown()) } },
+                    state = rememberTooltipState(),
+                ) {
+                    IconButton(onClick = a.trash, enabled = a.enabled) { Icon(Icons.Default.Delete, UiText.ph(Placeholder.TRASH).shown()) }
+                }
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                    tooltip = { PlainTooltip { Text(UiText.ph(Placeholder.SETTINGS).shown()) } },
+                    state = rememberTooltipState(),
+                ) {
+                    IconButton(onClick = a.settings) { Icon(Icons.Default.Settings, UiText.ph(Placeholder.SETTINGS).shown()) }
+                }
             },
             windowInsets = WindowInsets(0),
         )
@@ -471,31 +515,6 @@ internal fun storageRows(s: io.silencelen.andvari.core.app.content.AccountStorag
 /** A meter's number: a size for the bytes, a count for the rest. */
 internal fun meterText(label: Placeholder, n: Long): String =
     if (label == Placeholder.STORAGE_BYTES) sizeText(n) else n.toString()
-
-/**
- * Sharing's "recently deleted shared vaults", where the current app has them: opened on request (the content reads
- * them from this device's verified log), then listed in place with Restore.
- */
-@Composable
-internal fun RecentlyDeletedVaultsSection(model: TrustModel) {
-    val content by model.content.collectAsState()
-    val c = content ?: return
-    val state by c.states.collectAsState()
-    val scope = rememberCoroutineScope()
-    var answer by remember(c) { mutableStateOf<String?>(null) }
-    // A card of its own at the foot of Sharing, as the current app's "Recently deleted vaults".
-    SettingsCard {
-        val rows = state.deletedVaults
-        if (rows != null) {
-            DeletedVaultsView(model, c, state, rows)
-        } else {
-            Quieter(UiText.ph(Placeholder.RECENTLY_DELETED), enabled = !state.busy) {
-                scope.launchOvertakable { answer = actionAnswer(c.openDeletedVaults()) }
-            }
-            answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
-        }
-    }
-}
 
 /** The actions of the vault's top bar over [c], with the trash answering in [said]. */
 @Composable

@@ -21,15 +21,19 @@
  * the end is dropped. An abort of the page's signal rejects the request with the signal's reason, hands nothing on and
  * tells the relay, which ends the request in the worker.
  *
- * The channel to the relay is a MessageChannel whose far port is handed over once, at document_start, in a cancelable
- * event the relay takes (it cancels it and stops it there): no page script has run yet, so none can listen, and the
- * port that answers the page script is held by the relay alone. A port the page offers later is not taken, and the
- * page script reads nothing from the window. If the relay did not take the port, the page script wraps nothing.
+ * The channel to the relay is a MessageChannel whose far port is handed over at document_start, in a cancelable event
+ * the relay takes (it cancels it and stops it there): no page script has run yet, so none can listen, and the port
+ * that answers the page script is held by the relay alone. A port the page offers later is not taken, and the page
+ * script reads nothing from the window. The relay is registered first, but Chrome runs this world first (Chrome 149):
+ * an offer no relay took is made once more when the relay says it listens (RELAY_READY_EVENT, said as it starts, still
+ * at document_start), only in a secure context (the relay listens nowhere else) and at most RELAY_READY_WAIT_MS after
+ * install. If no relay took the port by then, the page script wraps nothing.
  * Everything the wrapper needs (the channel's post, the timers, Reflect.apply, Promise, the byte and object helpers) is
  * taken at install, so a page that replaces them later does not reach the channel. The wrappers carry no own property
  * but their name and length: what stays detectable is said in spec 08 section 4.3.
  */
 
+import { RELAY_READY_EVENT, RELAY_READY_WAIT_MS } from "./passkeyready.ts";
 import { PORT_EVENT, RELAY_TIMEOUT_MS, type PasskeyAsk, type WireCreateOptions, type WireGetOptions } from "./passkeywire.ts";
 
 export { PORT_EVENT };
@@ -60,7 +64,13 @@ export function routesToRelay(options: unknown): boolean {
 type Fn = (...args: unknown[]) => unknown;
 /** What the page script takes from the page's world: globalThis in a browser, a stand-in in the tests. */
 export type PageGlobals = {
-  window: { dispatchEvent(e: Event): boolean };
+  window: {
+    dispatchEvent(e: Event): boolean;
+    addEventListener?(type: string, f: () => void): void;
+    removeEventListener?(type: string, f: () => void): void;
+  };
+  /** The page's own isSecureContext: the relay listens only where it is true. */
+  isSecureContext?: boolean;
   CredentialsContainer?: { prototype: object };
   MessageChannel: typeof MessageChannel;
   MessageEvent: typeof MessageEvent;
@@ -269,22 +279,56 @@ const NOT_ALLOWED_TEXT = "";
 const INVALID_STATE_TEXT = "";
 const ABORT_TEXT = "";
 
-/** Install the wrappers. Null when there is nothing to wrap or no relay took the channel (then nothing changed). */
-export function installPasskeyPage(g: PageGlobals, timeoutMs: number = RELAY_TIMEOUT_MS): { port: MessagePort } | null {
+/**
+ * Install the wrappers. Null when there is nothing to wrap, or no relay has taken the channel yet (then nothing has
+ * changed yet). An offer no relay took is made once more on the relay's RELAY_READY_EVENT, in a secure context only and
+ * at most [readyWaitMs] after install; the wrappers go in then, if the relay takes it.
+ */
+export function installPasskeyPage(g: PageGlobals, timeoutMs: number = RELAY_TIMEOUT_MS, readyWaitMs: number = RELAY_READY_WAIT_MS): { port: MessagePort } | null {
   const proto = g.CredentialsContainer?.prototype as Record<string, unknown> | undefined;
   if (!proto || typeof proto.create !== "function" || typeof proto.get !== "function") return null;
   const channel = new g.MessageChannel();
-  let taken = false;
-  try {
-    taken = !g.window.dispatchEvent(new g.MessageEvent(PORT_EVENT, { cancelable: true, ports: [channel.port2] }));
-  } catch {
-    taken = false;
-  }
-  if (!taken) {
+  /** Hands the far port over; true when a relay took it (it cancels the event). */
+  const offer = (): boolean => {
+    try {
+      return !g.window.dispatchEvent(new g.MessageEvent(PORT_EVENT, { cancelable: true, ports: [channel.port2] }));
+    } catch {
+      return false;
+    }
+  };
+  if (offer()) return wirePage(g, proto, channel.port1, timeoutMs);
+  const win = g.window;
+  const listen = win.addEventListener;
+  const unlisten = win.removeEventListener;
+  if (g.isSecureContext !== true || typeof listen !== "function" || typeof unlisten !== "function") {
     channel.port1.close();
     return null;
   }
-  const port = channel.port1;
+  const cancelWait = g.clearTimeout as (t: unknown) => void;
+  let bound: unknown = null;
+  // Once, and bounded, by this flag (taking the listener off is only tidying): the first word ends the wait, whether or
+  // not the offer it brings is taken, and so does the bound.
+  let waiting = true;
+  const ready = (): void => {
+    if (!waiting) return;
+    waiting = false;
+    unlisten.call(win, RELAY_READY_EVENT, ready);
+    cancelWait(bound);
+    if (offer()) wirePage(g, proto, channel.port1, timeoutMs);
+    else channel.port1.close();
+  };
+  listen.call(win, RELAY_READY_EVENT, ready);
+  bound = g.setTimeout(() => {
+    if (!waiting) return;
+    waiting = false;
+    unlisten.call(win, RELAY_READY_EVENT, ready);
+    channel.port1.close();
+  }, readyWaitMs);
+  return null;
+}
+
+/** The wrappers, over a channel a relay took ([port]: the page script's near port). */
+function wirePage(g: PageGlobals, proto: Record<string, unknown>, port: MessagePort, timeoutMs: number): { port: MessagePort } {
   const post = port.postMessage.bind(port) as (m: PasskeyAsk) => void;
   const apply = Reflect.apply;
   const P = Promise;

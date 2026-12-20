@@ -95,10 +95,12 @@ export const SESSION_LOCKED = "Session locked — unlock to continue.";
 export const THIS_SITE_FOR = "This site — {0}";
 /** Approved wording (the released extension's own words): no login saved for the open site; {0} the site's host. */
 export const NO_LOGIN_FOR = "No login saved for {0}.";
-/** Approved wording: the count of logins, one. */
-export const LOGINS_IN_HOARD_ONE = "{0} login in your vault";
-/** Approved wording: the count of logins, {0} of them. */
-export const LOGINS_IN_HOARD = "{0} logins in your vault";
+/** Approved wording: the count drawn right after the All logins heading, hidden from screen readers; {0} the count. */
+export const ALL_LOGINS_COUNT = " · {0}";
+/** Approved wording: the count a screen reader hears after All logins, more than one; {0} the count. */
+export const ALL_LOGINS_COUNT_SPOKEN = "{0} logins";
+/** Approved wording: the same, for one; {0} the count. */
+export const ALL_LOGINS_COUNT_SPOKEN_ONE = "{0} login";
 /** Approved wording (the released extension's own words): the list when the vault holds no login. */
 export const HOARD_EMPTY = "No logins yet.";
 /** Approved wording (the released extension's own words): a search that matched nothing; {0} what was typed. */

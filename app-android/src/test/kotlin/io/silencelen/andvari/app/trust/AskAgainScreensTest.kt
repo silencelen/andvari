@@ -274,7 +274,10 @@ class AskAgainScreensTest {
         val dialog = dialogSource()
         assertTrue(dialog.contains("val field = remember { FocusRequester() }"), "one focus requester for the field")
         assertTrue(dialog.contains("Box(Modifier.focusRequester(field)) { SecretField("), "the requester holds the password field")
-        assertTrue(dialog.contains("LaunchedEffect(use) {\n        field.requestFocus()\n        keyboard?.show()\n    }"), "focus and the keyboard when it opens")
+        val opens = "LaunchedEffect(use) {\n                    field.requestFocus()\n                    keyboard?.show()\n                }"
+        assertTrue(dialog.contains(opens), "focus and the keyboard when it opens")
+        assertTrue(dialog.indexOf(opens) > dialog.indexOf("Box(Modifier.focusRequester(field)) { SecretField("), "the focus is asked for beside the field, inside the dialog's own content")
+        assertFalse(dialog.substringBefore("AlertDialog(").contains("requestFocus"), "nothing asks for the focus before the dialog's content exists")
         assertFalse(src("AskAgainScreens.kt").contains("rememberSaveable"), "the typed text still lives only while the dialog is on show")
         assertTrue(dialog.contains("typed = \"\""), "and is emptied when it is handed over")
     }

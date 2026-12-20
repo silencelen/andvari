@@ -2259,9 +2259,21 @@ class ItemEngine(
 
     // ==== the outbound queue (spec 03 §5) ====
 
-    /** Enqueue durably, then try to send; a failure leaves the rows queued. A save's push waits for its copies only so long. */
-    private suspend fun push(mutations: List<Mutation>, forSave: Boolean = false) {
-        mutations.forEach { store.enqueue(it) }
+    /**
+     * Enqueue durably, then try to send; a failure leaves the rows queued. A save's push waits for its copies only so long.
+     * [enqueued]: told once the rows are durably in the queue and before anything is sent, the two in one step with the
+     * account's keys held against their wipe ([VaultKeySource.heldLive]): a lock or the server's end comes before both
+     * (nothing is queued, and it throws as a lock does) or after both, never between them. Nothing under it waits.
+     */
+    private suspend fun push(mutations: List<Mutation>, forSave: Boolean = false, enqueued: (() -> Unit)? = null) {
+        if (enqueued == null) {
+            mutations.forEach { store.enqueue(it) }
+        } else {
+            keys.heldLive {
+                mutations.forEach { store.enqueue(it) }
+                enqueued()
+            }
+        }
         flushQueue(forSave)
     }
 
@@ -4457,7 +4469,13 @@ class ItemEngine(
          * as kept.
          */
         mustReachServer: Boolean = false,
-    ): ItemResult<SavedItem> = saveWith(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, onQueued, mutationId, mustReachServer, null)
+        /**
+         * Told right after this save's put is durably in the queue under [mutationId] and before anything of it is sent, the
+         * two in one step against a lock or the server's end ([push]): the caller lets go there what it kept of the save
+         * until the queue held it. Never told for a save that must reach the server, or for a put under another change id.
+         */
+        onEnqueued: (() -> Unit)? = null,
+    ): ItemResult<SavedItem> = saveWith(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, onQueued, mutationId, mustReachServer, null, onEnqueued)
 
     /**
      * [save] of the put of [itemId] sent first ([sendFirst]), from [baseItemRev] under the change id [mutationId], with
@@ -4471,9 +4489,12 @@ class ItemEngine(
         baseItemRev: Long,
         mutationId: String,
         watch: FirstSendWatch,
-    ): ItemResult<SavedItem> = saveWith(itemId, doc, vaultId, emptyList(), null, null, baseItemRev, null, mutationId, true, watch)
+    ): ItemResult<SavedItem> = saveWith(itemId, doc, vaultId, emptyList(), null, null, baseItemRev, null, mutationId, true, watch, null)
 
-    /** [save]'s body; [watch], the one send's watch of [saveWatched], null for every other save. */
+    /**
+     * [save]'s body; [watch], the one send's watch of [saveWatched], null for every other save. [onEnqueued]: [save]'s
+     * own, null for [saveWatched], whose put is sent first and never queued.
+     */
     private suspend fun saveWith(
         itemId: String?,
         doc: ItemDoc,
@@ -4486,11 +4507,12 @@ class ItemEngine(
         mutationId: String?,
         mustReachServer: Boolean,
         watch: FirstSendWatch?,
+        onEnqueued: (() -> Unit)?,
     ): ItemResult<SavedItem> {
         // Whether the put was sealed and queued here: a lock before that keeps nothing of the change (LockedBeforeKept).
         var kept = false
         try {
-            return saveKept(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, mutationId, mustReachServer, watch) {
+            return saveKept(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, mutationId, mustReachServer, watch, onEnqueued) {
                 kept = true
                 onQueued?.invoke()
             }
@@ -4517,6 +4539,7 @@ class ItemEngine(
         mutationId: String?,
         mustReachServer: Boolean,
         watch: FirstSendWatch?,
+        enqueued: (() -> Unit)?,
         queued: () -> Unit,
     ): ItemResult<SavedItem> = guard {
         live()
@@ -4595,7 +4618,9 @@ class ItemEngine(
             savePut = m.mutationId
             savePutSealedAgain = null
             val waiting = try {
-                sendOrQueue(m, folded)
+                // What the caller kept of this save goes right after its row is queued, and only for a put under the
+                // change id it kept.
+                sendOrQueue(m, folded, enqueued?.takeIf { mutationId != null && m.mutationId == mutationId })
             } finally {
                 savePut = null
             }
@@ -4733,9 +4758,9 @@ class ItemEngine(
      * A write that counts only once the server took it never comes here: it is sent first and stored after
      * ([sendFirst]).
      */
-    private suspend fun sendOrQueue(m: Mutation, folded: FoldedPuts? = null): Written? {
+    private suspend fun sendOrQueue(m: Mutation, folded: FoldedPuts? = null, enqueued: (() -> Unit)? = null): Written? {
         try {
-            push(listOf(m), forSave = true)
+            push(listOf(m), forSave = true, enqueued = enqueued)
             // The drain ended at a halt before this write's batch was answered: it was not sent.
             if (halted && store.pending().any { it.mutationId == m.mutationId }) throw Stop(ItemFailure.Halted)
             // A put over a flagged row waits while its item's archived versions cannot be read ([floorWaits]): kept in

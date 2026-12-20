@@ -13,7 +13,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /**
- * A save with new files, kept until it is done: the item as it is to be saved, where it
+ * A save kept until it is done (one with no new files, from its press until it is queued): the item as it is to be saved, where it
  * goes, the revision it was edited from, and the id a new item was given. Its new files (each one's id and key are in
  * [ItemDoc.attachments]) lie beside it, each encrypted under its own key, so a save a lock cut short is finished after
  * the next unlock under the same ids and is never made twice. The old `PendingSave`, field for field, and
@@ -140,6 +140,15 @@ internal class KeptRefusal(val reason: String? = null, val status: Int = 0) {
 }
 
 /**
+ * The one lock of the kept saves in this process: every [ContentKeptSaves] takes it for its read-modify-writes, and
+ * the stores take it for their whole-record deletes of the kept saves and their files ([ContentStores.drop],
+ * [ContentStores.dropAtRest]). A keep that read the list before such a delete writes before it, never after it. Taken
+ * inside the key guard of the account where the path holds that, never around it, and before any lock of the stores;
+ * nothing under it waits.
+ */
+internal val keptSavesLock = kotlinx.atomicfu.locks.SynchronizedObject()
+
+/**
  * The kept saves ([KeptSave]) and their files ([LocalRecords.KEPT_SAVES]). With a [log] and [records] they are sealed
  * to the account in the host's storage and survive a lock; without, they are kept in this object's memory only (the
  * fake, a host that gave no storage). A locked account is not an unreadable record: [load] answers null then, and
@@ -153,6 +162,22 @@ internal class ContentKeptSaves(
     private val dropped: (Int) -> Unit,
 ) {
     private var memory: List<KeptSave> = emptyList()
+
+    /**
+     * Held by every read-modify-write of the kept saves ([keep], [forget]): the press, the save's queue, the finish, the
+     * policy's wipe and its attempt, the sign-out. Always taken inside the account's key guard, the lock the keys' wipe
+     * takes ([LocalRecords.held]), never around it, and nothing under it waits. It is [keptSavesLock], which the
+     * stores also take for their whole-record deletes of the kept saves and their files.
+     */
+    private val lock = keptSavesLock
+
+    /** [block] under the key guard, then [lock]; [locked] where the keys are wiped already. */
+    private fun <T> held(locked: T, block: () -> T): T = try {
+        val r = records
+        if (r == null) kotlinx.atomicfu.locks.synchronized(lock) { block() } else r.held { kotlinx.atomicfu.locks.synchronized(lock) { block() } }
+    } catch (e: io.silencelen.andvari.core.crypto.KeysGoneException) {
+        locked
+    }
 
     private fun decode(plain: ByteArray): List<KeptSave>? = runCatching { json.decodeFromString(serializer, plain.decodeToString()) }.getOrNull()
 
@@ -222,17 +247,21 @@ internal class ContentKeptSaves(
     }
 
     /** Keep [save], in place of the one with its id. Nothing is written unless what was kept could be read first. */
-    fun keep(save: KeptSave): Kept = when (val all = load()) {
-        is KeptRead.Read -> if (write(kept(all.value, save))) Kept.KEPT else Kept.NOT_WRITTEN
-        KeptRead.Locked -> Kept.NOT_WRITTEN
-        KeptRead.Unreadable -> Kept.UNREADABLE
+    fun keep(save: KeptSave): Kept = held(Kept.NOT_WRITTEN) {
+        when (val all = load()) {
+            is KeptRead.Read -> if (write(kept(all.value, save))) Kept.KEPT else Kept.NOT_WRITTEN
+            KeptRead.Locked -> Kept.NOT_WRITTEN
+            KeptRead.Unreadable -> Kept.UNREADABLE
+        }
     }
 
     /**
      * [id] is done or given up: it goes, and the files only it named. Nothing changes while locked or unreadable.
      * True when no save [id] is kept now (it went, or there was none); false when it could not be told or removed.
      */
-    fun forget(id: String): Boolean {
+    fun forget(id: String): Boolean = held(false) { forgetHeld(id) }
+
+    private fun forgetHeld(id: String): Boolean {
         val all = (load() as? KeptRead.Read)?.value ?: return false
         val gone = all.firstOrNull { it.id == id } ?: return true
         val rest = all.filter { it.id != id }

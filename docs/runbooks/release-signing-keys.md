@@ -214,10 +214,10 @@ code runs (dry runs included) it:
    sets a UTF-8 `$OutputEncoding` (which puts a byte-order mark in front of a native program's
    input) cannot break it (A14 review 5, H1). The one difference allowed is the CRLF git's own
    end-of-line conversion writes on a Windows checkout (`core.autocrlf=true`, the Git for Windows
-   default), and only for a blob git itself would convert — one with no NUL and no CR (A14 review
-   5, S4): the CRLF form of a binary is an attribute forcing it, and is refused. A symlink or a
-   submodule among those paths is refused. So are, among the files the review covers (A14 review
-   5): **a PowerShell file (`.ps1`, `.psm1`, `.psd1`) with a byte above 0x7F and no UTF-8
+   default), and only for a blob git itself would convert — one with no NUL and no CR: the CRLF form
+   of a binary is an attribute forcing it, and is refused. A symlink or a
+   submodule among those paths is refused. So are, among the files the review covers: **a PowerShell
+   file (`.ps1`, `.psm1`, `.psd1`) with a byte above 0x7F and no UTF-8
    byte-order mark** — Windows PowerShell 5.1 reads such a script in the ANSI code page, where
    bytes 0x91–0x94 are curly quotes that PowerShell takes for real ones, so a line that reads as one
    inert string in the review can run code (S1); and **a text file with a CR that no LF follows** —

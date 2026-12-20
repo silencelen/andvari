@@ -88,9 +88,10 @@ class LookedAtScreensTest {
         }
         val list = src("VaultItemsScreens.kt").substringAfter("private fun VaultItemsList").substringBefore("TransferButtons(c, state)")
         assertTrue(list.contains("ButtonRow {"))
-        // members: the third button of a member's row (offer ownership) was squeezed to nothing and left a tall gap.
-        val members = src("VaultScreens.kt").substringAfter("if (screen.canManage && m.who !is PersonName.You").substringBefore("VAULT_OFFER_OWNERSHIP")
-        assertTrue(members.contains("ButtonRow {"))
+        // members: the third button of a member's row (offer ownership) was squeezed to nothing and left a tall gap; the
+        // member's actions are now the items of the row's menu, one under another.
+        val members = src("VaultScreens.kt").substringAfter("val manage = screen.canManage && m.who !is PersonName.You", "").substringBefore("VAULT_OFFER_OWNERSHIP")
+        assertTrue(members.contains("DropdownMenu(expanded = menu"))
         assertFalse(src("LinksScreens.kt").contains("        Row {\n            Quieter(UiText.ph(Placeholder.LINK_SHARE))"))
         assertTrue(src("TrustUi.kt").contains("FlowRow(horizontalArrangement"))
     }

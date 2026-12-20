@@ -50,11 +50,11 @@ class CurrentAppStructureTest {
     }
 
     @Test
-    fun aRowsSecondLineIsTheUserNameOrTheSiteOrSecureNote() {
+    fun aRowsSecondLineIsTheUserNameOrTheSiteAndANoteHasNone() {
         assertEquals("ada", rowSecondLine(summary("login", "ada", "example.org"))?.shown())
         assertEquals("example.org", rowSecondLine(summary("login", "", "example.org"))?.shown())
         assertNull(rowSecondLine(summary("login")))
-        assertEquals(Placeholder.ROW_NOTE, (rowSecondLine(summary("note")) as UiText.Ph).placeholder)
+        assertNull(rowSecondLine(summary("note")), "a note's row is its name alone")
         // A card with no number in the row is "card", as the item's view says (its brand and last four: ListRowsTest).
         assertEquals("card", rowSecondLine(summary("card"))?.shown())
         assertEquals(Placeholder.KIND_LOGIN, kindWord("login"))

@@ -166,8 +166,8 @@ preserving username/uris/totp/passwordHistory/notes/favorite/extras/attachments 
 
 **E — Kotlin signature fixes (design snippets won't compile as written).**
 `UriMatch.matchLogins(uris, target)` takes **no** `pslResolve` arg (it calls `Psl.resolve`
-internally — `DatasetBuilder.kt:171/199` calls it 2-arg). **CORRECTED by the cut-2 review (Finding
-1, security):** `creds.webDomain` is ATTACKER-CONTROLLED (any app populates its own
+internally — `DatasetBuilder.kt:171/199` calls it 2-arg). **CORRECTED:** `creds.webDomain` is
+ATTACKER-CONTROLLED (any app populates its own
 `AssistStructure`; `SaveExtractor` reads `node.webDomain` raw — it does NOT null it for
 non-browsers, so the premise that it "already mirrors the trust gate" was FALSE). The fill side gates it
 (`DatasetBuilder.targetFor:296-297` → `TrustedBrowsers.isTrusted`); the save side MUST too, or a

@@ -67,12 +67,13 @@ internal fun lifetimeWords(minutes: Int): UiText = when {
  * Links (map §3.11, slice 14): make a connect link with a lifetime and the vaults to share with a role, or an
  * invitation where the server allows them ("Send an invitation instead"); each open link as a QR with share, Copy, the
  * time left and revoke; answered links; shares waiting for a comparison, whose release raises the uncompared warning.
- * A link someone sent is scanned or pasted here; once opened it is a screen of its own ([OpenedLinkPage]).
+ * That warning is not drawn here: it has a card of its own above Sharing's three-row card ([ShareWarningCard]), so it
+ * stands once on the page. A link someone sent is scanned or pasted here; once opened it is a screen of its own
+ * ([OpenedLinkPage]).
  */
 @Composable
 internal fun LinksSection(model: TrustModel, s: AppSnapshot, account: AccountSnapshot) {
     SectionDivider()
-    account.shareWarning?.let { UncomparedWarningView(model, s, it) }
     val screen = account.links
     if (screen == null) {
         Quieter(UiText.ph(Placeholder.LINKS), enabled = !s.busy) { model.run({ links.openLinks() }) }
@@ -203,14 +204,16 @@ private fun shareLink(context: Context, url: String) {
     context.startActivity(Intent.createChooser(send, null))
 }
 
-/** §6.7 step 8: one confirmation releases one vault to one person who has not compared codes. */
+/**
+ * §6.7 step 8: one confirmation releases one vault to one person who has not compared codes. Drawn inside
+ * [ShareWarningCard], whose caution frame ends it: the heading in that card's onErrorContainer, no divider after.
+ */
 @Composable
-private fun UncomparedWarningView(model: TrustModel, s: AppSnapshot, w: UncomparedShareWarning) {
-    Say(CopyKey.UNCOMPARED_WARNING, color = MaterialTheme.colorScheme.error)
+internal fun UncomparedWarningView(model: TrustModel, s: AppSnapshot, w: UncomparedShareWarning) {
+    Say(CopyKey.UNCOMPARED_WARNING, color = MaterialTheme.colorScheme.onErrorContainer)
     Text(w.vaultName + "  ·  " + w.label + "  ·  " + roleWord(w.role))
     Quieter(UiText.of(CopyKey.CANCEL), enabled = !s.busy) { model.act { vaults.cancelUncomparedShare(w) } }
     Second(UiText.ph(Placeholder.LINK_RELEASE_SHARE), enabled = !s.busy) { model.run({ vaults.confirmUncomparedShare(w) }) }
-    HorizontalDivider()
 }
 
 /**

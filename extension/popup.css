@@ -586,13 +586,13 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
   background: conic-gradient(var(--gold) calc(var(--p) * 1%), var(--edge) 0); position: relative; }
 .ring::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--bg-raised); }
 
-/* ---- footer: lock + open web vault, then diagnostics (ping + hoard count) ---- */
+/* ---- footer: the Quick unlock row, then lock, sign out and open web vault ---- */
 .pop-foot {
   display: flex; flex-direction: column; gap: 5px;
   padding: 10px 14px; border-top: 1px solid var(--edge); background: var(--bg);
 }
 .foot-row { display: flex; align-items: center; gap: 10px; }
-#open-vault, #count { margin-left: auto; }
+#open-vault { margin-left: auto; }
 /* a11y-webext--9 (WCAG 2.5.8): these compute to ~16-18px tall on their text alone. The visual
    treatment stays a bare link — the target is grown with vertical padding and a min-height, and
    the row's `gap` keeps neighbouring targets from overlapping. */

@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * "Also used by …" under a login whose password other logins share, on the vault list and on the Health page: the line
+ * "Also used by ..." under a login whose password other logins share, in its own view and on the Health page: the line
  * for one where one other login shares it, the line for several otherwise, with the count.
  */
 class ReusedCountTest {

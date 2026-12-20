@@ -265,7 +265,7 @@
       <div id="vault-scroll" class="vault-scroll">
         <div id="site-label" class="section-label">This site</div>
         <div id="site-list" class="list"></div>
-        <div class="section-label">All logins</div>
+        <div id="all-label" class="section-label">All logins<span id="all-count" hidden><span id="all-count-shown" aria-hidden="true"></span> <span id="all-count-spoken" class="visually-hidden"></span></span></div>
         <div id="all-list" class="list"></div>
       </div>
     </section>
@@ -288,7 +288,7 @@
 
     </div>
 
-    <!-- Shared message strip: unlock errors, ping results, copy failures — both views. -->
+    <!-- Shared message strip: unlock errors, copy failures — both views. -->
     <div id="msg" class="msg" hidden></div>
 
     <!-- a11y 2d: one persistent polite announcer for copy confirmations (button ✓, TOTP
@@ -309,10 +309,6 @@
              (+ the co-key + retained tokens) and forgets the session entirely (spec 01 §8.4). -->
         <button id="sign-out" class="ghost" hidden>Sign out</button>
         <button id="open-vault" class="link">Open web vault</button>
-      </div>
-      <div class="foot-row">
-        <button id="ping" class="link dim">Test server connection</button>
-        <span id="count" class="muted" hidden></span>
       </div>
     </footer>
 

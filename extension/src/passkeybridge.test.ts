@@ -196,7 +196,7 @@ test("with no relay listening, the page script changes nothing", () => {
   assert.equal(installPasskeyPage(p.g), null);
   assert.equal(p.proto.create, p.own.create);
   assert.equal(p.proto.get, p.own.get);
-  // The relay coming after the page script does not make it route either.
+  // This page is not a secure context, so the page script waits for no relay, and one coming after it does not make it route either.
   const relay = installPasskeyRelay(p.win, notMine);
   assert.equal(p.proto.create, p.own.create);
   assert.equal(relay.port(), null);

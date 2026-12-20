@@ -171,8 +171,8 @@ internal object AttachmentCopy {
     const val FILE_GONE = "This file is no longer in the item."
     val FILE_TOO_LARGE_TO_OPEN =
         "This file is larger than ${AttachmentRules.size(AttachmentRules.MAX_FILE_BYTES)}, more than this app opens. Open it in andvari on a computer."
-    const val KEPT_SAVE_DONE = "A save with files that was cut short is done."
-    const val KEPT_SAVES_DONE = "saves with files that were cut short are done."
+    const val KEPT_SAVE_DONE = "A save that was cut short is done."
+    const val KEPT_SAVES_DONE = "saves that were cut short are done."
 
     fun savedWithoutFiles(name: String, why: String) = "“$name” could not be saved with its files: $why"
 

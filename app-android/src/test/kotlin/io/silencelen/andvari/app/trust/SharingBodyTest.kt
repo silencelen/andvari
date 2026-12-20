@@ -20,13 +20,17 @@ class SharingBodyTest {
         val page = src("AccountScreens.kt")
         val sharing = page.substring(page.indexOf("SignedInPage.SHARING ->"), page.indexOf("SignedInPage.SETTINGS ->"))
         val order = listOf(
-            "SettingsCard { SharedVaultsSection(", "SettingsCard { PeopleSection(", "SettingsCard { LinksSection(", "RecentlyDeletedVaultsSection(",
+            "SharedVaultsSection(model, s, account)", "SharingRowsCard(model, s, account)",
         ).map { sharing.indexOf(it) }
         assertTrue(order.all { it >= 0 } && order == order.sorted(), "$order")
-        // The recently deleted vaults draw their own card (nothing at all while the vault is locked).
-        val home = src("VaultHome.kt")
-        val deleted = home.substring(home.indexOf("internal fun RecentlyDeletedVaultsSection"))
-        assertTrue(deleted.indexOf("SettingsCard {") in 0 until deleted.indexOf("DeletedVaultsView("))
+        // People, Links and the recently deleted vaults are one card of rows, in that order; the recently deleted row is
+        // there only while the vault content is open (nothing at all while the vault is locked); its view stands in the card.
+        val vaults = src("VaultScreens.kt")
+        val rows = vaults.substring(vaults.indexOf("internal fun SharingRowsCard("))
+        val inCard = listOf(
+            "SettingsCard {", "DeletedVaultsView(", "UiText.ph(Placeholder.PEOPLE)", "UiText.ph(Placeholder.LINKS)", "if (c != null && state != null) {", "UiText.ph(Placeholder.RECENTLY_DELETED)",
+        ).map { rows.indexOf(it) }
+        assertTrue(inCard.all { it >= 0 } && inCard == inCard.sorted(), "$inCard")
         // Inside a card a section's top is the card's frame, and its title is the card's title.
         for (f in listOf("VaultScreens.kt", "PeopleScreens.kt", "LinksScreens.kt")) {
             assertTrue(src(f).contains("style = sectionTitleStyle())"), f)
@@ -47,23 +51,27 @@ class SharingBodyTest {
     fun theListRowsOpenTheVaultsPageAndItsActionsAreThere() {
         val vaults = src("VaultScreens.kt")
         val list = vaults.substringAfter("internal fun SharedVaultsSection(").substringBefore("\n}\n")
-        // The current app's row: a settings button on every shared vault's row, opening its page; no actions in the list.
-        assertTrue(list.contains("SharedVaultRowHead(v) { onOpen(v.vaultId) }"))
-        assertFalse(list.contains("VaultActions("), "the vault's actions are on its own page, as the current app's vault settings")
-        // What the row says, and what waits for this person's answer, stay on the list.
-        assertTrue(list.contains("VaultStateLines(v)") && list.contains("VaultAnswers(model, s, v)"))
-        val page = vaults.substringAfter("internal fun SharedVaultSettings(").substringBefore("\n}\n")
-        for (part in listOf("VaultSettingsHead(model, s, v)", "VaultStateLines(v, moveOfferedAbove = ","VaultAnswers(model, s, v)", "VaultActions(model, s, v)", "MembersView(", "MoveEverythingView(")) {
-            assertTrue(page.contains(part), part)
+        // A card for every shared vault, "Move everything" above the cards; no page per vault.
+        assertTrue(list.contains("for (v in account.vaults) SharedVaultCard(model, s, account, v)"))
+        assertTrue(list.contains("MoveEverythingView("))
+        assertFalse(vaults.contains("SharedVaultSettings("), "the vault's own page is gone: its settings are in the card")
+        // The card: the head with the menu of the vault's actions, what the row says (the unfinished move left to the
+        // offer above while it stands), what waits for this person's answer, and the Members row with the members in place.
+        val card = vaults.substringAfter("private fun SharedVaultCard(").substringBefore("\n}\n")
+        for (part in listOf("VaultSettingsHead(model, s, v)", "VaultStateLines(v, moveOfferedAbove = ", "VaultAnswers(model, s, v)", "VaultMembersRow(model, s, account, v)")) {
+            assertTrue(card.contains(part), part)
         }
+        val head = vaults.substringAfter("private fun VaultSettingsHead(").substringBefore("\n}\n")
+        for (call in listOf("vaults.cancelOffer(v)", "vaults.restoreVault(v)", "vaults.deleteVault(v)", "vaults.leaveVault(v)")) assertTrue(head.contains(call), call)
+        assertTrue(vaults.substringAfter("private fun VaultMembersRow(").substringBefore("\n}\n").contains("MembersView("))
         // Each action that answers or changes something is on exactly one of the two.
         for (call in listOf("vaults.acceptOwnership(v)", "vaults.cancelOffer(v)", "vaults.deleteVault(v)", "vaults.leaveVault(v)", "vaults.restoreVault(v)", "vaults.openMembers(v)")) {
             assertEquals(1, Regex(Regex.escape(call)).findAll(vaults).count(), call)
         }
-        // The top bar names the vault and its arrow, like the system Back, returns to the list before leaving Sharing.
+        // With no page per vault, Sharing's arrow, like the system Back, returns to the vault.
         val shell = src("AccountScreens.kt")
-        assertTrue(shell.contains("PageScaffold(UiText.Plain(vaultRowName(sharingVault)), onBack = { sharingVaultId = null })"))
-        assertTrue(shell.contains("if (page == SignedInPage.SHARING && sharingVault != null) sharingVaultId = null else page = SignedInPage.VAULT"))
+        assertTrue(shell.contains("SignedInPage.SHARING -> PageScaffold(UiText.ph(Placeholder.SHARING), onBack = { page = SignedInPage.VAULT })"))
+        assertTrue(shell.contains("ActiveBackHandler(model, enabled = page != SignedInPage.VAULT) { page = SignedInPage.VAULT }") && "sharingVaultId" !in shell)
     }
 
     @Test
@@ -74,7 +82,7 @@ class SharingBodyTest {
         val shared = UiText.ph(Placeholder.LIST_SHARED_VAULT).shown()
         for (v in vaults) {
             val line = sharedVaultRoleLine(v)
-            assertEquals(listOfNotNull(shared, v.role?.name?.lowercase()).joinToString(" · "), line)
+            assertEquals(listOfNotNull(shared, v.role?.name?.lowercase()).joinToString(" ·" + kotlin.text.Typography.nbsp), line)
         }
         assertTrue(vaults.any { it.role != null }, "the scene has a vault with a role")
     }

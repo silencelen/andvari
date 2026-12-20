@@ -921,7 +921,7 @@ private class Stage(val app: FakeAppApi) {
         cy.code = "271828"
         val shared = me.addVault("Family", RoleInVault.OWNER)
         shared.addMember("Bo", RoleInVault.WRITER, bo)
-        shared.addMember("someone the server calls Dan", RoleInVault.READER, null)
+        shared.addMember("Dan", RoleInVault.READER, null)
         val work = me.addVault("Work", RoleInVault.WRITER)
         work.addMember("Bo", RoleInVault.OWNER, bo)
         me.addDevice("MacBook", AppPlatform.MACOS, HowDeviceJoined.LINKED).linkedFrom = "iPhone"

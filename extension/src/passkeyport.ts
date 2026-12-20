@@ -7,6 +7,11 @@
  * script's (no page script has run yet). It cancels that event and stops it on the window, so no later listener sees
  * the port, and stops listening: a port the page offers later is never taken. It reads nothing from the window.
  *
+ * Registered first is not run first: Chrome runs the page's own world before this one at document_start (Chrome 149),
+ * so the page script may already have offered its port to no one. As soon as it listens, the relay says so, once, with
+ * RELAY_READY_EVENT, and a page script still waiting offers the same port again then. That is still document_start,
+ * before any of the page's scripts, so the port it takes is still the page script's.
+ *
  * Each ask on that port is page-said. It goes to the worker as { type: "passkeyRequest", kind, options, token } (the
  * worker takes the site from the browser-set sender, never from the page): first, with [link], a runtime port of its
  * own for this request (REQUEST_PORT_PREFIX + token, the token made here), on which the worker answers later and whose
@@ -17,6 +22,7 @@
  * not well formed gets no answer (the page script's own timer ends it). A cancel from the page script (its signal
  * aborted, or its own wait for the first answer ran out and it handed the request on) closes the request's port.
  */
+import { RELAY_READY_EVENT } from "./passkeyready.ts";
 import { PORT_EVENT, type PasskeyRefusal, type WireCreateOptions, type WireGetOptions } from "./passkeywire.ts";
 
 export type WorkerAsk =
@@ -82,6 +88,12 @@ export function installPasskeyRelay(win: EventTarget, ask: (m: WorkerAsk) => Pro
     port.onmessage = (m: MessageEvent) => void answer(port, m.data);
   };
   win.addEventListener(PORT_EVENT, onPort, true);
+  // Said once, now that the relay listens: a page script that ran first offers its port again on it.
+  try {
+    win.dispatchEvent(new Event(RELAY_READY_EVENT));
+  } catch {
+    // A window that refuses the event: a page script that ran first then wraps nothing, as before.
+  }
   return { port: () => taken };
 
   async function answer(port: MessagePort, data: unknown): Promise<void> {

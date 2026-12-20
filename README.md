@@ -48,9 +48,10 @@ vault, to recover it for you.
 - **Shared vaults.** The people you've connected with on the same server share logins, notes and
   cards. Changes show up within seconds on the others' open, unlocked devices, and on the rest the
   next time they unlock.
-- **Autofill.** On Android, in your other apps, and in Chrome once you turn on andvari in Android's and
-  Chrome's autofill settings. In Chrome, Edge and Firefox, the extension fills logins, fills payment cards in
-  the card fields of supported payment providers, and copies a login's one-time code.
+- **Autofill.** On Android, in your other apps, and in Chrome once you make andvari your autofill
+  service and choose "Autofill using another service" in Chrome's settings. In Chrome, Edge and
+  Firefox, the extension fills logins, fills payment cards in the card fields of supported payment
+  providers, and copies a login's one-time code.
 - **Password health.** Weak and reused passwords, logins you haven't checked in a while, and, when
   you ask, which are in known breaches.
 - **Yours to take.** Export every item, whenever you like, as a backup file or a spreadsheet.

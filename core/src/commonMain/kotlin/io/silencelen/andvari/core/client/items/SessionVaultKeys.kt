@@ -76,6 +76,9 @@ class SessionVaultKeys(
 
     override val keysLive: Boolean get() = !account.isWiped
 
+    /** Under the account's key guard, the lock its wipe takes; refused once the keys are wiped. */
+    override fun <T> heldLive(block: () -> T): T = account.guard.use(block)
+
     override fun access(vaultId: String): VaultAccess? {
         // A wiped account's vaults are neither "verified, owner" nor absent: it answers nothing.
         account.guard.check()

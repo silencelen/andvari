@@ -219,7 +219,7 @@ test("the Safari popup shows no desktop setup banners, no connection test, and n
   assert.equal(page.byId("autofill-grant").hidden, true, "no \"Autofill is off\": the system fills logins, and Safari asks per site");
   assert.ok(!page.sent.includes("ping"), "the server is never pinged from this build");
   assert.equal(page.byId("conn").hidden, true);
-  assert.equal(page.byId("ping").hidden, true);
+  assert.equal((await (page.byId("ping").dispatch as (type: string) => Promise<unknown[]>)("click")).length, 0, "the popup has no element with the id \"ping\": nothing answers to it");
   page.dispose();
 });
 

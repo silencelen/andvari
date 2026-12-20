@@ -4,12 +4,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import io.silencelen.andvari.app.BrowserTrustLines
 import io.silencelen.andvari.app.BrowserTrustShown
+import io.silencelen.andvari.app.ComposeLiveness
 import io.silencelen.andvari.app.browserTrustShown
 import io.silencelen.andvari.app.store.ROBOLECTRIC_SDK
 import io.silencelen.andvari.app.trust.AutofillPageDrawn
 import io.silencelen.andvari.app.trust.DrawnForReading
 import io.silencelen.andvari.app.trust.Placeholder
 import io.silencelen.andvari.core.client.autofill.BrowserCertPins
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -61,6 +63,9 @@ class StatusTrustOfferCasesTest {
         d.nodes(merged = true).filter { it.config.getOrNull(SemanticsActions.OnClick) != null }.mapNotNull { DrawnForReading.textOf(it) }
 
     private fun lines(d: DrawnForReading): List<String> = d.nodes(merged = false).mapNotNull { DrawnForReading.textOf(it) }
+
+    @Before
+    fun rearm() = ComposeLiveness.rearm()
 
     @Test
     fun anUnpinnedVouchedBrowserNeverApprovedIsOfferedTrustWithItsPress() {
@@ -219,6 +224,7 @@ class StatusTrustOfferCasesTest {
             try {
                 assertTrue("Firefox's signer changed" in texts(), "the installed signer is not the one trusted: ${texts()}")
                 assertFalse(trustedLine in texts())
+                assertTrue(trustPress in texts(), "the press is drawn: ${texts()}")
                 assertTrue(press(trustPress))
                 assertEquals(logged, ApprovedBrowsers.approvedDigest(rig.ctx, firefox), "the page changed no approval")
                 assertEquals(TrustBrowserActivity::class.java.name, shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity?.component?.className)
@@ -230,7 +236,10 @@ class StatusTrustOfferCasesTest {
         AutofillPageDrawn().run {
             try {
                 val lines = texts()
+                // The same read finds each of these where it is drawn: the trusted line, the changed signer line and the press
+                // earlier in this test, and the first-time offer in aLoggedSignerThatIsNotTheInstalledOneIsNeverApprovedThePressOpensTheTrustScreen.
                 assertFalse(trustPress in lines || trustedLine in lines || firstTime in lines || "Firefox's signer changed" in lines, "no trust part: $lines")
+                ComposeLiveness.assertLive("whatThePageShowsIsJudgedAgainstTheSignerInstalledNow")
             } finally { close() }
         }
     }

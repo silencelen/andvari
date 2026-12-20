@@ -17,7 +17,8 @@ import { send, type Res } from "./messages";
 import { canonicalizeServerUrl, ORIGIN_REFUSED, originMatchPattern } from "./serverurl";
 import { readThemePref, setThemePref, type ThemePref } from "./theme";
 import { addressNodes, trustGateView } from "./trustgate";
-import { CARD_RECORD_DAMAGED_TITLE, cardRecordDamagedCopy, chooseServerCopy, chooseServerMessage, SERVER_FORK } from "./errors";
+import { CARD_RECORD_DAMAGED_TITLE, cardRecordDamagedCopy, chooseServerCopy, chooseServerMessage, CONFIRM_SERVER_FIRST, SERVER_FORK, UNREACHABLE } from "./errors";
+import { BUILD_TARGET } from "./buildtarget";
 import { PUBLIC_INSTANCE } from "./publicinstance";
 import * as T from "./copy";
 import { fillApproved } from "./errors";
@@ -31,6 +32,8 @@ const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
 };
 
 const originNow = el("origin-now");
+const pingBtn = el<HTMLButtonElement>("ping");
+const pingMsg = el("ping-msg");
 const input = el<HTMLInputElement>("server-input");
 const continueBtn = el<HTMLButtonElement>("continue");
 const gate = el("trust-gate");
@@ -95,6 +98,10 @@ async function renderCurrent(): Promise<void> {
   else if (block?.kind === "no_server" || block?.kind === "no_store" || info.url === "") originNow.textContent = T.OPTIONS_NO_SERVER_YET;
   // The origin in force, whole: drawn by the address rule (trustgate.ts addressNodes), never cut.
   else originNow.replaceChildren(...addressNodes(document, info.url));
+  // The connection test dials the server shown above: none while no server can be dialled, and never in the Safari
+  // build (that build never contacts the server; the andvari app does).
+  pingBtn.hidden = BUILD_TARGET === "safari" || info === null || block !== null || info.url === "";
+  if (pingBtn.hidden) clearMsg(pingMsg);
   // A fork or a damaged record stops everything (§4.4); "Forget this server" is the only way on.
   const stop = block?.kind === "fork" || block?.kind === "pin_damaged" ? block : null;
   serverStop.hidden = stop === null;
@@ -472,6 +479,21 @@ async function renderSaveVault(): Promise<void> {
 
 renderTheme(readThemePref());
 drawWordmarks(document); // the drawn name in the header (brand.ts)
+// The connection test (it was in the popup foot): the worker dials the server in force and says whether it answered,
+// in the words the popup used.
+pingBtn.addEventListener("click", async () => {
+  setMsg(pingMsg, "info", "…");
+  let r: Res<"ping"> | undefined;
+  try {
+    r = await send({ type: "ping" });
+  } catch {
+    r = undefined; // the worker did not answer
+  }
+  if (r?.ok) setMsg(pingMsg, "ok", T.SERVER_REACHABLE_DONE);
+  else if (r?.code === "confirm_server") setMsg(pingMsg, "err", CONFIRM_SERVER_FIRST); // nothing was dialled
+  else setMsg(pingMsg, "err", UNREACHABLE); // the one unreachable sentence, never the raw exception text
+});
+
 void renderCurrent();
 void renderAutofillStatus();
 void renderSaveVault();

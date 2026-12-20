@@ -45,10 +45,11 @@ doesn't work" into something diagnosable.
      andvari, come back. If the item count is 0, the fallback "Open andvari" row will still prove
      the service is being called.
 2. Turn on **Debug autofill (24h)** (Section 3).
-3. **Chrome must be told to use us.** Chrome → ⋮ → Settings → **Autofill services** (or
-   "Passwords & autofill") → turn **"Autofill using other services"** ON → fully close and
-   reopen Chrome. (By default Chrome routes everything to Google Password Manager and never
-   calls a third-party service — this is the single most common "nothing pops up" cause.)
+3. **Chrome must be told to use us.** Chrome → ⋮ → Settings → **Autofill and passwords** →
+   **Autofill settings** (older Chrome: **Autofill services**) → choose
+   **"Autofill using another service"** → restart Chrome when it asks. (By default Chrome
+   routes everything to Google Password Manager and never calls a third-party service — this
+   is the single most common "nothing pops up" cause.)
 4. In Chrome open any login page (e.g. github.com/login) and **tap the username field**.
    - If nothing appears, **long-press** the field → **Autofill**.
 5. Switch back to andvari → **Autofill status** → **Section 2**. ⇒ **Screenshot Section 2.**

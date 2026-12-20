@@ -31,7 +31,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Surface as SkiaSurface
+import java.awt.EventQueue
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -602,9 +605,13 @@ private class Narrow(private val d: RestoreTestKit.Drawn) : Screen {
     }
 }
 
-/** [content] drawn in a window [widthPx] wide and [heightPx] high; read and pressed as the kit's own window is. */
+/**
+ * [content] drawn in a window [widthPx] wide and [heightPx] high; read and pressed as the kit's own window is, each
+ * piece of work on its scene done [alone].
+ */
 @OptIn(InternalComposeUiApi::class)
 private class Wide(widthPx: Int, heightPx: Int, content: @Composable () -> Unit) : Screen {
+    private val who = "TypingAskedOnLeavingRoadsTest.Wide"
     private val owners = LinkedHashSet<SemanticsOwner>()
     private val surface = SkiaSurface.makeRasterN32Premul(widthPx, heightPx)
     private var t = 0L
@@ -640,22 +647,53 @@ private class Wide(widthPx: Int, heightPx: Int, content: @Composable () -> Unit)
     )
 
     init {
-        scene.setContent { AndvariDesktopTheme(ThemeMode.Light) { Surface { Column(Modifier.fillMaxSize()) { content() } } } }
+        alone { scene.setContent { AndvariDesktopTheme(ThemeMode.Light) { Surface { Column(Modifier.fillMaxSize()) { content() } } } } }
     }
 
     private fun nodes(): List<SemanticsNode> = owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
 
-    override fun lines(): List<String> {
-        // As the kit's window does: the window's thread hands on every change first, then three frames are drawn.
-        Settle.windowThread("TypingAskedOnLeavingRoadsTest.Wide.lines")
+    /**
+     * Runs [work] on this thread while the window's thread is held, then lets that thread go and waits until it has
+     * done what it was given meanwhile; the hold starts once it has done all it was given before. The window's thread
+     * hands each change of the global snapshot on to the scene (Compose's snapshot manager), and for each frame the
+     * scene's recomposer takes the changes handed on so far, records them, then empties its list: a change handed on
+     * from the window's thread while this thread records is emptied with them unrecorded, and no later frame draws it.
+     * Held, the window's thread hands changes on only while this thread waits, as the app's own window does all of
+     * this on one thread.
+     */
+    private fun <T> alone(work: () -> T): T {
+        val held = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        EventQueue.invokeLater {
+            held.countDown()
+            done.await()
+        }
+        val r = try {
+            assertTrue(held.await(Settle.SETTLE_MS, TimeUnit.MILLISECONDS), "$who: the window's thread did not answer within ${Settle.SETTLE_MS} ms")
+            work()
+        } finally {
+            done.countDown()
+        }
+        Settle.windowThread(who)
+        return r
+    }
+
+    /** Three frames, 50 ms apart, as the kit's window draws them. */
+    private fun frames() {
         repeat(3) {
             t += 50_000_000L
             surface.canvas.clear(0)
             scene.render(surface.canvas.asComposeCanvas(), t)
         }
-        return nodes().filter { it.boundsInRoot.let { b -> b.width > 0f && b.height > 0f } }
-            .sortedBy { it.boundsInRoot.top }
-            .mapNotNull(::textOf)
+    }
+
+    private fun texts(): List<String> = nodes().filter { it.boundsInRoot.let { b -> b.width > 0f && b.height > 0f } }
+        .sortedBy { it.boundsInRoot.top }
+        .mapNotNull(::textOf)
+
+    override fun lines(): List<String> = alone {
+        frames()
+        texts()
     }
 
     /** Presses [start] or its nearest parent that takes a click, as a click on it does; false when none does. */
@@ -672,28 +710,33 @@ private class Wide(widthPx: Int, heightPx: Int, content: @Composable () -> Unit)
     private fun namedNode(name: String): SemanticsNode? =
         nodes().firstOrNull { name in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
 
-    override fun press(text: String): Boolean {
-        lines()
-        return click(nodes().firstOrNull { textOf(it) == text })
+    override fun press(text: String): Boolean = alone {
+        frames()
+        click(nodes().firstOrNull { textOf(it) == text })
     }
 
-    override fun pressLast(text: String): Boolean {
-        lines()
-        return click(nodes().lastOrNull { textOf(it) == text })
+    override fun pressLast(text: String): Boolean = alone {
+        frames()
+        click(nodes().lastOrNull { textOf(it) == text })
     }
 
-    override fun pressNamed(name: String): Boolean {
-        lines()
-        return click(namedNode(name))
+    override fun pressNamed(name: String): Boolean = alone {
+        frames()
+        click(namedNode(name))
     }
 
-    override fun named(name: String): Boolean {
-        lines()
-        return namedNode(name) != null
+    override fun named(name: String): Boolean = alone {
+        frames()
+        namedNode(name) != null
     }
 
-    override fun type(label: String, value: String): Boolean {
-        lines()
+    override fun type(label: String, value: String): Boolean = alone {
+        frames()
+        setText(label, value)
+    }
+
+    /** Types [value] into the field labelled [label] through its own text action; false when no field is labelled so. */
+    private fun setText(label: String, value: String): Boolean {
         var n: SemanticsNode? = nodes().firstOrNull { textOf(it) == label } ?: return false
         while (n != null) {
             val set = n.config.getOrNull(SemanticsActions.SetText)
@@ -711,7 +754,7 @@ private class Wide(widthPx: Int, heightPx: Int, content: @Composable () -> Unit)
     }
 
     override fun close() {
-        scene.close()
+        alone { scene.close() }
     }
 
     private fun textOf(n: SemanticsNode): String? =

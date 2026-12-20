@@ -100,9 +100,14 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -978,10 +983,15 @@ internal fun actionAnswer(r: ActionResult): String? = when (r) {
  * "Recently deleted" ([ContentState.deletedVaults]): the shared vaults this account deleted, still in their grace, as
  * this device's verified log shows them. Restore brings one back for everyone ([io.silencelen.andvari.core.app.SharedVaultsApi.restoreDeletedVault]);
  * its answer is said above, where every intent's is. Not offered while the server is stopped on this device.
+ *
+ * Back closes this view and then Links. In Sharing's card of rows a Links left open beneath this view (it stays open
+ * there so it keeps reading answers) would otherwise be drawn in its place; closing it too brings the rows back. This
+ * view is also drawn on the vault page, where Back likewise closes a Links left open from Sharing; closing Links does
+ * nothing when it is not open.
  */
 @Composable
 internal fun DeletedVaultsView(model: TrustModel, c: VaultContent, state: ContentState, rows: List<io.silencelen.andvari.core.app.DeletedVaultView>) {
-    Quieter(UiText.ph(Placeholder.ITEM_BACK)) { c.closeDeletedVaults() }
+    Quieter(UiText.ph(Placeholder.ITEM_BACK)) { c.closeDeletedVaults(); model.act { links.closeLinks() } }
     Say(Placeholder.RECENTLY_DELETED, style = MaterialTheme.typography.titleSmall)
     if (rows.isEmpty()) Say(Placeholder.RECENTLY_DELETED_NONE)
     rows.forEach { v ->
@@ -1540,37 +1550,55 @@ private fun ItemDetailView(model: TrustModel, c: VaultContent, state: ContentSta
     val clearSeconds = maxOf(1, (model.clipboardClearMs() / 1000).toInt())
     fun copy(label: String, value: String) = copyToClipboard(context, label, value, clearSeconds)
 
-    // The current app's detail, under the page bar that holds the way back and the name: a line with its kind and
-    // vault, then one row per field with its label above, its value, and Show and Copy beside it; a copy says so under
-    // its row for a moment.
+    // The current app's detail, under the page bar that holds the way back and the name: a head with the item's tile
+    // beside a line with its kind and vault, then one card of rows, one per field, each with its label above its value
+    // and its icon buttons at the right, a divider between rows; a copy says so under its row for a moment.
     val kindParts = listOfNotNull(kindWords(d.type).shown(), d.card?.summary, c.vaultName(d.vaultId)) +
         listOfNotNull(UiText.ph(Placeholder.ITEM_VIEW_ONLY).shown().takeIf { !d.editable })
-    Text(
-        kindParts.joinToString(" · "),
-        modifier = Modifier.spokenAs(kindLineSpoken(kindParts, d.card?.summary)),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    // The current app's per-item health line, under the kind line of a login with a password.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        // The list's tile at the list's size: decoration only, so a screen reader reads the kind line.
+        ItemTile(tileMark(d.type, d.name))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            kindParts.joinToString(" · "),
+            modifier = Modifier.weight(1f).spokenAs(kindLineSpoken(kindParts, d.card?.summary)),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    // The current app's per-item health line, under the kind line of a login with a password, above the card.
     if (d.type == "login") LoginHealthLine(c, state, d.itemId)
     Spacer(Modifier.height(16.dp))
-    d.username?.let { u -> PlainCopyRow(Placeholder.ITEM_USERNAME, u, clearSeconds) { copy("username", u) } }
-    if (d.hasPassword) SecretRow(Placeholder.ITEM_PASSWORD, SecretField.PASSWORD, c, d, shown, clearSeconds, model.askAgain, ::copy)
-    if (d.hasTotp) OneTimeCodeRow(c, d.itemId, clearSeconds, model.askAgain, ::copy)
-    d.uris.forEach { LabelledValue(Placeholder.ITEM_ADDRESS, it, address = true) }
-    // A login's passkey record, in whichever vault it is: after the web addresses, data only (never the key or the handle).
-    passkeyRow(d, state)?.let { PasskeyRow(c, d, it, removable = passkeyRemoveOffered(d, state)) }
-    d.card?.let { card ->
-        card.cardholder?.let { h -> PlainCopyRow(Placeholder.ITEM_CARDHOLDER, h, clearSeconds) { copy("cardholder", h) } }
-        if (card.hasNumber) SecretRow(Placeholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, c, d, shown, clearSeconds, model.askAgain, ::copy)
-        // The current app's ExpiryRow: the expiry, "expired" once its month is over, and Copy of the short form.
-        val expiry = remember(state, d.itemId) { c.cardExpiry(d.itemId) }
-        if (expiry != null) ExpiryRow(expiry, clearSeconds) { copy("expiry", it) }
-        else card.expiry?.let { LabelledValue(Placeholder.ITEM_EXPIRY, it, mono = true) }
-        if (card.hasCode) SecretRow(Placeholder.ITEM_CARD_CODE, SecretField.CARD_CODE, c, d, shown, clearSeconds, model.askAgain, ::copy)
-        // The billing postal code, after the security code, as the current app's card shows it.
-        card.postalCode?.takeIf { it.isNotBlank() }?.let { p -> PlainCopyRow(Placeholder.ITEM_POSTAL_CODE, p, clearSeconds) { copy("postal code", p) } }
+    // The field rows in their order, drawn in the card below with a divider between each two.
+    val rows = buildList<@Composable () -> Unit> {
+        d.username?.let { u -> add { PlainCopyRow(Placeholder.ITEM_USERNAME, u, clearSeconds) { copy("username", u) } } }
+        if (d.hasPassword) add { SecretRow(Placeholder.ITEM_PASSWORD, SecretField.PASSWORD, c, d, shown, clearSeconds, model.askAgain, ::copy) }
+        if (d.hasTotp) add { OneTimeCodeRow(c, d.itemId, clearSeconds, model.askAgain, ::copy) }
+        // One row per stored address: Copy hands out the address as stored, never the drawn text.
+        d.uris.forEach { uri -> add { WebsiteRow(uri, clearSeconds) { copy("website", uri) } } }
+        // A login's passkey record, in whichever vault it is: after the web addresses, data only (never the key or the handle).
+        passkeyRow(d, state)?.let { add { PasskeyRow(c, d, it, removable = passkeyRemoveOffered(d, state)) } }
+        d.card?.let { card ->
+            card.cardholder?.let { h -> add { PlainCopyRow(Placeholder.ITEM_CARDHOLDER, h, clearSeconds) { copy("cardholder", h) } } }
+            if (card.hasNumber) add { SecretRow(Placeholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, c, d, shown, clearSeconds, model.askAgain, ::copy) }
+            // The current app's ExpiryRow: the expiry, "expired" once its month is over, and Copy of the short form.
+            val expiry = remember(state, d.itemId) { c.cardExpiry(d.itemId) }
+            if (expiry != null) add { ExpiryRow(expiry, clearSeconds) { copy("expiry", it) } }
+            else card.expiry?.let { add { LabelledValue(Placeholder.ITEM_EXPIRY, it, mono = true) } }
+            if (card.hasCode) add { SecretRow(Placeholder.ITEM_CARD_CODE, SecretField.CARD_CODE, c, d, shown, clearSeconds, model.askAgain, ::copy) }
+            // The billing postal code, after the security code, as the current app's card shows it.
+            card.postalCode?.takeIf { it.isNotBlank() }?.let { p -> add { PlainCopyRow(Placeholder.ITEM_POSTAL_CODE, p, clearSeconds) { copy("postal code", p) } } }
+        }
+        if (d.hasNotes) add { SecretRow(Placeholder.ITEM_NOTES, SecretField.NOTES, c, d, shown, clearSeconds, model.askAgain, ::copy) }
     }
-    if (d.hasNotes) SecretRow(Placeholder.ITEM_NOTES, SecretField.NOTES, c, d, shown, clearSeconds, model.askAgain, ::copy)
+    if (rows.isNotEmpty()) {
+        Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+            rows.forEachIndexed { i, row ->
+                if (i > 0) HorizontalDivider()
+                row()
+            }
+        }
+    }
+    // The item's files, under the card, where they followed the fields before.
     AttachmentsOnDetail(c, d)
     Spacer(Modifier.height(16.dp))
     val scope = rememberCoroutineScope()
@@ -1658,7 +1686,7 @@ internal fun cardNumberLabel(c: VaultContent, typed: String): String =
 @Composable
 private fun ExpiryRow(expiry: io.silencelen.andvari.core.app.content.CardExpiryView, clearSeconds: Int, copy: (String) -> Unit) {
     var copied by remember { mutableStateOf(false) }
-    Column(Modifier.padding(vertical = 6.dp)) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(UiText.ph(Placeholder.ITEM_EXPIRY), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(expiry.label, fontFamily = FontFamily.Monospace)
@@ -1668,7 +1696,7 @@ private fun ExpiryRow(expiry: io.silencelen.andvari.core.app.content.CardExpiryV
             }
             expiry.shortExpiry?.let { short ->
                 Spacer(Modifier.weight(1f))
-                CopyButton(copied) { copy(short); copied = true }
+                CopyButton(UiText.ph(Placeholder.ITEM_EXPIRY).shown()) { copy(short); copied = true }
             }
         }
         if (copied) CopiedLine(clearSeconds) { copied = false }
@@ -1681,7 +1709,7 @@ private fun ExpiryRow(expiry: io.silencelen.andvari.core.app.content.CardExpiryV
  */
 @Composable
 internal fun LabelledValue(label: Placeholder, value: String, mono: Boolean = false, address: Boolean = false) {
-    Column(Modifier.padding(vertical = 6.dp)) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(UiText.ph(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (address) {
             val drawnValue = addressWrap(value)
@@ -1692,24 +1720,65 @@ internal fun LabelledValue(label: Placeholder, value: String, mono: Boolean = fa
     }
 }
 
-/** A field that is not secret, with Copy beside it (the current app's CopyRow). */
+/**
+ * A stored web address as a row: its label above the address, drawn as [LabelledValue] draws an address (as
+ * [addressWrap] draws it, and read aloud as it is held), then Open and Copy at the right. Open takes vault health's one
+ * road: an address with a user name or password before its host has no Open, and the line under it says why; any other
+ * address that road refuses has no Open and no line; the rest open in a Custom Tab. Copy hands out the address as
+ * stored, through [copy].
+ */
 @Composable
-private fun PlainCopyRow(label: Placeholder, value: String, clearSeconds: Int, copy: () -> Unit) {
+private fun WebsiteRow(site: String, clearSeconds: Int, copy: () -> Unit) {
+    val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
-    Column(Modifier.padding(vertical = 6.dp)) {
-        Say(UiText.ph(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val name = UiText.ph(Placeholder.ITEM_ADDRESS).shown()
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
+        Say(UiText.ph(Placeholder.ITEM_ADDRESS), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(value, Modifier.weight(1f), fontFamily = FontFamily.Monospace)
-            CopyButton(copied) { copy(); copied = true }
+            val drawnSite = addressWrap(site)
+            Text(drawnSite, Modifier.weight(1f).heardWithoutBreakMarks(drawnSite))
+            if (!carriesUserInfo(site)) {
+                webAddress(site)?.let { url ->
+                    IconButton(onClick = { openInCustomTab(context, url) }) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, UiText.ph(Placeholder.ITEM_OPEN_WEBSITE).shown(), tint = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+            }
+            CopyButton(name) { copy(); copied = true }
+        }
+        if (carriesUserInfo(site)) {
+            Say(UiText.ph(Placeholder.ITEM_SITE_WONT_OPEN), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (copied) CopiedLine(clearSeconds) { copied = false }
     }
 }
 
-/** The current app's Copy: it reads "copied" once used, until the line under the row goes. */
+/** A field that is not secret, with Copy beside it (the current app's CopyRow). */
 @Composable
-private fun CopyButton(copied: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(UiText.ph(if (copied) Placeholder.ITEM_COPIED else Placeholder.ITEM_COPY).shown()) }
+private fun PlainCopyRow(label: Placeholder, value: String, clearSeconds: Int, copy: () -> Unit) {
+    var copied by remember { mutableStateOf(false) }
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
+        Say(UiText.ph(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(value, Modifier.weight(1f), fontFamily = FontFamily.Monospace)
+            CopyButton(UiText.ph(label).shown()) { copy(); copied = true }
+        }
+        if (copied) CopiedLine(clearSeconds) { copied = false }
+    }
+}
+
+/** A field row's room inside the item page's card: 16 dp at the sides, 12 dp above and below. */
+private val FIELD_ROW_PADDING = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+
+/**
+ * Copy as an icon button in the gold, named "Copy" and the row's label as drawn ([name]), as in "Copy Password". That a
+ * copy was made is said by the line under the row ([CopiedLine]).
+ */
+@Composable
+private fun CopyButton(name: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(Icons.Filled.ContentCopy, UiText.ph(Placeholder.COPY_FIELD_NAMED, name).shown(), tint = MaterialTheme.colorScheme.secondary)
+    }
 }
 
 /**
@@ -1788,7 +1857,7 @@ private fun PasskeyRow(c: VaultContent, d: ItemDetail, row: PasskeyRowView, remo
     // While the item's writes are held ([LocalWritesHeld]), Remove is disabled and asks nothing.
     val held = LocalWritesHeld.current
     val waits = held(d.itemId)
-    Column(Modifier.padding(vertical = 6.dp)) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(row.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(row.site)
         Text(row.user)
@@ -1922,7 +1991,7 @@ internal fun SecretRow(
     var copied by remember { mutableStateOf(false) }
     // A yes given after the row left the screen shows and copies nothing.
     val present = stillDrawn()
-    Column(Modifier.padding(vertical = 6.dp)) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(UiText.ph(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The mask stays on one line: at the largest font it broke into a second line of one dot.
@@ -1941,11 +2010,12 @@ internal fun SecretRow(
             }) {
                 Icon(
                     if (value == null) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    UiText.ph(if (value == null) Placeholder.ITEM_REVEAL else Placeholder.ITEM_HIDE).shown(),
+                    UiText.ph(if (value == null) Placeholder.SHOW_FIELD_NAMED else Placeholder.HIDE_FIELD_NAMED, name).shown(),
+                    tint = MaterialTheme.colorScheme.secondary,
                 )
             }
             // A copy asks for the value afresh and keeps nothing on screen.
-            CopyButton(copied) { copyAsked(ask, d.itemId, field, present) { copy(field.name.lowercase(), it); copied = true } }
+            CopyButton(name) { copyAsked(ask, d.itemId, field, present) { copy(field.name.lowercase(), it); copied = true } }
         }
         if (copied) CopiedLine(clearSeconds) { copied = false }
     }
@@ -2037,7 +2107,7 @@ internal fun OneTimeCodeRow(c: VaultContent, itemId: String, clearSeconds: Int, 
     }
     val code = got?.let { OneTimeCode(it.code, left, it.periodSeconds) }
     val name = UiText.ph(Placeholder.ITEM_CODE).shown()
-    Column(Modifier.padding(vertical = 8.dp)) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(UiText.ph(Placeholder.ITEM_CODE), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // A stored key that does not make a code says so, with the repair, once a yes has been given.
         if (unreadable) Say(UiText.ph(Placeholder.TOTP_KEY_MAKES_NO_CODE), color = MaterialTheme.colorScheme.error)
@@ -2045,9 +2115,9 @@ internal fun OneTimeCodeRow(c: VaultContent, itemId: String, clearSeconds: Int, 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(MASK, Modifier.weight(1f).hiddenName(true, name), fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Clip)
                 IconButton(onClick = { codeAsked(ask, itemId, SecretUse.SHOW, present, take) }) {
-                    Icon(Icons.Default.Visibility, UiText.ph(Placeholder.ITEM_REVEAL).shown())
+                    Icon(Icons.Default.Visibility, UiText.ph(Placeholder.SHOW_FIELD_NAMED, name).shown(), tint = MaterialTheme.colorScheme.secondary)
                 }
-                CopyButton(copied) {
+                CopyButton(name) {
                     codeAsked(ask, itemId, SecretUse.CLIPBOARD_COPY, present) { answer ->
                         when (answer) {
                             is OneTimeCodeAnswer.Code -> { copy("one-time code", answer.code.code); copied = true }
@@ -2068,7 +2138,11 @@ internal fun OneTimeCodeRow(c: VaultContent, itemId: String, clearSeconds: Int, 
                     Text(groupedCode(otp.code), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.secondary)
                 }
                 // Counted every second; not read out at every tick.
-                Text("${otp.secondsRemaining}s", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {})
+                Text(
+                    UiText.ph(Placeholder.ITEM_CODE_SECONDS_LEFT, otp.secondsRemaining.toString()).shown(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
             }
         }
         if (copied) CopiedLine(clearSeconds) { copied = false }

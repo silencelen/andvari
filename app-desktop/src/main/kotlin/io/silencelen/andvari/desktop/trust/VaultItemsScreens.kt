@@ -457,6 +457,14 @@ internal class EditorDraft(
     }
 }
 
+/**
+ * Whether an editor holds work not saved: what is typed in [draft] differs from the item as it opened, or a file was
+ * added or removed ([files], the content's draft of the editor's files, against the [stored] files the item has). The
+ * vault picked for a new item is not work.
+ */
+private fun holdsWork(draft: EditorDraft, files: AttachmentDraftView?, stored: Int): Boolean =
+    (files != null && (files.added.isNotEmpty() || files.kept.size != stored)) || draft.fields() != draft.start
+
 /** Where the secret field [f] stands in an editor draft's fields ([EditorDraft.fields]). */
 private fun draftIndexOf(f: SecretField): Int = when (f) {
     SecretField.PASSWORD -> 2
@@ -1105,12 +1113,12 @@ internal fun kindWord(type: String): Placeholder = when (type) {
 }
 
 /**
- * A row's second line, as the current app's: a login's user name (or, without one, its site), a note's "secure note".
- * A card's brand and last four digits are not in the row the shared code gives ([ItemSummary]), so a card has none yet.
+ * A row's second line, as the current app's: a login's user name (or, without one, its site); a card's words, below.
+ * A note has none: its row is its name alone.
  */
 internal fun rowSecondLine(item: ItemSummary): UiText? = when (item.type) {
     "login" -> (item.username?.takeIf { it.isNotBlank() } ?: item.host)?.let { UiText.Plain(it) }
-    "note" -> UiText.ph(Placeholder.ROW_NOTE)
+    "note" -> null
     // The shared code's card words, as an item's view says them (CardDisplay.subtitle): "Visa ••4242", "Card ••9123"
     // for a brand it does not know, "card" for a card with no number.
     "card" -> UiText.Plain(item.cardLastFour?.let { "${item.cardBrand ?: "Card"} ${CardDisplay.maskedLast4(it)}" } ?: "card")
@@ -1126,9 +1134,9 @@ internal fun rowSecondLineDrawn(item: ItemSummary): UiText? = rowSecondLine(item
 }
 
 /**
- * A login's health, as the current phone app's line under a login's name (the current desktop app has none): its
- * strength, in the error tone when it is weak; how many other logins have the same password and the breaches it was
- * seen in, both in the error tone; when it was last used. The values are the shared code's ([VaultContent.itemHealth]),
+ * A login's health, the line under the kind in the item's own view, as the current phone app's item view has it (a list
+ * row has only its dot, [HealthDot]): its strength, in the error tone when it is weak; how many other logins have the
+ * same password and the breaches it was seen in, both in the error tone; when it was last used. The values are the shared code's ([VaultContent.itemHealth]),
  * the ones the Health page shows; nothing is checked or sent for them. A login without a password has no line.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -1149,9 +1157,33 @@ internal fun HealthLine(h: ItemHealthLine) {
 internal fun healthDay(ms: Long): String = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(ms))
 
 /**
- * An item in the list, as the current app's: a card with the item's tile ([ItemTile]), the name and its second line, a
- * login's health line under them ([HealthLine]), "not on the server yet" while it waits, and a shared vault's name. The
- * row names no kind: the tile shows it, and the item's own view says it in words.
+ * What a login row's dot says: "Password: " and the cases that apply, in the order breach, weak, reused, each as the
+ * Health page counts it; null when none applies, and the row has no dot.
+ */
+internal fun healthDotWords(h: ItemHealthLine): UiText? {
+    val cases = listOfNotNull(
+        Placeholder.ROW_HEALTH_BREACHED.takeIf { (h.breaches ?: 0) > 0 },
+        Placeholder.ROW_HEALTH_WEAK.takeIf { h.weak },
+        Placeholder.ROW_HEALTH_REUSED.takeIf { h.reused > 0 },
+    )
+    return if (cases.isEmpty()) null else UiText.ph(Placeholder.ROW_HEALTH_DOT, cases.joinToString(", ") { UiText.ph(it).shown() })
+}
+
+/**
+ * A login row's dot: a small circle in the error tone at the row's right, there only when the password is in a breach,
+ * weak or reused, and heard as [healthDotWords]; it shows no text. The item's own view keeps the full line ([HealthLine]).
+ */
+@Composable
+internal fun HealthDot(h: ItemHealthLine) {
+    val words = healthDotWords(h) ?: return
+    Box(Modifier.padding(start = 8.dp).size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape).semantics { contentDescription = words.shown() })
+}
+
+/**
+ * An item in the list, as the current app's: a card with the item's tile ([ItemTile]), the name and its second line,
+ * "not on the server yet" while it waits, a shared vault's name, and at the right a login's dot when its password is in
+ * a breach, weak or reused ([HealthDot]); the full health line is the item's own view's ([HealthLine]). The row names no
+ * kind: the tile shows it, and the item's own view says it in words.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1165,7 +1197,6 @@ private fun ItemRow(item: ItemSummary, shared: UiText?, health: ItemHealthLine?,
             Column(Modifier.weight(1f)) {
                 Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 rowSecondLineDrawn(item)?.let { Say(it, Modifier.spokenAs(rowSecondLineSpoken(item)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (item.type == "login") health?.let { HealthLine(it) }
             }
             if (item.pendingSync) Say(UiText.ph(Placeholder.ITEM_WAITING), Modifier.padding(end = 8.dp), MaterialTheme.typography.labelSmall)
             // A shared vault's name in the brand gold, as the current app's tag, capped so the name keeps its room.
@@ -1173,6 +1204,7 @@ private fun ItemRow(item: ItemSummary, shared: UiText?, health: ItemHealthLine?,
                 if (it.isPlaceholder) Say(it, Modifier.widthIn(max = 140.dp).padding(end = 8.dp), MaterialTheme.typography.labelSmall)
                 else Text(it.shown(), Modifier.widthIn(max = 140.dp).padding(end = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (item.type == "login") health?.let { HealthDot(it) }
         }
     }
 }
@@ -1591,10 +1623,10 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
     val kind = e.kind
     val key = kind + ":" + (e.itemId ?: "")
     val fault = LocalFault.current
-    // The editor closes after a Save that was kept or a Discard: it holds no unsaved work then.
+    // The editor closes after a Save that was kept or a Discard: it holds no unsaved work then, whatever is still typed.
     val onDone: () -> Unit = {
         Overtaken.read(fault, null, Unit) { c.editorUnsaved(false) }
-        model.editorUnsaved(false)
+        model.editorEnded()
         onClose()
     }
     // An edit opens through the kept form: no secret is read into the editor. A secret set in the item stays kept (the
@@ -1665,9 +1697,8 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
     var answer by remember(key) { mutableStateOf<String?>(null) }
     // The editor holds work not saved while what is typed differs from the item as it opened, or a file was added or
     // removed (the vault picked for a new item is not work).
-    val draftFiles = state.attachmentDraft
-    val filesChanged = draftFiles != null && (draftFiles.added.isNotEmpty() || draftFiles.kept.size != (d?.attachments?.size ?: 0))
-    val unsaved = filesChanged || draft.fields() != draft.start
+    val storedFiles = d?.attachments?.size ?: 0
+    val unsaved = holdsWork(draft, state.attachmentDraft, storedFiles)
 
     // An editor opened by vault health's offer of a new password, whose save failed: why it opened, first, above Cancel.
     e.failure?.let { OfferFailedLine(UiText.Plain(it)) }
@@ -1757,6 +1788,16 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
         Overtaken.read(fault, null, Unit) { c.editorUnsaved(unsaved) }
         model.editorUnsaved(unsaved)
         onDispose {}
+    }
+    // A road taken in the same turn as a keystroke (a close or a press the window handles right after it) reads what this
+    // editor holds from what is typed, which the keystroke has already reached; the yes or no above comes only with the
+    // next frame. The content and the item's stored files are as last drawn, the content's draft of the files as it is now.
+    val drawnContent = androidx.compose.runtime.rememberUpdatedState(c)
+    val drawnStored = androidx.compose.runtime.rememberUpdatedState(storedFiles)
+    val holds: () -> Boolean = remember(draft) { { holdsWork(draft, drawnContent.value.state.attachmentDraft, drawnStored.value) } }
+    DisposableEffect(holds) {
+        model.editorOpened(holds)
+        onDispose { model.editorGone(holds) }
     }
     // Leaving composition by any road (a lock, the layout drawn again) clears the model's yes and drops a held road: no
     // road waits on a question no editor is drawn to ask.

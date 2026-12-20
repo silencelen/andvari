@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import io.silencelen.andvari.app.ComposeLiveness
 import io.silencelen.andvari.app.store.ROBOLECTRIC_SDK
 import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.AppApi
@@ -50,6 +51,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -132,8 +134,8 @@ class EditorKeptFieldsDrawnTest {
     private val numberLabel = UiText.ph(Placeholder.ITEM_CARD_NUMBER).shown()
     private val nameLabel = UiText.ph(Placeholder.ITEM_NAME).shown()
     private val saveWord = UiText.ph(Placeholder.ITEM_SAVE).shown()
-    private val showName = UiText.ph(Placeholder.ITEM_REVEAL).shown()
-    private val copyWord = UiText.ph(Placeholder.ITEM_COPY).shown()
+    private val showName = UiText.ph(Placeholder.SHOW_FIELD_NAMED, UiText.ph(Placeholder.ITEM_CODE).shown()).shown()
+    private val copyWord = UiText.ph(Placeholder.COPY_FIELD_NAMED, UiText.ph(Placeholder.ITEM_CODE).shown()).shown()
 
     /** The approved line a kept field is read out by, {0} its label as drawn. */
     private fun keptHeard(label: String) = "{0}, unchanged. Type a new one to replace it.".replace("{0}", label)
@@ -149,6 +151,9 @@ class EditorKeptFieldsDrawnTest {
 
     /** Every window this test drew. */
     private val opened = mutableListOf<ActivityController<ComponentActivity>>()
+
+    @Before
+    fun rearm() = ComposeLiveness.rearm()
 
     @After
     fun closeTheWindows() {
@@ -330,6 +335,10 @@ class EditorKeptFieldsDrawnTest {
         idle()
         w.noneSays(storedNotes)
         assertTrue(keptHeard(notesLabel) in w.spoken(), "still kept")
+        assertTrue(w.pressNamed("Show $notesLabel"), "the kept notes' Show is drawn again after the cancel")
+        w.yes()
+        assertTrue(storedNotes in w.edited(), "a yes after the cancel fills the notes, so the window draws after the cancel: ${w.edited()}")
+        ComposeLiveness.assertLive("aCancelledShowFillsNothing")
     }
 
     @Test
@@ -409,13 +418,14 @@ class EditorKeptFieldsDrawnTest {
         val w = world(login().copy(login = LoginData(password = storedPw, totp = "otpauth://totp/x?secret="))).codeRow()
         assertNull(w.c.oneTimeCode(w.id), "the stored key makes no code")
         assertFalse(makesNoCode in w.texts(), "nothing said before the ask")
+        assertTrue(copyWord in w.spoken(), "Copy is drawn before the ask: ${w.spoken()}")
         assertTrue(w.pressNamed(showName))
         w.asking()
         assertFalse(makesNoCode in w.texts(), "nothing said while asking")
         w.yes()
         assertTrue(makesNoCode in w.texts(), "the line after the yes: ${w.texts()}")
-        assertFalse(copyWord in w.texts(), "no Copy after the yes: ${w.texts()}")
-        assertFalse(w.press(copyWord))
+        assertFalse(copyWord in w.spoken(), "no Copy after the yes: ${w.texts()}")
+        assertFalse(w.pressNamed(copyWord))
     }
 
     @Test
@@ -435,6 +445,8 @@ class EditorKeptFieldsDrawnTest {
         w.asking()
         w.ask.cancelAsk()
         idle()
+        // The same read finds this line after a yes: theCodeRowSaysItsKeyMakesNoCodeOnlyAfterAYes.
         assertFalse(makesNoCode in w.texts(), "a cancel is not an answer")
+        ComposeLiveness.assertLive("aCancelledCodeAskSaysNothingOfTheKey")
     }
 }

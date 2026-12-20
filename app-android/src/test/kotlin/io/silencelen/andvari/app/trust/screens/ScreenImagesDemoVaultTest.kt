@@ -26,7 +26,6 @@ import io.silencelen.andvari.app.trust.BuildConstants
 import io.silencelen.andvari.app.trust.FirstVaultView
 import io.silencelen.andvari.app.trust.LocalDrawnAsk
 import io.silencelen.andvari.app.trust.LocalFirstPage
-import io.silencelen.andvari.app.trust.LocalFirstSharingVault
 import io.silencelen.andvari.app.trust.LocalFirstVaultView
 import io.silencelen.andvari.app.trust.Placeholder
 import io.silencelen.andvari.app.trust.SignedInPage
@@ -116,7 +115,6 @@ class ScreenImagesDemoVaultTest {
                     CompositionLocalProvider(
                         LocalDrawnAsk provides null,
                         LocalFirstPage provides d.page,
-                        LocalFirstSharingVault provides d.sharingVault,
                         LocalFirstVaultView provides d.view,
                         LocalActivityResultRegistryOwner provides NothingLaunched,
                     ) {
@@ -191,12 +189,11 @@ private object NothingLaunched : ActivityResultRegistryOwner {
     }
 }
 
-/** What a picture draws: the model, the page it opens on, the vault view and the shared vault's page. */
+/** What a picture draws: the model, the page it opens on and the vault view. */
 internal class DemoDrawn(
     val model: TrustModel,
     val page: SignedInPage? = null,
     val view: FirstVaultView? = null,
-    val sharingVault: String? = null,
 )
 
 internal class DemoShot(val name: String, val make: () -> DemoDrawn)

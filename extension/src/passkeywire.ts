@@ -4,7 +4,8 @@
  * request. LEAF module: no chrome import, nothing runs on import.
  */
 
-/** The cancelable event that hands the page script's port to the relay, once, at document_start. */
+/** The cancelable event that hands the page script's port to the relay at document_start (offered again once on the
+ *  relay's ready word when no relay listened yet: passkeyready.ts). */
 export const PORT_EVENT = "andvari-passkey-port";
 /** How long the page script waits for the extension's first answer before it calls the browser's own function. */
 export const RELAY_TIMEOUT_MS = 2000;

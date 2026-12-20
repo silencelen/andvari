@@ -356,8 +356,8 @@ class AddressBreaksTest {
     }
 
     /**
-     * The item page's website row, drawn on its own just as the page draws it (the page's own scrolling list gives
-     * its website node no layout here). The page draws its websites through this row: see the pin below.
+     * An address row, drawn on its own (the page's own scrolling list gives its website node no layout here). The item
+     * page's website row draws its address through the same two calls as this row: see the pin below.
      */
     @Test
     fun anItemsWebsiteBreaksOnlyAfterASlashOrADot() {
@@ -379,8 +379,13 @@ class AddressBreaksTest {
     fun theItemPageDrawsEachWebsiteThroughTheAddressRow() {
         val items = File("src/main/kotlin/io/silencelen/andvari/app/trust/VaultItemsScreens.kt").readText()
         assertTrue(
-            items.contains("d.uris.forEach { LabelledValue(Placeholder.ITEM_ADDRESS, it, address = true) }"),
-            "the item page draws each website as an address row",
+            items.contains("d.uris.forEach { uri -> add { WebsiteRow(uri, clearSeconds) { copy(\"website\", uri) } } }"),
+            "the item page draws each website as a website row",
+        )
+        val row = items.substringAfter("private fun WebsiteRow(", "").substringBefore("\n}\n")
+        assertTrue(
+            "val drawnSite = addressWrap(site)" in row && "Text(drawnSite, Modifier.weight(1f).heardWithoutBreakMarks(drawnSite))" in row,
+            "the website row draws its address as an address row does: through addressWrap, heard without the break marks",
         )
     }
 

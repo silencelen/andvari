@@ -102,25 +102,9 @@ const distFiles = () => {
   return walk("dist").filter((f) => !f.endsWith(".png"));
 };
 
-await esbuild.build({
-  entryPoints: {
-    background: "src/background.ts",
-    content: "src/content.ts",
-    popup: "src/popup.ts",
-    ...(target === "safari"
-      ? {}
-      : {
-          options: "src/options.ts", // wave-3 endpoint switcher (options_ui in the desktop manifests)
-          connector: "src/connector.ts", // 0.17.0 biometric quick-unlock WebAuthn ceremony window
-          offscreen: "src/offscreen.ts", // Chrome clipboard-clear backstop document (E1-4); inert on Firefox
-        }),
-    "kdf-worker": "src/kdf-worker.ts",
-    ...(passkeys ? { "passkey-page": "src/passkey-page.ts", "passkey-relay": "src/passkey-relay.ts", "passkey-prompt": "src/passkeypromptwindow.ts" } : {}),
-  },
+/** The settings every bundle of a build shares. */
+const shared = {
   bundle: true,
-  // Safari on iOS did not load the ES-module background page (2026-11), so that build is classic scripts throughout:
-  // each entry is one self-contained IIFE, which also loads unchanged from the pages' <script type="module"> tags.
-  format: target === "safari" ? "iife" : "esm",
   target: "es2022",
   outdir: "dist",
   logLevel: "info",
@@ -151,6 +135,40 @@ await esbuild.build({
     // The tests' hooks into the worker (background.ts): false in every build, so esbuild drops them from every bundle.
     __ANDVARI_HARNESS_HOOKS__: "false",
   },
+};
+
+// The content scripts are classic scripts in a page's frames: content.js and passkey-relay.js in the extension's own
+// world there, which all of its content scripts in a frame share, and passkey-page.js in the page's own world. Each is
+// one self-contained IIFE in every build, so it leaves no name in the world it runs in. Bundled as an ES module, each
+// one's top-level names were globals of that world: content.js, run later at document_idle, gave the relay's helpers
+// values of its own, so no page's passkey request reached the worker; and passkey-page.js's names were the page's to
+// read and to replace, and a script of the page's own that declared one of them with let, const or class failed to run.
+await esbuild.build({
+  ...shared,
+  entryPoints: {
+    content: "src/content.ts",
+    ...(passkeys ? { "passkey-page": "src/passkey-page.ts", "passkey-relay": "src/passkey-relay.ts" } : {}),
+  },
+  format: "iife",
+});
+await esbuild.build({
+  ...shared,
+  entryPoints: {
+    background: "src/background.ts",
+    popup: "src/popup.ts",
+    ...(target === "safari"
+      ? {}
+      : {
+          options: "src/options.ts", // wave-3 endpoint switcher (options_ui in the desktop manifests)
+          connector: "src/connector.ts", // 0.17.0 biometric quick-unlock WebAuthn ceremony window
+          offscreen: "src/offscreen.ts", // Chrome clipboard-clear backstop document (E1-4); inert on Firefox
+        }),
+    "kdf-worker": "src/kdf-worker.ts",
+    ...(passkeys ? { "passkey-prompt": "src/passkeypromptwindow.ts" } : {}),
+  },
+  // Safari on iOS did not load the ES-module background page (2026-11), so that build is classic scripts throughout:
+  // each entry is one self-contained IIFE, which also loads unchanged from the pages' <script type="module"> tags.
+  format: target === "safari" ? "iife" : "esm",
 });
 
 const manifestFile = { firefox: "manifest.firefox.json", safari: "manifest.safari.json", chrome: "manifest.json" }[target];

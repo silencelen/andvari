@@ -418,7 +418,7 @@ internal fun carriesUserInfo(site: String): Boolean {
 }
 
 /** Open [url] in a Custom Tab, arming the excursion so leaving for it does not lock; a refused launch drops the arm. */
-private fun openInCustomTab(context: Context, url: String) {
+internal fun openInCustomTab(context: Context, url: String) {
     ExternalExcursion.begin()
     runCatching { CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url)) }.onFailure { ExternalExcursion.clear() }
 }

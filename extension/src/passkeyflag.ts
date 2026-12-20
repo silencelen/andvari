@@ -9,9 +9,10 @@
  * the switched-on worker.
  *
  * With it on, two content scripts go on the autofill road (same granted hosts, same excluded vault origins), both at
- * document_start in every frame: passkey-relay.js in the content-script world first, then passkey-page.js in the page's
- * own world. The page script wraps navigator.credentials.create and .get for publicKey requests only; see
- * passkey-page.ts and passkey-relay.ts.
+ * document_start in every frame: passkey-relay.js in the content-script world, registered first, and passkey-page.js
+ * in the page's own world. The order of registration is not the order they run in: Chrome runs the page's world first
+ * (Chrome 149), so the two meet in either order (RELAY_READY_EVENT, passkeyready.ts). The page script wraps
+ * navigator.credentials.create and .get for publicKey requests only; see passkey-page.ts and passkey-relay.ts.
  *
  * LEAF module: no chrome import.
  */
@@ -22,7 +23,8 @@ export const PASSKEYS_ENABLED: boolean = typeof __ANDVARI_PASSKEYS_ENABLED__ ===
 export const PASSKEY_RELAY_SCRIPT_ID = "passkey-relay";
 export const PASSKEY_PAGE_SCRIPT_ID = "passkey-page";
 
-/** The two registrations, relay first, bounded exactly as the autofill script is ([matches], [excludeMatches]). */
+/** The two registrations, relay first (no browser is relied on to keep that order), bounded exactly as the autofill
+ *  script is ([matches], [excludeMatches]). */
 export function passkeyScripts(matches: string[], excludeMatches: string[]): chrome.scripting.RegisteredContentScript[] {
   const common = { matches, excludeMatches, runAt: "document_start" as const, allFrames: true, persistAcrossSessions: true };
   return [

@@ -85,7 +85,7 @@ class MoveEverythingTest {
         assertNull(assertNotNull(at.api.snapshot.account).moving, "a move that deleted the old vault closes")
 
         // The dialog calls the move the new way: from the remove dialog it names the member.
-        val dialog = src("VaultScreens.kt").substringAfter("removing?.let { m ->").substringBefore("Quieter(UiText.ph(Placeholder.CLOSE)")
+        val dialog = src("VaultScreens.kt").substringAfter("removing?.let { m ->").substringBefore("\n    }\n")
         assertTrue(dialog.contains("moveEverythingRemoving(model, m)"))
         assertFalse(dialog.contains("openMoveEverything("), "the old call would add the removed member to the new vault")
     }
@@ -248,7 +248,7 @@ class MoveEverythingTest {
     @Test
     fun removeFromThisDeviceAsksFirstOnASharedVaultsRow() {
         val screens = src("VaultScreens.kt")
-        assertTrue(screens.contains("if (v.canRemoveFromDevice) Quieter(UiText.of(CopyKey.REMOVE_FROM_THIS_DEVICE), enabled = !s.busy) { confirmRemove = true }"))
+        assertTrue(screens.contains("if (v.canRemoveFromDevice) {\n                        DropdownMenuItem(text = { Say(UiText.of(CopyKey.REMOVE_FROM_THIS_DEVICE)) }, enabled = !s.busy, colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error), onClick = { menu = false; confirmRemove = true })"))
         val call = "vaults.removeFromThisDevice(v)"
         val at = ArrayList<Int>()
         var from = 0

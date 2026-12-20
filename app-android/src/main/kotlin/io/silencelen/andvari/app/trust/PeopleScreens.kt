@@ -178,7 +178,7 @@ internal fun PeopleSection(model: TrustModel, s: AppSnapshot, account: AccountSn
         Say(UiText.Plain(Approved.PEOPLE_NOT_REVIEWED))
         Quieter(UiText.Plain(Approved.PEOPLE_REVIEW_THE_LIST), enabled = !s.busy) { model.act { contacts.reviewPeople(screen) } }
     }
-    Quieter(UiText.ph(Placeholder.CLOSE), enabled = !s.busy) { model.act { contacts.closeContacts() } }
+    Quieter(UiText.ph(Placeholder.CLOSE), enabled = !s.busy) { model.act { contacts.closeContacts(); links.closeLinks() } }
 }
 
 /**

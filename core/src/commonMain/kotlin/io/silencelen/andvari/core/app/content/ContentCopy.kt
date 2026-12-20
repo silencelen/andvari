@@ -500,9 +500,9 @@ object ContentCopy {
     const val MOVES_UNREADABLE =
         "andvari couldn't read what this device keeps about moves that did not finish, so nothing was moved or copied and nothing was changed. Try again in a moment."
 
-    /** NEW. The kept saves with files could not be read: nothing was saved, removed or changed. */
+    /** NEW. The kept saves could not be read: nothing was saved, removed or changed. */
     const val KEPT_SAVES_UNREADABLE =
-        "andvari couldn't read the saves with files this device keeps, so nothing was saved and nothing kept was removed. Try again in a moment."
+        "andvari couldn't read the saves this device keeps, so nothing was saved and nothing kept was removed. Try again in a moment."
 
     /** NEW. The list of automatic saves (or the extensions' queue) could not be read. */
     const val SAVES_LIST_UNREADABLE =
@@ -511,17 +511,24 @@ object ContentCopy {
     // ---- kept saves with files (the old `AttachmentCopy`, word for word) ----
 
     const val FILE_NOT_SET_ASIDE = "This file could not be set aside for the save. Try again."
-    const val KEPT_SAVE_DONE = "A save with files that was cut short is done."
-    const val KEPT_SAVES_DONE = "saves with files that were cut short are done."
+    const val KEPT_SAVE_DONE = "A save that was cut short is done."
+    const val KEPT_SAVES_DONE = "saves that were cut short are done."
 
     fun savedWithoutFiles(name: String, why: String) = fillNames(CopyKey.KEPT_SAVE_WITHOUT_FILES, said(name), said(why))
 
-    fun savedLater(name: String) = fillNames(CopyKey.KEPT_SAVE_LATER, said(name))
+    /** A kept save tried again at the next unlock; [plain]: one with no files. */
+    fun savedLater(name: String, plain: Boolean = false) = fillNames(if (plain) CopyKey.KEPT_SAVE_LATER_PLAIN else CopyKey.KEPT_SAVE_LATER, said(name))
 
-    /** A kept save that could not be finished now, for [why]: one whose session the server ended waits for the next sign-in. */
-    fun savedLater(name: String, why: ItemFailure): String =
-        if (why is ItemFailure.Refused && Written.keptFor(why) == Written.KEPT_SESSION_ENDED) fillNames(CopyKey.KEPT_SAVE_LATER_SIGN_IN, said(name))
-        else savedLater(name)
+    /**
+     * A kept save that could not be finished now, for [why]: one whose session the server ended waits for the next sign-in.
+     * [plain]: a save with no files.
+     */
+    fun savedLater(name: String, why: ItemFailure, plain: Boolean = false): String =
+        if (why is ItemFailure.Refused && Written.keptFor(why) == Written.KEPT_SESSION_ENDED) {
+            fillNames(if (plain) CopyKey.KEPT_SAVE_LATER_SIGN_IN_PLAIN else CopyKey.KEPT_SAVE_LATER_SIGN_IN, said(name))
+        } else {
+            savedLater(name, plain)
+        }
 
     /** NEW (placeholder). A change refused while this device's copy is being removed for the server's policy. */
     val COPY_BEING_REMOVED: String get() = fillNames(CopyKey.SAVE_COPY_BEING_REMOVED)
@@ -577,10 +584,15 @@ object ContentCopy {
      * new item ([newItem]) or the changes, and the [files] new files added with it.
      */
     fun keptSaveGivenUp(name: String, newItem: Boolean, files: Int, why: String): String =
-        fillNames(
-            if (newItem) CopyKey.KEPT_SAVE_GIVEN_UP_NEW else CopyKey.KEPT_SAVE_GIVEN_UP_EDIT,
-            said(name), said(why), Slot(counted(files, CopyKey.COUNT_FILES_ONE, CopyKey.COUNT_FILES_MANY), named = false),
-        )
+        if (files == 0) {
+            // A save with no files names none.
+            fillNames(if (newItem) CopyKey.KEPT_SAVE_GIVEN_UP_NEW_PLAIN else CopyKey.KEPT_SAVE_GIVEN_UP_EDIT_PLAIN, said(name), said(why))
+        } else {
+            fillNames(
+                if (newItem) CopyKey.KEPT_SAVE_GIVEN_UP_NEW else CopyKey.KEPT_SAVE_GIVEN_UP_EDIT,
+                said(name), said(why), Slot(counted(files, CopyKey.COUNT_FILES_ONE, CopyKey.COUNT_FILES_MANY), named = false),
+            )
+        }
 
     fun filesOnly(name: String, removalsNotKept: Boolean) =
         fillNames(if (removalsNotKept) CopyKey.KEPT_SAVE_FILES_ONLY_REMOVALS_KEPT else CopyKey.KEPT_SAVE_FILES_ONLY, said(name))

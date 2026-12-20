@@ -95,7 +95,7 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
 
 1. `chrome://extensions` → Developer mode → **Load unpacked** → select `extension/dist`.
 2. Choose a server in the popup first (nothing is preconfigured: "andvari" is the public server at
-   `https://vault.andvaripass.com`, or "Your own server"), then **Test server connection**. Expect "Server reachable." — proves the granted
+   `https://vault.andvaripass.com`, or "Your own server"), then open the options page and choose **Test server connection**. Expect "Server reachable." — proves the granted
    host permission reaches the chosen server with **no CORS** (on Firefox grant the host permission first — see
    "Host permissions" below).
 3. Service-worker console (chrome://extensions → "service worker"): **no CSP violation** — confirms

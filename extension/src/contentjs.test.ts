@@ -34,7 +34,7 @@ async function bundle(entry: string, b: Build): Promise<{ js: string; inputs: st
   const out = await esbuild.build({
     entryPoints: [new URL(entry, import.meta.url).pathname],
     bundle: true,
-    format: b.target === "safari" ? "iife" : "esm",
+    format: "iife",
     target: "es2022",
     minify: b.debug !== true,
     write: false,

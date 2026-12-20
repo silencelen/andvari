@@ -17,8 +17,9 @@
          android:maxLongVersionCode is deliberately omitted (defaults to no upper bound).
          Chrome is deliberately NOT listed: Google deprecated and removed Chrome's
          accessibility compat path; the supported route is the in-Chrome user setting
-         "Autofill using another service" (Chrome settings, Autofill services), and our
-         Chrome cert pin is already static so trust works the moment that is enabled. -->
+         "Autofill using another service" (Chrome Settings, then Autofill and passwords,
+         then Autofill settings; Autofill services in older Chrome), and our Chrome cert
+         pin is already static so trust works the moment that is chosen. -->
     <compatibility-package android:name="com.sec.android.app.sbrowser" />
     <compatibility-package android:name="com.sec.android.app.sbrowser.beta" />
     <compatibility-package android:name="com.microsoft.emmx" />

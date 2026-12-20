@@ -110,6 +110,8 @@ internal interface ContentSource {
         mutationId: String? = null,
         /** [ItemEngine.save]'s: the save counts only once the server took it; nothing waits in a queue for it. */
         mustReachServer: Boolean = false,
+        /** [ItemEngine.save]'s: told right after the put is durably queued under [mutationId], before anything is sent. */
+        onEnqueued: (() -> Unit)? = null,
     ): ItemResult<SavedItem>
 
     /**
@@ -266,7 +268,8 @@ internal class EngineContentSource(private val engine: ItemEngine) : ContentSour
         onQueued: (() -> Unit)?,
         mutationId: String?,
         mustReachServer: Boolean,
-    ): ItemResult<SavedItem> = engine.save(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, onQueued, mutationId, mustReachServer)
+        onEnqueued: (() -> Unit)?,
+    ): ItemResult<SavedItem> = engine.save(itemId, doc, vaultId, uploads, onProgress, draftItemId, baseItemRev, onQueued, mutationId, mustReachServer, onEnqueued)
     override suspend fun saveSentFirst(
         itemId: String,
         doc: ItemDoc,

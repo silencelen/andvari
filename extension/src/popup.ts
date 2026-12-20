@@ -9,7 +9,7 @@
 import type { CardFieldKind } from "./detect";
 import { drawWordmarks, runeSvg } from "./brand";
 import { CARD_MOVE_NOT_FOLLOWED_TITLE, CARD_RECORD_DAMAGED_TITLE, CARD_REFUSED_KEPT, CARD_WITHHELD, cardRecordDamagedCopy, chooseServerCopy, chooseServerMessage, FORGET_DELETES_COPY, GATE_TITLE_KIND_CHANGE, moveNotFollowedCopy, RECOVER_IN_APP, SERVER_CHANGED_UPDATE, serverEndedNotice, SERVER_FORK, sessionNotConfirmedNotice, SIGN_OUT_NOT_CONFIRMED, unlockErrorMessage } from "./errors";
-import { bioUnlockErrorCopy, CARD_COPY_FAILED, CARD_DUPLICATE_FIELDS, cardFillOffLine, CARD_MIXED_FORMS, CARD_NO_FRAME_ORIGIN, CARD_PAGE_FORM, cardFillErrorCopy, cardProviderNotAllowedCopy, CLIPBOARD_FAILED, CONFIRM_SERVER_FIRST, enrollBioErrorCopy, enrollErrorCopy, fillErrorCopy, lockNoticeCopy, pinUnlockErrorCopy, QUICK_UNLOCK_NOT_CONFIRMED, QUICK_UNLOCK_NOT_UPDATED, revealErrorCopy, SESSION_NOT_SAVED, timerNoticeLine, TOTP_ADDED, totpAddErrorCopy, UNREACHABLE, unlockErrorCopy, waitingGrantsLine } from "./errors";
+import { bioUnlockErrorCopy, CARD_COPY_FAILED, CARD_DUPLICATE_FIELDS, cardFillOffLine, CARD_MIXED_FORMS, CARD_NO_FRAME_ORIGIN, CARD_PAGE_FORM, cardFillErrorCopy, cardProviderNotAllowedCopy, CLIPBOARD_FAILED, enrollBioErrorCopy, enrollErrorCopy, fillErrorCopy, lockNoticeCopy, pinUnlockErrorCopy, QUICK_UNLOCK_NOT_CONFIRMED, QUICK_UNLOCK_NOT_UPDATED, revealErrorCopy, SESSION_NOT_SAVED, timerNoticeLine, TOTP_ADDED, totpAddErrorCopy, unlockErrorCopy, waitingGrantsLine } from "./errors";
 import * as T from "./copy";
 import { fillApproved } from "./errors";
 import { renderVaultRows } from "./vaultrows";
@@ -192,7 +192,7 @@ function showView(unlocked: boolean): void {
   el("unlocked").hidden = !unlocked;
   el("lock").hidden = !unlocked;
   el("sign-out").hidden = !unlocked; // spec 01 §8.4 — full sign-out, distinct from Lock
-  el("count").hidden = !unlocked;
+  if (!unlocked) setAllCount(null); // the count belongs to the open vault: it goes with the lock
   syncHeaderOrigin(); // a change of screen: the header's origin follows it
   if (!unlocked) {
     stopTotp();
@@ -759,8 +759,7 @@ async function loadUnlocked(): Promise<void> {
   void renderSaveVault();
   const all = await ask({ type: "allItems" });
   if (!all || all.locked) return relocked();
-  const n = all.items.length;
-  el("count").textContent = fillApproved(n === 1 ? T.LOGINS_IN_HOARD_ONE : T.LOGINS_IN_HOARD, String(n));
+  setAllCount(all.items.length); // every login the open vault lists, unfiltered: a search does not change it
   renderList(el("all-list"), all.items, T.HOARD_EMPTY);
   const cards = await ask({ type: "cardItems" });
   if (!cards || cards.locked) return relocked();
@@ -1989,6 +1988,15 @@ function askDrop(): void {
   panel.root.remove();
 }
 
+/** The vault login count after the All logins heading: drawn as a middle dot and the number, hidden from screen
+ *  readers, and spoken in words. None at zero, while locked, or before the list has answered. Text only. */
+function setAllCount(n: number | null): void {
+  const shown = n !== null && n > 0;
+  el("all-count-shown").textContent = shown ? fillApproved(T.ALL_LOGINS_COUNT, String(n)) : "";
+  el("all-count-spoken").textContent = shown ? fillApproved(n === 1 ? T.ALL_LOGINS_COUNT_SPOKEN_ONE : T.ALL_LOGINS_COUNT_SPOKEN, String(n)) : "";
+  el("all-count").hidden = !shown;
+}
+
 /* ---- search-all (debounced; out-of-order responses dropped) ---- */
 
 async function runSearch(): Promise<void> {
@@ -2607,19 +2615,6 @@ el("open-vault").addEventListener("click", () => void openServerPage());
 // of opening the web app's old recovery route.
 el("forgot").addEventListener("click", () => showMsg("info", RECOVER_IN_APP));
 
-el("ping").addEventListener("click", async () => {
-  showMsg("info", "…");
-  const r = await ask({ type: "ping" });
-  setConn(r?.ok === true, r?.code === "confirm_server");
-  // #23: the conn-status twin's sentence — the old line leaked a raw epoch (`t=1752…`).
-  if (r?.ok) showMsg("info", T.SERVER_REACHABLE_DONE);
-  else if (r?.code === "confirm_server") showMsg("err", CONFIRM_SERVER_FIRST); // A15 review F1: nothing was dialed
-  // E1-3/extux-05: the one canonical unreachable sentence — never the raw exception text. (A
-  // mid-restart SW → undefined shares this copy, mildly conflating SW death with the network;
-  // accepted per design.)
-  else showMsg("err", UNREACHABLE);
-});
-
 el("detail-back").addEventListener("click", closeDetail);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !el("detail").hidden) {
@@ -3022,7 +3017,6 @@ void adoptAppServer().then((appHasNone) => {
     // andvari app explains (Settings › Safari): the all-sites banner would offer a grant the page cannot make here.
     el("conn").hidden = true;
     el("conn-status").textContent = "";
-    el("ping").hidden = true;
     return;
   }
   // Passive connectivity dot — quiet ping on open, result only in the header dot.

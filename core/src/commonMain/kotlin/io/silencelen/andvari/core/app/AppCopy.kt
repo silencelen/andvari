@@ -2120,6 +2120,9 @@ enum class CopyKey(
     /** {0} the item: a save with files that was cut short is tried again at the next unlock. */
     KEPT_SAVE_LATER("“{0}” has not been saved with its files yet. andvari tries again the next time you unlock."),
 
+    /** {0} the item: a save with no files that was cut short is tried again at the next unlock. */
+    KEPT_SAVE_LATER_PLAIN("“{0}” is saved on this device but hasn't been sent yet. andvari tries again the next time you unlock."),
+
     /** {0} the item: changed after its save with files was cut short; only the files it added were kept. */
     KEPT_SAVE_FILES_ONLY("“{0}” was changed after a save with files was cut short: the files it added were added to it as it is now, and nothing else of that save was kept."),
 
@@ -2129,11 +2132,20 @@ enum class CopyKey(
     /** {0} the item: a save with files that was cut short could not be finished because the server ended the session; it is tried again after the next sign-in. */
     KEPT_SAVE_LATER_SIGN_IN("“{0}” hasn't been saved with its files yet. andvari will try again after you sign in."),
 
+    /** {0} the item: a save with no files that was cut short could not be finished because the server ended the session; it is tried again after the next sign-in. */
+    KEPT_SAVE_LATER_SIGN_IN_PLAIN("“{0}” is saved on this device but hasn't been sent yet. andvari will try again after you sign in."),
+
     /** {0} the new item, {1} why (a sentence), {2} the files ([COUNT_FILES_ONE] or many): a kept save of a new item let go for good. */
     KEPT_SAVE_GIVEN_UP_NEW("The new item “{0}” and the {2} added to it couldn't be saved. {1} Add them again if you still need them."),
 
+    /** {0} the new item, {1} why (a sentence): a kept save of a new item with no files, let go for good. */
+    KEPT_SAVE_GIVEN_UP_NEW_PLAIN("The new item “{0}” couldn't be saved. {1} Add it again if you still need it."),
+
     /** {0} the item, {1} why (a sentence), {2} the files ([COUNT_FILES_ONE] or many): a kept save of an edit let go for good. */
     KEPT_SAVE_GIVEN_UP_EDIT("Your changes to “{0}” and the {2} added with them couldn't be saved. {1} Make them again if you still need them."),
+
+    /** {0} the item, {1} why (a sentence): a kept save of an edit with no files, let go for good. */
+    KEPT_SAVE_GIVEN_UP_EDIT_PLAIN("Your changes to “{0}” couldn't be saved. {1} Make them again if you still need them."),
 
     /** Why a kept save is let go: a file set aside for it is no longer on this device (a sentence that fills {1} above). */
     KEPT_FILE_NOT_ON_DEVICE("A file set aside for this save is no longer on this device."),

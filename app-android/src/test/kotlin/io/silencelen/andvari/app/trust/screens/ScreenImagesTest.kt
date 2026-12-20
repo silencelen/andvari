@@ -18,7 +18,8 @@ import io.silencelen.andvari.app.AndvariTheme
 import io.silencelen.andvari.app.trust.BuildConstants
 import io.silencelen.andvari.app.trust.FirstVaultView
 import io.silencelen.andvari.app.trust.LocalFirstPage
-import io.silencelen.andvari.app.trust.LocalFirstSharingVault
+import io.silencelen.andvari.app.trust.LocalDrawnMemberMenu
+import io.silencelen.andvari.app.trust.LocalDrawnVaultMenu
 import io.silencelen.andvari.app.trust.LocalFirstVaultView
 import io.silencelen.andvari.app.trust.ListControls
 import io.silencelen.andvari.app.trust.SignedInPage
@@ -208,13 +209,14 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
             if (only != null && shot.name !in only) continue
             try {
                 val drawn = shot.make()
-                val (m, page, view, sharingVault, ask, window) = drawn
+                val (m, page, view, vaultMenu, memberMenu, ask, window) = drawn
                 val forced = Forced.set(paparazzi.context, drawn)
                 val screen: @androidx.compose.runtime.Composable () -> Unit = {
                     CompositionLocalProvider(
                         LocalDrawnAsk provides ask,
                         LocalFirstPage provides page,
-                        LocalFirstSharingVault provides sharingVault,
+                        LocalDrawnVaultMenu provides vaultMenu,
+                        LocalDrawnMemberMenu provides memberMenu,
                         LocalFirstVaultView provides view,
                         LocalActivityResultRegistryOwner provides NoResults,
                         // The new-version notice's parts where a shot gives them; null draws no notice and no update line.
@@ -296,12 +298,15 @@ private object NoResults : ActivityResultRegistryOwner {
     }
 }
 
-/** What a shot draws: the model, and for an open account the page, the vault view and the shared vault's page it opens on. */
+/** What a shot draws: the model, and for an open account the page and the vault view it opens on. */
 internal data class Drawn(
     val model: TrustModel,
     val page: SignedInPage? = null,
     val view: FirstVaultView? = null,
-    val sharingVault: String? = null,
+    /** The shared vault whose three-dot menu is drawn open, by its id ([LocalDrawnVaultMenu]). */
+    val vaultMenu: String? = null,
+    /** The member whose menu is drawn open in the unfolded members, by their user id ([LocalDrawnMemberMenu]). */
+    val memberMenu: String? = null,
     /** A sign-out or switch confirmation already open at the step drawn ([LocalDrawnAsk]). */
     val ask: SignOutAsk? = null,
     /** A window of its own (the autofill windows), drawn in place of the app. */
@@ -466,34 +471,45 @@ internal object Shots {
         Drawn(m)
     }
 
-    /** Sharing opened on one shared vault's own page, the vault [pick] names in [scene]'s account. */
-    private fun vaultPage(scene: FakeScene, pick: (io.silencelen.andvari.core.app.AccountSnapshot) -> String): () -> Drawn = {
+    /** Sharing with the three-dot menu of the shared vault [pick] names in [scene]'s account drawn open ([LocalDrawnVaultMenu]). */
+    private fun vaultMenu(scene: FakeScene, pick: (io.silencelen.andvari.core.app.AccountSnapshot) -> String): () -> Drawn = {
         val api = api(scene)
         val m = model(api)
-        Drawn(m, SignedInPage.SHARING, null, pick(requireNotNull(api.snapshot.account)))
+        Drawn(m, SignedInPage.SHARING, vaultMenu = pick(requireNotNull(api.snapshot.account)))
     }
 
     /**
-     * The leave question over a writer's vault page, as its Leave press opens it: the page's own dialog
-     * ([io.silencelen.andvari.app.trust.LeaveQuestionDialog]); a drawing cannot press Leave.
+     * The leave question over the sharing page, as Leave in Work's three-dot menu opens it (the menu closes on the press):
+     * the card's own dialog ([io.silencelen.andvari.app.trust.LeaveQuestionDialog]); a drawing cannot press Leave.
      */
     private fun leaveAsked(): () -> Drawn = {
         val api = api(FakeScene.VAULTS)
         val m = model(api)
         val work = requireNotNull(api.snapshot.account).vaults.first { it.name == "Work" }
-        Drawn(m, SignedInPage.SHARING, null, work.vaultId, over = { io.silencelen.andvari.app.trust.LeaveQuestionDialog(work.name, false, onCancel = {}) {} })
+        Drawn(m, SignedInPage.SHARING, over = { io.silencelen.andvari.app.trust.LeaveQuestionDialog(work.name, false, onCancel = {}) {} })
     }
 
     /**
-     * The remove question over a shared vault's members, as Remove on Bo's row opens it: the page's own dialog
-     * ([io.silencelen.andvari.app.trust.RemoveMemberDialog]); a drawing cannot press Remove.
+     * The remove question over a shared vault's members unfolded in its card, as Remove in Bo's menu opens it (the menu
+     * closes on the press): the members' own dialog ([io.silencelen.andvari.app.trust.RemoveMemberDialog]); a drawing
+     * cannot press Remove.
      */
     private fun removeAsked(): () -> Drawn = {
         val api = api(FakeScene.MEMBERS)
         val m = model(api)
         val members = requireNotNull(api.snapshot.account?.members)
         val bo = members.members.first { (it.who as? io.silencelen.andvari.core.app.PersonName.Contact)?.label == "Bo" }
-        Drawn(m, SignedInPage.SHARING, null, members.vault.vaultId, over = { io.silencelen.andvari.app.trust.RemoveMemberDialog(bo, onCancel = {}, onMove = {}) {} })
+        Drawn(m, SignedInPage.SHARING, over = { io.silencelen.andvari.app.trust.RemoveMemberDialog(bo, onCancel = {}, onMove = {}) {} })
+    }
+
+    /** The members unfolded in their vault's card, an owner's, with Bo's menu drawn open ([LocalDrawnMemberMenu]). */
+    private fun memberMenu(): () -> Drawn = {
+        val api = api(FakeScene.MEMBERS)
+        val m = model(api)
+        val members = requireNotNull(api.snapshot.account?.members)
+        val bo = members.members.first { (it.who as? io.silencelen.andvari.core.app.PersonName.Contact)?.label == "Bo" }
+        check(members.canManage && !bo.deletedByOperator) { "Bo's row opens a menu only for an owner, on a member not deleted" }
+        Drawn(m, SignedInPage.SHARING, memberMenu = bo.userId)
     }
 
     /** A password-only sign-in to an account with two contacts whose recovery the server's admin can also do. */
@@ -728,7 +744,7 @@ internal object Shots {
         )
         val id = itemNamed(m, "Single sign-on")
         check(content(m).oneTimeCode(id) == null) { "the key makes a code" }
-        val showName = io.silencelen.andvari.app.trust.UiText.ph(io.silencelen.andvari.app.trust.Placeholder.ITEM_REVEAL).shown()
+        val showName = io.silencelen.andvari.app.trust.UiText.ph(io.silencelen.andvari.app.trust.Placeholder.SHOW_FIELD_NAMED, io.silencelen.andvari.app.trust.UiText.ph(io.silencelen.andvari.app.trust.Placeholder.ITEM_CODE).shown()).shown()
         Drawn(m, SignedInPage.VAULT, FirstVaultView(open = id), act = if (!yes) null else { owner ->
             pressNamed(owner, showName).also { pressed ->
                 if (pressed) {
@@ -866,6 +882,27 @@ internal object Shots {
             }
             if (toEnd) return@act true
             val dy = top - list.positionInRoot.y
+            dy == 0f || scrollList(list, dy)
+        }
+    }
+
+    /**
+     * Once the line [line] stands still, scrolls the page as a finger does until that line stands [belowDp] dp under
+     * the page's top, or as far as the page goes. For a page that is one scrolling column, whose lines are all laid
+     * out from the start, so the line is found without scrolling first.
+     */
+    private fun lineInView(line: String, belowDp: Float): (androidx.compose.ui.semantics.SemanticsOwner) -> Boolean {
+        var lastTop: Float? = null
+        return act@{ owner ->
+            val list = pageList(owner) ?: return@act false
+            val node = nodesOf(owner).firstOrNull { textOf(it) == line } ?: return@act false
+            // Its own place, not its clipped bounds, as in rowInView.
+            val top = node.positionInRoot.y
+            if (top != lastTop) {
+                lastTop = top
+                return@act false
+            }
+            val dy = top - list.positionInRoot.y - belowDp * node.layoutInfo.density.density
             dy == 0f || scrollList(list, dy)
         }
     }
@@ -1530,8 +1567,8 @@ internal object Shots {
 
         val sharing = "7 Sharing: shared vaults, people and links"
         fun sh(scene: FakeScene, caption: String) = s(sharing, scene.name.lowercase().replace('_', '-'), caption, at(scene, SignedInPage.SHARING))
-        sh(FakeScene.VAULTS, "The sharing page: shared vaults, people and links.")
-        s(sharing, "vault-deleted-no-day", "A shared vault deleted on a server that served no day for its grace: its row says the line that names no day (Restore is on the vault's own page; Delete, Rename and Move everything are not offered there).", at(FakeScene.VAULTS, SignedInPage.SHARING) { api, _ ->
+        sh(FakeScene.VAULTS, "The sharing page: a card for each shared vault (its name, role, three-dot menu and Members row), the card to create one, then People and Links (and Recently deleted, while the vault content is open) as one card of rows.")
+        s(sharing, "vault-deleted-no-day", "A shared vault deleted on a server that served no day for its grace: its card says the line that names no day (Restore is in its three-dot menu, drawn closed here; Delete, Rename and Move everything are not offered there).", at(FakeScene.VAULTS, SignedInPage.SHARING) { api, _ ->
             api.script.servesGraceDay = false
             runBlocking { api.vaults.deleteVault(requireNotNull(api.snapshot.account).vaults.first { it.name == "Family" }) }
         })
@@ -1541,7 +1578,7 @@ internal object Shots {
             me.addVault("خزنة العائلة", RoleInVault.WRITER)
             api.script.changed()
         })
-        sh(FakeScene.VAULT_STATES, "Every state a shared vault's row can be in: frozen, failed, withheld, removed, and so on.")
+        sh(FakeScene.VAULT_STATES, "Every state a shared vault's card can be in: frozen, failed, withheld, removed, and so on.")
         s(sharing, "vault-stranger-shares", "A vault someone not connected shares: its name is not known here, said as its name; the line that it comes once accepted stands under it.", at(FakeScene.VAULTS, SignedInPage.SHARING) { api, _ ->
             api.script.strangerSharesVault("Mallory")
         })
@@ -1634,12 +1671,13 @@ internal object Shots {
         sh(FakeScene.OPENED_CONNECTED, "Connect answered: the invite names the contact it made.")
         sh(FakeScene.MEMBERS, "A shared vault's members.")
         sh(FakeScene.MEMBERS_MAY_BE_INCOMPLETE, "Members, when the list may be incomplete.")
-        s(sharing, "vault-settings-owner", "A shared vault's own page, opened from its row's settings button: the owner's (Rename beside the name, members, delete).", vaultPage(FakeScene.VAULTS) { a -> a.vaults.first { it.name == "Family" }.vaultId })
-        s(sharing, "vault-settings-writer", "A shared vault's own page for a writer: the role, members, save its items elsewhere, leave.", vaultPage(FakeScene.VAULTS) { a -> a.vaults.first { it.name == "Work" }.vaultId })
-        s(sharing, "vault-settings-writer-leave-ask", "Leave on a writer's vault page asks first: the question naming the vault, the line under it, Cancel and Leave vault.", leaveAsked())
-        s(sharing, "vault-settings-members", "The members, opened from the vault's own page.", vaultPage(FakeScene.MEMBERS) { a -> requireNotNull(a.members).vault.vaultId })
-        s(sharing, "vault-settings-members-remove-ask", "Remove on a member's row asks first: the question naming the person, the warning under it, Cancel, Move everything and Remove.", removeAsked())
-        s(sharing, "vault-settings-move-waiting", "A vault whose deletion by Move everything is signed and waiting: read-only on this device, said on its page.") {
+        s(sharing, "vault-card-menu-owner", "Family's card with its three-dot menu open, for its owner: Rename first, then after a divider the giving-up items in the error colour, Delete last.", vaultMenu(FakeScene.VAULTS) { a -> a.vaults.first { it.name == "Family" }.vaultId })
+        s(sharing, "vault-card-menu-writer", "Work's card with its three-dot menu open, for a writer: its items (Save elsewhere among them), then after a divider the giving-up items in the error colour, Leave last.", vaultMenu(FakeScene.VAULTS) { a -> a.vaults.first { it.name == "Work" }.vaultId })
+        s(sharing, "vault-card-leave-ask", "Leave in a writer's three-dot menu asks first: the question naming the vault, the line under it, Cancel and Leave vault.", leaveAsked())
+        s(sharing, "vault-card-members", "The members unfolded in their vault's card, its Members row's arrow up: the heading, then each member's name with the role at the right.", at(FakeScene.MEMBERS, SignedInPage.SHARING))
+        s(sharing, "vault-card-member-menu", "In an owner's vault, Bo's row with its menu open: Change role, Make owner, and Remove in the error colour.", memberMenu())
+        s(sharing, "vault-card-members-remove-ask", "Remove in a member's menu asks first: the question naming the person, the warning under it, Cancel, Move everything and Remove.", removeAsked())
+        s(sharing, "vault-card-move-waiting", "A vault whose deletion by Move everything is signed and waiting: read-only on this device, said in its card.") {
             val api = api(FakeScene.VAULTS)
             val m = model(api)
             val family = requireNotNull(api.script.publicInstance.accounts[FakeScenes.EMAIL]).vaults.first { it.name == "Family" }
@@ -1647,7 +1685,7 @@ internal object Shots {
             family.moveDeleteWaiting = true
             api.script.changed()
             m.onSnapshot(api.snapshot)
-            Drawn(m, SignedInPage.SHARING, null, family.vaultId)
+            Drawn(m, SignedInPage.SHARING)
         }
         s(sharing, "move-stored-outside", "The server stored a move's deletion of the old vault outside the move: the notice, with its copy and its dismiss.") {
             val api = api(FakeScene.VAULTS)
@@ -1660,7 +1698,22 @@ internal object Shots {
             m.onSnapshot(api.snapshot)
             Drawn(m, SignedInPage.SHARING)
         }
-        sh(FakeScene.SHARE_WARNING,"The warning before sharing with someone not compared.")
+        s(sharing, "share-warning", "The warning before sharing with someone not compared: a card of its own in the caution colours, above the card of rows, with nothing open in it.", at(FakeScene.SHARE_WARNING, SignedInPage.SHARING) { api, m ->
+            m.act { contacts.closeContacts() }
+            check(api.snapshot.account?.let { it.shareWarning != null && it.contacts == null && it.links == null } == true) { "nothing open, with the warning standing" }
+        })
+        s(sharing, "share-warning-people-open", "The warning's card stays above the card of rows while People is open in it.", at(FakeScene.SHARE_WARNING, SignedInPage.SHARING) { api, m ->
+            m.run({ contacts.openContacts() })
+            check(api.snapshot.account?.let { it.shareWarning != null && it.contacts != null } == true) { "People open, with the warning standing" }
+        })
+        s(sharing, "share-warning-links-open", "The same with Links open in People's place (one view at a time): the warning is drawn once, in its own card; Links has no copy at its top.", at(FakeScene.SHARE_WARNING, SignedInPage.SHARING) { api, m ->
+            m.act { contacts.closeContacts() }
+            m.run({ links.openLinks() })
+            check(api.snapshot.account?.let { it.shareWarning != null && it.links != null && it.contacts == null } == true) { "Links open, People closed, with the warning standing" }
+        })
+        s(sharing, "share-warning-scrolled", "The warning's card scrolled into view, its top edge just under the top bar, People open in the card under it: for the largest text, where the page's first screen does not reach the warning.", {
+            at(FakeScene.SHARE_WARNING, SignedInPage.SHARING)().copy(act = lineInView(io.silencelen.andvari.app.trust.UiText.of(io.silencelen.andvari.core.app.CopyKey.UNCOMPARED_WARNING).shown(), 32f))
+        })
         sh(FakeScene.MOVE_EVERYTHING, "Move everything to a new vault.")
         sh(FakeScene.MOVE_EVERYTHING_FROZEN, "Move everything out of a frozen vault: tick who comes along.")
 

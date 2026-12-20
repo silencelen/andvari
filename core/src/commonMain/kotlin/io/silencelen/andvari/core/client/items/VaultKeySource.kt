@@ -126,6 +126,15 @@ interface VaultKeySource {
     val keysLive: Boolean get() = true
 
     /**
+     * [block] with the account's keys held against their wipe (a lock, the server's end): a wipe that comes meanwhile waits
+     * until it ends, so it runs on live keys from its start to its end. Throws
+     * [io.silencelen.andvari.core.crypto.KeysGoneException] once they are wiped, before [block] runs. A plain block, never
+     * a wait. A source whose keys are never wiped runs it as it is.
+     * Runs only under the engine syncMutex, as applyPull and its atomically block do, so guard -> cache lock is safe.
+     */
+    fun <T> heldLive(block: () -> T): T = block()
+
+    /**
      * [plain] sealed for this device's own storage, for [purpose], under a key only this account holds (the account's
      * local seal: authenticated, naming the account and [purpose], so a record kept for another purpose or another account
      * never opens here). Null where this source offers no such seal: the caller then keeps nothing at rest. Throws

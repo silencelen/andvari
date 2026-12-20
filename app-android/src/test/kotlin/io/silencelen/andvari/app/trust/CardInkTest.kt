@@ -140,6 +140,7 @@ class CardInkTest {
         val PLATES = mapOf(
             "VaultHealthScreens.kt" to listOf("androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)"),
             "VaultItemsScreens.kt" to listOf("androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)"),
+            "VaultScreens.kt" to listOf("androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer)"),
         )
 
         /** The text between the bracket that opens at [open] and the one that closes it. */

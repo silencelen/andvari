@@ -46,7 +46,7 @@ class FollowsCurrentAppTest {
         assertEquals(5, Regex("""IconButton\(""").findAll(bar).count(), "import, health, sharing, trash, settings")
         assertTrue("DropdownMenu" !in bar && "MoreVert" !in bar, "no menu in the vault's bar")
         assertTrue("title = { Wordmark(" in bar && "Text(\"andvari\"" !in bar, "the name is one drawing, which is never broken over lines")
-        val order = listOf("Icons.Default.FileUpload", "Icons.Default.VerifiedUser", "Icons.Default.Group", "Icons.Default.Delete", "Icons.Default.Settings")
+        val order = listOf("Icons.Default.FileDownload", "Icons.Default.VerifiedUser", "Icons.Default.Group", "Icons.Default.Delete", "Icons.Default.Settings")
         assertTrue(order.all { it in bar }, "each of the five icons is drawn")
         assertEquals(order, order.sortedBy { bar.indexOf(it) }, "in the current app's order")
         // Health is a shield with a check, as in every app; its spoken name stays the health page's.
@@ -64,8 +64,10 @@ class FollowsCurrentAppTest {
         assertTrue("ExportPanel(c, exporting)" in backup, "the export opens in place")
         val shell = body(src("AccountScreens.kt"), "internal fun AccountShell(")
         val sharing = shell.substringAfter("SignedInPage.SHARING ->").substringBefore("SignedInPage.SETTINGS ->")
-        assertTrue("RecentlyDeletedVaultsSection(model)" in sharing)
-        assertTrue("RecentlyDeletedVaultsSection" !in shell.substringAfter("SignedInPage.SETTINGS ->"))
+        assertTrue("SharingRowsCard(model, s, account)" in sharing)
+        val rows = body(src("VaultScreens.kt"), "internal fun SharingRowsCard(")
+        assertTrue("c.openDeletedVaults()" in rows && "DeletedVaultsView(model, c, state, deleted)" in rows, "the deleted shared vaults open in Sharing's card of rows")
+        assertTrue("SharingRowsCard" !in shell.substringAfter("SignedInPage.SETTINGS ->"))
     }
 
     /** vault-search-none: a search that finds nothing says so, not that the vault is empty. */

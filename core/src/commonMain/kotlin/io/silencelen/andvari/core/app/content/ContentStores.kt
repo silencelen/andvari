@@ -447,8 +447,13 @@ class ContentStores(
      */
     fun dropAtRest(origin: String, userId: String): Unit = drop(origin, userId, CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY, null, memoryToo = false)
 
+    private fun drop(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo?, memoryToo: Boolean): Unit =
+        // The kept saves lock first, then the restore lock: a keep that read the kept saves before this delete writes
+        // before it, never after it. Taken inside the key guard where the caller holds that; this never takes the guard.
+        synchronized(keptSavesLock) { dropKeptLocked(origin, userId, why, caught, memoryToo) }
+
     @Suppress("UNUSED_PARAMETER")
-    private fun drop(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo?, memoryToo: Boolean): Unit = synchronized(restoreLock) {
+    private fun dropKeptLocked(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo?, memoryToo: Boolean): Unit = synchronized(restoreLock) {
         val prefix = ItemCacheNames.keptPrefix(crypto, origin, userId)
         // A policy's removal makes the content again: the list of automatic saves the person was shown (an opening may
         // have saved a caught login by itself just before) is taken across it, in this process's memory only, as every

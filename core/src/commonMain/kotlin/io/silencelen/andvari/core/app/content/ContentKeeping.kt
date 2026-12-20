@@ -10,6 +10,7 @@ import io.silencelen.andvari.core.client.onboard.OpenedAccount
 import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.KeysGoneException
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -98,8 +99,11 @@ class ContentKeeping(
     @Suppress("UNUSED_PARAMETER")
     fun dropAll(why: CopyDeletion) {
         runCatching { moves.delete() }
-        runCatching { keptSaves.delete() }
-        runCatching { files.clear() }
+        // Under the kept saves lock, as every whole delete of them is: a keep that read them before writes before this.
+        synchronized(keptSavesLock) {
+            runCatching { keptSaves.delete() }
+            runCatching { files.clear() }
+        }
         runCatching { applied.delete() }
         runCatching { offerSends.delete() }
         // The marks of the offer's ends go with the records they mark.
@@ -182,6 +186,12 @@ internal sealed interface Unsealed {
  * ([AccountWipedException] from the account is [Unsealed.Locked], never [Unsealed.NotOurs]).
  */
 internal class LocalRecords(private val account: OpenedAccount, private val crypto: CryptoProvider) {
+    /**
+     * [block] under the account's key guard, the lock the keys' wipe takes: a wipe that comes meanwhile waits until it
+     * ends. Throws a [KeysGoneException] once the keys are wiped, before [block] runs. A plain block, never a wait.
+     */
+    fun <T> held(block: () -> T): T = account.guard.use(block)
+
     /** [plain] sealed for [purpose]; null when the account is locked (nothing may be written then). */
     fun seal(purpose: String, plain: ByteArray): ByteArray? = try {
         account.sealLocalRecord(crypto, purpose, plain)

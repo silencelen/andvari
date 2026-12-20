@@ -1292,6 +1292,45 @@ class TrustModel(
         editorUnsavedFlow.value = unsaved
     }
 
+    /** The open editor's own reading of whether it holds work not saved now ([editorOpened]); null while none is drawn. */
+    @Volatile
+    private var editorHolds: (() -> Boolean)? = null
+
+    /**
+     * The open editor's reading of whether it holds work not saved, made from what is typed in it: a keystroke reaches
+     * that at once, while [editorUnsaved] hears of it only once a frame has drawn it, so a road taken in the same turn
+     * as the typing (a close or a press the window handles right after a keystroke) reads it here. Set while the editor
+     * is drawn; it goes with the editor ([editorGone]) or with the editor's own end ([editorEnded]).
+     */
+    fun editorOpened(holds: () -> Boolean) {
+        editorHolds = holds
+    }
+
+    /** The editor that set [holds] is no longer drawn: its reading goes, and another editor's stays. */
+    fun editorGone(holds: () -> Boolean) {
+        if (editorHolds === holds) editorHolds = null
+    }
+
+    /** The open editor ended by its own Save that was kept or its own Leave: it holds no work any more, whatever is typed in it. */
+    fun editorEnded() {
+        editorHolds = null
+        editorUnsavedFlow.value = false
+    }
+
+    /**
+     * Whether the open editor holds work not saved now: its own reading while it is drawn (a reading that throws counts
+     * as work, so the question is asked), else the last yes or no it gave.
+     */
+    private fun editorHoldsWork(): Boolean {
+        val holds = editorHolds ?: return editorUnsavedFlow.value
+        return try {
+            holds()
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            true
+        }
+    }
+
     private val leaveAskedFlow = MutableStateFlow<(() -> Unit)?>(null)
 
     /** A road held until the open editor's own leave question is answered ([leaveEditorFirst]); null while none waits. */
@@ -1299,10 +1338,10 @@ class TrustModel(
 
     /**
      * A road that would close the open editor: with nothing typed and not saved it runs at once; otherwise it is held,
-     * and the editor asks its own leave question first.
+     * and the editor asks its own leave question first. What the editor holds is read at the call ([editorHoldsWork]).
      */
     fun leaveEditorFirst(road: () -> Unit) {
-        if (editorUnsavedFlow.value) leaveAskedFlow.value = road else road()
+        if (editorHoldsWork()) leaveAskedFlow.value = road else road()
     }
 
     /** Keep editing (or the question closed, or the editor gone): the held road is dropped, nothing leaves. */
@@ -1314,7 +1353,7 @@ class TrustModel(
     fun leaveAfterQuestion() {
         val road = leaveAskedFlow.value ?: return
         leaveAskedFlow.value = null
-        editorUnsavedFlow.value = false
+        editorEnded()
         road()
     }
 

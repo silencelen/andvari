@@ -47,28 +47,37 @@ import java.time.LocalDate
  * does not carry are placeholders.
  */
 @Composable
-internal fun ImportRequests(model: TrustModel, c: VaultContent, state: ContentState) {
+internal fun ImportRequests(model: TrustModel, c: VaultContent, state: ContentState, openDialog: (String, String?) -> File? = LocalFileOpenDialog.current) {
     var answer by remember(c) { mutableStateOf<String?>(null) }
     // The toolbar's import and the menu's Import: one file dialog per request, and only where a save is possible.
     val wanted by model.importRequested.collectAsState()
     val savable = canSave(state)
+    // The read is launched in this screen's scope, not in the effect: taking the request changes the effect's key, which
+    // ends the effect and anything still running in it.
+    val scope = rememberWorkScope()
     LaunchedEffect(wanted, c) {
         if (wanted) {
             model.importTaken()
             if (savable && !state.busy) {
-                val file = FilePicker.open(UiText.ph(Placeholder.IMPORT_CSV).shown())
-                // As the work scope's launches: the lock, or a fault said in place, never a crash.
-                if (file != null && stillOpen(model, c)) {
-                    try {
-                        answer = importPicked(c, file)
-                    } catch (t: Throwable) {
-                        Overtaken.handle(t, model::lockOvertook, model.fault, null)
-                    }
+                // The system's dialog runs a loop of its own that draws the window, so it opens once this effect's task has
+                // ended, outside any coroutine, as a press opens it; only the read is launched.
+                java.awt.EventQueue.invokeLater {
+                    val file = openDialog(UiText.ph(Placeholder.IMPORT_CSV).shown(), null)
+                    if (file != null && stillOpen(model, c)) scope.launch { answer = importPicked(c, file) }
                 }
             }
         }
     }
     answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+}
+
+/**
+ * A file to read, picked in the system's file dialog ([FilePicker.open]) under its title, showing only files of the
+ * extension when one is given; null when the dialog was cancelled. A test hands in the file a person picks there, as no
+ * test can draw the system's own dialog.
+ */
+internal val LocalFileOpenDialog = androidx.compose.runtime.staticCompositionLocalOf<(String, String?) -> File?> {
+    { title, extension -> FilePicker.open(title, extension) }
 }
 
 /**
@@ -81,6 +90,7 @@ internal fun BackupSection(model: TrustModel) {
     val c = content ?: return
     val state by c.states.collectAsState()
     val scope = rememberWorkScope()
+    val openDialog = LocalFileOpenDialog.current
     var answer by remember(c) { mutableStateOf<String?>(null) }
     // "Restore a backup" takes the card's place while it is open, over this unlock's vault only.
     val restoring by model.restoring.collectAsState()
@@ -93,8 +103,12 @@ internal fun BackupSection(model: TrustModel) {
         answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
         Main(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !state.busy, busy = false) { scope.launch { answer = sentence(c.openExport(ExportKind.BACKUP)) } }
         Second(UiText.ph(Placeholder.EXPORT_CSV), enabled = !state.busy) { scope.launch { answer = sentence(c.openExport(ExportKind.CSV)) } }
-        // The third entry: a restore writes, so only where a save is possible.
-        Second(UiText.ph(Placeholder.RESTORE_ENTRY), enabled = !state.busy && canSave(state)) { scope.launch { answer = pickBackup(model, c) } }
+        // The third entry: a restore writes, so only where a save is possible. Its dialog opens in the press, outside any
+        // coroutine; only the read is launched.
+        Second(UiText.ph(Placeholder.RESTORE_ENTRY), enabled = !state.busy && canSave(state)) {
+            val file = pickBackup(model, c, openDialog)
+            if (file == null) answer = null else scope.launch { answer = readBackup(model, c, file) }
+        }
     }
 }
 

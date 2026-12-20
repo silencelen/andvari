@@ -9,7 +9,9 @@ import XCTest
 /// same way out: Settings closes, and an editor asks before anything is left, as its Cancel does, and stays while the
 /// question stands. A card's page of Settings stands in the same sheet with a Back of its own and no Done, and a swipe
 /// down there presses nothing, so the page stays; a page opened inside Settings stays in its sheet. A lock while a sheet
-/// stands leaves the lock screen alone, with no sheet and no page under it.
+/// stands leaves the lock screen alone, with no sheet and no page under it: Settings locked by its own Lock, and a card's
+/// page of Settings or an editor holding work not saved locked as the app leaves the front; after the unlock nothing of
+/// the sheet, nor anything typed in it, comes back by itself.
 final class SheetPagesTests: UITestCase {
     private static let demoVaultArgument = "-AndvariDemoVault"
     /// A login of the demo vault with a password, whose page `openNewEntry(named:)` opens.
@@ -25,6 +27,19 @@ final class SheetPagesTests: UITestCase {
     private static let deviceLinkBack = "vault.deviceLink.back"
     /// The way back of an item's page.
     private static let itemBack = "vault.item.back"
+    /// Settings' press of the password change card's page, that page's Back, and its field of the current master
+    /// password.
+    private static let passChangeOpen = "vault.settings.passChange.open"
+    private static let passChangeBack = "vault.settings.passChange.back"
+    private static let passChangeCurrent = "vault.settings.passChange.current"
+    /// What is typed into the password change page's field before a lock: made up, and no account's password.
+    private static let typedOnThePage = "typed before the lock"
+    /// The name on an item's page, and the start of the ids of the lines of the vault content's own notice.
+    private static let itemName = "vault.item.name"
+    private static let contentNotice = "vault.contentNotice."
+    /// The demo vault's own made-up master password, which opens its lock screen: test data of the made-up engine; it
+    /// opens nothing real.
+    private static let demoMasterWord = "a made-up master password for the demo"
 
     // MARK: - Settings
 
@@ -289,10 +304,135 @@ final class SheetPagesTests: UITestCase {
         }
     }
 
+    // MARK: - A lock as the app leaves the front, over a card's page and over an editor
+
+    /// A lock while a card's page of Settings stands, the password change page with something typed into its field of
+    /// the current master password, by the lock the app has for leaving: the app goes to the background, as a Home press
+    /// sends it, and the open vault locks at once. Back in front, the lock screen stands alone, with no sheet, nothing of
+    /// the card's page or of Settings, and no element of the open vault. After the unlock nothing of it comes back by
+    /// itself: Settings opens on its own rows, and the password change page, opened again, holds nothing in its field,
+    /// which reads as it did before anything was typed into it.
+    func test13_ALockOnLeavingWhileACardsPageStandsShowsTheLockScreenAloneAndKeepsNothingTyped() {
+        guard launchOverDemoVault() else { return }
+        openNewSettingsPage()
+        let back = element(Self.passChangeBack)
+        let field = element(Self.passChangeCurrent)
+        let gone: [(XCUIElement, String)] = [
+            (back, "the Back of the password change page"),
+            (field, "the password change page's field of the current master password"),
+            (newSettingsTitle, "the title of Settings"),
+        ]
+        // What the field reads while it holds nothing, read before anything is typed into it: a secure field reads
+        // what it holds as dots, and an empty one may read a stand-in.
+        var emptyRead = ""
+        step("13-card-page-before-the-lock") {
+            pressNew(element(Self.passChangeOpen), "Settings' press of the password change card's page")
+            sheetIsInReach([gone[0], gone[1]], of: "the password change page")
+            emptyRead = fieldRead(field)
+            enter(Self.typedOnThePage, into: field, what: "the password change page's field of the current master password")
+            XCTAssertNotEqual(fieldRead(field), emptyRead, "the password change page's field reads the same after what was typed into it as before, so what it holds after the unlock could not be told; \(newFeatureOnShow())")
+            vaultStandsBeforeTheLock(under: "the password change page")
+        }
+        step("13-locked-on-leaving") {
+            guard lockOnLeaving("the password change page") else { return }
+            lockScreenStandsAlone("after the lock on leaving with the password change page standing", gone: gone)
+        }
+        step("13-unlocked") {
+            typeNewUnlock(password: Self.demoMasterWord)
+            guard nothingCameBack("after the unlock that followed the lock over the password change page", gone: gone) else { return }
+            // Settings again by its press: its own rows, not the card's page left open from before the lock.
+            pressNew(newVaultSettingsPress, "the vault list's Settings press, after the unlock")
+            if !waitUntil(30, { self.newSettingsTitle.exists || back.exists }) {
+                dumpTree(app, as: "sheet-unlock-no-settings")
+                XCTFail("neither Settings nor the password change page stood within 30 s of the Settings press after the unlock; \(newScreenOnShow())")
+                return
+            }
+            if back.exists {
+                let read = fieldRead(field)
+                let held = read == emptyRead ? "with its field reading as it did empty" : "with its field reading \(read.count) characters where it read \(emptyRead.count) empty"
+                dumpTree(app, as: "sheet-card-page-kept-over-the-lock")
+                XCTFail("the password change page stood in place of Settings' rows when Settings opened after the unlock, \(held): the lock left the card open")
+                return
+            }
+            pressNew(element(Self.passChangeOpen), "Settings' press of the password change card's page, after the unlock")
+            require(field, "the password change page's field of the current master password, after the unlock")
+            let read = fieldRead(field)
+            XCTAssertEqual(read, emptyRead, "the password change page's field, opened again after the unlock, reads \(read.count) characters where it read \(emptyRead.count) empty before the lock: it holds something; \(newFeatureOnShow())")
+        }
+    }
+
+    /// A lock while an item's editor stands holding work not saved, a marker of this run typed into its name field, by
+    /// the lock the app has for leaving: the app goes to the background, as a Home press sends it, and the open vault
+    /// locks at once. Back in front, the lock screen stands alone, with no sheet, nothing of the editor and no element of
+    /// the open vault, and the marker is in no element's label or value. After the unlock nothing of it comes back by
+    /// itself: no editor stands, and the item's page shows its stored name, with the marker nowhere; and the vault list
+    /// says the lock cut short the work not saved, naming the item by that stored name.
+    func test14_ALockOnLeavingWhileAnEditorHoldsWorkNotSavedShowsTheLockScreenAloneAndKeepsNoneOfIt() {
+        guard launchOverDemoVault() else { return }
+        guard let root = openDemoLoginEditor() else { return }
+        let marker = "Lock marker " + newRunStamp()
+        let gone: [(XCUIElement, String)] = [
+            (nameField(root), "the editor's name field"),
+            (element(root + ".back"), "the editor's Cancel"),
+        ]
+        step("14-editor-before-the-lock") {
+            sheetIsInReach(gone, of: "the editor")
+            enter(" " + marker, into: nameField(root), what: "the editor's name field")
+            XCTAssertNotNil(markerShows(marker), "the marker typed into the editor's name field is in no element's label or value before the lock, so the typing did not land; \(newItemLifeOnShow())")
+            vaultStandsBeforeTheLock(under: "the editor")
+        }
+        step("14-locked-on-leaving") {
+            guard lockOnLeaving("the editor holding work not saved") else { return }
+            // The marker first: the lock screen's own checks after it find the app still there, so its absence counts.
+            let shown = markerShows(marker)
+            if shown != nil {
+                dumpTree(app, as: "sheet-lock-marker-on-show")
+            }
+            XCTAssertNil(shown, "the marker typed into the editor before the lock is on the lock screen: \(shown ?? "")")
+            lockScreenStandsAlone("after the lock on leaving with the editor holding work not saved", gone: gone)
+        }
+        step("14-unlocked") {
+            typeNewUnlock(password: Self.demoMasterWord)
+            guard nothingCameBack("after the unlock that followed the lock over the editor", gone: gone) else { return }
+            let onTheList = markerShows(marker)
+            if onTheList != nil {
+                dumpTree(app, as: "sheet-unlock-marker-on-show")
+            }
+            XCTAssertNil(onTheList, "the marker typed into the editor before the lock is on show after the unlock: \(onTheList ?? "")")
+            // The lock's own line on the work it cut short, naming the item by its stored name: read while the vault list
+            // stands, and checked last, after the item's page.
+            let notice = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", Self.contentNotice, Self.demoLogin)).firstMatch
+            let listStood = newVaultListStands
+            let noticed = listStood && waitUntil(15, { notice.exists })
+            if !noticed {
+                dumpTree(app, as: "sheet-unlock-no-lock-notice")
+            }
+            // The lock ended the editor; where the item's page under it stands again, it shows the item, else the list
+            // opens it.
+            if !element(Self.itemBack).exists {
+                guard openNewEntry(named: Self.demoLogin) != nil else { return }
+            }
+            let name = element(Self.itemName)
+            let stood = waitUntil(15, { name.exists })
+            let read = stood ? ((try? name.snapshot())?.label ?? "unread") : "none"
+            XCTAssertEqual(read, Self.demoLogin, "the item's page shows the name \(read), not its stored name \(Self.demoLogin), after the unlock; \(newItemLifeOnShow())")
+            let onThePage = markerShows(marker)
+            if onThePage != nil {
+                dumpTree(app, as: "sheet-unlock-marker-on-the-page")
+            }
+            XCTAssertNil(onThePage, "the marker typed into the editor before the lock is on the item's page after the unlock: \(onThePage ?? "")")
+            XCTAssertTrue(noticed, "no line of the vault list said after the unlock that the lock cut short the work not saved in the editor of \(Self.demoLogin) (the vault list stood: \(listStood ? "yes" : "no")): the notice at the next unlock did not come")
+        }
+    }
+
     // MARK: - Helpers
 
     /// A new process over the demo vault, in English, and its list on show; false, with the test failed, where it is not.
+    /// Every test here starts with it, so it also holds each to eight minutes, not XCTest's ten: the job that runs these
+    /// on a push runs other classes beside them at ten, and only so does all of it fit that job's time limit, past which
+    /// the job is cut and keeps nothing. The slowest of these has taken about four minutes.
     private func launchOverDemoVault(file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        executionTimeAllowance = 480
         app.terminate()
         app.launchArguments = [UITestCase.newScreensArgument, Self.demoVaultArgument, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
@@ -430,6 +570,124 @@ final class SheetPagesTests: UITestCase {
             return
         }
         XCTAssertTrue(waitUntil(15, { self.safelyHittable(self.newVaultSettingsPress) }), "the vault list is not in reach after Settings closed by \(how)", file: file, line: line)
+    }
+
+    /// Any element of the open vault: the ids of its pages, its sheets and their rows all start with vault.
+    private var anyVaultElement: XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "vault.")).firstMatch
+    }
+
+    /// Before a lock, with [what] standing: a sheet stands, and an element of the open vault is in the accessibility
+    /// tree, found by the same query that then must find none on the lock screen.
+    private func vaultStandsBeforeTheLock(under what: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertNotNil(newSheetOnShow, "no sheet stands with \(what) on show before the lock; \(newScreenOnShow())", file: file, line: line)
+        XCTAssertTrue(anyVaultElement.exists, "no element whose id starts with vault. is in the accessibility tree with \(what) on show before the lock, so none after it would prove nothing; \(newScreenOnShow())", file: file, line: line)
+    }
+
+    /// What the field [field] reads now: its value, nothing where it has none or is not there.
+    private func fieldRead(_ field: XCUIElement) -> String {
+        guard field.exists, let value = (try? field.snapshot())?.value as? String else { return "" }
+        return value
+    }
+
+    /// The lock the app has for leaving, with [what] standing: the app goes to the background, as a Home press sends it,
+    /// which locks the open vault at once, stays there at least 2 s, and comes back to the front in the same process
+    /// (`bringNewScreensBack`); the lock screen's password field must then be in the tree within 30 s. False, with the
+    /// test failed, where any of it does not come.
+    private func lockOnLeaving(_ what: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let pressed = Date()
+        XCUIDevice.shared.press(.home)
+        let away = waitUntil(45) {
+            let state = self.app.state
+            return (state == .runningBackground || state == .runningBackgroundSuspended) && Date().timeIntervalSince(pressed) >= 2
+        }
+        if !away {
+            dumpTree(springboard, as: "sheet-lock-app-not-away")
+            XCTFail("the app did not stay in the background for 2 s within 45 s of a Home press with \(what) standing (state \(app.state.rawValue)); \(newScreenOnShow())", file: file, line: line)
+            return false
+        }
+        guard bringNewScreensBack(file: file, line: line) else { return false }
+        if !waitUntil(30, { self.newLockPasswordField.exists }) {
+            dumpTree(app, as: "sheet-lock-no-lock-screen")
+            XCTFail("no lock screen came within 30 s of the app's return from the background with \(what) standing when it left: the lock on leaving did not come; \(newScreenOnShow())", file: file, line: line)
+            return false
+        }
+        return true
+    }
+
+    /// The lock screen stands alone [when]: its password field is in the accessibility tree within 15 s, with the app in
+    /// front; no sheet stands (`newSheetOnShow`), none of [gone] is in the tree, each by the query that found it before
+    /// the lock, and no element whose id starts with vault. is either; and the field and the app are still there after
+    /// those looks, so a process that ended while they were made passes none of them. The field is not asked to take a
+    /// tap: after a return from the background the system's own ask for a face may stand over it, which is no part of
+    /// the app. Where any fails, the tree is kept before the test fails.
+    private func lockScreenStandsAlone(_ when: String, gone: [(XCUIElement, String)], file: StaticString = #filePath, line: UInt = #line) {
+        let present = waitUntil(15, { self.app.state == .runningForeground && self.newLockPasswordField.exists })
+        let sheet = newSheetOnShow
+        let left = gone.filter { $0.0.exists }.map { $0.1 }
+        let vault = anyVaultElement
+        let vaultLeft: String? = vault.exists ? ((try? vault.snapshot())?.identifier ?? "one that went as it was read") : nil
+        let stillThere = app.state == .runningForeground && newLockPasswordField.exists
+        if !present || sheet != nil || !left.isEmpty || vaultLeft != nil || !stillThere {
+            dumpTree(app, as: "sheet-lock-screen-not-alone")
+        }
+        XCTAssertTrue(present, "the lock screen's password field is not in the tree with the app in front \(when); \(newScreenOnShow())", file: file, line: line)
+        XCTAssertNil(sheet, "\(sheet ?? "a sheet") stands over the lock screen \(when)", file: file, line: line)
+        for name in left {
+            XCTFail("\(name) is in the accessibility tree over the lock screen \(when)", file: file, line: line)
+        }
+        XCTAssertNil(vaultLeft, "an element of the open vault, \(vaultLeft ?? ""), is in the accessibility tree on the lock screen \(when)", file: file, line: line)
+        XCTAssertTrue(stillThere, "the lock screen's password field went, or the app left the front (state \(app.state.rawValue)), while the looks for a sheet and the open vault were made \(when), so they prove nothing; \(newScreenOnShow())", file: file, line: line)
+    }
+
+    /// After the unlock [when]: within 60 s the open vault stands again, its list or the item's page, and nothing of the
+    /// sheet that stood before the lock comes back by itself, looked for over 3 s, as one would come back as the vault
+    /// opens: no sheet stands, and none of [gone] is in the tree; and the open vault still stands after those looks, so a
+    /// process that ended while they were made passes none of them. False, with the test failed, where the vault does not
+    /// stand or something came back.
+    private func nothingCameBack(_ when: String, gone: [(XCUIElement, String)], file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let vaultStands = { self.newVaultListStands || self.element(Self.itemBack).exists }
+        if !waitUntil(60, { vaultStands() || self.newSheetOnShow != nil }) {
+            dumpTree(app, as: "sheet-unlock-no-vault")
+            XCTFail("the open vault did not stand within 60 s \(when); \(newScreenOnShow())", file: file, line: line)
+            return false
+        }
+        _ = waitUntil(3) { self.newSheetOnShow != nil || gone.contains(where: { $0.0.exists }) }
+        let sheet = newSheetOnShow
+        let back = gone.filter { $0.0.exists }.map { $0.1 }
+        if sheet != nil || !back.isEmpty {
+            dumpTree(app, as: "sheet-came-back-after-the-unlock")
+            XCTFail("\(sheet ?? "no sheet") stands, and \(back.isEmpty ? "nothing" : back.joined(separator: ", ")) of what stood before the lock is in the tree, \(when): it came back by itself", file: file, line: line)
+            return false
+        }
+        if app.state != .runningForeground || !vaultStands() {
+            dumpTree(app, as: "sheet-unlock-vault-went")
+            XCTFail("the open vault went, or the app left the front (state \(app.state.rawValue)), while the looks for what came back were made \(when), so they prove nothing; \(newScreenOnShow())", file: file, line: line)
+            return false
+        }
+        return true
+    }
+
+    /// Where [marker] is on show: the first element whose label or value holds it, by its id, or by its type where it
+    /// has none, with what it holds; nil where none does. Where the app's elements cannot be read, the test fails here,
+    /// so a check that wants none never passes on an app it could not read.
+    private func markerShows(_ marker: String, file: StaticString = #filePath, line: UInt = #line) -> String? {
+        guard let root = try? app.snapshot() else {
+            XCTFail("the app's elements could not be read to look for the marker; \(newScreenOnShow())", file: file, line: line)
+            return nil
+        }
+        var pending: [XCUIElementSnapshot] = [root]
+        var visited = 0
+        while let next = pending.popLast(), visited < 20000 {
+            visited += 1
+            pending.append(contentsOf: next.children)
+            let value = next.value.map { String(describing: $0) } ?? ""
+            if next.label.contains(marker) || value.contains(marker) {
+                let name = next.identifier.isEmpty ? "an element of type \(next.elementType.rawValue)" : next.identifier
+                return "\(name), which holds \(next.label.contains(marker) ? next.label : value)"
+            }
+        }
+        return nil
     }
 
     /// A swipe down of the sheet on show, as a person pulls a sheet down by its bar: from the bar's middle, at the height
