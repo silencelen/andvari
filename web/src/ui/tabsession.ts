@@ -68,6 +68,18 @@ export async function revokeForSignOut(
 }
 
 /**
+ * A person's own sign-out ends every sign-in of this browser's device at the server by the logout ([revokeForSignOut]:
+ * ApiClient.logout, which renews once where the access token has lapsed), and the logout goes only by a pair this client
+ * holds. True when it holds none: a per-tab lock ended this tab's pair at the server by its own refresh token (or the tab
+ * never held one), so the device's other sign-ins, such as one an earlier run of this browser lost when it closed
+ * without a lock, are not ended from here, and the sign-out says so (copy.ts SIGN_OUT_DEVICE_NOT_ENDED). Read before the
+ * sign-out drops the pair.
+ */
+export function signOutLeavesDevice(client: Pick<ApiClient, "getTokens"> | null): boolean {
+  return !client?.getTokens();
+}
+
+/**
  * A14 review 3 (W-a): what the client is bound to between login() and Account.unlock. The login response's userId is
  * the server's word until unlock has checked the keys that came with it; bound to it, a rotation in that window would
  * be written under (and another tab's pair adopted from) whatever session that id names. A fresh random placeholder

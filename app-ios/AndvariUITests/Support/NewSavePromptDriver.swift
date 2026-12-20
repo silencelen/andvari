@@ -146,11 +146,31 @@ extension UITestCase {
     }
 
     /// The app in front again and at its open vault, which is where it takes what the queue holds: the process that
-    /// left, activated, or a new one on the new screens where iOS ended it; then the lock screen opened by a face or
-    /// the master password.
-    func bringNewSavePromptAppBack(file: StaticString = #filePath, line: UInt = #line) {
+    /// left, activated; then the lock screen opened by a face or the master password. The process is read first:
+    /// activate() starts an app that is not running, so a process that is gone fails the test at once
+    /// (`failGoneBeforeBroughtBack`). Where the app does not come to the front within 15 s, the test fails too
+    /// (`failNotBackInFront`): a new start would hide a crash or a hang. Only a caller that names why a new start is
+    /// expected ([relaunchExpected]) has a new process start on the new screens in either case.
+    func bringNewSavePromptAppBack(relaunchExpected: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        let before = app.state
+        if !appProcessStands(before) {
+            guard let relaunchExpected else {
+                failGoneBeforeBroughtBack(before, file: file, line: line)
+                return
+            }
+            print("A new start of the app, as expected here: \(relaunchExpected)")
+            launchNewScreens()
+            dismissLeftoverSystemSheets()
+            reachNewVaultByAnyWay(file: file, line: line)
+            return
+        }
         app.activate()
         if !waitUntil(15, { self.app.state == .runningForeground }) {
+            guard let relaunchExpected else {
+                failNotBackInFront(file: file, line: line)
+                return
+            }
+            print("A new start of the app, as expected here: \(relaunchExpected)")
             launchNewScreens()
         }
         dismissLeftoverSystemSheets()

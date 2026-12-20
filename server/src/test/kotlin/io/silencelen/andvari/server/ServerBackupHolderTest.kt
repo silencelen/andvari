@@ -76,6 +76,7 @@ object ProbeOfALock {
  * read-only open without the look takes the seam that tells a run a server holds the database.
  */
 class ServerBackupHolderTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val takesOnly =
         "This command looks for a running server by that lock, and takes a snapshot only where it finds the lock held for the " +
             "database file it would open. No snapshot was taken, and nothing was changed."
@@ -133,14 +134,59 @@ class ServerBackupHolderTest {
 
     private fun record(what: String) = println("record: $what")
 
-    /** What the `restored` command and then the server's start say on the folder of [s]. */
-    private fun recordRestoredAndStart(s: Server, what: String) {
+    /**
+     * The link a refusal names on the database's path of [s], computed as `restored` and the start compute it
+     * ([Db.linkOf]); null where there is none.
+     */
+    private fun linkOf(s: Server): Pair<String, String>? = Db.linkOf(s.db, Db.resolved(s.db)!!)
+
+    /**
+     * What the `restored` command and then the server's start say on the folder of [s]. With [refused], `restored` ends
+     * with status 1 and its error output is exactly [refused]; the start then listens, still runs two seconds later, and
+     * is ended by the test's SIGKILL. Without [refused], the database is the put-back snapshot, in rollback mode, and what
+     * a race leaves beside it depends on its timing. `restored` then works (status 0), and the start listens as above; or
+     * it ends with status 1 and exactly its one line for a database in rollback mode with the files that lay beside it
+     * before it ran ([RestoredStart.leftoverBeside]). Refused, it did not switch the database to write-ahead mode, so the
+     * start refuses it too, by design, with exactly its one line, and ends with status 1: the line for a write-ahead file
+     * the database does not own where a -wal lay beside it, else the one for a put-back snapshot ([Db.PUT_BACK_MESSAGE]).
+     * The lines name a link on the database's path as the two programs do ([linkOf]). All is recorded before any of it is
+     * checked.
+     */
+    private fun recordRestoredAndStart(s: Server, what: String, refused: String? = null) {
+        val beside = RestoredStart.LEFTOVERS.map { s.db.name + it }.filter { File(s.db.parentFile, it).exists() }
+        val link = linkOf(s)
         val restored = process("admin", "restored", "--env-file", s.env.path)
         record("$what: admin restored: status ${restored.code}, out <${restored.out.trimEnd()}>, err <${restored.err.trimEnd()}>")
-        withServer(startServer(s)) { st ->
-            val listening = st.lines().any { it.contains(BackupFixture.LISTENING) } && st.process.isAlive
-            record("$what: the start then: listening=$listening, lines ${st.lines().filterNot { it.contains("TEST MODE") || it.contains("*****") }}")
+        val (listening, ended, startLines) = withServer(startServer(s)) { st ->
+            val listens = st.lines().any { it.contains(BackupFixture.LISTENING) } && st.process.isAlive
+            // Catches a start that ends soon after its listen line: it has then ended by the end of this step, and the kill
+            // below finds its own status, not 137.
+            st.process.waitFor(2, TimeUnit.SECONDS)
+            val atKill = st.kill()
+            record("$what: the start then: listening=$listens, its status at the kill $atKill, lines ${st.lines().filterNot { it.contains("TEST MODE") || it.contains("*****") }}")
+            Triple(listens, atKill, st.lines())
         }
+        if (refused != null) {
+            assertEquals(1, restored.code, "$what: admin restored refuses: ${restored.err}")
+            assertEquals(refused, restored.err, "$what: admin restored refuses with exactly its one line")
+        } else if (restored.code != 0) {
+            val line = "andvari: " + RestoredStart.leftoverBeside(s.db.name, beside, link) + "\n"
+            assertTrue(
+                restored.code == 1 && beside.isNotEmpty() && restored.err == line,
+                "$what: admin restored works, or refuses with exactly its line for what lay beside the database ($beside): status ${restored.code}, <${restored.err}>",
+            )
+            // The database stays in rollback mode, so the server's start refuses it too, by design: a write-ahead file beside
+            // it that it does not own, or else a put-back snapshot that `restored` has not run on.
+            val refusal = "[andvari] refusing to start: " +
+                (if (beside.any { it.endsWith("-wal") }) RestoredStart.leftoverBeside(s.db.name, beside, link) else Db.PUT_BACK_MESSAGE)
+            assertFalse(listening, "$what: the start refuses and does not listen: $startLines")
+            assertEquals(1, ended, "$what: the start refuses and ends with status 1: $startLines")
+            assertEquals(listOf(refusal), startLines.filter { it.startsWith("[andvari] refusing to start") }, "$what: the start refuses with exactly its one line")
+            assertTrue(startLines.none { it.contains("Exception") }, "$what: the start refuses with no stack trace: $startLines")
+            return
+        }
+        assertTrue(listening, "$what: the start then listens and still runs")
+        assertEquals(137, ended, "$what: the start still ran two seconds after its listen line, until the test's SIGKILL ended it")
     }
 
     /** Rows of meta whose key starts with [prefix], in the database [f], read from a copy of it and its files. */
@@ -377,7 +423,10 @@ class ServerBackupHolderTest {
             if (server.process.isAlive) server.kill()
             second?.let { if (it.process.isAlive) it.term() }
         }
-        recordRestoredAndStart(s, "stop, restore, start")
+        // The new server ran on the put-back copy, so its header says write-ahead mode, and its SIGTERM left that run's -wal
+        // and -shm: restored refuses them with its line for a database a server has run on, and with nothing else.
+        val ranOn = RestoredStart.ranOnBeside(s.db.name, listOf("${s.db.name}-wal", "${s.db.name}-shm"), linkOf(s))
+        recordRestoredAndStart(s, "stop, restore, start", refused = "andvari: $ranOn\n")
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -685,16 +734,17 @@ class ServerBackupHolderTest {
         val pb = ProcessBuilder(
             File(System.getProperty("java.home"), "bin/java").path, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), BackupFixture.sqliteFlag(), "-cp", System.getProperty("java.class.path"), HolderOfALock::class.java.name, held.path,
         ).redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
-        val holder = pb.start()
+        val holder = Started(pb.start())
         try {
-            assertEquals(HolderOfALock.HOLDING, holder.inputStream.bufferedReader().readLine())
+            assertTrue(holder.waitFor(HolderOfALock.HOLDING), "the holder holds the lock within two minutes: ${holder.lines()}")
+            assertEquals(HolderOfALock.HOLDING, holder.lines().first())
             Files.move(s.serverLock.toPath(), File(newFolder("moved-out"), ServerLock.NAME).toPath())
             Files.createLink(s.serverLock.toPath(), held.toPath())
             val before = tree(s.data)
             assertRefused(run(s), noLine(s), "a second name of a held file")
             assertEquals(before, tree(s.data), "nothing changes")
         } finally {
-            holder.destroyForcibly().waitFor()
+            holder.process.destroyForcibly().waitFor()
         }
     }
 
@@ -781,8 +831,10 @@ class ServerBackupHolderTest {
             record("the server's line: <${line.trimEnd()}>")
             withServer(startServer(s)) { second ->
                 assertEquals(1, lockWarnings(second).size, "the second server did not take the lock: ${second.lines()}")
+                assertTrue(second.process.isAlive && second.lines().any { it.contains(BackupFixture.LISTENING) }, "the second server starts: ${second.lines()}")
                 assertEquals(line, s.serverLock.readText(), "the second server wrote nothing into the file")
                 assertWorked(run(s), "while both run")
+                assertTrue(second.process.isAlive, "the second server still runs: ${second.lines()}")
             }
             s.at(BackupFixture.NIGHT_2)
             assertWorked(run(s), "after the start")
@@ -891,17 +943,31 @@ class ServerBackupHolderTest {
         ProcessBuilder(listOf(File(System.getProperty("java.home"), "bin/java").path, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), BackupFixture.sqliteFlag(), "-cp", System.getProperty("java.class.path"), main) + args)
             .redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))).start()
 
-    /** [HolderOfALock] on [f] with [mode] ("first", "second" or both parts), returned once it holds what it takes. */
-    private fun holder(f: File, mode: String? = null): Process =
-        helper(HolderOfALock::class.java.name, *listOfNotNull(f.path, mode).toTypedArray()).also {
-            assertEquals(HolderOfALock.HOLDING, it.inputStream.bufferedReader().readLine())
+    /**
+     * [HolderOfALock] on [f] with [mode] ("first", "second" or both parts), returned once it holds what it takes. It has
+     * two minutes to say so ([Started.waitFor]); one that does not, or says another first line, is killed before the test
+     * fails, since no caller would get it back to kill.
+     */
+    private fun holder(f: File, mode: String? = null): Process {
+        val holder = Started(helper(HolderOfALock::class.java.name, *listOfNotNull(f.path, mode).toTypedArray()))
+        try {
+            assertTrue(holder.waitFor(HolderOfALock.HOLDING), "the holder holds the lock within two minutes: ${holder.lines()}")
+            assertEquals(HolderOfALock.HOLDING, holder.lines().first())
+        } catch (e: Throwable) {
+            holder.process.destroyForcibly().waitFor()
+            throw e
         }
+        return holder.process
+    }
 
-    /** What [ProbeOfALock], a process of its own, finds on [f] ([mode]: "shared" or "exclusive"). */
+    /** What [ProbeOfALock], a process of its own, finds on [f] ([mode]: "shared" or "exclusive"); it has a minute to end. */
     private fun probe(f: File, mode: String): String {
-        val p = helper(ProbeOfALock::class.java.name, f.path, mode)
-        val said = p.inputStream.bufferedReader().readText().trim()
-        assertTrue(p.waitFor(1, TimeUnit.MINUTES) && p.exitValue() == 0, "the probe ends: $said")
+        val p = Started(helper(ProbeOfALock::class.java.name, f.path, mode))
+        val ends = p.process.waitFor(1, TimeUnit.MINUTES)
+        if (!ends) p.process.destroyForcibly()
+        val status = p.ended()
+        val said = p.lines().joinToString("\n").trim()
+        assertTrue(ends && status == 0, "the probe ends: $said")
         return said
     }
 

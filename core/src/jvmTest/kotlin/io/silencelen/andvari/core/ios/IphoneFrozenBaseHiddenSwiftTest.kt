@@ -10,11 +10,14 @@ import kotlin.test.fail
  * While a sheet stands over the vault list, the frozen list under it leaves the accessibility tree with its whole bar.
  * The bar's presses and the search field in its drawer are drawn by UIKit, which SwiftUI's own hiding does not reach,
  * so RowListView hides the navigation stack it is drawn in through `RowHiddenStack`
- * (`app-ios/Andvari/Views/Rows/RowSheetViews.swift`), from its `frozen` alone. That controller sets the navigation
- * controller's view hidden from accessibility from that value each time it joins a parent, appears or is updated; no
- * other code sets that flag; and the one frozen list is the base that RowSheetHost draws under its one sheet, so the
- * hiding holds while a sheet stands and only then. Swift cannot be compiled here, so this reads the sources, with every
- * line that is wholly a comment left out.
+ * (`app-ios/Andvari/Views/Rows/RowSheetViews.swift`), from its `frozen` alone. That representable draws a plain view
+ * which, while it hides and stands in a window, sets the view and the bar of the first navigation controller up the
+ * responder chain from it hidden from accessibility, each time it enters a window or is updated, and shows again only
+ * what it hid once it stops hiding, leaves its window or is taken down. RowListView also makes the stack's root content
+ * inert (`RowInert`), so the rows are hidden from a screen reader inside the stack as well. No other code sets that
+ * flag, and the one frozen list is the base that RowSheetHost draws under its one sheet, so the hiding holds while a
+ * sheet stands and only then. Swift cannot be compiled here, so this reads the sources, with every line that is wholly
+ * a comment left out.
  */
 class IphoneFrozenBaseHiddenSwiftTest {
     private val root: File = run {
@@ -53,35 +56,51 @@ class IphoneFrozenBaseHiddenSwiftTest {
         assertTrue(FROZEN_STARTS_FALSE.containsMatchIn(listView.substring(list)), "RowListView's frozen does not start false (var frozen = false), so a list drawn live could be hidden from accessibility.")
     }
 
-    /** Attack: the hiding set on the wrong view, from a constant, or at only some of the moments the stack can change. */
+    /**
+     * Attack: the stack looked for only through view controller parenthood, which SwiftUI need not give what it draws;
+     * looked for only before the view stands in the stack, and never again; the hiding set on the wrong view, left off
+     * the bar, or set from a constant; or a stack left hidden after its frozen base went. Each body is read whole, so a
+     * later line in it cannot undo what it must do.
+     */
     @Test
-    fun theControllerSetsTheNavigationControllersViewHiddenFromHidden() {
-        val stack = body(sheetViews, STACK_HEAD) ?: fail("RowSheetViews.swift declares no struct RowHiddenStack: UIViewControllerRepresentable, so nothing hides a frozen base's stack at the UIKit level, where its bar is drawn.")
+    fun theViewHidesTheStackItFindsUpTheResponderChainFromHidden() {
+        val stack = body(sheetViews, STACK_HEAD) ?: fail("RowSheetViews.swift declares no struct RowHiddenStack: UIViewRepresentable, so nothing hides a frozen base's stack at the UIKit level, where its bar is drawn.")
         assertTrue(HIDDEN_LET.containsMatchIn(sheetViews.substring(stack)), "RowHiddenStack has no let hidden: Bool for the list's frozen to set.")
-        val update = body(sheetViews, UPDATE_HEAD, stack.first, stack.last + 1) ?: fail("RowHiddenStack has no updateUIViewController, so a new hidden never reaches its controller.")
-        val updateText = sheetViews.substring(update)
-        val handed = HANDED_ON.find(updateText) ?: fail("RowHiddenStack's update does not hand its hidden to the controller (controller.hidden = hidden).")
-        val applied = APPLY_ON_CONTROLLER.find(updateText) ?: fail("RowHiddenStack's update does not call the controller's apply(), so a new hidden is not set on the stack.")
-        assertTrue(handed.range.first < applied.range.first, "RowHiddenStack's update calls apply() before it hands its hidden to the controller, so the stack is set from the value before.")
+        assertBody(sheetViews, stack, UPDATE_HEAD, UPDATE_BODY, "RowHiddenStack's updateUIView", "each new hidden is handed to the view and then set on the stack")
+        assertBody(sheetViews, stack, DISMANTLE_HEAD, DISMANTLE_BODY, "RowHiddenStack's static func dismantleUIView(_ view: RowHiddenStackView, coordinator: ())", "what the view hid is shown again when SwiftUI takes the view down")
 
-        val controller = body(sheetViews, CONTROLLER_HEAD) ?: fail("RowSheetViews.swift declares no final class RowHiddenStackController: UIViewController, the controller that sets the stack's hiding.")
-        val controllerText = sheetViews.substring(controller)
-        assertTrue(HIDDEN_STARTS_FALSE.containsMatchIn(controllerText), "RowHiddenStackController's hidden does not start false (var hidden = false), so its stack could be hidden before the list's frozen is read.")
-        assertEquals(1, HIDDEN_ASSIGNED.findAll(controllerText).count(), "RowHiddenStackController assigns its hidden somewhere besides its declaration; it may take it only from RowHiddenStack's update.")
-        val apply = body(sheetViews, APPLY_HEAD, controller.first, controller.last + 1) ?: fail("RowHiddenStackController has no apply(), the one place that sets the stack's hiding.")
-        assertEquals(APPLY_STATEMENT, flat(sheetViews.substring(apply)), "RowHiddenStackController's apply() is not exactly \"$APPLY_STATEMENT\": the view of the navigation controller, which holds the bar, its presses and the search field, hidden from accessibility from hidden.")
-        val moved = body(sheetViews, DID_MOVE_HEAD, controller.first, controller.last + 1) ?: fail("RowHiddenStackController does not override didMove(toParent:), so the hiding is not set when it joins the stack.")
-        val movedText = sheetViews.substring(moved)
-        assertTrue(SUPER_DID_MOVE.containsMatchIn(movedText), "RowHiddenStackController's didMove(toParent:) does not call super.didMove(toParent: parent).")
-        assertTrue(BARE_APPLY.containsMatchIn(movedText), "RowHiddenStackController's didMove(toParent:) does not call apply(), so the hiding is not set when it joins the stack.")
-        val appeared = body(sheetViews, DID_APPEAR_HEAD, controller.first, controller.last + 1) ?: fail("RowHiddenStackController does not override viewDidAppear, so the hiding is not set when the stack appears.")
-        val appearedText = sheetViews.substring(appeared)
-        assertTrue(SUPER_DID_APPEAR.containsMatchIn(appearedText), "RowHiddenStackController's viewDidAppear does not call super.viewDidAppear(animated).")
-        assertTrue(BARE_APPLY.containsMatchIn(appearedText), "RowHiddenStackController's viewDidAppear does not call apply(), so the hiding is not set when the stack appears.")
-        val loaded = body(sheetViews, LOAD_VIEW_HEAD, controller.first, controller.last + 1) ?: fail("RowHiddenStackController does not override loadView, so its own view is not made empty, untouchable and no element.")
-        val loadedText = sheetViews.substring(loaded)
-        assertTrue(NO_TOUCH.containsMatchIn(loadedText), "RowHiddenStackController's view takes touches: its loadView does not set isUserInteractionEnabled = false.")
-        assertTrue(NO_ELEMENT.containsMatchIn(loadedText), "RowHiddenStackController's view can be an element: its loadView does not set isAccessibilityElement = false.")
+        val view = body(sheetViews, VIEW_HEAD) ?: fail("RowSheetViews.swift declares no final class RowHiddenStackView: UIView, the view that sets the stack's hiding.")
+        val viewText = sheetViews.substring(view)
+        assertTrue(HIDES_STARTS_FALSE.containsMatchIn(viewText), "RowHiddenStackView's hides does not start false (var hides = false), so its stack could be hidden before the list's frozen is read.")
+        assertEquals(1, HIDES_ASSIGNED.findAll(viewText).count(), "RowHiddenStackView assigns its hides somewhere besides its declaration; it may take it only from RowHiddenStack's update.")
+        assertTrue(WEAK_HIDDEN_VIEW.containsMatchIn(viewText) && WEAK_HIDDEN_BAR.containsMatchIn(viewText), "RowHiddenStackView does not keep what it hid as private weak var hiddenView: UIView? and private weak var hiddenBar: UINavigationBar?, so it could keep a stack that went alive, or be set from outside.")
+        assertBody(sheetViews, view, INIT_HEAD, INIT_BODY, "RowHiddenStackView's init()", "the view takes no touch and is no element")
+        assertBody(sheetViews, view, DID_MOVE_TO_WINDOW_HEAD, DID_MOVE_TO_WINDOW_BODY, "RowHiddenStackView's didMoveToWindow()", "the stack is looked for each time the view enters a window, once the chain up to it is whole, and what it hid is shown again when it leaves")
+        assertBody(sheetViews, view, APPLY_HEAD, APPLY_BODY, "RowHiddenStackView's apply()", "while it hides and stands in a window, the view and the bar of the stack it finds are hidden from accessibility and kept as what it hid; otherwise, or where it finds none, what it hid is shown again")
+        assertBody(sheetViews, view, RESTORE_HEAD, RESTORE_BODY, "RowHiddenStackView's restore()", "the view and the bar it hid are shown again, and nothing is kept")
+        assertBody(sheetViews, view, FIND_HEAD, FIND_BODY, "RowHiddenStackView's private func stack() -> UINavigationController?", "the stack is the first navigation controller up the responder chain from this view, whatever view controller parenthood SwiftUI gave it")
+    }
+
+    /**
+     * Attack: the rows under a sheet left to the inert modifier on the stack, which does not reach what the stack hosts;
+     * the inner one moved where it wraps the bar's modifiers, or RowInert made to hide in its other branch.
+     */
+    @Test
+    fun theStacksRootContentIsInertFromFrozen() {
+        val stack = STACK_OPEN.find(listView) ?: fail("RowListView draws no NavigationStack, so it has no root content to make inert.")
+        val stackOpen = stack.range.last
+        val stackClose = closing(listView, stackOpen)
+        assertTrue(stackClose > stackOpen, "RowListView's NavigationStack at line ${lineOf(listView, stackOpen)} is never closed.")
+        val atRoot = { mark: Regex -> mark.findAll(listView).filter { it.range.first in stackOpen..stackClose && depth(listView, stackOpen, it.range.first) == 1 }.toList() }
+        val inside = atRoot(INERT_CALL)
+        assertEquals(1, inside.size, "RowListView applies .modifier(RowInert(on: frozen)) to its NavigationStack's root content ${inside.size} times, at lines ${inside.map { lineOf(listView, it.range.first) }}; it must apply it once, so that a frozen base's rows are hidden from a screen reader inside the stack.")
+        val inertAt = inside.single().range.first
+        for ((name, mark) in listOf("the bar's search field (.modifier(RowBarSearch(...)))" to SEARCH_CALL, "the bar (.toolbar)" to TOOLBAR_CALL)) {
+            val after = atRoot(mark).firstOrNull() ?: fail("RowListView's NavigationStack has no $name at the root content's level, so where the inner RowInert stands against it cannot be read.")
+            assertTrue(inertAt < after.range.first, "RowListView's inner RowInert at line ${lineOf(listView, inertAt)} stands after $name at line ${lineOf(listView, after.range.first)}; it must stand before it, on the rows alone, so that it wraps neither the bar nor its search field.")
+        }
+        val inert = body(sheetViews, INERT_HEAD) ?: fail("RowSheetViews.swift declares no struct RowInert: ViewModifier.")
+        assertBody(sheetViews, inert, INERT_BODY_HEAD, INERT_BODY, "RowInert's body(content:)", "a frozen part is disabled, takes no touch and is hidden from accessibility, and a part that is not frozen is left as it is")
     }
 
     /** Attack: another line that hides a live list, or shows a frozen base again, through the same UIKit flag. */
@@ -110,12 +129,17 @@ class IphoneFrozenBaseHiddenSwiftTest {
         assertTrue(others.isEmpty(), "$APP names accessibilityElementsHidden other than by setting it or overriding its getter, which this test cannot read: $others")
         val strayOverrides = overrides.filterNot { it.file == SCAN_CAMERA }
         assertTrue(strayOverrides.isEmpty(), "accessibilityElementsHidden is overridden outside RowScanCamera.swift, whose view keeps the camera's picture out of the tree: $strayOverrides")
-        assertTrue(sets.isNotEmpty(), "No line of $APP sets accessibilityElementsHidden: the one that must, RowHiddenStackController's apply() in RowSheetViews.swift, is missing.")
-        assertEquals(1, sets.size, "accessibilityElementsHidden is set in ${sets.size} places, and only RowHiddenStackController's apply() may set it: $sets")
-        val only = sets.single()
-        val controller = body(sheetViews, CONTROLLER_HEAD) ?: fail("RowSheetViews.swift declares no final class RowHiddenStackController: UIViewController, whose apply() is the one line that may set accessibilityElementsHidden.")
-        val apply = body(sheetViews, APPLY_HEAD, controller.first, controller.last + 1) ?: fail("RowHiddenStackController has no apply(), the one place that may set accessibilityElementsHidden.")
-        assertTrue(only.file == SHEET_VIEWS && only.offset in apply, "The one line that sets accessibilityElementsHidden is not in RowHiddenStackController's apply(): $only")
+        assertTrue(sets.isNotEmpty(), "No line of $APP sets accessibilityElementsHidden: the four that must, in RowHiddenStackView's apply() and restore() in RowSheetViews.swift, are missing.")
+        assertEquals(4, sets.size, "accessibilityElementsHidden is set in ${sets.size} places, and only RowHiddenStackView's apply() and restore() may set it, twice each: $sets")
+        val view = body(sheetViews, VIEW_HEAD) ?: fail("RowSheetViews.swift declares no final class RowHiddenStackView: UIView, whose apply() and restore() hold the lines that may set accessibilityElementsHidden.")
+        val apply = body(sheetViews, APPLY_HEAD, view.first, view.last + 1) ?: fail("RowHiddenStackView has no apply(), one of the two places that may set accessibilityElementsHidden.")
+        val restore = body(sheetViews, RESTORE_HEAD, view.first, view.last + 1) ?: fail("RowHiddenStackView has no restore(), one of the two places that may set accessibilityElementsHidden.")
+        val inApply = sets.filter { it.file == SHEET_VIEWS && it.offset in apply }
+        val inRestore = sets.filter { it.file == SHEET_VIEWS && it.offset in restore }
+        assertEquals(2, inApply.size, "accessibilityElementsHidden is not set exactly twice in RowHiddenStackView's apply(), on the stack's view and on its bar: $sets")
+        assertEquals(2, inRestore.size, "accessibilityElementsHidden is not set exactly twice in RowHiddenStackView's restore(), on the view and the bar it hid: $sets")
+        assertTrue(inApply.all { FLAG_TRUE.containsMatchIn(it.text) }, "RowHiddenStackView's apply() sets accessibilityElementsHidden to something other than true: $inApply")
+        assertTrue(inRestore.all { FLAG_FALSE.containsMatchIn(it.text) }, "RowHiddenStackView's restore() sets accessibilityElementsHidden to something other than false: $inRestore")
     }
 
     /** Attack: a second frozen list, or one built outside the one sheet's host, hidden with no sheet over it. */
@@ -150,6 +174,15 @@ class IphoneFrozenBaseHiddenSwiftTest {
     /** A line or a call found in [file], at [offset] of its source with comment lines blanked, on [line]. */
     private data class Found(val file: String, val offset: Int, val line: Int, val text: String) {
         override fun toString() = "$file:$line: ${text.trim().replace(Regex("""\s+"""), " ")}"
+    }
+
+    /**
+     * The body of the first declaration matching [head] inside [within] of [code], on one line, is exactly [expected];
+     * [what] names that declaration and [why] says what its body must do.
+     */
+    private fun assertBody(code: String, within: IntRange, head: Regex, expected: String, what: String, why: String) {
+        val found = body(code, head, within.first, within.last + 1) ?: fail("$what is missing, so it is not shown that $why.")
+        assertEquals(expected, flat(code.substring(found)), "$what is not exactly \"$expected\", so it is not shown that $why.")
     }
 
     private fun source(path: String): String {
@@ -246,7 +279,14 @@ class IphoneFrozenBaseHiddenSwiftTest {
         const val LIST_VIEW = "app-ios/Andvari/Views/Rows/RowListView.swift"
         const val SHEET_VIEWS = "app-ios/Andvari/Views/Rows/RowSheetViews.swift"
         const val SCAN_CAMERA = "app-ios/Andvari/Views/Rows/RowScanCamera.swift"
-        const val APPLY_STATEMENT = "navigationController?.view.accessibilityElementsHidden = hidden"
+        const val UPDATE_BODY = "view.hides = hidden view.apply()"
+        const val DISMANTLE_BODY = "view.restore()"
+        const val INIT_BODY = "super.init(frame: .zero) isUserInteractionEnabled = false isAccessibilityElement = false"
+        const val DID_MOVE_TO_WINDOW_BODY = "super.didMoveToWindow() apply()"
+        const val APPLY_BODY = "guard hides, window != nil, let navigation = stack(), let container = navigation.viewIfLoaded else { restore() return } let bar = navigation.navigationBar if hiddenView !== container || hiddenBar !== bar { restore() } container.accessibilityElementsHidden = true bar.accessibilityElementsHidden = true hiddenView = container hiddenBar = bar"
+        const val RESTORE_BODY = "hiddenView?.accessibilityElementsHidden = false hiddenBar?.accessibilityElementsHidden = false hiddenView = nil hiddenBar = nil"
+        const val FIND_BODY = "var next: UIResponder? = self while let responder = next { if let navigation = responder as? UINavigationController { return navigation } next = responder.next } return nil"
+        const val INERT_BODY = "if on { content .disabled(true) .allowsHitTesting(false) .accessibilityHidden(true) } else { content }"
         val SOURCE_KINDS = setOf("swift", "m", "mm", "h")
 
         val LIST_VIEW_HEAD = Regex("""\bstruct\s+RowListView\s*:\s*View\s*\{""")
@@ -255,27 +295,34 @@ class IphoneFrozenBaseHiddenSwiftTest {
         val AS_BACKGROUND = Regex("""\.background\s*\{\s*RowHiddenStack\s*\(\s*hidden\s*:\s*frozen\s*\)\s*\}""")
         val FROZEN_STARTS_FALSE = Regex("""\bvar\s+frozen\s*=\s*false\b""")
 
-        val STACK_HEAD = Regex("""\bstruct\s+RowHiddenStack\s*:\s*UIViewControllerRepresentable\s*\{""")
+        val STACK_HEAD = Regex("""\bstruct\s+RowHiddenStack\s*:\s*UIViewRepresentable\s*\{""")
         val HIDDEN_LET = Regex("""\blet\s+hidden\s*:\s*Bool\b""")
-        val UPDATE_HEAD = Regex("""\bfunc\s+updateUIViewController\s*\([^)]*\)\s*\{""")
-        val HANDED_ON = Regex("""\bcontroller\.hidden\s*=\s*hidden\b""")
-        val APPLY_ON_CONTROLLER = Regex("""\bcontroller\.apply\s*\(\s*\)""")
+        val UPDATE_HEAD = Regex("""\bfunc\s+updateUIView\s*\([^)]*\)\s*\{""")
+        val DISMANTLE_HEAD = Regex("""\bstatic\s+func\s+dismantleUIView\s*\(\s*_\s+view\s*:\s*RowHiddenStackView\s*,\s*coordinator\s*:\s*\(\s*\)\s*\)\s*\{""")
 
-        val CONTROLLER_HEAD = Regex("""\bfinal\s+class\s+RowHiddenStackController\s*:\s*UIViewController\s*\{""")
-        val HIDDEN_STARTS_FALSE = Regex("""\bvar\s+hidden\s*=\s*false\b""")
-        val HIDDEN_ASSIGNED = Regex("""\bhidden\s*=(?!=)""")
+        val VIEW_HEAD = Regex("""\bfinal\s+class\s+RowHiddenStackView\s*:\s*UIView\s*\{""")
+        val HIDES_STARTS_FALSE = Regex("""\bvar\s+hides\s*=\s*false\b""")
+        val HIDES_ASSIGNED = Regex("""\bhides\s*=(?!=)""")
+        val WEAK_HIDDEN_VIEW = Regex("""\bprivate\s+weak\s+var\s+hiddenView\s*:\s*UIView\?""")
+        val WEAK_HIDDEN_BAR = Regex("""\bprivate\s+weak\s+var\s+hiddenBar\s*:\s*UINavigationBar\?""")
+        // The view's own initializer, never super.init(frame:) or init?(coder:).
+        val INIT_HEAD = Regex("""(?<![\w.])init\s*\(\s*\)\s*\{""")
+        val DID_MOVE_TO_WINDOW_HEAD = Regex("""\boverride\s+func\s+didMoveToWindow\s*\(\s*\)\s*\{""")
         val APPLY_HEAD = Regex("""\bfunc\s+apply\s*\(\s*\)\s*\{""")
-        val DID_MOVE_HEAD = Regex("""\boverride\s+func\s+didMove\s*\(\s*toParent\s+parent\s*:\s*UIViewController\?\s*\)\s*\{""")
-        val SUPER_DID_MOVE = Regex("""\bsuper\.didMove\s*\(\s*toParent\s*:\s*parent\s*\)""")
-        val DID_APPEAR_HEAD = Regex("""\boverride\s+func\s+viewDidAppear\s*\(\s*_\s+animated\s*:\s*Bool\s*\)\s*\{""")
-        val SUPER_DID_APPEAR = Regex("""\bsuper\.viewDidAppear\s*\(\s*animated\s*\)""")
-        val BARE_APPLY = Regex("""(?<![\w.])apply\s*\(\s*\)""")
-        val LOAD_VIEW_HEAD = Regex("""\boverride\s+func\s+loadView\s*\(\s*\)\s*\{""")
-        val NO_TOUCH = Regex("""\bisUserInteractionEnabled\s*=\s*false\b""")
-        val NO_ELEMENT = Regex("""\bisAccessibilityElement\s*=\s*false\b""")
+        val RESTORE_HEAD = Regex("""\bfunc\s+restore\s*\(\s*\)\s*\{""")
+        val FIND_HEAD = Regex("""\bprivate\s+func\s+stack\s*\(\s*\)\s*->\s*UINavigationController\?\s*\{""")
+
+        val INERT_CALL = Regex("""\.modifier\s*\(\s*RowInert\s*\(\s*on\s*:\s*frozen\s*\)\s*\)""")
+        val SEARCH_CALL = Regex("""\.modifier\s*\(\s*RowBarSearch\s*\(""")
+        // The bar's items, never .toolbarBackground: the brace follows the name.
+        val TOOLBAR_CALL = Regex("""\.toolbar\s*\{""")
+        val INERT_HEAD = Regex("""\bstruct\s+RowInert\s*:\s*ViewModifier\s*\{""")
+        val INERT_BODY_HEAD = Regex("""\bfunc\s+body\s*\(\s*content\s*:\s*Content\s*\)\s*->\s*some\s+View\s*\{""")
 
         val FLAG_ANY = Regex("""accessibilityElementsHidden""")
         val FLAG_SET = Regex("""\baccessibilityElementsHidden\s*=(?!=)""")
+        val FLAG_TRUE = Regex("""\baccessibilityElementsHidden\s*=\s*true\b""")
+        val FLAG_FALSE = Regex("""\baccessibilityElementsHidden\s*=\s*false\b""")
         val FLAG_OVERRIDE = Regex("""\boverride\s+var\s+accessibilityElementsHidden\s*:\s*Bool\b""")
 
         val LIST_VIEW_CALL = Regex("""\bRowListView\s*\(""")

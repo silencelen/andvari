@@ -320,6 +320,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
 
     // ---- first screen and entry ----
     NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "You were signed out on this device. This can happen when the device is removed from your account, when your master password is changed or reset on another device, when the server's admin turns your account off, or when the sign-in here has run out. Sign in again to carry on."),
+    NOTICE_SIGN_OUT_NOT_CONFIRMED("notice: you signed out here, but the server did not confirm it ended this device's session; Sign this device out on another device ends it", words = "You're signed out, but andvari couldn't confirm that your server ended this device's sign-in, so it may stay signed in until it runs out. To end it now, open Settings → Your devices on another of your devices, find this device, and choose Sign this device out."),
     NOTICE_OPERATOR_NEEDS_COMPUTER("notice: this account now runs the server, so this phone signed it out; use the desktop app or the command-line tool", words = "This is the server's admin account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone."),
     DISMISS("dismiss", words = "Close"),
     RESUME_OPERATOR_HELP("resume the request for the operator's help", words = "Check on your request for help"),

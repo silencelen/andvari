@@ -719,10 +719,12 @@ export type Req =
   /** Content (passkey-relay.ts, only in a build with passkeys switched on): a page called navigator.credentials
    *  create or get with a publicKey request. The site is the browser-set `sender.origin`; `options` are the page's own
    *  words (passkeywire.ts), checked against that origin; `token` names the runtime port the relay opened for this
-   *  request (passkeywire.ts REQUEST_PORT_PREFIX), on which the end comes. The answer is the worker's first word, from
-   *  its memory alone: "taken" (andvari's prompt has it), a refusal, or "not mine" (the browser's own function). A build
+   *  request (passkeywire.ts REQUEST_PORT_PREFIX), on which the end comes; `deadline` is the page script's clock at
+   *  which its wait for the first word ends (a request that comes at or after it is "not mine"). The answer is the
+   *  worker's first word, from its memory alone: "taken" (the worker claimed it; andvari's prompt opens only once the
+   *  page script's confirm came on the request's port), a refusal, or "not mine" (the browser's own function). A build
    *  with the switch off answers "not mine" to every one. */
-  | { type: "passkeyRequest"; kind: "create" | "get"; options?: unknown; token?: string }
+  | { type: "passkeyRequest"; kind: "create" | "get"; options?: unknown; token?: string; deadline?: number }
   | {
       type: "cardFormInfo";
       forms: CardFieldKind[][];

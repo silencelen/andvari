@@ -10,7 +10,7 @@ import { askNoticeFor, browserAskPlace, type WebAskGate, webAskGateOf } from "..
 import { dropHeldKit } from "../vault/kithold";
 import { endKitCaptures } from "../vault/kitcapture";
 import { storedCardNamesOperator } from "../vault/operatorcheck";
-import { ANOTHER_ACCOUNT_SIGNED_IN, fill, kdfRefusalText, LOCK_INTERRUPTED_WORK, OFFLINE_COPY_OFFER, OPERATOR_NOT_ON_WEB, policyWipeText, REMADE_ACCOUNT_REMEMBERED, RESTORED_STOPPED, SIGN_OUT_KEPT_NOT_REMOVED, SIGN_OUT_NOT_CONFIRMED } from "./copy";
+import { ANOTHER_ACCOUNT_SIGNED_IN, fill, kdfRefusalText, LOCK_INTERRUPTED_WORK, OFFLINE_COPY_OFFER, OPERATOR_NOT_ON_WEB, policyWipeText, REMADE_ACCOUNT_REMEMBERED, RESTORED_STOPPED, SIGN_OUT_DEVICE_NOT_ENDED, SIGN_OUT_KEPT_NOT_REMOVED, SIGN_OUT_NOT_CONFIRMED } from "./copy";
 import { OFFLINE_COPY_OFF_KEEP, offlineCopyOffArmedLabel, offlineCopyOffAsk, offlineCopyOffSentLine, type OwedAtRemoval, owedAfterRemovalLines, owedAtRemovalCounted, removedAtStartLines } from "./copy";
 import { EXPORT_ASK_LOCKED } from "./copy";
 import { EXPORT_ASK_LOCK_REASON, type LockReason } from "../export/exportask";
@@ -95,7 +95,7 @@ import {
   stepDeletionWatch,
 } from "./account-delete";
 import { DeletionOutcomeUnknownCard, type DeletionEnd, type DeletionTrack } from "./DeleteAccount";
-import { adoptSharedPair, anotherSignedInElsewhere, dropHeldPair, dropHeldPairLeavingRecord, dropOnSignOutElsewhere, endedInAnotherTabLanding, idleTimerUserId, lockTabTokens, revokeForSignOut, storageVerdict } from "./tabsession";
+import { adoptSharedPair, anotherSignedInElsewhere, dropHeldPair, dropHeldPairLeavingRecord, dropOnSignOutElsewhere, endedInAnotherTabLanding, idleTimerUserId, lockTabTokens, revokeForSignOut, signOutLeavesDevice, storageVerdict } from "./tabsession";
 
 /** `notice` (F26): one-line reason rendered on the auth card — why the user is looking
  *  at a lock/sign-in screen ("Locked.", "This device's access was revoked.", …). */
@@ -653,6 +653,10 @@ export function App() {
     // no pair left in the client (a per-tab lock dropped it, or this tab never had one) nothing is
     // POSTed; the lock's own revocation result is what is reported.
     // A14 review 3 (W-b): after a reload there is no in-memory lock record; the tab's sessionStorage one answers.
+    // The logout that ends every sign-in of this browser's device goes only by a pair this tab holds. With none left (a
+    // per-tab lock ended it at the server) it cannot go, so the card says the device's other sign-ins stay, and the sure
+    // way. Only on the person's own sign-out: an end the browser or the server decided says nothing of it.
+    const deviceLeft = own && signOutLeavesDevice(clientRef.current);
     const revoked = kind === "user" ? await revokeForSignOut(clientRef.current, lockRevokeRef.current, lockRevokeUnconfirmed(uid)) : true;
     lockRevokeRef.current = null;
     // The person's own sign-out: a token kept from a session of that account this browser could not confirm (or that
@@ -683,7 +687,9 @@ export function App() {
     // Account deletion: the server's `revoked` frame to this tab can start this sign-out just before the deletion's own
     // answer lands; onAccountDeleted then did the wipe and owns the landing (its notice), so don't overwrite it here.
     if (uid !== null && deletedAccountRef.current === uid) return;
-    const line = keptStays ? [lostCount, SIGN_OUT_KEPT_NOT_REMOVED].filter(Boolean).join(" ") : keptDropped ? [lostCount, SIGN_OUT_NOT_CONFIRMED].filter(Boolean).join(" ") : revoked ? lostCount : [lostCount, REVOKE_UNCONFIRMED].filter(Boolean).join(" ");
+    let line = keptStays ? [lostCount, SIGN_OUT_KEPT_NOT_REMOVED].filter(Boolean).join(" ") : keptDropped ? [lostCount, SIGN_OUT_NOT_CONFIRMED].filter(Boolean).join(" ") : revoked ? lostCount : [lostCount, REVOKE_UNCONFIRMED].filter(Boolean).join(" ");
+    // This tab's own end confirmed, with no pair left to send the logout: the device's other sign-ins stay, said after the rest.
+    if (deviceLeft && revoked && !keptStays && !keptDropped) line = [line, SIGN_OUT_DEVICE_NOT_ENDED].filter(Boolean).join(" ");
     // Not after the operator account's end: no browser opens that account, so the first screen does not offer it.
     const offered = firstScreenAccount(notice, knownEmail);
     setPhase(deletionUnknown ? { kind: "deletionUnknown", ...deletionUnknown, notice: line } : { kind: "welcome", notice: line, ...(offered ? { knownEmail: offered } : {}) });

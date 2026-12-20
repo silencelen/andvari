@@ -16,6 +16,7 @@ import kotlin.test.assertTrue
  * no trace of one in what it prints, and no byte of the data folder changed.
  */
 class PutBackUnreadableCardTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     @Test
     fun theStart_onANewestCardThatIsNoFrame_refusesInOneLine_withoutATrace() {
         val s = server()

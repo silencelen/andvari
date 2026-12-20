@@ -44,7 +44,7 @@ import kotlin.system.exitProcess
  *
  *   seed <origin> <setup output> <email> <password file> <https site origin> <http site origin>
  *        [<throwaway email> <throwaway password file>]
- *                     enrol the test account with the first enrol link of setup's output and save its seven items;
+ *                     enrol the test account with the first enrol link of setup's output and save its eight items;
  *                     with the last two, enrol a second, empty account with the second link, for a test to delete
  *   verify <origin> <email> <password file> <name>...
  *                     sign in as a new device, read the personal vault, print the names found, and exit 0 only when
@@ -294,6 +294,8 @@ private fun items(site: String, httpSite: String) = listOf(
     ItemDoc(type = "login", name = "UITest Plain HTTP", login = LoginData("bob", "bob-Passw0rd-http", listOf("$httpSite/"))),
     ItemDoc(type = "login", name = "Example Mail", login = LoginData("carol@example.com", "carol-Passw0rd-mail", listOf("https://mail.example.com"), TOTP)),
     ItemDoc(type = "login", name = "No Address", login = LoginData("dave", "dave-Passw0rd-none")),
+    // A website with a name before its host, which the app does not open, on a host no other test's page offers.
+    ItemDoc(type = "login", name = "UITest Website With A Name", login = LoginData("tom", "tom-Passw0rd-named", listOf("https://tom@refused-uitest.test/sign-in"))),
     ItemDoc(type = "note", name = "UITest Note", notes = "A note the tests open."),
     // The industry's test number: it passes the check digit and belongs to no one.
     ItemDoc(type = "card", name = "UITest Card", card = CardData(cardholderName = "UI Test", number = "4111111111111111", expMonth = "12", expYear = "2031", securityCode = "123")),

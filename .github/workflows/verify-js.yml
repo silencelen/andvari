@@ -40,18 +40,24 @@ jobs:
         with:
           persist-credentials: false
 
-      # No actions/setup-node on purpose: the ubuntu-latest image ships a current Node LTS, and
-      # every third-party action added here is another SHA to keep pinned and to trust with the
-      # job. What the suites actually require is a floor (node --test's glob semantics and the
-      # vitest/vite majors both assume 22+, and CONTRIBUTING.md states 22 as the requirement), so
-      # assert the floor instead of installing a version. R30: this said 20 while CONTRIBUTING said
-      # 22 — two stated requirements for one project, and the looser one was the enforced one.
-      # If a specific version ever becomes load-bearing, add setup-node WITH a full-SHA pin, the
-      # same way every other action in .github/workflows is pinned.
-      - name: Node floor
+      # Node is pinned to 22, the version CONTRIBUTING.md states. This job used to take the hosted
+      # image's own Node, but the image moved to Node 24, where some tests fail: a test kit's
+      # sealed copy of a typed array throws there, and the Web Locks and long-timer tests break.
+      # Moving to 24 is its own change. The action is pinned by full SHA like every other action
+      # here. Its npm cache is off: this job installs with npm ci and has no use for a cache shared
+      # with other runs.
+      - name: Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      # The pin above is the version the tests run on; fail at once if any other Node is first on
+      # the path.
+      - name: Node version
         run: |
           node --version
-          node -e 'const m=+process.versions.node.split(".")[0]; if (m < 22) { console.error(`node ${process.versions.node} is below the floor of 22 (CONTRIBUTING.md)`); process.exit(1); }'
+          node -e 'const m=+process.versions.node.split(".")[0]; if (m !== 22) { console.error(`node ${process.versions.node} is not the pinned 22 (CONTRIBUTING.md)`); process.exit(1); }'
 
       # --ignore-scripts: a PR (including a Dependabot one) must never be able to run an arbitrary
       # dependency's install hook on a runner holding this job's token. Neither package tree needs
@@ -81,10 +87,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Node floor
+      # The same pin and check as the web job, for the same reason.
+      - name: Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Node version
         run: |
           node --version
-          node -e 'const m=+process.versions.node.split(".")[0]; if (m < 22) { console.error(`node ${process.versions.node} is below the floor of 22 (CONTRIBUTING.md)`); process.exit(1); }'
+          node -e 'const m=+process.versions.node.split(".")[0]; if (m !== 22) { console.error(`node ${process.versions.node} is not the pinned 22 (CONTRIBUTING.md)`); process.exit(1); }'
 
       - name: Install (locked, no install scripts)
         working-directory: extension

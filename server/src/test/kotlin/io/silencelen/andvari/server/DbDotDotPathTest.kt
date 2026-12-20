@@ -14,6 +14,7 @@ import kotlin.test.assertFailsWith
  * any other, and a link whose target climbs with `..` through folders that exist is followed as before.
  */
 class DbDotDotPathTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val root: File = Files.createTempDirectory("dotdot").toFile()
 
     /** Removes the test's folder without following any link out of it. */
@@ -116,7 +117,13 @@ class DbDotDotPathTest {
                 "n=\$(printf 'r\\377') && mkdir \"\$n\" && touch \"\$n/andvari.db\" && ln -s \"\$n\" folder && " +
                     "ln -s \"\$n/andvari.db\" file && ln -s \"\$n/new.db\" notYet",
             ).directory(dir).redirectErrorStream(true).start()
-            assertEquals(0, made.waitFor(), made.inputStream.bufferedReader().readText())
+            if (!made.waitFor(1, java.util.concurrent.TimeUnit.MINUTES)) {
+                // Its children first (mkdir, touch, ln): once the shell is gone they are no longer its descendants.
+                made.descendants().forEach { it.destroyForcibly() }
+                made.destroyForcibly().waitFor()
+                error("the shell that makes the names did not end within a minute: ${made.inputStream.bufferedReader().readText()}")
+            }
+            assertEquals(0, made.exitValue(), made.inputStream.bufferedReader().readText())
             val wrong = ArrayList<String>()
             for (name in listOf("folder/andvari.db", "file", "notYet")) {
                 val path = File(dir, name).path
@@ -125,8 +132,11 @@ class DbDotDotPathTest {
             }
             assertEquals(emptyList(), wrong, wrong.joinToString("\n"))
         } finally {
-            ProcessBuilder("rm", "-rf", "--", dir.path).start().waitFor()
+            val rm = ProcessBuilder("rm", "-rf", "--", dir.path).start()
+            if (!rm.waitFor(1, java.util.concurrent.TimeUnit.MINUTES)) rm.destroyForcibly().waitFor()
         }
+        // Checked after the cleanup, never inside it, so a failure of the test above is not hidden by this one.
+        assertEquals(false, dir.exists(), "rm -rf removed the folder the shell made")
     }
 
     /** The one path starting with `:` that is plain: SQLite's database in memory, which has no file to compare. */

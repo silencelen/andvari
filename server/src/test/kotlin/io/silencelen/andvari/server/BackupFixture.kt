@@ -374,7 +374,9 @@ internal object BackupFixture {
      * server's settings file, as the container gets it, on a port of its own, with [set] over it, and no other ANDVARI_
      * variable; [before] is a program that starts it ([withoutOverride]). Returns once it printed the line before its
      * listen ([LISTENING]), or once it ended, whichever comes first; with [until], once it printed a line with that text.
-     * [dir] is its working folder (this process's own when null).
+     * A start that has done neither when its output ends or two minutes pass, and has not ended ten seconds later, is ended
+     * by SIGKILL and fails the test, so no caller goes on with a start that hung. [dir] is its working folder (this
+     * process's own when null).
      */
     fun startServer(s: Server, vararg set: Pair<String, String>, before: List<String> = emptyList(), until: String = LISTENING, dir: File? = null): Started {
         val java = File(System.getProperty("java.home"), "bin/java").path
@@ -387,7 +389,11 @@ internal object BackupFixture {
         pb.environment()["ANDVARI_PORT"] = freePort().toString()
         pb.environment().putAll(set)
         val started = Started(pb.start())
-        started.waitFor(until)
+        // The wait also stops when the output ends; the process may take a moment more to be seen as ended.
+        if (!started.waitFor(until) && !started.process.waitFor(10, TimeUnit.SECONDS)) {
+            started.process.destroyForcibly().waitFor(1, TimeUnit.MINUTES)
+            error("the server printed no line with \"$until\" before its output ended or two minutes passed, and had not ended 10 seconds later; it was killed: ${started.lines()}")
+        }
         return started
     }
 

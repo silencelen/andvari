@@ -8,7 +8,8 @@ import XCTest
 /// no sign-out: the screens of the made-up first run's sign-in as far as its form, Settings' first section, the page of
 /// shared vaults, the members page of the demo's shared vault and a member's menu, Password health, and the page of a
 /// made-up recovery kit with its check. Every picture is followed by the audit of the screen it shows
-/// (`auditAccessibility`), which writes its findings beside the pictures and never fails a test.
+/// (`auditAccessibility`), which writes its findings beside the pictures: what it finds never fails a test, and an app
+/// that is not in front for it does.
 ///
 /// Nothing is saved, and the only thing typed is the demo login's name, into the vault list's search, to open it: the
 /// lock screen is left by a new start of the app, the editor by its question's yes with nothing changed, the sign-in's
@@ -296,8 +297,9 @@ final class N2AccessibilityMatrixTests: UITestCase {
     }
 
     /// A picture named [name], taken once [body] has run and [mark] stands still, kept as every step's own; a line in
-    /// the test log that names it; then the accessibility audit of the screen it shows, which never fails the test.
-    private func pictureAndAudit(_ name: String, settling mark: XCUIElement? = nil, _ body: () -> Void = {}) {
+    /// the test log that names it; then the accessibility audit of the screen it shows. What the audit finds never fails
+    /// the test; an app that is not in front for it does, at [file] and [line], the caller's own.
+    private func pictureAndAudit(_ name: String, settling mark: XCUIElement? = nil, file: StaticString = #filePath, line: UInt = #line, _ body: () -> Void = {}) {
         step(name) {
             body()
             if let mark {
@@ -305,7 +307,7 @@ final class N2AccessibilityMatrixTests: UITestCase {
             }
         }
         print("AX matrix: " + name)
-        auditAccessibility(name)
+        auditAccessibility(name, file: file, line: line)
     }
 
     /// Waits up to 30 s for [mark], named [what], to come after the press [press]; where it does not, the tree is kept

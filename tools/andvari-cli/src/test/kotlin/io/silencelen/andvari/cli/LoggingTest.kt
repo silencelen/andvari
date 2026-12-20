@@ -27,6 +27,7 @@ object LogProbe {
  * test-only library or configuration (the server's own logback.xml is on the test classpath) can stand in for it.
  */
 class LoggingTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val shipped: List<String> = System.getProperty("andvari.cli.runtimeClasspath")!!.split(File.pathSeparator)
 
     private class Ran(val code: Int, val out: String, val err: String)

@@ -113,7 +113,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
             Spacer(Modifier.height(8.dp))
 
             // ---- section 1: service + vault state ----
-            Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+            Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Service", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(8.dp))
@@ -126,7 +126,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
             Spacer(Modifier.height(16.dp))
 
             // ---- section 2: last fill request ----
-            Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+            Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Last fill request", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(8.dp))
@@ -176,7 +176,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
             // ---- section 2b: browsers trusted on this device (self-service pins) ----
             val trusted = remember(tick) { ApprovedBrowsers.all(ctx) }
             if (trusted.isNotEmpty()) {
-                Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+                Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Trusted browsers", style = MaterialTheme.typography.titleSmall)
                         Text(UiText.ph(Placeholder.AUTOFILL_DIAG_TRUSTED_LIST).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -193,7 +193,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
             }
 
             // ---- section 2c: per-browser reach (2026-07-11 Fold triage: only Brave dispatched natively) ----
-            Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+            Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Browser support", style = MaterialTheme.typography.titleSmall)
                     Text(UiText.ph(Placeholder.AUTOFILL_DIAG_BROWSERS).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -209,7 +209,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
             Spacer(Modifier.height(16.dp))
 
             // ---- section 3: debug ring buffer ----
-            Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+            Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Debug log", style = MaterialTheme.typography.titleSmall)
                     Text(

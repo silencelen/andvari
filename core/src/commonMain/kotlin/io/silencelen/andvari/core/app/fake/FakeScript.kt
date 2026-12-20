@@ -908,6 +908,20 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
         private set
 
     /**
+     * The fake's sign-outs from now on end with [outcome] at the server, as the engine's session keeper answers it. One
+     * that is [io.silencelen.andvari.core.client.session.SignOutOutcome.unconfirmed] ends the session on this device only:
+     * the device stays signed in at the server, and the first screen says so
+     * ([io.silencelen.andvari.core.app.FirstRunNotice.SIGN_OUT_NOT_CONFIRMED]). Until set, the server ends it.
+     */
+    fun signOutNotConfirmed(outcome: io.silencelen.andvari.core.client.session.SignOutOutcome = io.silencelen.andvari.core.client.session.SignOutOutcome.NO_ANSWER) {
+        signOutEnds = outcome
+    }
+
+    /** [signOutNotConfirmed]'s outcome. */
+    internal var signOutEnds: io.silencelen.andvari.core.client.session.SignOutOutcome = io.silencelen.andvari.core.client.session.SignOutOutcome.ENDED
+        private set
+
+    /**
      * On a computer, "Keep me signed in" was turned off while the vault is open: the copy goes on in memory, and a stop
      * at a jump of the server's counter ([jumpStopsTheCopy]) ends with the copy at rest.
      */

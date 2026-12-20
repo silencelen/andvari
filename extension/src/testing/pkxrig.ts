@@ -14,10 +14,11 @@
 // - the browser's storage: reads of storage.session can be held (a cold worker whose load has not come back); writes
 //   to lasting storage (storage.local, IndexedDB) can be held.
 import { register } from "node:module";
-import { after } from "node:test";
+import { createHook } from "node:async_hooks";
 import * as esbuild from "esbuild";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { Chain, connect, reached, settle, World } from "./bgharness.ts";
+import { Chain, connect, lifeSend, noteWorkerReply, reached, settle, World } from "./bgharness.ts";
+import { addRigCheck, addRigCleanup } from "./rigchecks.ts";
 import { adItem, fromB64, open } from "../crypto.ts";
 import { b64Encode, b64Strict } from "../statement.ts";
 import { generateP256 } from "../passkey.ts";
@@ -54,9 +55,10 @@ function slot() {
   return { listeners: ls, addListener: (f) => ls.push(f), removeListener: (f) => void ls.splice(ls.indexOf(f) >>> 0, 1), hasListener: (f) => ls.includes(f) };
 }
 
-// Every page channel the rig saw, closed after the file's last test (an open MessagePort keeps node from ending).
+// Every page channel the rig saw, closed after the file's last test (an open MessagePort keeps node from ending), by
+// the rigs' shared after (rigchecks.ts), which runs this before it throws, so a finding there never leaves one open.
 const openChannels = new Set();
-after(() => {
+addRigCleanup("the passkey rig's page channels", () => {
   for (const ch of openChannels) {
     ch.port1.close();
     ch.port2.close();
@@ -94,10 +96,49 @@ async function bundled(entry) {
   }
   return bundles.get(entry);
 }
-/** Runs a bundled content script with the free names in `names` bound to `values` (its world's globals). */
-function runScript(code, names, values) {
-  const run = new Function(...names, `"use strict";\n${code}`);
-  run(...values);
+// ---- No error while a content script loads goes unnoticed ----
+// A content script that throws while it loads stops there and the page goes on without it; one that leaves a promise
+// rejected with nobody to handle it may have set up only half of what it should. Each load (runScript) is watched: a
+// throw is recorded, then thrown on to the caller as before, and every promise made while the script runs is marked
+// with the script's name, so a rejection of one that nobody handles is recorded too (noteLoadRejection). Each test
+// fails on what was recorded, in the rigs' shared afterEach and after (rigchecks.ts); takeLoadFaults() is what they
+// read, and starts the record again.
+const loadFaults = [];
+const madeWhileLoading = new WeakMap(); // promise -> the name of the script that was loading when it was made
+let loadingNow = null;
+const promiseWatch = createHook({
+  init(_id, type, _trigger, resource) {
+    if (type === "PROMISE" && loadingNow !== null) madeWhileLoading.set(resource, loadingNow);
+  },
+});
+const faultText = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+/** The rig's "unhandledRejection" listener: records the rejection when its promise was made while a script loaded. */
+export function noteLoadRejection(reason, promise) {
+  const script = madeWhileLoading.get(promise);
+  if (script !== undefined) loadFaults.push(`${script}: an unhandled rejection while it loaded: ${faultText(reason)}`);
+}
+process.on("unhandledRejection", noteLoadRejection);
+/** Every load fault recorded since the last take, as text (empty when there was none); the record starts again. */
+export function takeLoadFaults() {
+  return loadFaults.splice(0);
+}
+addRigCheck({ headline: "a content script failed while it loaded", take: takeLoadFaults });
+
+/** Runs a bundled content script, named [script], with the free names in `names` bound to `values` (its world's
+ *  globals), watched as above. */
+function runScript(code, names, values, script) {
+  loadingNow = script;
+  promiseWatch.enable();
+  try {
+    const run = new Function(...names, `"use strict";\n${code}`);
+    run(...values);
+  } catch (e) {
+    loadFaults.push(`${script}: a throw while it loaded: ${faultText(e)}`);
+    throw e;
+  } finally {
+    promiseWatch.disable();
+    loadingNow = null;
+  }
 }
 
 // ---- the worker side ----
@@ -158,17 +199,8 @@ export class PkxWorld extends World {
     this.install(life);
     this.spec = `../background.ts?pkxlife=${++lives}`;
     await import(this.spec);
-    const send = (msg, sender) =>
-      new Promise((resolve) => {
-        let answered = false;
-        for (const l of life.onMessage.listeners) {
-          const keep = l(msg, sender, (r) => {
-            answered = true;
-            resolve(r);
-          });
-          if (!keep && !answered) resolve(undefined);
-        }
-      });
+    // The harness's own send, so every reply of this life is counted as in World.start (bgharness.ts).
+    const send = lifeSend(life);
     const popupSender = { url: "chrome-extension://harness/popup.html", id: "harness" };
     const w = {
       life,
@@ -321,11 +353,12 @@ export class PageFrame {
   async load() {
     if (!this.scripts) return this;
     const w = this.win;
-    runScript(await bundled("passkey-relay.ts"), ["window", "self", "globalThis", "chrome", "browser", "isSecureContext", "location", "document", "origin"], [w, w, w, this.chrome, this.chrome, w.isSecureContext, w.location, w.document, w.origin]);
+    runScript(await bundled("passkey-relay.ts"), ["window", "self", "globalThis", "chrome", "browser", "isSecureContext", "location", "document", "origin"], [w, w, w, this.chrome, this.chrome, w.isSecureContext, w.location, w.document, w.origin], "passkey-relay.ts");
     runScript(
       await bundled("passkey-page.ts"),
       ["window", "self", "globalThis", "navigator", "CredentialsContainer", "PublicKeyCredential", "AuthenticatorResponse", "AuthenticatorAttestationResponse", "AuthenticatorAssertionResponse", "Credential", "MessageChannel", "MessageEvent", "isSecureContext", "location", "document", "origin", "setTimeout", "clearTimeout"],
       [w, w, w, w.navigator, w.CredentialsContainer, w.PublicKeyCredential, w.AuthenticatorResponse, w.AuthenticatorAttestationResponse, w.AuthenticatorAssertionResponse, w.Credential, w.MessageChannel, w.MessageEvent, w.isSecureContext, w.location, w.document, w.origin, w.setTimeout, w.clearTimeout],
+      "passkey-page.ts",
     );
     return this;
   }
@@ -341,9 +374,10 @@ export class PageFrame {
       page,
       ["window", "self", "globalThis", "navigator", "CredentialsContainer", "PublicKeyCredential", "AuthenticatorResponse", "AuthenticatorAttestationResponse", "AuthenticatorAssertionResponse", "Credential", "MessageChannel", "MessageEvent", "isSecureContext", "location", "document", "origin", "setTimeout", "clearTimeout"],
       [w, w, w, w.navigator, w.CredentialsContainer, w.PublicKeyCredential, w.AuthenticatorResponse, w.AuthenticatorAttestationResponse, w.AuthenticatorAssertionResponse, w.Credential, w.MessageChannel, w.MessageEvent, w.isSecureContext, w.location, w.document, w.origin, w.setTimeout, w.clearTimeout],
+      "passkey-page.ts",
     );
     await Promise.resolve();
-    runScript(relay, ["window", "self", "globalThis", "chrome", "browser", "isSecureContext", "location", "document", "origin"], [w, w, w, this.chrome, this.chrome, w.isSecureContext, w.location, w.document, w.origin]);
+    runScript(relay, ["window", "self", "globalThis", "chrome", "browser", "isSecureContext", "location", "document", "origin"], [w, w, w, this.chrome, this.chrome, w.isSecureContext, w.location, w.document, w.origin], "passkey-relay.ts");
     return this;
   }
   onChannel(ch) {
@@ -372,7 +406,10 @@ export class PageFrame {
     if (ask === undefined) throw new Error("the page script posted no ask for that call");
     if (typeof ask?.id === "number") ask.id += k;
     else if (typeof ask?.id === "string") ask.id += `-${k}`;
+    // The page sets its own deadline, and says it still waits, as the page script does once "taken" comes.
+    if (typeof ask?.deadline === "number") ask.deadline = Date.now() + 60_000;
     port.postMessage(ask);
+    port.postMessage({ id: ask?.id, confirm: true });
   }
   /** The sender the browser sets on this frame's messages. */
   sender() {
@@ -406,7 +443,14 @@ export class PageFrame {
   /** Installs the relay alone (a frame where the page script finds nothing to wrap). */
   async loadRelay() {
     const w = this.win;
-    runScript(await bundled("passkey-relay.ts"), ["window", "self", "globalThis", "chrome", "browser", "isSecureContext", "location", "document", "origin"], [w, w, w, this.chrome, this.chrome, w.isSecureContext, w.location, w.document, w.origin]);
+    runScript(await bundled("passkey-relay.ts"), ["window", "self", "globalThis", "chrome", "browser", "isSecureContext", "location", "document", "origin"], [w, w, w, this.chrome, this.chrome, w.isSecureContext, w.location, w.document, w.origin], "passkey-relay.ts");
+    return this;
+  }
+  /** Runs [code], a content script a test wrote itself, named [name], in this frame's content-script world (the names
+   *  the relay is given), watched as every load is: for tests of the watch itself. */
+  loadContentScript(name, code) {
+    const w = this.win;
+    runScript(code, ["window", "self", "globalThis", "chrome", "browser", "isSecureContext", "location", "document", "origin"], [w, w, w, this.chrome, this.chrome, w.isSecureContext, w.location, w.document, w.origin], name);
     return this;
   }
   /** Starts the page's own create or get call; the outcome lands in the page log. `controller`: the AbortController
@@ -551,6 +595,14 @@ export class PkxRig {
     };
     wire(near, far);
     wire(far, near);
+    // What the worker posts on its end of the port is counted as its replies are. The worker's port messages today
+    // are fixed shapes with no error text (an outcome, a refusal's DOMException name, a credential, a prompt call),
+    // so this counts nothing yet; it fails a test if a port message ever carries a JavaScript error's text.
+    const workerPost = far.postMessage;
+    far.postMessage = (m) => {
+      noteWorkerReply(m);
+      workerPost(m);
+    };
     frame.ports.push(near);
     for (const l of globalThis.chrome.runtime.onConnect.listeners) l(far);
     return near;

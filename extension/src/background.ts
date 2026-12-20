@@ -1389,7 +1389,7 @@ atLoad("runtime.onMessage", () => chrome.runtime.onMessage.addListener((msg: Req
   // the page up to andvari's prompt. The end comes on the request's own port. With the switch off this is not
   // bundled, and dispatch answers "not mine".
   if (typeof __ANDVARI_PASSKEYS_ENABLED__ === "boolean" && __ANDVARI_PASSKEYS_ENABLED__ && (msg as { type?: unknown }).type === "passkeyRequest") {
-    const firstWord = (): void => sendResponse(passkeyRelay?.take(msg as { kind?: unknown; options?: unknown; token?: unknown }, sender) ?? { outcome: "notMine" });
+    const firstWord = (): void => sendResponse(passkeyRelay?.take(msg as { kind?: unknown; options?: unknown; token?: unknown; deadline?: unknown }, sender) ?? { outcome: "notMine" });
     due.then(firstWord, firstWord);
     return true;
   }

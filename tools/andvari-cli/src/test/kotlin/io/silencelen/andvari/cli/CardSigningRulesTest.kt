@@ -18,6 +18,7 @@ import kotlin.test.assertTrue
  * rotation and `none` unasked, and `card rotation` uploaded the last line of any file with the password proof.
  */
 class CardSigningRulesTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val crypto = createCryptoProvider()
     private val noPassword: (String) -> String? = { null }
 

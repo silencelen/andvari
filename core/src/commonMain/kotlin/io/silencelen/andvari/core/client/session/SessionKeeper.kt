@@ -843,7 +843,7 @@ class SessionKeeper(
      * ended as the sign-out ends it; the settling of own ends then takes what it left. Answers the best-effort logout of
      * that session's token, which the caller sends when it can; null where nothing was under way.
      */
-    internal fun signOutUnderWayAtStart(): (suspend () -> Unit)? {
+    internal fun signOutUnderWayAtStart(): (suspend () -> SignOutOutcome)? {
         val s = stored ?: return null
         if (ownEnds().none { it.origin == s.origin && it.userId == s.userId && it.why == OWN_END_SIGNING_OUT }) return null
         return endNow()
@@ -1464,24 +1464,40 @@ class SessionKeeper(
 
     // ---- Ending a session ----
 
-    /** `POST /auth/logout` with the session's bearer (best effort), then the session is forgotten on this device. */
-    suspend fun signOut() {
-        val s = stored ?: return
-        // Under a fork or a damaged pin the guard sends the token nowhere: the session is only forgotten here.
-        logout(s.origin, s.accessToken)
-        if (stored === s) end(SessionEndReason.SIGNED_OUT, notify = false)
+    /**
+     * The person's own sign-out: `POST /auth/logout` ends every session of this device at the server, renewed once first
+     * where the kept access token has lapsed ([logoutRenewing]); then the session is forgotten on this device as the
+     * person's own act, whatever the server answered. Answers what came of the server's side; [SignOutOutcome.NO_SESSION]
+     * when no session is kept, and then nothing is sent.
+     *
+     * Held under the refresh lock from the first request to the end here: no refresh of the session is in flight
+     * meanwhile, so the tokens it sends are the newest this device holds, and only this sign-out renews them. A renewal
+     * that rotated the kept record, or the server's own end of the session meanwhile, never stands in the way of the end
+     * here; only a take since (another session kept in its place) or an end already made does.
+     */
+    suspend fun signOut(): SignOutOutcome = refreshLock.withLock {
+        val s = stored ?: return@withLock SignOutOutcome.NO_SESSION
+        val take = storedTake
+        try {
+            // Under a fork or a damaged pin the guard sends the token nowhere: the session is only forgotten here.
+            logoutRenewing(s, kept = true)
+        } finally {
+            val now = stored
+            if (now != null && now.origin == s.origin && now.userId == s.userId && storedTake == take) end(SessionEndReason.SIGNED_OUT, notify = false)
+        }
     }
 
     /**
-     * End the kept session on this device at once (its keys wiped, nothing kept), and answer the best-effort
-     * `POST /auth/logout` for exactly that session's token, which the caller sends when it can; null when none is kept.
-     * For a caller that cannot wait for the server before the session must be gone (a phone refusing the operator
-     * account, design §12.2 rule 7). The logout goes through the guard like every request.
+     * End the kept session on this device at once (its keys wiped, nothing kept), and answer its logout, which the caller
+     * sends when it can: [signOut]'s road, with the tokens and the refresh marks the session had here
+     * ([logoutRenewing]), answering what came of it. Null when none is kept. For a caller that cannot wait for the server
+     * before the session must be gone (a phone refusing the operator account, design §12.2 rule 7). The logout goes
+     * through the guard like every request.
      */
-    internal fun endNow(ownAct: Boolean = true): (suspend () -> Unit)? {
+    internal fun endNow(ownAct: Boolean = true): (suspend () -> SignOutOutcome)? {
         val s = stored ?: return null
         end(SessionEndReason.SIGNED_OUT, notify = false, ownAct = ownAct)
-        return { logout(s.origin, s.accessToken) }
+        return { refreshLock.withLock { logoutRenewing(s, kept = false) } }
     }
 
     /**
@@ -1783,6 +1799,117 @@ class SessionKeeper(
             throw e
         } catch (_: Throwable) {
             // The session is forgotten on this device whatever the server did; its refresh token dies in 30 days.
+        }
+    }
+
+    /**
+     * A sign-out's `POST /auth/logout` for the session [s] ([signOut], [endNow]): it ends every session of this device at
+     * [s]'s origin and marks the device signed out there. The access token lives an hour: at the server's `401` the
+     * session is renewed ONCE with its refresh token ([LogoutTokens]) and the logout goes again with the fresh access
+     * token. [kept]: [s] is still the kept record, which the renewal rotates and keeps its refresh marks in, as the
+     * keeper's own refresh does; else [s] is a record already ended here, whose tokens and marks are used as they were,
+     * and nothing is written. Called under [refreshLock]. Throws only the caller's own cancellation.
+     */
+    private suspend fun logoutRenewing(s: Stored, kept: Boolean): SignOutOutcome {
+        // Nothing is dialed at a forked or damaged origin, a logout included (the guard refuses it): the token is only
+        // forgotten here. Nor at an origin with no pin at all: the bearer goes only where a pin is in force.
+        if (!pinInForce(s.origin)) return SignOutOutcome.NOT_SENT
+        // A record that keeps no token: the server ended it and holds no live session for it, or nothing may be sent with
+        // it (a refresh cut off while out with no try left, whose kept token is never sent; an account held as operator).
+        if (s.accessToken.isEmpty()) return if (s.endedByServer && !s.endedUnconfirmed) SignOutOutcome.ALREADY_ENDED else SignOutOutcome.NOT_SENT
+        val tokens = LogoutTokens(s, kept)
+        val r = try {
+            dial(s.origin, tokens).call(WireRoute.LOGOUT, authenticated = true) { }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // A fault on this device's side of the request, not an answer of the server's.
+            return SignOutOutcome.NO_ANSWER
+        }
+        // A renewal that brought no fresh token says what came of the server's side; the logout's own 401 says no more.
+        tokens.renewal?.let { return it }
+        return when (r) {
+            is WireResult.Ok -> SignOutOutcome.ENDED
+            is WireResult.NoAnswer -> SignOutOutcome.NO_ANSWER
+            is WireResult.Refused -> when {
+                r.status <= 0 && r.code == io.silencelen.andvari.core.client.net.ORIGIN_STOPPED -> SignOutOutcome.NOT_SENT
+                // This device's own limit on the answer: an answer came, but not one it can read.
+                r.status <= 0 -> SignOutOutcome.NO_ANSWER
+                else -> SignOutOutcome.REFUSED
+            }
+        }
+    }
+
+    /**
+     * The tokens a sign-out's logout carries ([logoutRenewing]): [s]'s access token, renewed at most once with its refresh
+     * token under the keeper's own rule for a refresh that was cut off while out ([Tokens.refresh]): once more within
+     * [REFRESH_SECOND_TRY_MS] of its first sending, never a third time, never after it, and nothing at all where no try is
+     * left. Unlike [Tokens.refresh], a refused renewal ends nothing here (the sign-out ends the session as the person's own
+     * act): it is only told, in [renewal].
+     */
+    private inner class LogoutTokens(private var s: Stored, private val kept: Boolean) : TokenSource {
+        /** What the renewal came to when it brought no fresh token; null while none was asked, or when it brought one. */
+        var renewal: SignOutOutcome? = null
+        private var asked = false
+
+        override fun accessToken(): String = s.accessToken
+
+        override suspend fun refresh(staleAccessToken: String): Boolean {
+            if (asked) return false
+            asked = true
+            // The kept record as it stands now (an unlock may have rewritten it); gone or ended by its server meanwhile, it
+            // is renewed no more.
+            val base = if (!kept) s else sameSession(s) ?: return told(if (stored?.endedByServer == true) SignOutOutcome.ALREADY_ENDED else SignOutOutcome.NOT_SENT)
+            val outAt = base.refreshOutAt
+            val ask = if (outAt != null) {
+                val now = clock()
+                if (base.refreshTriedAgain || now < outAt || now - outAt > REFRESH_SECOND_TRY_MS) return told(SignOutOutcome.NOT_SENT)
+                // Counted before it goes: whatever comes of it, the token is not sent a third time.
+                base.copy(refreshTriedAgain = true)
+            } else {
+                // Written before the request goes: whatever cuts it off leaves it.
+                base.copy(refreshOutAt = clock())
+            }
+            if (kept) { stored = ask; persist() }
+            s = ask
+            fun keep(f: (Stored) -> Stored) { if (kept) settle(ask, f) }
+            val body = WireJson.json.encodeToString(RefreshRequest.serializer(), RefreshRequest(ask.refreshToken))
+            return when (val r = dial(ask.origin, null).call(WireRoute.REFRESH, bodyJson = body, authenticated = false) { WireJson.json.decodeFromString(TokenPair.serializer(), it) }) {
+                is WireResult.Ok -> {
+                    s = ask.copy(accessToken = r.value.accessToken, refreshToken = r.value.refreshToken, refreshOutAt = null, refreshTriedAgain = false)
+                    keep { it.copy(accessToken = r.value.accessToken, refreshToken = r.value.refreshToken, refreshOutAt = null, refreshTriedAgain = false) }
+                    true
+                }
+                is WireResult.Refused -> {
+                    val stoppedHere = r.status <= 0 && r.code == io.silencelen.andvari.core.client.net.ORIGIN_STOPPED
+                    when {
+                        // The guard's stop: nothing left this device, so the record stands as it was before this try.
+                        stoppedHere -> keep { it.copy(refreshOutAt = base.refreshOutAt, refreshTriedAgain = base.refreshTriedAgain) }
+                        r.status <= 0 -> {}
+                        // The server's answer to a first try clears the mark; to a second try, the first is still unanswered.
+                        !ask.refreshTriedAgain -> keep { it.copy(refreshOutAt = null) }
+                    }
+                    told(
+                        when {
+                            stoppedHere -> SignOutOutcome.NOT_SENT
+                            r.status <= 0 -> SignOutOutcome.NO_ANSWER
+                            // As the keeper's own refresh reads it: the server holds no live session for the token.
+                            r.status == 401 || r.code in REFRESH_ENDS -> SignOutOutcome.ALREADY_ENDED
+                            else -> SignOutOutcome.REFUSED
+                        },
+                    )
+                }
+                is WireResult.NoAnswer -> {
+                    // Where the transport says nothing of the request left, the record stands as it was before this try.
+                    if (r.neverLeft) keep { it.copy(refreshOutAt = base.refreshOutAt, refreshTriedAgain = base.refreshTriedAgain) }
+                    told(SignOutOutcome.NO_ANSWER)
+                }
+            }
+        }
+
+        private fun told(o: SignOutOutcome): Boolean {
+            renewal = o
+            return false
         }
     }
 

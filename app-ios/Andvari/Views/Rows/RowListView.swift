@@ -95,6 +95,9 @@ struct RowListView: View {
                     }
                 }
             }
+            // A frozen base's rows are inert and hidden from a screen reader here as well, inside the stack: the inert
+            // modifier on the stack itself does not reach what the stack hosts.
+            .modifier(RowInert(on: frozen))
             .background(TreasuryBackground())
             // A frozen base hides its whole stack from accessibility, the bar's presses and search field with it, which
             // the inert modifier's own hiding does not reach (`RowHiddenStack`).

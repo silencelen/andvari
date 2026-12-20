@@ -89,7 +89,7 @@ internal class RestoredStopFilesTickTest : RestoreTestKit() {
             ),
         )
         home.consentWithdrawn = api::atRestConsentChanged
-        val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, HomeSignInKeeping(home), faultLog = {})
+        val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, HomeSignInKeeping(home), faultLog = keptFaultLog)
         m.start()
         m.onSnapshot(api.snapshot)
         runBlocking { signUp(api, instance) }

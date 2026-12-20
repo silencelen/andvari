@@ -65,10 +65,12 @@ extension UITestCase {
     }
 
     /// From the open vault list: a new login named [name] with the username [user], the password [password] and the
-    /// website [site], typed into a new login's editor and saved, back on the vault list. It opens the editor and saves
-    /// as `addNewLogin(named:user:password:)` does, and types the website into the editor's address field as well.
+    /// website [site], typed into a new login's editor and saved, back on the vault list. It ends a search left
+    /// standing, opens the editor and saves as `addNewLogin(named:user:password:)` does, and types the website into the
+    /// editor's address field as well.
     @discardableResult
     func addNewLogin(named name: String, user: String, password: String, site: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        guard endNewSearchFor(element("vault.new"), "the vault list's New press", file: file, line: line) else { return false }
         pressNewInMenu(of: element("vault.new"), "vault.new.login", words: "New login", "the New menu's New login", file: file, line: line)
         expectNewScreen(.itemEditor, file: file, line: line)
         let nameField = app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "vault.item.new.", ".name")).firstMatch

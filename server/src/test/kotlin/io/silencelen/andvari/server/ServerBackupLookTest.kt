@@ -33,6 +33,7 @@ import kotlin.test.assertTrue
  * class path rather than the image's jar.
  */
 class ServerBackupLookTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val cannotTell = "so this command cannot tell whether a running server holds the database. No snapshot was taken, and nothing was changed."
 
     private val noHolderRest =

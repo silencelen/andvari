@@ -11,8 +11,14 @@
  * needs, nothing else), and sent as text: the worker never reads the page's objects, and a getter the page wrote runs
  * at most once here. The page's signal is read once too.
  *
- * The answers: "taken" (andvari's own prompt has the request: the page script stops its own wait and waits for the
- * end), a credential (built on the page's own PublicKeyCredential and response prototypes), a refusal (a DOMException,
+ * Each ask carries its deadline: the page's clock, read through the Date.now the page script found when it was wired,
+ * at which its wait for the first answer ends. The worker takes no request once its own clock has reached it; the wait
+ * itself ends only at its timer, an abort, or the first answer.
+ *
+ * The answers: "taken" (the worker claimed the request: while its own wait still runs, the page script stops that
+ * wait, confirms the request to the relay and waits for the end; andvari opens its prompt only after that confirm,
+ * and a "taken" that comes after the wait ran out confirms nothing), a credential (built on the page's own
+ * PublicKeyCredential and response prototypes), a refusal (a DOMException,
  * NotAllowedError or InvalidStateError, nothing handed on), or "not mine". "Not mine", any other answer, an error, or no
  * first answer within RELAY_TIMEOUT_MS end the same way: the browser's own function is called with the original `this`
  * and arguments (the page's signal included), and its promise is the page's (with no first answer in time, the relay is
@@ -334,6 +340,9 @@ function wirePage(g: PageGlobals, proto: Record<string, unknown>, port: MessageP
   const P = Promise;
   const later = g.setTimeout;
   const cancel = g.clearTimeout as (t: unknown) => void;
+  // The page's clock, read through the function it has when the page script is wired. A page that changed the clock
+  // only moves its own request's deadline.
+  const clock = Date.now;
   const k = kitNow();
   const DE: typeof DOMException = g.DOMException ?? DOMException;
   const hasFocus = typeof g.document?.hasFocus === "function" ? (g.document.hasFocus as () => boolean).bind(g.document) : null;
@@ -411,6 +420,11 @@ function wirePage(g: PageGlobals, proto: Record<string, unknown>, port: MessageP
               }
             }
           };
+          // The wait's end on the page's clock goes with the ask: the extension takes no request once its own clock has
+          // reached it. The wait ends at its timer, at an abort, or at the worker's first word; the clock never ends
+          // it. Who shows the request rests on the confirm below, not on a clock: andvari shows it only once this page
+          // script said, inside its wait, that it still waits.
+          const deadline = clock() + timeoutMs;
           const timer = later(() => {
             if (!waiting && pending.has(id)) {
               end();
@@ -429,6 +443,13 @@ function wirePage(g: PageGlobals, proto: Record<string, unknown>, port: MessageP
               if (!waiting) {
                 waiting = true;
                 cancel(timer);
+                // The wait was still running, so the request stays with andvari: the page script says so, and only then
+                // does andvari show it. A "taken" that comes after the hand-on finds no entry here: no confirm.
+                try {
+                  post({ id, confirm: true });
+                } catch {
+                  /* the relay is gone */
+                }
               }
               return;
             }
@@ -472,7 +493,7 @@ function wirePage(g: PageGlobals, proto: Record<string, unknown>, port: MessageP
             }
           }
           try {
-            post(kind === "create" ? { id, kind, options: options as WireCreateOptions } : { id, kind, options: options as WireGetOptions });
+            post(kind === "create" ? { id, kind, options: options as WireCreateOptions, deadline } : { id, kind, options: options as WireGetOptions, deadline });
           } catch {
             if (pending.has(id)) {
               end();

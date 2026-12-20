@@ -26,6 +26,7 @@ import kotlin.test.assertTrue
  * `recovery-cli assist` producing the sealed answer, the account check, the commit; and a veto from a signed-in device.
  */
 class J7OperatorRecoveryTest {
+    @get:org.junit.Rule val timeLimit = io.silencelen.andvari.cli.childProcessTimeLimit()
     private val crypto = createCryptoProvider()
     private val seed1 = crypto.randomBytes(32)
     private val seed2 = crypto.randomBytes(32)

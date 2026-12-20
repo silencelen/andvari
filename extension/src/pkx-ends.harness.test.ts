@@ -56,6 +56,263 @@ test("a request the page script handed on after its own wait gets no prompt when
   }
 });
 
+/**
+ * Calls [then] once, in the very turn the page script posts its cancel on its port: the rig records each message the
+ * page script posts on the page's own `asks` list just before it posts it, so a hook there runs before the relay can
+ * read the cancel. Returns whether it ran.
+ */
+function onCancelPosted(f: any, then: () => void): () => boolean {
+  const asks: unknown[] = f.asks;
+  let ran = false;
+  asks.push = (...items: unknown[]): number => {
+    const n = Array.prototype.push.apply(asks, items);
+    if (!ran && items.some((m: any) => m?.cancel === true)) {
+      ran = true;
+      then();
+    }
+    return n;
+  };
+  return () => ran;
+}
+
+/**
+ * Resolves at the rig's next prompt call, or once the rig's quiet period has passed, whichever comes first. The rig
+ * records each prompt call on its desk's `calls` list, so a hook there sees the call in the turn it comes.
+ */
+async function promptOrQuiet(rig: PkxRig): Promise<void> {
+  const calls: unknown[] = rig.desk.calls;
+  if (calls.length > 0) return;
+  let came: () => void = () => {};
+  const prompt = new Promise<void>((r) => (came = r));
+  calls.push = (...items: unknown[]): number => {
+    const n = Array.prototype.push.apply(calls, items);
+    came();
+    return n;
+  };
+  try {
+    await Promise.race([prompt, quiet()]);
+  } finally {
+    delete (calls as { push?: unknown }).push;
+  }
+}
+
+// PROVES: a request that reaches the worker in the same turn as the page script gives up (its cancel is posted, the
+//   relay has not read it, so the request's own port is still open) gets no prompt: the page script has handed it on
+//   to the browser's own function, and nothing is made or sent. A request after it is served as usual.
+// RED TODAY: the worker pairs the request with its still-open port and opens a prompt for it within microtasks, before
+//   the port's close reaches it (the first assertion after the quiet period).
+test("a request that reaches the worker as the page script gives up, before its port closes, gets no prompt", async () => {
+  const rig = await PkxRig.make();
+  try {
+    const f = await rig.frame({ url: "https://login.example.com/join" });
+    const send = f.chrome.runtime.sendMessage;
+    let release: () => void = () => {};
+    let first: { outcome?: unknown } | undefined;
+    f.chrome.runtime.sendMessage = (...a: unknown[]) =>
+      new Promise((resolve) => {
+        release = () => {
+          const word = send(...a);
+          void word.then((w: { outcome?: unknown }) => (first = w));
+          resolve(word);
+        };
+      });
+    const released = onCancelPosted(f, () => release());
+    // The relay reads the cancel only once the worker is done with the request. The rig's stand-in for the prompt
+    // window shows only at the prompt call, so a relay that read the cancel sooner could close the request's port
+    // before a window that the worker had already opened could be seen.
+    // - A first word that is not "taken" (the worker found the page script's deadline reached) ends the request: the
+    //   cancel is read at once.
+    // - A "taken" comes when the page script's timer fires a few milliseconds before its clock reaches the deadline it
+    //   sent: a timer counts from the event loop's cached time, which can be older than the call that set it. The page
+    //   script has then handed the request on and never confirms it, so a worker that waits for the confirm opens no
+    //   prompt, and the word alone cannot show that it is done. A worker that does not wait for a confirm opens its
+    //   prompt within a few turns, and a cancel read at once could close the port in time to hide that prompt. So the
+    //   cancel is read at the first prompt call, or once the rig's quiet period has passed, whichever comes first.
+    const relayPort: MessagePort = f.channels[0].port2;
+    const relayRead = relayPort.onmessage!;
+    // Why the hold was not let go, or null once the relay read the cancel; asserted after the quiet period.
+    let held: Promise<string | null> = Promise.resolve("the relay never got the page script's cancel");
+    relayPort.onmessage = (e: MessageEvent) => {
+      if ((e.data as { cancel?: unknown } | null)?.cancel !== true) return void relayRead.call(relayPort, e);
+      held = reached(() => first !== undefined, "the worker's first word came").then(
+        async () => {
+          if (first?.outcome === "taken") await promptOrQuiet(rig);
+          relayRead.call(relayPort, e);
+          return null;
+        },
+        () => `the relay's hold on the cancel was never let go: the worker's first word was ${JSON.stringify(first)} and ${rig.desk.calls.length} prompt call(s) came`,
+      );
+    };
+    const c = f.call("create", createOptions({ rpId: "example.com", userName: "sam@example.com" }));
+    // The page script's own wait (RELAY_TIMEOUT_MS) is what ends the call: the settle is awaited, no sleep is guessed.
+    await settled(c, "the page script hands on after its own wait");
+    assert.ok(released(), "the request went to the worker as the cancel was posted");
+    assert.ok(wentToBrowser(c), `handed on to the browser's own create: ${c.how} ${String(c.value ?? c.error)}`);
+    await quiet();
+    assert.equal(rig.desk.calls.length, 0, "andvari opens no prompt for a request the page handed on");
+    assert.equal(await held, null, "the relay read the cancel once the worker was done with the request");
+    assert.deepEqual(carried(f), [], "nothing on the port carries a credential");
+    assert.deepEqual(rig.newPasskeysSent(), [], "nothing is made or sent");
+    f.chrome.runtime.sendMessage = send;
+    delete f.asks.push;
+    const d = f.call("create", createOptions({ rpId: "example.com", userName: "kim@example.com" }));
+    const p = await rig.desk.nth(1, "a request after it meets the prompt");
+    p.answer({ kind: "deny" });
+    await settled(d, "and is answered");
+  } finally {
+    rig.close();
+  }
+});
+
+// PROVES: a request the worker takes while the page script still waits, whose "taken" reaches the page script only
+//   after it gave up (handed the request on and posted its cancel), gets no prompt: the page script's call stands at
+//   the browser's own function, and nothing is made or sent. A request after it is served as usual.
+// RED TODAY: the worker opens the prompt as soon as it has paired the request with its open port, whatever the page
+//   does later (the first assertion after the quiet period).
+test("a request the worker took in time, whose first word reaches the page after it gave up, gets no prompt", async () => {
+  const rig = await PkxRig.make();
+  try {
+    const f = await rig.frame({ url: "https://login.example.com/join" });
+    const send = f.chrome.runtime.sendMessage;
+    let reply: () => void = () => {};
+    f.chrome.runtime.sendMessage = (...a: unknown[]) => {
+      const word = send(...a);
+      return new Promise((resolve) => (reply = () => resolve(word)));
+    };
+    const replied = onCancelPosted(f, () => reply());
+    const c = f.call("create", createOptions({ rpId: "example.com", userName: "sam@example.com" }));
+    // The page script's own wait (RELAY_TIMEOUT_MS) is what ends the call: the settle is awaited, no sleep is guessed.
+    await settled(c, "the page script hands on after its own wait");
+    assert.ok(replied(), "the worker's first word was let go as the cancel was posted");
+    assert.deepEqual(f.relayed.length, 1, "the request reached the worker at once");
+    assert.ok(wentToBrowser(c), `handed on to the browser's own create: ${c.how} ${String(c.value ?? c.error)}`);
+    await quiet();
+    assert.equal(rig.desk.calls.length, 0, "andvari opens no prompt for a request the page handed on");
+    assert.deepEqual(f.browserCalls.length, 1, "the page's call went to the browser's own create, once");
+    assert.deepEqual(carried(f), [], "nothing on the port carries a credential");
+    assert.deepEqual(rig.newPasskeysSent(), [], "nothing is made or sent");
+    f.chrome.runtime.sendMessage = send;
+    delete f.asks.push;
+    const d = f.call("create", createOptions({ rpId: "example.com", userName: "kim@example.com" }));
+    const p = await rig.desk.nth(1, "a request after it meets the prompt");
+    p.answer({ kind: "deny" });
+    await settled(d, "and is answered");
+  } finally {
+    rig.close();
+  }
+});
+
+/**
+ * A frame whose page script reads its clock as the worker's clock plus what [shift] returns at each read. The page
+ * script keeps the clock function it finds when it is wired, as the frame loads, so Date.now is stubbed for that wiring
+ * only and put back as soon as the frame is ready. While it is in place the stub is process-wide: the worker, the relay
+ * and this test read it too.
+ */
+async function frameOnShiftedClock(rig: PkxRig, shift: () => number): Promise<any> {
+  const now = Date.now;
+  Date.now = () => now() + shift();
+  try {
+    return await rig.frame({ url: "https://login.example.com/join" });
+  } finally {
+    Date.now = now;
+  }
+}
+
+// GUARDS (passes on the old code too): the page script's own wait (RELAY_TIMEOUT_MS) is what ends a request whose
+//   first word is held, whatever the page's clock does during that wait: with the clock set back 20 s, and with it set
+//   forward 20 s, once the page script has asked, the call settles at the browser's own create no earlier than
+//   RELAY_TIMEOUT_MS and well before the 20 s a clock set back would add. A wait that ended when the page's clock
+//   reached the deadline would end at once when the clock is set forward, and 20 s late when it is set back. A
+//   regression pin, not a red-first test.
+test("the page script hands a request on at its own wait, whatever the page's clock does during the wait", async () => {
+  // A timer counts in whole milliseconds from the event loop's cached time, so by this test's own measure the hand-on
+  // can come a little before RELAY_TIMEOUT_MS has passed: Node's timers were measured to fire at most about 1 ms early.
+  const EARLY_MS = 1;
+  const rig = await PkxRig.make();
+  try {
+    for (const move of [-20_000, 20_000]) {
+      const how = move < 0 ? "set back" : "set forward";
+      // The page's clock runs with the worker's until the page script has asked.
+      let shift = 0;
+      const f = await frameOnShiftedClock(rig, () => shift);
+      const send = f.chrome.runtime.sendMessage;
+      // The request reaches the worker and the worker's first word is held: only the page script's own wait ends the
+      // call.
+      f.chrome.runtime.sendMessage = (...a: unknown[]) => {
+        void send(...a);
+        return new Promise(() => {});
+      };
+      const start = performance.now();
+      const c = f.call("create", createOptions(SAM));
+      // The moment the call settles, taken where the rig marks it.
+      let done = false;
+      let at = Number.NaN;
+      Object.defineProperty(c, "settled", {
+        get: () => done,
+        set: (v: boolean) => {
+          done = v;
+          if (v) at = performance.now();
+        },
+        enumerable: true,
+        configurable: true,
+      });
+      await reached(() => f.asks.some((m: any) => m?.kind === "create"), `${how}: the page script asks`);
+      // The page's clock moves while the page script waits.
+      shift = move;
+      await settled(c, `${how}: the page script hands on after its own wait`);
+      assert.ok(wentToBrowser(c), `${how}: handed on to the browser's own create: ${c.how} ${String(c.value ?? c.error)}`);
+      const took = at - start;
+      assert.ok(took >= wire.RELAY_TIMEOUT_MS - EARLY_MS, `${how}: not before its own wait ran out (${took.toFixed(1)} ms)`);
+      // The upper bound only has to show that the page did not wait out a clock set back by 20 s. It leaves 10 s on top
+      // of the page's own wait, so a machine that stalls for a while does not fail the test with nothing wrong.
+      assert.ok(took <= wire.RELAY_TIMEOUT_MS + 10_000, `${how}: well before a clock set back by 20 s would end the wait (${took.toFixed(1)} ms)`);
+      assert.equal(f.relayed.length, 1, `${how}: the request reached the worker`);
+    }
+  } finally {
+    rig.close();
+  }
+});
+
+// PROVES: the page script's ask carries the end of its wait read on the page's clock, and the worker decides by its own
+//   clock: with the page's clock set back 20 s, that end has passed on the worker's clock and the worker answers "not
+//   mine"; with it set forward 20 s, it is still ahead and the worker answers "taken". The worker's first word is held
+//   from the page script, so when the clock is set forward the page script never confirms the request: it hands it on
+//   at its own wait, and no prompt opens.
+// RED TODAY: the page script's ask carries no deadline (the assertion on the ask's deadline).
+test("the page script's deadline is read on the page's clock, and the worker decides by its own clock", async () => {
+  const rig = await PkxRig.make();
+  try {
+    for (const shift of [-20_000, 20_000]) {
+      const how = shift < 0 ? "set back" : "set forward";
+      const f = await frameOnShiftedClock(rig, () => shift);
+      const send = f.chrome.runtime.sendMessage;
+      // The request reaches the worker and the worker's first word is held: only the page script's own wait ends the
+      // call.
+      let first: { outcome?: unknown } | undefined;
+      f.chrome.runtime.sendMessage = (...a: unknown[]) => {
+        const word = send(...a);
+        void word.then((w: { outcome?: unknown }) => (first = w));
+        return new Promise(() => {});
+      };
+      const asked = Date.now();
+      const c = f.call("create", createOptions(SAM));
+      await settled(c, `${how}: the page script hands on after its own wait`);
+      assert.ok(wentToBrowser(c), `${how}: handed on to the browser's own create: ${c.how} ${String(c.value ?? c.error)}`);
+      assert.equal(f.relayed.length, 1, `${how}: the request reached the worker`);
+      const ask = f.asks.find((m: any) => m?.kind === "create");
+      assert.ok(Math.abs(ask?.deadline - (asked + shift + wire.RELAY_TIMEOUT_MS)) < 1000, `${how}: the ask's deadline is read on the page's clock: ${ask?.deadline}`);
+      await reached(() => first !== undefined, `${how}: the worker's first word came`);
+      assert.equal(first?.outcome, shift > 0 ? "taken" : "notMine", `${how}: the worker decides by its own clock`);
+      await quiet();
+      assert.equal(rig.desk.calls.length, 0, `${how}: andvari opens no prompt for a request the page handed on`);
+      assert.deepEqual(carried(f), [], `${how}: nothing on the port carries a credential`);
+      assert.deepEqual(rig.newPasskeysSent(), [], `${how}: nothing is made or sent`);
+    }
+  } finally {
+    rig.close();
+  }
+});
+
 // PROVES: a lock while a request's prompt is open refuses it with NotAllowedError, and refuses a request queued
 //   behind it; neither gets a credential, and nothing is handed on. A sign-out does the same. After each, a new
 //   request is served at once (a locked call, denied here, or handed on when signed out).

@@ -69,11 +69,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Surface as SkiaSurface
+import java.awt.EventQueue
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * What the restore's tests share: the shared code's REAL engine and restore over this computer's real stores, against
@@ -222,6 +227,41 @@ internal abstract class RestoreTestKit {
 
     class World(val server: KitServer, val api: EngineDesktopAppApi, val m: TrustModel, val home: DesktopHome, val dir: File, val instance: FakeInstance)
 
+    // ---- the app's own "something went wrong" ----
+
+    /**
+     * Every line the models of this kit logged for a fault ("something went wrong :: <class>"), in order, from any
+     * thread. A test that causes a fault on purpose takes its line ([takeFault]); a line left at the test's end fails
+     * the test ([checkNoUntakenFault]), so a fault nobody expected never passes unseen.
+     */
+    private val faultLines = ArrayList<String>()
+
+    /**
+     * Keeps a model's fault line in this test's list. [started] gives it to the kit's own models; a subclass that builds
+     * a model of its own gives it too, so a fault in that model is kept and checked as well.
+     */
+    protected val keptFaultLog: (String) -> Unit = { line -> synchronized(faultLines) { faultLines += line } }
+
+    private fun untakenFaults(): List<String> = synchronized(faultLines) { faultLines.toList() }
+
+    /** The test caused the fault that logged [line] on purpose: that exact line must have been logged, and one copy of it is taken. */
+    protected fun takeFault(line: String) {
+        val found = synchronized(faultLines) { faultLines.remove(line) }
+        assertTrue(found, "the app was to say that something went wrong with the line \"$line\", and it did not; lines it logged and nobody took: ${untakenFaults()}")
+    }
+
+    /** Fails, naming every line, while a logged fault line has not been taken. */
+    protected fun checkNoUntakenFault() {
+        val left = untakenFaults()
+        if (left.isNotEmpty()) fail("the app said something went wrong, and this test did not cause it: ${left.joinToString(" | ")}")
+    }
+
+    /** After every test of a kit class: a fault the test did not take fails the test. */
+    @AfterTest
+    fun noFaultLeftUntaken() {
+        checkNoUntakenFault()
+    }
+
     protected fun newDir(name: String): File = java.nio.file.Files.createTempDirectory("andvari-restore-kit-$name").toFile()
 
     /** Alice signed up in a new folder; [offlineCacheAllowed]: what the server's policy says of an offline copy. */
@@ -248,7 +288,7 @@ internal abstract class RestoreTestKit {
             ),
         )
         home.consentWithdrawn = api::atRestConsentChanged
-        val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, HomeSignInKeeping(home), faultLog = {})
+        val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, HomeSignInKeeping(home), faultLog = keptFaultLog)
         m.start()
         m.onSnapshot(api.snapshot)
         return World(server, api, m, home, dir, instance)
@@ -322,9 +362,13 @@ internal abstract class RestoreTestKit {
 
     // ---- drawing ----
 
-    /** [content] drawn in a window of the desktop's width; [lines] are the texts on it, top to bottom. */
+    /**
+     * [content] drawn in a window of the desktop's width; [lines] are the texts on it, top to bottom. Each piece of work
+     * on its scene is done [alone].
+     */
     @OptIn(InternalComposeUiApi::class)
     class Drawn(content: @Composable () -> Unit) {
+        private val who = "RestoreTestKit.Drawn"
         private val owners = LinkedHashSet<SemanticsOwner>()
         private val surface = SkiaSurface.makeRasterN32Premul(900, 4000)
         private var t = 0L
@@ -351,45 +395,81 @@ internal abstract class RestoreTestKit {
         )
 
         init {
-            scene.setContent { MaterialTheme { Surface { Column { content() } } } }
+            alone { scene.setContent { MaterialTheme { Surface { Column { content() } } } } }
         }
 
         fun lines(): List<String> {
-            // A change made on this thread (a typed value, a new snapshot) reaches the drawing through Compose's global
-            // snapshot manager, which hands it on from the window's thread. Under load that thread can have taken the
-            // change and not yet told the drawing, and the frames below then draw the page as it was. Waiting until the
-            // window's thread has done all it was given so far leaves no change half handed on, without waiting on time.
-            // The wait is bounded: a stuck window thread fails the test instead of holding it.
-            Settle.windowThread("Drawn.lines")
+            return alone {
+                frames()
+                texts()
+            }
+        }
+
+        /**
+         * Runs [work] on this thread while the window's thread is held, then lets that thread go and waits until it has
+         * done what it was given meanwhile; the hold starts once it has done all it was given before. The window's thread
+         * hands each change of the global snapshot on to the scene (Compose's snapshot manager), and for each frame the
+         * scene's recomposer takes the changes handed on so far, records them, then empties its list: a change handed on
+         * from the window's thread while this thread records is emptied with them unrecorded, and no later frame draws it.
+         * Held, the window's thread hands changes on only while this thread waits, as the app's own window does all of
+         * this on one thread.
+         */
+        private fun <T> alone(work: () -> T): T {
+            val held = CountDownLatch(1)
+            val done = CountDownLatch(1)
+            EventQueue.invokeLater {
+                held.countDown()
+                done.await()
+            }
+            val r = try {
+                assertTrue(held.await(Settle.SETTLE_MS, TimeUnit.MILLISECONDS), "$who: the window's thread did not answer within ${Settle.SETTLE_MS} ms")
+                work()
+            } finally {
+                done.countDown()
+            }
+            Settle.windowThread(who)
+            return r
+        }
+
+        /** Three frames, 50 ms apart. */
+        private fun frames() {
             repeat(3) {
                 t += 50_000_000L
                 surface.canvas.clear(0)
                 scene.render(surface.canvas.asComposeCanvas(), t)
             }
-            return owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
-                .filter { it.boundsInRoot.let { b -> b.width > 0f && b.height > 0f } }
-                .sortedBy { it.boundsInRoot.top }
-                .mapNotNull(::textOf)
         }
+
+        private fun nodes(): List<SemanticsNode> = owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+
+        private fun texts(): List<String> = nodes().filter { it.boundsInRoot.let { b -> b.width > 0f && b.height > 0f } }
+            .sortedBy { it.boundsInRoot.top }
+            .mapNotNull(::textOf)
 
         /**
          * The texts of the topmost layer alone (a dialog open over the window), top to bottom: [lines] sorts every layer
          * together by height, so a line of the window behind can fall between two lines of the dialog.
          */
-        fun topLayerLines(): List<String> {
-            lines()
-            return owners.last().getAllSemanticsNodes(mergingEnabled = false)
+        fun topLayerLines(): List<String> = alone {
+            frames()
+            owners.last().getAllSemanticsNodes(mergingEnabled = false)
                 .filter { it.boundsInRoot.let { b -> b.width > 0f && b.height > 0f } }
                 .sortedBy { it.boundsInRoot.top }
                 .mapNotNull(::textOf)
         }
 
-        fun close() = scene.close()
+        fun close() {
+            alone { scene.close() }
+        }
 
         /** Whether the control that shows [text] is drawn disabled (null when no such text is drawn). */
-        fun disabled(text: String): Boolean? {
-            lines()
-            val node = owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }.firstOrNull { textOf(it) == text } ?: return null
+        fun disabled(text: String): Boolean? = alone {
+            frames()
+            node(text)?.let(::disabledAt)
+        }
+
+        /** Whether [node] or one of its parents is marked disabled. */
+        private fun disabledAt(node: SemanticsNode): Boolean {
             var n: SemanticsNode? = node
             while (n != null) {
                 if (n.config.contains(SemanticsProperties.Disabled)) return true
@@ -398,17 +478,24 @@ internal abstract class RestoreTestKit {
             return false
         }
 
-        private fun node(text: String): SemanticsNode? {
-            lines()
-            return owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }.firstOrNull { textOf(it) == text }
-        }
+        /** The first node that shows [text], as last drawn (no frames of its own). */
+        private fun node(text: String): SemanticsNode? = nodes().firstOrNull { textOf(it) == text }
 
         /** Where the node that shows [text] is laid out (null when no such text is drawn). */
-        fun bounds(text: String): androidx.compose.ui.geometry.Rect? = node(text)?.boundsInRoot
+        fun bounds(text: String): androidx.compose.ui.geometry.Rect? = alone {
+            frames()
+            node(text)?.boundsInRoot
+        }
 
         /** The tick box [text] is drawn in: true or false as it is ticked, null when the text is drawn in none (or not drawn). */
-        fun ticked(text: String): Boolean? {
-            var n: SemanticsNode? = node(text) ?: return null
+        fun ticked(text: String): Boolean? = alone {
+            frames()
+            node(text)?.let(::tickedAt)
+        }
+
+        /** The tick box [node] or one of its parents is: true or false as it is ticked, null when none is one. */
+        private fun tickedAt(node: SemanticsNode): Boolean? {
+            var n: SemanticsNode? = node
             while (n != null) {
                 n.config.getOrNull(SemanticsProperties.ToggleableState)?.let { return it == androidx.compose.ui.state.ToggleableState.On }
                 n = n.parent
@@ -416,47 +503,46 @@ internal abstract class RestoreTestKit {
             return null
         }
 
-        /** Presses what draws [text], as a click on it does (its nearest node that takes a click); false when nothing does. */
-        fun press(text: String): Boolean {
-            var n: SemanticsNode? = node(text) ?: return false
+        /** Presses [start] or its nearest parent that takes a click, as a click on it does; false when none does. */
+        private fun click(start: SemanticsNode?): Boolean {
+            var n: SemanticsNode? = start
             while (n != null) {
                 val click = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)
                 if (click != null) return click.action?.invoke() ?: false
                 n = n.parent
             }
             return false
+        }
+
+        /** Presses what draws [text], as a click on it does (its nearest node that takes a click); false when nothing does. */
+        fun press(text: String): Boolean = alone {
+            frames()
+            click(node(text))
         }
 
         /** Presses the control a screen reader names [name] (an icon's description), as a click on it does; false when none is. */
-        fun pressNamed(name: String): Boolean {
-            lines()
-            var n: SemanticsNode? = owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
-                .firstOrNull { name in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() } ?: return false
-            while (n != null) {
-                val click = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-                if (click != null) return click.action?.invoke() ?: false
-                n = n.parent
-            }
-            return false
+        fun pressNamed(name: String): Boolean = alone {
+            frames()
+            click(nodes().firstOrNull { name in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() })
         }
 
         /** Like [press], for the last node that draws [text]: a dialog whose title and button read the same is pressed at its button. */
-        fun pressLast(text: String): Boolean {
-            lines()
-            var n: SemanticsNode? = owners.toList().flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }.lastOrNull { textOf(it) == text } ?: return false
-            while (n != null) {
-                val click = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-                if (click != null) return click.action?.invoke() ?: false
-                n = n.parent
-            }
-            return false
+        fun pressLast(text: String): Boolean = alone {
+            frames()
+            click(nodes().lastOrNull { textOf(it) == text })
         }
 
         /**
          * Types [value] into the field whose label reads [label], as typing it does (the field's own text action, so its
          * change handler runs); false when no field is labelled so.
          */
-        fun type(label: String, value: String): Boolean {
+        fun type(label: String, value: String): Boolean = alone {
+            frames()
+            setText(label, value)
+        }
+
+        /** Types [value] into the field labelled [label] through its own text action; false when no field is labelled so. */
+        private fun setText(label: String, value: String): Boolean {
             var n: SemanticsNode? = node(label) ?: return false
             while (n != null) {
                 val set = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.SetText)

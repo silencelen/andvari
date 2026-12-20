@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import io.silencelen.andvari.app.andvariCardColors
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.app.update.AndroidUpdateNotice
 import io.silencelen.andvari.app.update.AndroidUpdateState
 import io.silencelen.andvari.app.update.AndroidUpdates
@@ -153,7 +154,7 @@ internal fun UpdateAvailableNotice() {
     val required = updateRequiredHere(parts.model, s)
     var setAside by remember(parts) { mutableStateOf(parts.setAside.version) }
     val offer = updateNoticeShown(state, setAside, required) ?: return
-    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, colors = andvariCardColors()) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, colors = andvariCardColors(), border = andvariCardEdge()) {
         Column(Modifier.padding(12.dp)) {
             OfferSentence(offer, MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurface)
             OpenPagePress(parts.updates, offer) {

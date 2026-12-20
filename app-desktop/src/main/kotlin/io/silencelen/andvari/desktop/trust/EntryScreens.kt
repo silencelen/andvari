@@ -145,6 +145,7 @@ internal fun firstRunNotice(notice: FirstRunNotice): UiText = when (notice) {
     FirstRunNotice.RECOVERY_STOPPED -> UiText.approved("RECOVERY_CHECK_STOPPED.body")
     FirstRunNotice.SIGNED_OUT_BY_SERVER -> UiText.ph(Placeholder.NOTICE_SIGNED_OUT_BY_SERVER)
     FirstRunNotice.OPERATOR_NEEDS_COMPUTER -> UiText.ph(Placeholder.NOTICE_OPERATOR_NEEDS_COMPUTER)
+    FirstRunNotice.SIGN_OUT_NOT_CONFIRMED -> UiText.ph(Placeholder.NOTICE_SIGN_OUT_NOT_CONFIRMED)
 }
 
 /** One of the first screen's three buttons, as data: so a test can check them without a Compose runtime. */

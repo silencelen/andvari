@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import io.silencelen.andvari.app.AndvariTheme
 import io.silencelen.andvari.app.andvariCardColors
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.app.trust.Placeholder
 import io.silencelen.andvari.app.trust.TrustModel
 import io.silencelen.andvari.app.trust.TrustSeam
@@ -229,7 +230,7 @@ internal fun CardConfirmCard(bake: AppFillBinding.Bake, card: CardLine, armed: B
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+        Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
             Column(Modifier.padding(20.dp)) {
                 Text("Fill this card into an app?", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))

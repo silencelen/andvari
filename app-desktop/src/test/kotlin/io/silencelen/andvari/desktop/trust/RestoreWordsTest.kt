@@ -140,13 +140,13 @@ internal class RestoreWordsTest : RestoreTestKit() {
         val api = object : DesktopAppApi by fake {
             override val restores: BackupRestoreApi get() = unfinished
         }
-        val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L })
+        val m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, faultLog = keptFaultLog)
         m.onSnapshot(api.snapshot)
         val opened = assertIs<OpenedInvite.OtherInstance>(api.snapshot.account?.opened)
         val lines = drawn { OtherInstanceWindow(m, api.snapshot, opened) }
         has(lines, ph(Placeholder.RESTORE_UNFINISHED_AT_SIGN_OUT))
         // And not where the record shows nothing unfinished.
-        val plain = TrustModel(fake, CoroutineScope(Dispatchers.Unconfined), { 0L })
+        val plain = TrustModel(fake, CoroutineScope(Dispatchers.Unconfined), { 0L }, faultLog = keptFaultLog)
         plain.onSnapshot(fake.snapshot)
         val none = drawn { OtherInstanceWindow(plain, fake.snapshot, assertNotNull(fake.snapshot.account?.opened as? OpenedInvite.OtherInstance)) }
         assertTrue(none.isNotEmpty())

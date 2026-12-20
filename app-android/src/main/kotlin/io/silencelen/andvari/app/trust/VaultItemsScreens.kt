@@ -113,6 +113,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextButton
+import io.silencelen.andvari.app.andvariCardEdge
 
 /**
  * The open vault's items, read from [TrustModel.content] (a new [VaultContent] at every unlock, none while locked).
@@ -404,7 +405,7 @@ internal fun VaultNotice(model: TrustModel, c: VaultContent, state: ContentState
     }
     val text = if (warn) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.secondary
     val region = if (warn) LiveRegionMode.Assertive else LiveRegionMode.Polite
-    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = region }, colors = colors) {
+    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = region }, colors = colors, border = andvariCardEdge()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 for (line in lines) Say(line, style = MaterialTheme.typography.bodySmall, color = text)
@@ -561,7 +562,7 @@ private fun OfferSavedLine(line: String, onClose: () -> Unit) = StepCard(UiText.
 /** The card a step of the offer is said in, with its Close. */
 @Composable
 private fun StepCard(text: UiText, onClose: () -> Unit) {
-    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, colors = andvariCardColors()) {
+    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, colors = andvariCardColors(), border = andvariCardEdge()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Say(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
             TextButton(onClick = onClose, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { Say(UiText.ph(Placeholder.CLOSE)) }
@@ -1359,6 +1360,7 @@ private fun OfferFailedLine(text: String) {
     androidx.compose.material3.Card(
         Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Assertive },
         colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        border = andvariCardEdge(),
     ) {
         Say(UiText.Plain(text), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
     }
@@ -1591,7 +1593,7 @@ private fun ItemDetailView(model: TrustModel, c: VaultContent, state: ContentSta
         if (d.hasNotes) add { SecretRow(Placeholder.ITEM_NOTES, SecretField.NOTES, c, d, shown, clearSeconds, model.askAgain, ::copy) }
     }
     if (rows.isNotEmpty()) {
-        Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+        Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
             rows.forEachIndexed { i, row ->
                 if (i > 0) HorizontalDivider()
                 row()

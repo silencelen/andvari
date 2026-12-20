@@ -20,6 +20,7 @@ import kotlin.test.assertTrue
  * when its newest card matches the settings: the start refuses it, names the tie, and changes no byte.
  */
 class PutBackTieUnnamedOriginTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     /** The origin the server moves to: card 1 names it, then `andvari.env` does. */
     private val movedTo = "http://127.0.0.1:8081"
 

@@ -37,6 +37,7 @@ import kotlin.test.assertTrue
  * every sign-in, registration, recovery and refresh answer carried, and every poll the tool sent.
  */
 class SealedSecureStoreTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val crypto = createCryptoProvider()
     private val seed = crypto.randomBytes(32)
     private val serverRecoveryKey = TestRecoveryKey(crypto, seed)

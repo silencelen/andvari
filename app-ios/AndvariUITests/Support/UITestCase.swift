@@ -39,7 +39,9 @@ enum Fixture {
     static let siteUser = "alice"
     static let sitePassword = "alice-Passw0rd-site"
     static let httpItem = "UITest Plain HTTP"
-    static let seededNames = ["UITest Site", "UITest Site second", "UITest Plain HTTP", "Example Mail", "No Address", "UITest Note", "UITest Card"]
+    /// The seeded login whose website carries a name before its host, which the app does not open.
+    static let namedHostItem = "UITest Website With A Name"
+    static let seededNames = ["UITest Site", "UITest Site second", "UITest Plain HTTP", "Example Mail", "No Address", "UITest Note", "UITest Card", "UITest Website With A Name"]
 
     /// The first 16 hex digits of a value's SHA-256: how the test site's page shows what a form submitted
     /// (app-ios/uitest/serve-site.py), so a test compares it with the seeded value without the page showing the value.
@@ -48,14 +50,85 @@ enum Fixture {
     }
 }
 
+/// The app under test: an XCUIApplication that notes whether the test started the app ([launch]) or brought it back
+/// ([activate]), so that the end of the test can check that an app it ran still runs ([UITestCase.tearDown]). Each try
+/// of a test is a new test case with its own copy, and [UITestCase.setUp] clears the note once its own clean-up is done,
+/// so only what the test itself does counts. Each call says so in the test log.
+final class AppUnderTest: XCUIApplication {
+    /// Whether this try started the app or brought it back. Set before the call, so a start that fails counts too.
+    var startedOrBroughtBack = false
+
+    override func launch() {
+        startedOrBroughtBack = true
+        print("app under test: launch(); the end of this test checks that the app still runs")
+        super.launch()
+    }
+
+    override func activate() {
+        startedOrBroughtBack = true
+        print("app under test: activate(); the end of this test checks that the app still runs")
+        super.activate()
+    }
+}
+
+/// The end check of every UI test, a UITestCase's or another class's that runs an [AppUnderTest] of its own.
+extension XCTestCase {
+    /// Adds the end check for [app], called from the test's own setUp: a teardown block that reads the app's state as
+    /// the test method returned and fails the test where the app does not run (`failWhereTheAppIsNotRunning`), unless
+    /// [unlessClosedBecause], read then, says why the test ends with the app closed on purpose. XCTest runs a teardown
+    /// block after the test method returns and before any tearDown, so what it reads is what the test left, before a
+    /// class's own tear-down cleans up: some close the app or start it again. The end is judged here too, not in
+    /// tearDown: a class's own tear-down that fails in its clean-up stops before it reaches tearDown's end, and a setUp
+    /// that failed before this block was added leaves nothing of the test to judge. continueAfterFailure is on for this
+    /// one check, so that a failure here never cuts the tear-down that follows.
+    func checkThatTheAppRunsAtTheEnd(_ app: AppUnderTest, unlessClosedBecause: @escaping () -> String?) {
+        addTeardownBlock { [weak self] in
+            guard let self else { return }
+            let state = app.state
+            let started = app.startedOrBroughtBack
+            self.continueAfterFailure = true
+            self.failWhereTheAppIsNotRunning(state, started: started, closedBecause: unlessClosedBecause())
+            self.continueAfterFailure = false
+        }
+    }
+
+    /// The end of a test that started the app or brought it back ([started]): [state], read as the test method returned,
+    /// must be one of the app's running states, in front or in the background. Not running, or a state XCTest cannot
+    /// tell, fails the test: the app crashed or was killed, which a test that ends on checks that nothing is shown would
+    /// pass over. Judged where the test has already failed too: a crash that first shows as a wait that runs out is
+    /// then also named as one, in the words uitest/summarize.py looks for. Not checked where the test says it closes the
+    /// app on purpose ([closedBecause], from UITestCase's [letTheAppEndClosed]), or was skipped. The teardown block
+    /// that `checkThatTheAppRunsAtTheEnd` adds calls it.
+    private func failWhereTheAppIsNotRunning(_ state: XCUIApplication.State, started: Bool, closedBecause: String?) {
+        guard started, closedBecause == nil else { return }
+        if testRun?.hasBeenSkipped == true { return }
+        let running: [XCUIApplication.State] = [.runningForeground, .runningBackground, .runningBackgroundSuspended]
+        if running.contains(state) { return }
+        let meaning = state == .notRunning ? "not running" : "a state XCTest cannot tell"
+        XCTFail("\(name): the app is not running at the end of the test (state \(state.rawValue), \(meaning)): the test started it or brought it back and did not say that it ends closed, so the app crashed or was killed on the way")
+    }
+}
+
 /// A test is a list of named steps. Every step ends with a screenshot, kept in the result bundle and written as
 /// `<Class>.<test>__NN_<step>.png` beside the summary, so a reader without a simulator can see each one.
 class UITestCase: XCTestCase {
     static let bundleID = "com.andvaripass.app"
 
-    let app = XCUIApplication(bundleIdentifier: UITestCase.bundleID)
+    let app = AppUnderTest(bundleIdentifier: UITestCase.bundleID)
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    /// Why this test ends with the app closed on purpose ([letTheAppEndClosed]); nil while its end checks that the app
+    /// still runs.
+    private var appEndsClosedBecause: String?
     private var stepNumber = 0
+    /// When this try of the test started, read at the start of its setUp: what its allowance of time
+    /// (`executionTimeAllowance`) is counted from, for a wait that must end with a line of its own before that runs
+    /// out.
+    private(set) var testStartedAt = Date()
+    /// Whether a reach of this class (`reachNewRow`) also stops 90 s before the test's own allowance runs out, so that
+    /// a reach that cannot end fails with its own line before the allowance cuts the test. Off here: a long but healthy
+    /// test can run near its allowance, and a reach there must not be cut. A class whose tests must end with a line of
+    /// their own, never by the allowance's cut, turns it on.
+    class var reachStopsBeforeTheAllowance: Bool { false }
     /// How many times this process has started this case, this try included.
     private var startNumber = 1
     /// What every file of this try carries before its extension, decided at the try's first write: nothing for a
@@ -81,6 +154,7 @@ class UITestCase: XCTestCase {
     }
 
     override func setUp() {
+        testStartedAt = Date()
         super.setUp()
         continueAfterFailure = false
         stepNumber = 0
@@ -88,18 +162,30 @@ class UITestCase: XCTestCase {
         startNumber = Recorder.shared.noteStart(of: self)
         // No test depends on an earlier test's tear-down: one stopped at its time cap runs none.
         turnTwoStepOffWhereAnEarlierTestLeftItOn()
+        // That clean-up may start the app, and then always closes it again: the end of the test checks only an app
+        // that the test itself started or brought back.
+        app.startedOrBroughtBack = false
+        appEndsClosedBecause = nil
+        checkThatTheAppRunsAtTheEnd(app, unlessClosedBecause: { [weak self] in self?.appEndsClosedBecause })
     }
 
     override func tearDown() {
         // Whatever is on screen when the test ends, pass or fail.
         shot("end")
         dismissLeftoverSystemSheets()
-        // A failed case keeps what its class can say about the page beside its tree dumps; last, so that a failing
-        // read cannot cut the picture or the cleanup.
+        // A failed case keeps what its class can say about the page beside its tree dumps; after the picture and the
+        // cleanup, so that a failing read cannot cut them.
         if (testRun?.totalFailureCount ?? 0) > 0, let events = pageEventsAtFailure() {
             keepText(events, as: "page-events")
         }
         super.tearDown()
+    }
+
+    /// For a test that ends with the app closed on purpose: its end does not check that the app still runs. [reason]
+    /// says why, and is printed to the test log.
+    func letTheAppEndClosed(because reason: String) {
+        appEndsClosedBecause = reason
+        print("\(name): the app may be closed at the end of this test: \(reason)")
     }
 
     /// A provider chooser or a provider's list that a failed test left open covers the next test's screen, and a

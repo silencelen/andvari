@@ -220,7 +220,8 @@ final class N2PicturesTests: UITestCase {
     // MARK: - Starts
 
     /// A new start of the app in [look], in English, and the wait for any of the new screens. The drivers' own wait is
-    /// not leaned on: where it starts the app again, it starts it without the look's arguments.
+    /// not leaned on: a new start it makes where its caller expects one ([waitForNewScreen]) is made without the look's
+    /// arguments.
     private func launch(_ look: Look) {
         app.terminate()
         lookArguments = [UITestCase.newScreensArgument] + Self.english + look.arguments
@@ -352,8 +353,9 @@ final class N2PicturesTests: UITestCase {
     /// in the test log that names it. Then the screen is audited for accessibility (`auditAccessibility`), once per
     /// screen and look: a screen pictured screenful by screenful carries the screenful's number in its name
     /// (`n2-<screen>-<number>-<look>`), and only its first screenful is audited. Once this test's audits have taken
-    /// `auditSecondsAllowed`, a screen's audit is written down as not run, with the reason. The audit never fails the test.
-    private func picture(_ name: String, settling mark: XCUIElement? = nil, _ body: () -> Void = {}) {
+    /// `auditSecondsAllowed`, a screen's audit is written down as not run, with the reason. What the audit finds never
+    /// fails the test; an app that is not in front for it does, at [file] and [line], the caller's own.
+    private func picture(_ name: String, settling mark: XCUIElement? = nil, file: StaticString = #filePath, line: UInt = #line, _ body: () -> Void = {}) {
         step(name) {
             body()
             if let mark {
@@ -366,9 +368,9 @@ final class N2PicturesTests: UITestCase {
             return
         }
         if auditSecondsTaken < Self.auditSecondsAllowed {
-            auditSecondsTaken += auditAccessibility(name)
+            auditSecondsTaken += auditAccessibility(name, file: file, line: line)
         } else {
-            auditAccessibility(name, notRun: "this test's audits have already taken \(Int(auditSecondsTaken)) s, the most they may take in one test")
+            auditAccessibility(name, notRun: "this test's audits have already taken \(Int(auditSecondsTaken)) s, the most they may take in one test", file: file, line: line)
         }
     }
 

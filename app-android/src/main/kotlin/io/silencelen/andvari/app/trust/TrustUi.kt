@@ -50,6 +50,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
@@ -530,7 +531,7 @@ internal val LocalInSettingsCard = staticCompositionLocalOf { false }
  */
 @Composable
 internal fun SettingsCard(content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+    Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
         Column(Modifier.padding(16.dp)) {
             CompositionLocalProvider(LocalInSettingsCard provides true) { content() }
         }

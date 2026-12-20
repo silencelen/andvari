@@ -6,10 +6,11 @@ name: iOS UI tests
 
 on:
   push:
-    # A push to any branch but main runs the tests of the new screens (see the step that runs the tests); the
-    # newest push only: the concurrency group below is per ref, and a push's inputs.ref is empty, so a newer push
-    # cancels an older run. A push of a tag runs nothing.
-    branches-ignore: [main]
+    # A push to the one branch named below runs the tests of the new screens (see the step that runs the tests). A push
+    # to any other branch runs nothing: its commits are tested once they reach that branch, or by a run started by
+    # hand, so the macOS runners stay free for the required checks. The newest push only: the concurrency group below
+    # is per ref, and a push's inputs.ref is empty, so a newer push cancels an older run. A push of a tag runs nothing.
+    branches: [public-next]
   workflow_dispatch:
     inputs:
       ref:
@@ -42,9 +43,9 @@ jobs:
       matrix:
         part: [1, 2, 3]
     # The whole suite takes about 90 minutes of test time on a hosted runner, after about 15 of setup and build. At
-    # 120 the job was cancelled while it collected logs, so a run's screenshots were never kept. A failed test is run
-    # up to three times, so a run in which several new tests fail takes far longer than a green one: the limit leaves
-    # room for that, because a job cut off at its limit may keep no log of which test failed.
+    # 120 the job was cancelled while it collected logs, so a run's screenshots were never kept. A run in which several
+    # tests are cut at their time caps takes far longer than a green one: the limit leaves room for that, because a job
+    # cut off at its limit may keep no log of which test failed.
     timeout-minutes: 300
     steps:
       - name: Checkout
@@ -261,14 +262,16 @@ jobs:
           fi
           [ "${#only[@]}" -gt 0 ] && echo "Running only: ${only[*]}"
           set +e
-          # A failed test is run again, up to three times in all: on a hosted runner the simulator sometimes
-          # fails to launch Safari or to show the keyboard's bar in time (two full runs failed on three different
-          # tests that each pass alone). A test that fails three times is a real failure.
+          # Each test runs once, and a red is red: a test that passes only on a later try is unsteady, and is mended
+          # rather than run again.
           # TEST_RUNNER_X reaches the test runner as X. The runner is a simulator process and writes its
           # screenshots and summary straight into out/.
           # A test that runs past its time cap fails instead of holding the Mac (a hung test once held one for 2 hours).
           # UITEST_STATE_DIR is a folder outside out/ that this job's runs share and that is never uploaded: it holds
           # what a test must tell a later one even when it is stopped at its time cap (TwoStepLeftOn, NewScreensDriver.swift).
+          # The runner adds each try to the summary it finds in out/, so a runner started again after a crash or a test
+          # cut at its time cap keeps the tries before it; each run of xcodebuild therefore starts with no summary.
+          rm -f out/uitest-summary.json
           env TEST_RUNNER_UITEST_OUT_DIR="$PWD/out" \
               TEST_RUNNER_UITEST_STATE_DIR="$RUNNER_TEMP/uitest-state" \
               TEST_RUNNER_UITEST_SERVER_ORIGIN="$UITEST_SERVER_ORIGIN" \
@@ -286,7 +289,6 @@ jobs:
             xcodebuild test-without-building -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
               -destination "id=$UITEST_UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
               -parallel-testing-enabled NO -resultBundlePath out/AndvariUITests.xcresult \
-              -retry-tests-on-failure -test-iterations 3 \
               -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
               ${only[@]+"${only[@]}"} \
               > out/xcodebuild-test.log 2>&1
@@ -316,6 +318,7 @@ jobs:
       # a phone 375 points wide (on a mini of that width when the runner has no iPhone SE). Made as boot-simulator.sh
       # makes the main phone, but under a name of its own: that script deletes the main phone, whose log is kept below.
       - name: Pictures on a small Touch ID phone
+        id: smallphone
         if: ${{ !cancelled() && !inputs.only && matrix.part == 3 && (steps.uitests.outcome == 'success' || steps.uitests.outcome == 'failure') }}
         continue-on-error: true
         timeout-minutes: 30
@@ -372,6 +375,8 @@ jobs:
           xcrun simctl spawn "$udid" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
           xcrun simctl spawn "$udid" notifyutil -p com.apple.BiometricKit.enrollmentChanged
           app-ios/uitest/wait-destination.sh "$udid" "$dir/destinations.txt"
+          # As in the run of the UI tests: no summary from before.
+          rm -f "$dir/uitest-summary.json"
           env TEST_RUNNER_UITEST_OUT_DIR="$PWD/$dir" \
               TEST_RUNNER_UITEST_STATE_DIR="$RUNNER_TEMP/uitest-state" \
               TEST_RUNNER_UITEST_SERVER_ORIGIN="$UITEST_SERVER_ORIGIN" \
@@ -390,7 +395,6 @@ jobs:
               -destination "id=$udid" -derivedDataPath "$RUNNER_TEMP/dd" \
               -parallel-testing-enabled NO -resultBundlePath "$dir/AndvariUITests.xcresult" \
               -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
-              -retry-tests-on-failure -test-iterations 3 \
               "${tests[@]}" \
               > "$dir/xcodebuild-test.log" 2>&1
           status=$?
@@ -403,6 +407,18 @@ jobs:
             echo "::warning::Touch ID pictures: xcodebuild ended with status $status on $type_name ($dir/xcodebuild-test.log)"
           fi
 
+      # The step above never turns the run red, but here a crash, an app found closed at a test's end, a test past its
+      # time cap or an xcodebuild that left no summary (as one that started no test on a phone that did not boot) does:
+      # summarize.py judges that step's summary with its log, which the shell makes as xcodebuild is invoked. No log:
+      # xcodebuild never started, as on a runner with no such phone or where the step stopped before it, and nothing is
+      # judged.
+      - name: A crash or a cut test on the small Touch ID phone
+        if: ${{ !cancelled() && (steps.smallphone.outcome == 'success' || steps.smallphone.outcome == 'failure') }}
+        run: |
+          dir=out/small-phone
+          if [ ! -e "$dir/xcodebuild-test.log" ]; then echo "Touch ID pictures: no test started"; exit 0; fi
+          python3 app-ios/uitest/summarize.py "$dir/uitest-summary.json" --log "$dir/xcodebuild-test.log" --fail-on-crash-or-timeout
+
       - name: Summary
         if: ${{ always() && (!inputs.only || matrix.part == 1) }}
         env:
@@ -410,8 +426,13 @@ jobs:
         run: |
           echo "### Part $UITEST_PART of 3" >> "$GITHUB_STEP_SUMMARY"
           echo "Part $UITEST_PART of 3"
-          python3 app-ios/uitest/summarize.py out/uitest-summary.json --markdown >> "$GITHUB_STEP_SUMMARY" || true
-          python3 app-ios/uitest/summarize.py out/uitest-summary.json || true
+          # This call only writes the step's page. Its one verdict of its own, a summary that cannot be read or holds no
+          # test, is the call below's too.
+          python3 app-ios/uitest/summarize.py out/uitest-summary.json --markdown --log out/xcodebuild-test.log >> "$GITHUB_STEP_SUMMARY" || true
+          # This call judges the part. It fails the part where a test crashed, was found with the app closed at its end
+          # or ran past its time cap, whatever its outcome: xcodebuild's log tells a test cut at its cap even where the
+          # runner's own line reads passed. A part that left no summary fails too.
+          python3 app-ios/uitest/summarize.py out/uitest-summary.json --log out/xcodebuild-test.log --fail-on-crash-or-timeout
 
       - name: Collect logs
         if: ${{ always() && (!inputs.only || matrix.part == 1) }}
@@ -447,17 +468,33 @@ jobs:
   # a large phone, dark, with the status bar at 9:41. A Debug build that links the debug Kotlin framework, whose bridge
   # hands out the demo; no server, no test site and no cache of any kind. The pages shown as sheets (SheetPagesTests)
   # and each class app-ios/uitest/parts.txt gives part 0 need the same build over the same demo vault, so they run here
-  # on every push. The time limit fits them: about 20 minutes to build, 10 for each test the step runs (up to 18 with
-  # the accessibility matrix), and 5 to spare. The pictures outlast that: they run only in a manual run that names
-  # DemoPicturesTests alone.
-  # A red run of this job never turns the run red, and its pictures and logs are kept either way. A manual run that
-  # names other tests skips it.
+  # on every push. The pictures run only in a manual run that names DemoPicturesTests alone.
+  # The lock checks of the pages shown as sheets run first, in a step of their own, and a red there turns the run red,
+  # as a failed build does. The other tests of those pages, and part 0's classes, run after it whether it passed or
+  # failed, and a red among them does not turn the run red: their step goes on past it, and so does the job. A crash,
+  # an app found closed at a test's end or a test past its time cap among them does turn the run red, in the step after
+  # theirs. The pictures and logs are kept either way. A manual run that names DemoPicturesTests alone never turns the
+  # run red; one that names other tests skips this job.
+  # On a push, a job cut at its own limit would keep none of its results, so each step that runs tests there has a
+  # limit of its own, and they fit inside the job's: about 20 minutes to build; 35 for the lock checks, 3 tests held to
+  # 8 minutes each, with the runner's start and its start again after a test cut at its cap; 165 for the other tests,
+  # 11 of the pages held to 8 minutes and part 0's 6 at 10, so 148 minutes at the worst, with the same margins; 5 to
+  # keep the results: 225 of the job's 230. The 8 minutes are SheetPagesTests' own: each of its tests starts by setting
+  # executionTimeAllowance to 480 seconds. The 10 are the steps' default allowance of 600, for classes that set none.
+  # The manual run of the pictures has the job's 180 minutes alone, as before.
   pictures:
     name: Pictures of the app over the demo vault
     if: ${{ !inputs.only || inputs.only == 'DemoPicturesTests' }}
     runs-on: macos-26
-    continue-on-error: true
-    timeout-minutes: ${{ inputs.only == 'DemoPicturesTests' && 180 || 205 }}
+    continue-on-error: ${{ inputs.only == 'DemoPicturesTests' }}
+    timeout-minutes: ${{ inputs.only == 'DemoPicturesTests' && 180 || 230 }}
+    env:
+      # The lock checks of the pages shown as sheets: a lock while a sheet stands, or as the app leaves the front over
+      # one, shows the lock screen alone and keeps nothing of the open vault. Named once, for both steps below.
+      UITEST_LOCK_CHECKS: >-
+        test09_ALockWhileASheetStandsShowsTheLockScreenWithNoSheetAndNoBase
+        test13_ALockOnLeavingWhileACardsPageStandsShowsTheLockScreenAloneAndKeepsNothingTyped
+        test14_ALockOnLeavingWhileAnEditorHoldsWorkNotSavedShowsTheLockScreenAloneAndKeepsNoneOfIt
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -512,19 +549,78 @@ jobs:
           tail -40 out/xcodebuild-build.log
           exit "$status"
 
-      - name: Test the pages shown as sheets
+      # The lock checks alone, each named. A red here turns the run red, and so does a check that did not run and pass
+      # (one renamed or gone fails this step rather than leave it green with fewer checks), or a run in which a test
+      # crashed or ran past its time cap, whatever line the runner printed for it.
+      - name: Test the lock over the pages shown as sheets
+        id: locks
         if: ${{ !inputs.only }}
+        timeout-minutes: 35
         run: |
           set +e
-          # The pages shown as sheets, then each class app-ios/uitest/parts.txt gives part 0: the three parts leave
-          # those out, since each is drawn over the demo vault. The parts check every line of the file.
-          only=(-only-testing:AndvariUITests/SheetPagesTests)
+          only=()
+          for t in $UITEST_LOCK_CHECKS; do only+=("-only-testing:AndvariUITests/SheetPagesTests/$t"); done
+          # With no test named, xcodebuild would run every test of the bundle.
+          if [ "${#only[@]}" -eq 0 ]; then echo "::error::UITEST_LOCK_CHECKS names no test"; exit 2; fi
+          echo "Running only: ${only[*]}"
+          # The runner adds each try to the summary it finds in out/, so each run of xcodebuild starts with none.
+          rm -f out/uitest-summary.json
+          env TEST_RUNNER_UITEST_OUT_DIR="$PWD/out" \
+            xcodebuild test-without-building -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
+              -destination "id=$UITEST_UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+              -parallel-testing-enabled NO \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
+              "${only[@]}" \
+              > out/xcodebuild-locks.log 2>&1
+          status=$?
+          grep -E "^Test Case .* (passed|failed|skipped)|error:" out/xcodebuild-locks.log | head -50
+          tail -15 out/xcodebuild-locks.log
+          for t in $UITEST_LOCK_CHECKS; do
+            if ! grep -Fq "Test Case '-[AndvariUITests.SheetPagesTests $t]' passed" out/xcodebuild-locks.log; then
+              echo "::error::the lock check SheetPagesTests/$t did not run and pass (out/xcodebuild-locks.log)"
+              [ "$status" -ne 0 ] || status=1
+            fi
+          done
+          if grep -Eq "exceeded execution time allowance|Restarting after unexpected exit, crash, or test timeout" out/xcodebuild-locks.log; then
+            echo "::error::a lock check crashed or ran past its time cap (out/xcodebuild-locks.log)"
+            [ "$status" -ne 0 ] || status=1
+          fi
+          exit "$status"
+
+      # After the lock checks, whether they passed or failed; not where they never ran, as after a failed build. A red
+      # here leaves the run as it is, but for a crash, an app found closed at a test's end or a test past its time cap,
+      # which the step after it turns into a red run. Its time limit leaves the job time to keep the results.
+      - name: Test the pages shown as sheets
+        id: sheets
+        if: ${{ !cancelled() && !inputs.only && (steps.locks.outcome == 'success' || steps.locks.outcome == 'failure') }}
+        continue-on-error: true
+        timeout-minutes: 165
+        run: |
+          set +e
+          # The pages shown as sheets but for their lock checks, which the step above runs, then each class
+          # app-ios/uitest/parts.txt gives part 0: the three parts leave those out, since each is drawn over the demo
+          # vault. The parts check every line of the file. xcodebuild's documentation gives -only-testing precedence
+          # over -skip-testing, so the class is not named with its lock checks skipped: each of its other tests is
+          # named instead, as its file declares it.
+          only=()
+          for t in $(grep -oE 'func test[A-Za-z0-9_]+\(' app-ios/AndvariUITests/Tests/SheetPagesTests.swift | cut -c6- | tr -d '('); do
+            case " $UITEST_LOCK_CHECKS " in *" $t "*) continue ;; esac
+            only+=("-only-testing:AndvariUITests/SheetPagesTests/$t")
+          done
+          found=${#only[@]}
+          if [ "$found" -eq 0 ]; then
+            echo "::error::no test of SheetPagesTests besides its lock checks was found in its file; part 0's classes run alone"
+          fi
           while IFS= read -r line || [ -n "$line" ]; do
             case "$line" in
               "0 N"*Tests) only+=("-only-testing:AndvariUITests/${line#0 }") ;;
             esac
           done < app-ios/uitest/parts.txt
+          # With no test named, xcodebuild would run every test of the bundle.
+          if [ "${#only[@]}" -eq 0 ]; then echo "::error::no test to run"; exit 2; fi
           echo "Running only: ${only[*]}"
+          # No summary from the step above: each run of xcodebuild starts with none.
+          rm -f out/uitest-summary.json
           # As below, with the parts' time cap: a reach that stops moving fails at once on its own, so the cap only
           # holds a test that is slow but moving.
           env TEST_RUNNER_UITEST_OUT_DIR="$PWD/out" \
@@ -537,7 +633,19 @@ jobs:
           status=$?
           grep -E "^Test Case .* (passed|failed|skipped)|error:" out/xcodebuild-sheets.log | head -200
           tail -15 out/xcodebuild-sheets.log
+          # The pages' tests that could not be named leave the step red, though part 0's classes ran.
+          [ "$found" -gt 0 ] || [ "$status" -ne 0 ] || status=2
           exit "$status"
+
+      # A red in the step above does not turn the run red, but here a crash, an app found closed at a test's end, a test
+      # past its time cap or an xcodebuild that left no summary (as one whose test runner could not start) does:
+      # summarize.py judges that step's summary with its log, which the shell makes as xcodebuild is invoked. No log:
+      # xcodebuild never started, as where no test could be named, and the step's own red stays as it was.
+      - name: A crash or a cut test among the pages shown as sheets
+        if: ${{ !cancelled() && (steps.sheets.outcome == 'success' || steps.sheets.outcome == 'failure') }}
+        run: |
+          if [ ! -e out/xcodebuild-sheets.log ]; then echo "The pages shown as sheets: no test started"; exit 0; fi
+          python3 app-ios/uitest/summarize.py out/uitest-summary.json --log out/xcodebuild-sheets.log --fail-on-crash-or-timeout
 
       - name: Take the pictures
         if: ${{ inputs.only == 'DemoPicturesTests' }}
@@ -545,6 +653,7 @@ jobs:
           set +e
           # TEST_RUNNER_X reaches the test runner as X: the pictures are written straight into out/screenshots.
           # A test that runs past its time cap fails instead of holding the Mac (a hung test once held one for 2 hours).
+          rm -f out/uitest-summary.json
           env TEST_RUNNER_UITEST_OUT_DIR="$PWD/out" \
             xcodebuild test-without-building -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
               -destination "id=$UITEST_UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
@@ -557,8 +666,10 @@ jobs:
           tail -15 out/xcodebuild-test.log
           exit "$status"
 
+      # A list for the eye only: a picture it cannot read turns nothing red.
       - name: The size of each picture
         if: ${{ always() }}
+        continue-on-error: true
         run: |
           for f in out/screenshots/*.png; do
             [ -e "$f" ] || { echo "no picture was taken"; break; }
@@ -574,6 +685,7 @@ jobs:
             out/screenshots
             out/trees
             out/ax-audit
+            out/xcodebuild-locks.log
             out/xcodebuild-sheets.log
             out/xcodebuild-test.log
             out/xcodebuild-build.log
@@ -583,8 +695,8 @@ jobs:
   # The recovery kit under screen capture and after a screenshot (KitCaptureTests): the new screens drawn over made-up
   # kits, with the screen's capture state and the screenshots driven from the tests. A Debug build that links the debug
   # Kotlin framework (the release one hands out no made-up kit, so the N parts above cannot run these); any iPhone; no
-  # server, no test site and no cache of any kind. Unlike the pictures, a red run of this job turns the run red. Its
-  # logs and its result bundle are kept either way. A manual run that names its tests skips it.
+  # server, no test site and no cache of any kind. A red run of this job turns the run red, as the pictures job's lock
+  # checks do. Its logs and its result bundle are kept either way. A manual run that names its tests skips it.
   # KitCaptureTests and KitScanCaptureTests run ONLY here, against the debug framework. A manual run of the uitest job
   # above that names either of them fails there: those parts link the release framework, which hands out no made-up
   # account. On a simulator, which has no camera, KitScanCaptureTests opens the camera's sheet over the Debug stand-in of
@@ -651,6 +763,7 @@ jobs:
           set +e
           # TEST_RUNNER_X reaches the test runner as X: its screenshots and summary are written straight into out/.
           # A test that runs past its time cap fails instead of holding the Mac (a hung test once held one for 2 hours).
+          rm -f out/uitest-summary.json
           env TEST_RUNNER_UITEST_OUT_DIR="$PWD/out" \
             xcodebuild test-without-building -project app-ios/Andvari.xcodeproj -scheme AndvariUITests \
               -destination "id=$UITEST_UDID" -derivedDataPath "$RUNNER_TEMP/dd" \

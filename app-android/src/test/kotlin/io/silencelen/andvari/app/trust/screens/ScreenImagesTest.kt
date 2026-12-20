@@ -1497,6 +1497,25 @@ internal object Shots {
         s(vault, "health", "Vault health: a page of its own, its summary as the current app's tiles, and its three tabs with Passwords on show.", vaultView({ null }, { c -> c.openHealth() }))
         s(vault, "health-duplicates", "Vault health's Duplicates tab.", vaultView({ FirstVaultView(healthTab = io.silencelen.andvari.app.trust.HealthTab.DUPLICATES) }, { c -> c.openHealth() }))
         s(vault, "health-staleness", "Vault health's Staleness tab: logins by when they were last checked.", vaultView({ FirstVaultView(healthTab = io.silencelen.andvari.app.trust.HealthTab.STALENESS) }, { c -> c.openHealth() }))
+        s(vault, "health-new-password-saved", "A login right after vault health's offer saved it a new password: the saved line, then the step to change it on the site, with Close.", {
+            val api = api(FakeScene.VAULTS)
+            val m = model(api)
+            fill(content(m))
+            val id = itemNamed(m, "GitHub")
+            // The offer taken as the app takes it (takeNewPasswordOffer): a new password generated and saved by the offer's
+            // own save, which reached the server, so the login's strength and reuse lines are the new password's.
+            var shown: io.silencelen.andvari.app.trust.NewPasswordShown? = null
+            runBlocking { io.silencelen.andvari.app.trust.takeNewPasswordOffer(content(m), id) { shown = it } }
+            val step = requireNotNull(shown) { "the offer showed no step" }
+            check(step.step == io.silencelen.andvari.app.trust.NewPasswordStep.SAVED_THEN_SITE) { "the offer's save was not saved: ${step.step}" }
+            Drawn(m, SignedInPage.VAULT, FirstVaultView(open = id, offerSaid = step))
+        })
+        s(vault, "health-new-password-failed", "The login's editor opened by vault health's offer whose save of a new password failed: why at the top, the new password kept in it, unsaved.", vaultView({ m ->
+            val id = itemNamed(m, "GitHub")
+            val made = content(m).generatePassword(GeneratorSettings.standard)
+            // A failed save's own words, as the offer passes them on: here a contained fault's answer (Contained.failed()).
+            FirstVaultView(editKind = "login", editItem = id, offerSaid = io.silencelen.andvari.app.trust.NewPasswordShown(id, io.silencelen.andvari.app.trust.NewPasswordStep.FAILED, password = made, failure = io.silencelen.andvari.app.trust.Contained.wentWrongText))
+        }))
         s(vault, "item-card-expired", "A card whose expiry month is over: \"expired\" beside its expiry, with Copy of the short date.", vaultView({ FirstVaultView(open = itemNamed(it, "Old card")) }, { c ->
             runBlocking { c.saveCard(null, CardInput("Old card", "Ada Lovelace", "5555555555554444", "03", "21", "", "", "", false), personal(c)) }
         }))
@@ -1519,6 +1538,21 @@ internal object Shots {
         s(vault, "went-wrong-locked", "Something went wrong while locked: the general line on the lock screen (nothing is open).", at(FakeScene.LOCKED) { _, m -> m.act { throw IllegalStateException("drawn") } })
         s(vault, "vault-list-shared", "The list with a shared vault this account only reads: each of its rows carries the vault's name, and the vault filter appears.", sharedList(null))
         s(vault, "vault-list-sorted-filtered", "The list sorted by the last change and cut to logins, as the current app's row of three offers.", sharedList(ListControls(recent = true, type = "login")))
+        s(vault, "vault-list-end", "The vault list scrolled to its end: the last row stands clear above the Add button.", {
+            val api = api(FakeScene.VAULTS)
+            val m = model(api)
+            fill(content(m))
+            // Twenty rows in all: more than the large phone's 892 dp hold at the normal font, so the list scrolls in every variant.
+            val fake = requireNotNull(api.fakeContent)
+            val v = personal(content(m))
+            listOf(
+                "Cinema tickets", "City library", "Dentist", "Electric scooter", "Flower shop", "Garden centre", "Hardware store",
+                "Insurance", "Language course", "Mobile plan", "Newspaper", "Online bookshop", "Parking", "Running club",
+            ).forEachIndexed { i, name -> fake.seedLogin(v, name, "ada", content(m).generatePassword(GeneratorSettings.standard), "https://site$i.example") }
+            // The first row, drawn before the scroll at every size.
+            val firstRow = content(m).state.items.first().name
+            Drawn(m, SignedInPage.VAULT, null, act = { owner -> scrollToEndOf(owner, firstRow) })
+        })
         s(vault, "item-view-only", "An item of a vault this account only reads: \"view only\", and no Edit.", sharedView({ m -> FirstVaultView(open = itemNamed(m, "Family router")) }))
         s(vault, "item-login-no-passkey", "A personal login with no passkey: no passkey row.", exampleOpen(shared = false, record = false))
         s(vault, "item-login-passkey", "A personal login with a passkey: after the web address, the passkey row (the site, the user name, when it was made) and Remove.", exampleOpen(shared = false, record = true))

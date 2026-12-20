@@ -133,6 +133,7 @@ final class KitCaptureTests: UITestCase {
         kitIsBack(prefix, groups, "after the print panel closed")
         if openPrintPanel(prefix, "after the capture") {
             closePrintPanel()
+            kitStillStands(prefix, groups, "after the print panel closed again")
         }
     }
 
@@ -159,6 +160,8 @@ final class KitCaptureTests: UITestCase {
             return
         }
         noLineAfterAScreenshot("the vault list")
+        // Last, a check that finds something: an app that ended after the screenshot shows no line either.
+        XCTAssertTrue(waitUntil(10, { self.currentNewScreen() == .vaultList }), "the vault list no longer stands after its screenshot; on show: \(newScreenOnShow())")
     }
 
     /// A screenshot of the kit's check, reached by the press on from the kit, where the kit itself is no longer shown:
@@ -176,6 +179,8 @@ final class KitCaptureTests: UITestCase {
         }
         XCTAssertFalse(element(prefix + "groups").exists, "the kit's groups still stand on its check")
         noLineAfterAScreenshot("the kit's check")
+        // Last, a check that finds something: an app that ended after the screenshot shows no line either.
+        XCTAssertTrue(waitUntil(10, { confirm.exists }), "the kit's check no longer stands after its screenshot; on show: \(newScreenOnShow())")
     }
 
     /// A screenshot while the screen is captured and the kit already covered: the screenshot holds no kit, so no line,
@@ -190,6 +195,7 @@ final class KitCaptureTests: UITestCase {
         kitIsBack(prefix, groups, "after the screenshot of the cover")
         let start = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "That screenshot is a copy")).firstMatch
         XCTAssertFalse(waitUntil(3, { start.exists }), "the line of a screenshot of the kit came once the kit was back, for a screenshot of its cover")
+        kitStillStands(prefix, groups, "after the screenshot of the cover")
     }
 
     // MARK: - Nothing of the kit is copied
@@ -212,6 +218,8 @@ final class KitCaptureTests: UITestCase {
         cell.doubleTap()
         XCTAssertFalse(waitUntil(3, { self.copyOffered }), "a double tap on a group of the kit offers Copy")
         XCTAssertEqual(UIPasteboard.general.changeCount, before, "the general pasteboard changed on the kit's page")
+        // Last, the check that found the group before the presses: an app that ended after them offers no Copy either.
+        XCTAssertTrue(cell.exists, "the kit's first group is no longer on its page after the presses on it")
     }
 
     /// While the screen is captured, the covered page holds nothing of the kit to copy either.
@@ -225,6 +233,8 @@ final class KitCaptureTests: UITestCase {
         cover.press(forDuration: 1.2)
         XCTAssertFalse(waitUntil(3, { self.copyOffered }), "a long press on the line in the kit's place offers Copy")
         XCTAssertEqual(UIPasteboard.general.changeCount, before, "the general pasteboard changed while the kit was covered")
+        // Last, the check that found the cover before the press: an app that ended after it offers no Copy either.
+        requireCover("after the long press on the line in the kit's place")
     }
 
     // MARK: - Kit text the person types
@@ -353,6 +363,7 @@ final class KitCaptureTests: UITestCase {
         XCTAssertTrue(element(prefix + "groups").exists, "the kit is not on show after a screenshot")
         guard openPrintPanel(prefix, "after a capture and a screenshot") else { return }
         closePrintPanel()
+        kitStillStands(prefix, groups, "after the print panel closed")
     }
 
     // MARK: - The checks
@@ -480,6 +491,19 @@ final class KitCaptureTests: UITestCase {
         let print = element(prefix + "print")
         XCTAssertTrue(waitUntil(10, { print.exists && print.isEnabled }), "\(what): the kit's print press did not come back, enabled, once the capture ended", file: file, line: line)
         XCTAssertTrue(bringPictureIntoView(prefix), "\(what): the kit's QR picture did not come back", file: file, line: line)
+    }
+
+    /// A test's last check, where the checks before it would pass on an app that has ended (they look for something
+    /// that does not come, or for a panel to go): the kit's page still stands with the same kit, its groups reached and
+    /// read as they were when the kit was first drawn.
+    private func kitStillStands(_ prefix: String, _ groups: [String], _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        _ = reachNewRow(element(prefix + "groups"), file: file, line: line)
+        let stands = waitUntil(10, { self.element(prefix + "groups").exists })
+        if !stands {
+            dumpTree(app, as: "kit-capture-kit-gone-at-end")
+        }
+        XCTAssertTrue(stands, "\(what): the kit's page no longer stands; on show: \(newScreenOnShow())", file: file, line: line)
+        XCTAssertEqual(groupTexts(prefix), groups, "\(what): the kit on its page is not the kit that was shown", file: file, line: line)
     }
 
     // MARK: - Reading the page

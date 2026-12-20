@@ -3289,6 +3289,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         keeper.signOutUnderWay()
         // The sign-out completes whatever the vault's close threw; that throw is thrown on at its end.
         var fault: Throwable? = null
+        // What the server made of the sign-out; null where no outcome came.
+        var outcome: io.silencelen.andvari.core.client.session.SignOutOutcome? = null
         afterClose({ fault }) {
             working {
                 dropKitButCommitted()
@@ -3296,12 +3298,14 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                 // The person's own act: the device's copy goes (design §4.4).
                 fault = endVaultCaught(kept, road)
                 // Best effort: the session is forgotten on this device whatever the server answered.
-                keeper.signOut()
+                outcome = keeper.signOut()
                 settleOwnEnds()
             }
             accountEmail = null
             phase = AppPhase.ENTRY
-            entryPart.reset(null)
+            // A kept session's sign-out its server did not confirm ended on this device only, and the first screen says
+            // so once; one the server ended, one with no session kept, or one with no outcome, says nothing.
+            entryPart.reset(FirstRunNotice.SIGN_OUT_NOT_CONFIRMED.takeIf { outcome?.unconfirmed == true })
             publish()
             entryPart.refreshPublicSignup()
         }

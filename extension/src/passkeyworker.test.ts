@@ -10,7 +10,7 @@
 //   it is told in the window, which says whether it replaced one.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { PasskeyWorker, PAIRING_WAIT_MS, typedInWindow, UnlockNotes, unlockTypedIn } from "./passkeyworker.ts";
+import { PasskeyWorker, PAIRING_WAIT_MS, typedInWindow, UnlockNotes, unlockTypedIn, WAITING_PER_TAB } from "./passkeyworker.ts";
 import { REQUEST_PORT_PREFIX } from "./passkeywire.ts";
 import { b64Encode, b64Strict } from "./statement.ts";
 import { generateP256 } from "./passkey.ts";
@@ -33,6 +33,8 @@ type Answer = { kind: string; choice?: unknown; masterPassword?: string };
 /** The test's prompt window: its calls wait for the test's answer. */
 class Win {
   readonly mark = {};
+  /** The request the worker opened this window for. */
+  site: any = null;
   readonly calls: { call: any; answer: (a: Answer) => void }[] = [];
   readonly ends: string[] = [];
   closed: boolean | null = null;
@@ -55,8 +57,9 @@ class Win {
   }
 }
 
-type Port = { name: string; sender: unknown; posted: any[]; dropped: boolean; postMessage(m: unknown): void; disconnect(): void; onDisconnect: { addListener(f: () => void): void }; close(): void };
-/** A request's runtime port as the worker holds it; close() is the relay closing it. */
+type Port = { name: string; sender: unknown; posted: any[]; dropped: boolean; postMessage(m: unknown): void; disconnect(): void; onMessage: { addListener(f: (m: unknown) => void): void }; onDisconnect: { addListener(f: () => void): void }; close(): void };
+/** A request's runtime port as the worker holds it; close() is the relay closing it. The page script's confirm comes
+ *  on it as soon as the worker listens (the page still waits). */
 function portFor(token: string, sender: unknown): Port {
   const listeners: (() => void)[] = [];
   const p: Port = {
@@ -66,6 +69,7 @@ function portFor(token: string, sender: unknown): Port {
     dropped: false,
     postMessage: (m) => void p.posted.push(m),
     disconnect: () => void (p.dropped = true),
+    onMessage: { addListener: (f) => void queueMicrotask(() => f({ confirm: true })) },
     onDisconnect: { addListener: (f) => void listeners.push(f) },
     close: () => {
       for (const f of listeners) f();
@@ -107,8 +111,9 @@ class Box {
       unlocks: () => (this.session === null ? { seq: 0, byPassword: false, by: null } : { ...this.session }),
       canUnlock: async () => true,
       check: async (password: string) => (password === "right" ? "ok" : "wrong"),
-      window: () => {
+      window: (site: unknown) => {
         const w = new Win(here);
+        w.site = site;
         this.windows.push(w);
         return w;
       },
@@ -212,6 +217,313 @@ test("a request opens no prompt before its own port comes, and none at all if th
   for (const t of pairing) run(t);
   await calm();
   assert.equal(box.calls().length, 1, "no prompt for a request whose port never came");
+});
+
+/** A request's runtime port as a page that holds the page script's port makes it: the page asks by itself and never
+ *  confirms. */
+function silentPortFor(token: string, sender: unknown): Port {
+  const p = portFor(token, sender);
+  p.onMessage = { addListener: () => {} };
+  return p;
+}
+
+// PROVES: a request whose page never confirms it (a page that holds the page script's port asks by itself and never
+//   says it still waits) never meets a prompt, and is handed on once the pairing wait has passed: its port gets "not
+//   mine". The relay closes the link on a final word; the worker itself does not close it, so the end does not depend
+//   on whether that word or a close reaches the page first. Nothing is made.
+// RED TODAY: the worker opens a prompt for the unconfirmed request at once, as soon as its port is paired (the first
+//   assertion after the quiet period).
+test("a request whose page never confirms gets no prompt and is handed on at the pairing wait", async () => {
+  const box = new Box();
+  const token = hex(rand(16));
+  const sender = senderOf("doc-1", 5);
+  const silent = silentPortFor(token, sender);
+  box.worker.connected(silent as any);
+  const first = box.worker.take({ kind: "create", options: createWire(), token, deadline: Date.now() + 60000 }, sender);
+  assert.equal(first.outcome, "taken", "the page's own ask is taken: its deadline is ahead");
+  await calm();
+  assert.equal(box.calls().length, 0, "no prompt: the request waits for its confirm");
+  assert.equal(silent.posted.length, 0, "and it is not ended before the pairing wait");
+  for (const t of box.timers.filter((x) => x.ms === PAIRING_WAIT_MS)) run(t);
+  await reached(() => silent.posted.length === 1, "the unconfirmed request is handed on once the pairing wait has passed");
+  assert.deepEqual(silent.posted, [{ outcome: "notMine" }], "its page reads not mine");
+  // A design choice, not a safety property: the worker leaves the port's close to the relay.
+  assert.equal(silent.dropped, false, "the worker leaves the port's close to the relay, which closes it on that word");
+  assert.equal(box.windows.length, 0, "the unconfirmed request never met a prompt");
+  assert.equal(box.saves.length, 0, "nothing is made");
+});
+
+// PROVES: a request whose page never confirms it holds no place in the serving order: a request from another tab,
+//   taken after it and confirmed, meets its prompt at once, before any wait has passed (no timer runs before the
+//   prompt), and the one window open is that request's. The unconfirmed request never meets a prompt and is still
+//   handed on once the pairing wait has passed. Nothing is made.
+// RED TODAY: the unconfirmed request is served at once, unconfirmed, and its own prompt opens: one prompt comes with no
+//   timer run, but its window is the first tab's request's, not the other tab's (the check of whose window it is).
+test("a request whose page never confirms does not hold another tab's request: that prompt comes at once", async () => {
+  const box = new Box();
+  const token = hex(rand(16));
+  const sender = senderOf("doc-1", 5);
+  const silent = silentPortFor(token, sender);
+  box.worker.connected(silent as any);
+  const first = box.worker.take({ kind: "create", options: createWire(), token, deadline: Date.now() + 60000 }, sender);
+  assert.equal(first.outcome, "taken", "the page's own ask is taken: its deadline is ahead");
+  const other = box.ask("create", createWire(), "doc-2", 6);
+  assert.equal(other.word.outcome, "taken", "the other tab's request is taken");
+  await reached(() => box.calls().length === 1, "the other tab's prompt comes at once, with no timer run");
+  assert.equal(box.windows.length, 1, "one window, the other tab's");
+  assert.equal(box.windows[0]!.site?.place?.tabId, 6, "the one window is the other tab's request's, not the unconfirmed one's");
+  assert.equal(silent.posted.length, 0, "the unconfirmed request is not ended yet");
+  box.calls()[0]!.answer({ kind: "deny" });
+  await reached(() => other.port.posted.length === 1, "the prompt's answer goes on the other tab's port");
+  assert.deepEqual(other.port.posted, [{ outcome: "notMine" }], "deny hands the other tab's request on");
+  for (const t of box.timers.filter((x) => x.ms === PAIRING_WAIT_MS)) run(t);
+  await reached(() => silent.posted.length === 1, "the unconfirmed request is handed on once the pairing wait has passed");
+  assert.deepEqual(silent.posted, [{ outcome: "notMine" }], "its page reads not mine");
+  assert.equal(box.windows.length, 1, "the unconfirmed request never met a prompt");
+  assert.equal(box.saves.length, 0, "nothing is made");
+});
+
+/** A request's runtime port whose page script's confirm comes only when the test calls confirm(). */
+function heldPortFor(token: string, sender: unknown): Port & { confirm(): void } {
+  const heard: ((m: unknown) => void)[] = [];
+  const p = Object.assign(portFor(token, sender), {
+    confirm: () => {
+      for (const f of heard) f({ confirm: true });
+    },
+  });
+  p.onMessage = { addListener: (f) => void heard.push(f) };
+  return p;
+}
+
+/** A request of document [doc] in tab [tabId]: its port (heldPortFor) reaches the worker first, then its message, with
+ *  [deadline] as given. [timers] are the timers its first word set. */
+function askHeld(box: Box, doc: string, tabId: number, deadline: unknown = Date.now() + 60000) {
+  const token = hex(rand(16));
+  const sender = senderOf(doc, tabId);
+  const port = heldPortFor(token, sender);
+  box.worker.connected(port as any);
+  const before = box.timers.length;
+  const word = box.worker.take({ kind: "create", options: createWire(), token, deadline }, sender);
+  return { token, sender, port, word, timers: box.timers.slice(before) };
+}
+
+// PROVES: four documents of one tab whose requests are all taken before any of their confirms came (they asked within
+//   one confirm's round trip) are all taken, and all served in turn: requests not confirmed yet take none of the tab's
+//   places (WAITING_PER_TAB waiting behind the one in the prompt). Their confirms come in the reverse order: the first
+//   to come (doc-4's) finds the prompt free and is served at once, and the three that wait are served in the order
+//   they were taken (doc-1, doc-2, doc-3), not in the order they were confirmed (doc-3, doc-2, doc-1). Nothing is
+//   refused.
+// RED TODAY: the old code serves a paired request at once, with no confirm: all four are taken (doc-1 is in the prompt
+//   and three wait behind it), but doc-1's prompt is open before any confirm came ("no prompt before a confirm came":
+//   1 !== 0).
+test("four documents of one tab, all taken before any confirm came, are all served in turn", async () => {
+  const box = new Box();
+  const reqs = ["doc-1", "doc-2", "doc-3", "doc-4"].map((doc) => askHeld(box, doc, 5));
+  assert.deepEqual(reqs.map((r) => r.word.outcome), ["taken", "taken", "taken", "taken"], "all four are taken");
+  await calm();
+  assert.equal(box.calls().length, 0, "no prompt before a confirm came");
+  for (const r of [...reqs].reverse()) r.port.confirm();
+  for (const [i, k] of [3, 0, 1, 2].entries()) {
+    const r = reqs[k]!;
+    await reached(() => box.calls().length === i + 1, `prompt ${i + 1} comes`);
+    assert.equal(box.windows.length, i + 1, `one prompt at a time: prompt ${i + 1}`);
+    assert.equal(box.windows[i]!.site?.place?.documentId, `doc-${k + 1}`, `prompt ${i + 1} is doc-${k + 1}'s`);
+    box.calls()[i]!.answer({ kind: "deny" });
+    await reached(() => r.port.posted.length === 1, `doc-${k + 1}'s answer goes on its own port`);
+    assert.deepEqual(r.port.posted, [{ outcome: "notMine" }], `deny hands doc-${k + 1} on`);
+  }
+  assert.ok(reqs.every((r) => r.port.posted.length === 1), "each request was answered once, on its own port");
+  assert.equal(box.saves.length, 0, "nothing is made");
+});
+
+// PROVES: a tab's requests taken but not confirmed yet are bounded apart from its places, at one plus WAITING_PER_TAB:
+//   past that, a request of that tab gets "not mine" (the browser keeps it), not a refusal, and nothing is kept of it
+//   (its confirm opens no prompt, nothing is said on its port). The bound is the tab's: a request of another tab is
+//   taken and, confirmed, served at once.
+// RED TODAY: the old code counts every request of the tab, confirmed or not, and serves doc-1 at once: doc-2, doc-3
+//   and doc-4 wait behind it and the fifth is refused with NotAllowedError, so the first words are [taken, taken,
+//   taken, taken, refused] ("the fifth request not confirmed is not mine", the first assertion).
+test("a tab's requests not confirmed, past their bound, are not mine, not refused", async () => {
+  const box = new Box();
+  const reqs = ["doc-1", "doc-2", "doc-3", "doc-4", "doc-5"].map((doc) => askHeld(box, doc, 5));
+  assert.deepEqual(reqs.map((r) => r.word.outcome), ["taken", "taken", "taken", "taken", "notMine"], "the fifth request not confirmed is not mine");
+  const fifth = reqs[4]!;
+  fifth.port.confirm();
+  await calm();
+  assert.equal(box.calls().length, 0, "nothing was kept of the fifth: its confirm opens no prompt");
+  assert.deepEqual(fifth.port.posted, [], "nothing is said on its port: its page read not mine in the first word");
+  const other = askHeld(box, "doc-6", 6);
+  assert.equal(other.word.outcome, "taken", "another tab's request is taken");
+  other.port.confirm();
+  await reached(() => box.calls().length === 1, "and, confirmed, served at once");
+  assert.equal(box.windows[0]!.site?.place?.tabId, 6, "the one window is the other tab's request's");
+});
+
+// GUARDS (passes on the old code too, which counts every request of the tab waiting behind the prompt): with another
+//   tab's request in the prompt and WAITING_PER_TAB confirmed requests of one tab waiting, that tab's next request is
+//   refused with NotAllowedError at the first word: no timer is set for it, nothing is said on its port, and it never
+//   meets a prompt, while the requests that wait are served in turn. The line it guards is take()'s
+//   `if (confirmed >= WAITING_PER_TAB) return { outcome: "refused", name: "NotAllowedError" };`: without it, the
+//   request would be counted only among the tab's requests not confirmed yet (there are none), and taken.
+test("a request of a tab in which WAITING_PER_TAB confirmed requests wait is refused at the first word", async () => {
+  const box = new Box();
+  const holder = askHeld(box, "doc-h", 9);
+  holder.port.confirm();
+  await reached(() => box.calls().length === 1, "another tab's request holds the prompt");
+  const waiting = Array.from({ length: WAITING_PER_TAB }, (_, i) => askHeld(box, `doc-${i + 1}`, 5));
+  for (const r of waiting) r.port.confirm();
+  await calm();
+  assert.ok(waiting.every((r) => r.word.outcome === "taken" && r.port.posted.length === 0), "the tab's WAITING_PER_TAB requests are taken and wait");
+  const next = askHeld(box, "doc-next", 5);
+  assert.deepEqual(next.word, NOT_ALLOWED, "the tab's next request is refused at the first word");
+  assert.equal(next.timers.length, 0, "no timer is set for it");
+  next.port.confirm();
+  box.calls()[0]!.answer({ kind: "deny" });
+  for (const [i, r] of waiting.entries()) {
+    await reached(() => box.calls().length === i + 2, `prompt ${i + 2} comes`);
+    assert.equal(box.windows[i + 1]!.site?.place?.documentId, `doc-${i + 1}`, `prompt ${i + 2} is doc-${i + 1}'s`);
+    box.calls()[i + 1]!.answer({ kind: "deny" });
+    await reached(() => r.port.posted.length === 1, `doc-${i + 1}'s answer goes on its own port`);
+  }
+  await calm();
+  assert.equal(box.windows.length, 1 + WAITING_PER_TAB, "the refused request never met a prompt");
+  assert.deepEqual(next.port.posted, [], "nothing is said on its port: its page read the refusal in the first word");
+});
+
+// PROVES: a request takes its tab's place when its confirm comes, under the rule take() keeps (WAITING_PER_TAB
+//   confirmed requests waiting behind the one in the prompt; one more is refused). Another tab's request holds the
+//   prompt; one tab has 2 confirmed requests waiting and 4 more taken but not confirmed yet (the most it may have); a
+//   third tab's request is confirmed after them. When the 4 confirm, the first of them takes the tab's last place and
+//   the other 3 are each refused with NotAllowedError at their confirm, on their own ports: their timers are stopped,
+//   no window opens for them, and the requests that wait are served in turn. With all 4 confirms in before the prompt
+//   frees, the third tab's request is served no later than position 1 + WAITING_PER_TAB (the prompt's holder at 0);
+//   the limit is on how many wait at one moment, not over a run. The tab's next request is refused at the first word.
+//   Nothing is made.
+// RED TODAY: the old code counts every request of the tab, confirmed or not: of the 4 asked last only the first is
+//   taken, and the other 3 are refused at the first word ("all are taken" fails on [taken, taken, taken, refused,
+//   refused, refused, taken]).
+test("a tab's requests confirmed late take its places at their confirm, and past WAITING_PER_TAB are refused", async () => {
+  assert.equal(WAITING_PER_TAB, 3, "the case below is laid out for three places");
+  const box = new Box();
+  const holder = askHeld(box, "doc-h", 9);
+  holder.port.confirm();
+  await reached(() => box.calls().length === 1, "another tab's request holds the prompt");
+  const early = ["doc-1", "doc-2"].map((doc) => askHeld(box, doc, 5));
+  for (const r of early) r.port.confirm();
+  await calm();
+  const late = ["doc-3", "doc-4", "doc-5", "doc-6"].map((doc) => askHeld(box, doc, 5));
+  const third = askHeld(box, "doc-t", 7);
+  third.port.confirm();
+  await calm();
+  assert.deepEqual([...early, ...late, third].map((r) => r.word.outcome), Array(7).fill("taken"), "all are taken");
+  for (const r of late) r.port.confirm();
+  await calm();
+  assert.deepEqual(late.map((r) => r.port.posted), [[], [NOT_ALLOWED], [NOT_ALLOWED], [NOT_ALLOWED]], "doc-3 takes the tab's last place; doc-4, doc-5 and doc-6 are refused at their confirm, on their own ports");
+  assert.ok(late.slice(1).every((r) => r.timers.length > 0 && r.timers.every((t) => t.stopped)), "the refused requests' timers are stopped");
+  const next = askHeld(box, "doc-7", 5);
+  assert.deepEqual(next.word, NOT_ALLOWED, "the tab's next request is refused at the first word");
+  const served: unknown[] = [];
+  for (let i = 0; i < 2 + WAITING_PER_TAB; i++) {
+    await reached(() => box.calls().length === i + 1, `prompt ${i + 1} comes`);
+    served.push(box.windows[i]!.site?.place?.documentId);
+    box.calls()[i]!.answer({ kind: "deny" });
+  }
+  await calm();
+  assert.ok(served.indexOf("doc-t") >= 0 && served.indexOf("doc-t") <= 1 + WAITING_PER_TAB, "the third tab's request is served no later than position 1 + WAITING_PER_TAB");
+  assert.deepEqual(served, ["doc-h", "doc-1", "doc-2", "doc-3", "doc-t"], "served: the holder, the tab's WAITING_PER_TAB in the order taken, then the third tab's");
+  assert.equal(box.windows.length, 2 + WAITING_PER_TAB, "no window for a refused request");
+  assert.deepEqual(late.map((r) => r.port.posted), [[{ outcome: "notMine" }], [NOT_ALLOWED], [NOT_ALLOWED], [NOT_ALLOWED]], "each late request heard one end, on its own port");
+  assert.deepEqual(next.port.posted, [], "nothing is said on the next request's port");
+  assert.equal(box.saves.length, 0, "nothing is made");
+});
+
+// PROVES: take() decides the deadline by the worker's own clock, and a request that comes at or after it is not taken:
+//   a deadline equal to the clock, or before it, gets "not mine" and nothing is kept of the request (no timer is set,
+//   and the same document's next request is taken); a deadline one millisecond ahead is taken.
+// RED TODAY: take() reads no deadline and takes the request whose deadline the clock has reached (the first assertion).
+test("a request whose deadline the worker's clock has reached is not mine, and nothing is kept of it", () => {
+  const now = Date.now;
+  Date.now = () => 1_000_000;
+  try {
+    const box = new Box();
+    for (const deadline of [1_000_000, 999_999]) {
+      const before = box.timers.length;
+      const word = box.worker.take({ kind: "create", options: createWire(), token: hex(rand(16)), deadline }, senderOf("doc-1", 5));
+      assert.deepEqual(word, { outcome: "notMine" }, `deadline ${deadline} on a clock at 1000000: not mine`);
+      assert.equal(box.timers.length, before, `deadline ${deadline}: no timer set, nothing kept`);
+    }
+    const ahead = box.worker.take({ kind: "create", options: createWire(), token: hex(rand(16)), deadline: 1_000_001 }, senderOf("doc-1", 5));
+    assert.deepEqual(ahead, { outcome: "taken" }, "control: a deadline ahead of the clock is taken, in the same document");
+  } finally {
+    Date.now = now;
+  }
+});
+
+// PROVES: a deadline that is there but is not a finite number is not one: take() answers "not mine" to a string (one
+//   that reads as a time ahead), NaN, both infinities and null, and keeps nothing of the request. Control: the same ask
+//   with a finite deadline ahead is taken, in the same document.
+// RED TODAY: take() reads no deadline and takes the first of them (the first assertion).
+test("a request whose deadline is not a finite number is not mine", () => {
+  const box = new Box();
+  const ahead = Date.now() + 60000;
+  for (const deadline of [String(ahead), Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, null]) {
+    const before = box.timers.length;
+    const word = box.worker.take({ kind: "create", options: createWire(), token: hex(rand(16)), deadline }, senderOf("doc-1", 5));
+    assert.deepEqual(word, { outcome: "notMine" }, `deadline ${String(deadline)}: not mine`);
+    assert.equal(box.timers.length, before, `deadline ${String(deadline)}: no timer set, nothing kept`);
+  }
+  const control = box.worker.take({ kind: "create", options: createWire(), token: hex(rand(16)), deadline: ahead }, senderOf("doc-1", 5));
+  assert.deepEqual(control, { outcome: "taken" }, "control: a finite deadline ahead is taken");
+});
+
+// GUARDS (passes on the old code too, which serves every paired request at once without a confirm): a confirm that
+//   comes on a request's port before the request itself (the port connects, its page script's confirm comes, then the
+//   message) is kept for that port: the request is served at once with no timer run, its waits for the port and for
+//   the confirm are stopped, and running every pairing-wait timer then hands nothing on.
+test("a confirm that came on the port before its request is kept: the request is served at once", async () => {
+  const box = new Box();
+  const token = hex(rand(16));
+  const sender = senderOf("doc-1", 5);
+  const port = heldPortFor(token, sender);
+  box.worker.connected(port as any);
+  port.confirm();
+  const word = box.worker.take({ kind: "create", options: createWire(), token, deadline: Date.now() + 60000 }, sender);
+  assert.equal(word.outcome, "taken");
+  await reached(() => box.calls().length === 1, "the prompt comes at once, with no timer run");
+  const pairing = box.timers.filter((t) => t.ms === PAIRING_WAIT_MS);
+  assert.ok(pairing.length > 0 && pairing.every((t) => t.stopped), "the waits for the port and for the confirm are stopped");
+  for (const t of pairing) run(t);
+  await calm();
+  assert.deepEqual(port.posted, [], "nothing is handed on while its prompt is open");
+  box.calls()[0]!.answer({ kind: "deny" });
+  await reached(() => port.posted.length === 1, "the prompt's answer goes on its port");
+  assert.deepEqual(port.posted, [{ outcome: "notMine" }], "deny hands it on");
+});
+
+// PROVES: a confirm that comes after the worker handed its request on at the pairing wait (no confirm had come by then)
+//   opens nothing: no prompt, no window, and nothing more on its port. Control: the same document's next request is
+//   taken and, confirmed, meets its prompt.
+// RED TODAY: the old code opens the prompt at once, with no confirm, so nothing is handed on at the pairing wait (the
+//   first wait after the timers run).
+test("a confirm that comes after its request was handed on at the pairing wait opens nothing", async () => {
+  const box = new Box();
+  const a = askHeld(box, "doc-1", 5);
+  assert.equal(a.word.outcome, "taken");
+  await calm();
+  for (const t of box.timers.filter((x) => x.ms === PAIRING_WAIT_MS)) run(t);
+  await reached(() => a.port.posted.length === 1, "handed on at the pairing wait");
+  assert.deepEqual(a.port.posted, [{ outcome: "notMine" }], "its page reads not mine");
+  a.port.confirm();
+  await calm();
+  assert.equal(box.calls().length, 0, "the late confirm opens no prompt");
+  assert.equal(box.windows.length, 0, "and no window");
+  assert.deepEqual(a.port.posted, [{ outcome: "notMine" }], "nothing more on its port");
+  const b = askHeld(box, "doc-1", 5);
+  assert.equal(b.word.outcome, "taken", "control: the same document's next request is taken");
+  b.port.confirm();
+  await reached(() => box.calls().length === 1, "and, confirmed, meets its prompt");
+  box.calls()[0]!.answer({ kind: "deny" });
+  await reached(() => b.port.posted.length === 1, "its answer goes on its own port");
 });
 
 // PROVES: on a locked vault, an unlock with the master password typed somewhere other than this request's prompt (the

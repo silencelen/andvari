@@ -82,6 +82,9 @@ final class T2QuickUnlockTests: UITestCase {
             Thread.sleep(forTimeInterval: 2)
         }
         step("vault-by-face-on-return") {
+            // activate() starts an app that is not running: a process gone in the background would come back new.
+            let before = app.state
+            if !appProcessStands(before) { failGoneBeforeBroughtBack(before); return }
             app.activate()
             XCTAssertTrue(matchFaceUntil(25) { self.currentScreen() == .vault }, "a matching face did not open the vault after a return")
         }

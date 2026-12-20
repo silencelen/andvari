@@ -152,6 +152,22 @@ final class N9dSaveUndoTests: UITestCase {
             XCTAssertTrue(submitLoginAndSaveWithSavePrompt(page: "login.html", heading: "Sign in", user: second, word: "Emil-Passw0rd-2", wordField: "Password", submit: "Sign in"), "iOS did not offer to save \(second)'s login to andvari; \(newFillingOnShow())")
             afterSecond = newSaveUndoQueueEntries()
         }
+        // Safari is closed once the second save stands in the queue, as the second save's own start closes it once the
+        // first stands. It is not needed again, and a Safari left open while the app unlocks can be ended by the system,
+        // which makes XCTest search for its crash report when the test ends. A save not yet in the queue leaves Safari
+        // open (an extension still writing a login dies with it), and a Safari that has already ended is written to the
+        // log.
+        step("safari-closed-after-the-saves") {
+            let state = safari.state
+            if state == .notRunning {
+                print("safari after the saves: it had already ended")
+            } else if !afterSecond.contains(where: { !afterFirst.contains($0) }) {
+                print("safari after the saves: left open, the second save is not in the queue yet")
+            } else {
+                print("safari after the saves: closed (state \(state.rawValue))")
+                safari.terminate()
+            }
+        }
         // (The skip that stood here blamed one id shared by every save; the core now mints each entry's id, so a save
         // missing from the queue is a lost save and fails below, never a skip.)
         step("both-applied-at-unlock") {

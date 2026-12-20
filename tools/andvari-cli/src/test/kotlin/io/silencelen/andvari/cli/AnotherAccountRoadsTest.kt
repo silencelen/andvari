@@ -23,6 +23,7 @@ import kotlin.test.assertTrue
  * a sign-out. Over the real server, the operator's side run as an operator runs it.
  */
 class AnotherAccountRoadsTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val crypto = createCryptoProvider()
     private val recoverySeed = crypto.randomBytes(32)
     private val newPw = "recovered by the operator 4711"

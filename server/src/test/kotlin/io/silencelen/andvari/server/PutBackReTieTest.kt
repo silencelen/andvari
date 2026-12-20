@@ -19,6 +19,7 @@ import kotlin.test.assertTrue
  * the new origin, so that the next start finds the database tied to it.
  */
 class PutBackReTieTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     /** The origin the server moves to: card 1 names it, then `andvari.env` does. */
     private val movedTo = "http://127.0.0.1:8081"
 

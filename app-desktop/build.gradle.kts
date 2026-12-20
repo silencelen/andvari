@@ -1,6 +1,11 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.compose.desktop.application.tasks.AbstractJvmToolOperationTask
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -194,6 +199,133 @@ val checkBundledRuntime = tasks.register("checkBundledRuntime") {
     doLast { images.forEach { runReleaseRuntimeCheck(it.destinationDir.get().asFile.path) } }
 }
 tasks.matching { it.name.startsWith("package") || it.name.contains("Distributable") }.configureEach { dependsOn(checkBundledRuntime) }
+
+// The .deb's install and remove scripts are jpackage's own templates, which run the desktop menu step (xdg-desktop-menu)
+// under "set -e". On a system with no desktop menu, such as a bare window manager or a server, that step ends with an
+// error: the package is left half-installed, and it can't be removed either. The plugin can't give jpackage other
+// scripts, so once jpackage has built the .deb, it is unpacked, each line of DEBIAN/postinst and DEBIAN/prerm that
+// starts with "xdg-" is put between "set +e" and "set -e", and the .deb is packed again with the same dpkg-deb. The
+// build fails if either script has no such line, or if the new .deb differs from jpackage's in anything but those two
+// scripts: every other file of its control part, and the mode, owner, size, path and content of every file it installs.
+val dpkgDeb = File("/usr/bin/dpkg-deb")
+fun runDpkgDeb(vararg args: String): String {
+    if (!dpkgDeb.canExecute()) throw GradleException("packing the .deb again needs ${dpkgDeb.path}, which is not there")
+    val cmd = listOf(dpkgDeb.path) + args
+    val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+    val out = proc.inputStream.bufferedReader().readText()
+    if (proc.waitFor() != 0) {
+        throw GradleException("${cmd.joinToString(" ")} failed: " + (out.lines().lastOrNull { it.isNotBlank() } ?: "no output"))
+    }
+    return out
+}
+fun sha256Hex(p: Path): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    Files.newInputStream(p).use { input ->
+        val buf = ByteArray(1 shl 16)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            md.update(buf, 0, n)
+        }
+    }
+    return md.digest().joinToString("") { "%02x".format(it) }
+}
+// Every path a .deb installs, from its data part unpacked into `into`: "dir", "link <target>" or "file <sha256>".
+fun debContents(deb: File, into: File): Map<String, String> {
+    runDpkgDeb("-x", deb.path, into.path)
+    val root = into.toPath()
+    val rows = sortedMapOf<String, String>()
+    Files.walk(root).use { paths ->
+        paths.forEach { p ->
+            if (p != root) {
+                rows[root.relativize(p).toString()] = when {
+                    Files.isSymbolicLink(p) -> "link " + Files.readSymbolicLink(p)
+                    Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS) -> "dir"
+                    Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS) -> "file " + sha256Hex(p)
+                    else -> "other"
+                }
+            }
+        }
+    }
+    if (rows.isEmpty()) throw GradleException("${deb.name} installs no files")
+    return rows
+}
+fun wrapMenuSteps(script: String, name: String): String {
+    val lines = script.split("\n")
+    if (lines.none { it.trimStart().startsWith("xdg-") }) {
+        throw GradleException("the .deb's $name has no xdg- line to wrap: jpackage's template has changed, look again")
+    }
+    if (lines.any { it.trimStart().startsWith("xdg-") && it.trimEnd().endsWith("\\") }) {
+        throw GradleException("the .deb's $name has an xdg- line that goes on to the next line: it can't be wrapped as it is")
+    }
+    return lines.flatMap { line ->
+        if (!line.trimStart().startsWith("xdg-")) {
+            listOf(line)
+        } else {
+            val pad = line.takeWhile { it == ' ' || it == '\t' }
+            listOf(pad + "set +e", line, pad + "set -e")
+        }
+    }.joinToString("\n")
+}
+// One line per installed file without its date: mode, owner, size and path.
+fun debFileList(deb: File): List<String> =
+    runDpkgDeb("-c", deb.path).lines().filter { it.isNotBlank() }.map { line ->
+        val f = line.trim().split(Regex("\\s+"), limit = 6)
+        if (f.size < 6) throw GradleException("dpkg-deb -c printed a line it can't read: $line")
+        listOf(f[0], f[1], f[2], f[5]).joinToString(" ")
+    }.also { if (it.isEmpty()) throw GradleException("dpkg-deb -c listed no files in ${deb.name}") }
+tasks.withType<AbstractJPackageTask>().matching { it.targetFormat == TargetFormat.Deb }.configureEach {
+    val started = temporaryDir.resolve("deb-build-started")
+    doFirst { started.writeText("") }
+    doLast {
+        val debs = destinationDir.get().asFile.listFiles().orEmpty()
+            .filter { it.name.endsWith(".deb") && it.lastModified() >= started.lastModified() }
+        if (debs.size != 1) {
+            throw GradleException("expected one .deb made by this build in ${destinationDir.get()}, found ${debs.size}")
+        }
+        val deb = debs.single()
+        val work = temporaryDir.resolve("deb-repack")
+        val before = temporaryDir.resolve("deb-control-before")
+        val after = temporaryDir.resolve("deb-control-after")
+        val packed = temporaryDir.resolve(deb.name)
+        val contentBefore = temporaryDir.resolve("deb-content-before")
+        val contentAfter = temporaryDir.resolve("deb-content-after")
+        val temps = listOf(work, before, after, packed, contentBefore, contentAfter)
+        temps.forEach { it.deleteRecursively() }
+        runDpkgDeb("-R", deb.path, work.path)
+        val wrapped = listOf("postinst", "prerm").associateWith { name ->
+            val f = work.resolve("DEBIAN/$name")
+            wrapMenuSteps(f.readText(), name).also { f.writeText(it) }
+        }
+        runDpkgDeb("--root-owner-group", "-b", work.path, packed.path)
+        runDpkgDeb("-e", deb.path, before.path)
+        runDpkgDeb("-e", packed.path, after.path)
+        val names = sortedSetOf<String>()
+        before.list()?.let { names.addAll(it) }
+        after.list()?.let { names.addAll(it) }
+        for (name in names) {
+            val b = before.resolve(name)
+            val a = after.resolve(name)
+            val same = b.isFile && a.isFile &&
+                Files.getPosixFilePermissions(b.toPath()) == Files.getPosixFilePermissions(a.toPath()) &&
+                when (name) {
+                in wrapped -> a.readText() == wrapped[name] && wrapMenuSteps(b.readText(), name) == wrapped[name]
+                else -> b.readBytes().contentEquals(a.readBytes())
+            }
+            if (!same) throw GradleException("the repacked .deb's control file $name differs from jpackage's")
+        }
+        if (debFileList(deb) != debFileList(packed)) {
+            throw GradleException("the repacked .deb's file list differs from jpackage's (mode, owner, size or path)")
+        }
+        val installed = debContents(deb, contentBefore)
+        if (installed != debContents(packed, contentAfter)) {
+            throw GradleException("the repacked .deb installs other content than jpackage's")
+        }
+        packed.copyTo(deb, overwrite = true)
+        temps.forEach { it.deleteRecursively() }
+        logger.lifecycle("${deb.name}: menu steps wrapped; all ${installed.size} installed paths equal to jpackage's")
+    }
+}
 
 // The JVM the app runs in, packaged and from the run task. The attach mechanism is off (no
 // `jcmd <pid> GC.heap_dump` of an open vault by another program of the same user), and a crash leaves no core dump with

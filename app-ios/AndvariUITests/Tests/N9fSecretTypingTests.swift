@@ -11,10 +11,40 @@ final class N9fSecretTypingTests: XCTestCase {
     private let wait: TimeInterval = 60
     /// Typed as a person types it; the field must then hold exactly this text.
     private let typed = "it's--ok \"x\" -- y"
+    /// The app's state as the test method returned, read by the teardown block that [setUp] adds.
+    private var stateAtTheEnd: XCUIApplication.State?
+
+    override class func setUp() {
+        super.setUp()
+        // Every try of this class goes into the summary, also where it is the first class a test runner runs, as after a
+        // restart. The Recorder registers once per process: a second call does nothing.
+        Recorder.shared.register()
+    }
 
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
+        // Every test here starts the app (`openInputsPage`), so its end checks that the app still runs: a test whose
+        // last check found what it looked for passes over an app that ended after it. XCTest runs a teardown block
+        // after the test method returns and before tearDown.
+        stateAtTheEnd = nil
+        addTeardownBlock { [weak self] in
+            guard let self else { return }
+            self.stateAtTheEnd = self.app.state
+        }
+    }
+
+    override func tearDown() {
+        super.tearDown()
+        // Last: the app must still run, in front or in the background. Judged where the test has already failed too, so
+        // that a crash that first shows as a wait that runs out is also named as one; never where it was skipped. Not
+        // running, or a state XCTest cannot tell, fails it.
+        if testRun?.hasBeenSkipped == true { return }
+        let state = stateAtTheEnd ?? app.state
+        let running: [XCUIApplication.State] = [.runningForeground, .runningBackground, .runningBackgroundSuspended]
+        if !running.contains(state) {
+            XCTFail("\(name): the app is not running at the end of the test (state \(state.rawValue)): it crashed or was killed on the way")
+        }
     }
 
     /// NO_LEARN, which the gallery draws without the eye: shown as typed.

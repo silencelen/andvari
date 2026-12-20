@@ -1,7 +1,7 @@
 # Which of the three jobs of .github/workflows/ios-uitest.yml runs each UI test class of the new screens.
 # The three parts run side by side, each with its own server, simulator and build, so a run takes about
 # as long as its longest part: the split keeps the parts' test times close to each other. Each part has
-# 5 hours; a failing test runs up to three times, so a part that holds many failing tests runs long.
+# 5 hours; a test cut at its time cap has run 10 minutes or more, so many such make a part run long.
 # One line per class, sorted by class name: the part (1, 2 or 3, or 0 as below), a space, and the
 # class, named as its file app-ios/AndvariUITests/Tests/<Class>.swift. Every class of the new screens
 # has a line: a class with a file and no line here stops every part before its tests run, so a new

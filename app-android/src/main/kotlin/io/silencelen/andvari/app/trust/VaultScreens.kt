@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
@@ -268,6 +269,7 @@ internal fun ShareWarningCard(model: TrustModel, s: AppSnapshot, account: Accoun
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
             ),
+            border = andvariCardEdge(),
         ) {
             Column(Modifier.padding(16.dp)) { UncomparedWarningView(model, s, w) }
         }

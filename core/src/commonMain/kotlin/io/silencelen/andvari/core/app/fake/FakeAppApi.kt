@@ -1051,9 +1051,11 @@ open class FakeAppApi(
         if (!signOutPossible()) return PlainResult.STALE
         checkShown = null
         unopenableShown = false
-        // The server is told, best effort; the session is gone from this device whatever it answered.
-        stored.second.devices.firstOrNull { it.deviceId == deviceId }?.live = false
-        endSession(null)
+        // The server is told, best effort; the session is gone from this device whatever it answered. An outcome its
+        // server did not confirm leaves the device signed in at the server, and the first screen says so.
+        val outcome = script.signOutEnds
+        if (!outcome.unconfirmed) stored.second.devices.firstOrNull { it.deviceId == deviceId }?.live = false
+        endSession(if (outcome.unconfirmed) FirstRunNotice.SIGN_OUT_NOT_CONFIRMED else null)
         return PlainResult.DONE
     }
 

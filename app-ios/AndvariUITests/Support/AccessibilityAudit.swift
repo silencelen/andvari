@@ -6,8 +6,8 @@ private final class AccessibilityAuditFindings {
     var issues: [XCUIAccessibilityAuditIssue] = []
 }
 
-/// The accessibility audit of the screen on show, written down as text for the people who read the results. It never
-/// fails a test.
+/// The accessibility audit of the screen on show, written down as text for the people who read the results. What it
+/// finds never fails a test; an app that is not in front for it does.
 extension UITestCase {
     /// What the audit checks: contrast, elements a reader cannot find, hit areas, descriptions, clipped text and traits.
     /// The Dynamic Type check is left out: it may change the app's text size while it runs, which would move the screen
@@ -25,24 +25,31 @@ extension UITestCase {
     /// that label's length is written (`accessibilityLabelWithheld`). The file is written when nothing was found too, and
     /// says so.
     ///
-    /// Nothing here fails the test or throws out of it: the issue handler keeps every issue and answers that it is
-    /// handled, so the audit records no failure for it; an error the audit throws is caught and written as a line of the
-    /// file; an app that is not in front is not audited, and the file says so; an element that cannot be read is
-    /// written as such; and a write that fails is passed over.
+    /// What the audit finds never fails the test or throws out of it: the issue handler keeps every issue and answers
+    /// that it is handled, so the audit records no failure for it; an error the audit throws is caught and written as a
+    /// line of the file; an element that cannot be read is written as such; and a write that fails is passed over.
     ///
-    /// Where [reason] is given, the screen is not audited, and the file and the log line say why. Returns the seconds
-    /// this took, the reading of every finding's element and the writing included, so a caller can hold its audits to a
-    /// share of its test's time.
+    /// An app that is not in front does fail the test, at [file] and [line], the caller's own by default: the audit is
+    /// of a screen of the app, so an app that is not in front before the audit, or no longer in front after it, has
+    /// ended or left the screen, and a test must not pass on that. Such a screen is not audited (or what the audit found
+    /// before the app left is kept), the file and the log line give the app's state, and the test fails once both are
+    /// written, saying that the app's process is gone where that state is one in which it does not stand
+    /// ([goneProcessWords]). This holds whether or not [reason] is given.
+    ///
+    /// Where [reason] is given and the app is in front, the screen is not audited, and the file and the log line say
+    /// why. Returns the seconds this took, the reading of every finding's element and the writing included, so a caller
+    /// can hold its audits to a share of its test's time.
     @discardableResult
-    func auditAccessibility(_ name: String, notRun reason: String? = nil) -> TimeInterval {
+    func auditAccessibility(_ name: String, notRun reason: String? = nil, file: StaticString = #filePath, line: UInt = #line) -> TimeInterval {
         let started = Date()
         let safeName = String(name.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" })
         let found = AccessibilityAuditFindings()
+        let stateBefore = app.state
         var stopped: String?
-        if let reason {
+        if stateBefore != .runningForeground {
+            stopped = "Not audited: the app is not in front (state \(stateBefore.rawValue))."
+        } else if let reason {
             stopped = "Not audited: \(reason)."
-        } else if app.state != .runningForeground {
-            stopped = "Not audited: the app is not in front (state \(app.state.rawValue))."
         } else {
             do {
                 // UI tests run on the main thread. This says so to the compiler, whatever isolation the SDK gives the
@@ -56,6 +63,11 @@ extension UITestCase {
             } catch {
                 stopped = "The audit stopped with an error: \(UITestCase.oneAuditLine(error.localizedDescription))"
             }
+        }
+        // Read again once the audit has run: an app that ended or left the front while it ran fails the test too.
+        let stateAfter = stateBefore == .runningForeground ? app.state : stateBefore
+        if stateBefore == .runningForeground && stateAfter != .runningForeground {
+            stopped = (stopped.map { $0 + " " } ?? "") + "The app is not in front once the audit has run (state \(stateAfter.rawValue))."
         }
         var lines = [
             "Accessibility audit \(safeName) of \(Recorder.name(of: self))",
@@ -86,6 +98,11 @@ extension UITestCase {
         }
         let note = stopped.map { "; " + $0 } ?? ""
         print("AX audit \(safeName): \(found.issues.count) findings\(note)")
+        if stateAfter != .runningForeground {
+            // The state read for this failure: where the process does not stand in it, the failure says that it is gone.
+            let gone = goneProcessWords(stateAfter).map { "; " + $0 } ?? ""
+            XCTFail("the accessibility audit \(safeName) found the app not in front (state \(stateAfter.rawValue)): it has ended or left the screen\(gone)", file: file, line: line)
+        }
         return Date().timeIntervalSince(started)
     }
 

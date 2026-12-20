@@ -208,6 +208,8 @@ tasks.withType<Test>().matching { it.name == "jvmTest" }.configureEach {
                 "**/*.kt", "**/*.kts", "**/*.java", "**/*.swift",
                 // the spec, the iPhone build's scripts and a copy of the spec under the app, the test vectors' oracle
                 "spec/**", "app-ios/scripts/**", "app-ios/**/public-instance.json", "tools/vector-gen/oracle/src/**",
+                // the workflows, whose steps and triggers some guards read as text
+                ".github/workflows/**",
             )
             // build output, installed packages and the build tools' own folders, which the guards skip too
             exclude("**/build/**", "**/node_modules/**", "**/.gradle/**", "**/.kotlin/**", "**/.idea/**")

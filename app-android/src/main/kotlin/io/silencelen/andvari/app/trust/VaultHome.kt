@@ -73,6 +73,7 @@ import io.silencelen.andvari.core.app.ItemSummary
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.ContentVault
 import androidx.compose.material3.TextButton
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.core.app.ExportKind
 import io.silencelen.andvari.core.app.content.VaultContent
 import kotlin.math.roundToInt
@@ -426,7 +427,7 @@ internal fun sharedVaultMark(item: ItemSummary): String? =
  */
 @Composable
 internal fun ItemCard(item: ItemSummary, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             // Decoration: screen readers read the name itself.
             ItemTile(tileMark(item.type, item.name))

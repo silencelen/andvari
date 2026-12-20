@@ -2,7 +2,7 @@
 # Starts everything the iOS UI tests talk to, on loopback, with a throwaway work directory: the andvari server
 # (unmodified, from this checkout), set up the way `andvari setup --test` sets up a test instance (its test operator
 # enrolled by andvari-cli, two enrol links minted), the two accounts of env.sh made with those links, the test
-# account's seven items, and the static test site over https and http. Runs on macOS's own bash 3.2 and on Linux.
+# account's eight items, and the static test site over https and http. Runs on macOS's own bash 3.2 and on Linux.
 # Usage: app-ios/uitest/start-backend.sh <work dir>   (a new or empty directory)
 # Leaves <work dir>/server.log, setup.log, seed.log, verify.log, site.log, ca.pem and pids; stop with stop-backend.sh.
 set -euo pipefail
@@ -90,7 +90,7 @@ for _ in $(seq 1 60); do
 done
 curl -fsS "$UITEST_SERVER_ORIGIN/healthz" > /dev/null || { cat "$WORK/server.log"; echo "the server never answered"; exit 1; }
 
-# The two accounts and the seven items, through andvari-cli's own commands; then a new device of each account signs in,
+# The two accounts and the eight items, through andvari-cli's own commands; then a new device of each account signs in,
 # and the test account's must find every item. Each sign-in or enrolment is a key derivation. The tool's own
 # temporary folders (device homes, recovery kits) are made in the private folder.
 bounded 600 "the seed" "$WORK/seed.log" "$WORK/seed.log" \
@@ -99,7 +99,8 @@ bounded 600 "the seed" "$WORK/seed.log" "$WORK/seed.log" \
 cat "$WORK/seed.log"
 bounded 300 "the check of the test account's items" "$WORK/verify.log" "$WORK/verify.log" \
   java -Djava.io.tmpdir="$PRIVATE" -jar "$SEED_JAR" verify "$UITEST_SERVER_ORIGIN" "$UITEST_EMAIL" "$PRIVATE/account" \
-    "UITest Site" "UITest Site second" "UITest Plain HTTP" "Example Mail" "No Address" "UITest Note" "UITest Card"
+    "UITest Site" "UITest Site second" "UITest Plain HTTP" "Example Mail" "No Address" "UITest Note" "UITest Card" \
+    "UITest Website With A Name"
 bounded 300 "the sign-in of the throwaway account" "$WORK/verify-throwaway.log" "$WORK/verify-throwaway.log" \
   java -Djava.io.tmpdir="$PRIVATE" -jar "$SEED_JAR" sign-in "$UITEST_SERVER_ORIGIN" "$UITEST_THROWAWAY_EMAIL" "$PRIVATE/throwaway"
 cat "$WORK/verify.log" "$WORK/verify-throwaway.log"

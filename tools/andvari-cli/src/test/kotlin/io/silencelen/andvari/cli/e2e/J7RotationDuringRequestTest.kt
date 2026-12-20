@@ -34,6 +34,7 @@ import kotlin.test.assertTrue
  * signs with the current one, and the device takes the answer. Every seed here is a made-up test seed.
  */
 class J7RotationDuringRequestTest {
+    @get:org.junit.Rule val timeLimit = io.silencelen.andvari.cli.childProcessTimeLimit()
     private val crypto = createCryptoProvider()
     private val outgoing = crypto.randomBytes(32)
     private val current = crypto.randomBytes(32)

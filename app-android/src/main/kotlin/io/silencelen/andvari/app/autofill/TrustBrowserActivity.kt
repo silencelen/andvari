@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.silencelen.andvari.app.AndvariTheme
 import io.silencelen.andvari.app.andvariCardColors
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.app.browserLabel
 import io.silencelen.andvari.core.client.autofill.AppFillGate
 
@@ -191,7 +192,7 @@ internal fun TrustCard(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+        Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
             Column(Modifier.padding(20.dp)) {
                 if (offer == ApprovedBrowsers.Offer.PINNED_MISMATCH) {
                     Text("This is not $browser", style = MaterialTheme.typography.titleLarge)

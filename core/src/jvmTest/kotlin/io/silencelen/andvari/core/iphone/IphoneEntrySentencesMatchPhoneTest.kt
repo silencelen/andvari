@@ -18,6 +18,7 @@ class IphoneEntrySentencesMatchPhoneTest {
         IphonePlaceholder.NOTICE_SIGNED_OUT_BY_SERVER,
         IphonePlaceholder.NOTICE_OPERATOR_NEEDS_COMPUTER,
         IphonePlaceholder.RECOVERY_CHECK_STOPPED,
+        IphonePlaceholder.NOTICE_SIGN_OUT_NOT_CONFIRMED,
         IphonePlaceholder.FIRST_SIGNUP_CLOSED,
         IphonePlaceholder.FIRST_SIGNUP_CLOSED_LINE,
         IphonePlaceholder.FIRST_SIGNUP_INVITATION_ONLY,

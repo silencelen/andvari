@@ -23,6 +23,7 @@ import kotlin.test.assertTrue
  * check found, over the real server; and the lock against another process, alive and killed.
  */
 class HomeLockTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     /** The master password, and a short wait for the home: the command that finds it held stops quickly. */
     private val shortWait: (String) -> String? = { when (it) { "ANDVARI_PASSWORD" -> Steps.PASSWORD; HomeLock.WAIT_ENV -> "300"; else -> null } }
 

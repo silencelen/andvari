@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import io.silencelen.andvari.app.AuthColumn
 import io.silencelen.andvari.app.Sigil
 import io.silencelen.andvari.app.andvariCardColors
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.core.app.AddressMismatchFor
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
@@ -128,6 +129,7 @@ internal fun FirstRunScreen(model: TrustModel, s: AppSnapshot, screen: EntryScre
                     FirstRunNotice.RECOVERY_STOPPED -> UiText.Plain(Approved.RECOVERY_CHECK_STOPPED)
                     FirstRunNotice.SIGNED_OUT_BY_SERVER -> UiText.ph(Placeholder.NOTICE_SIGNED_OUT_BY_SERVER)
                     FirstRunNotice.OPERATOR_NEEDS_COMPUTER -> UiText.ph(Placeholder.NOTICE_OPERATOR_NEEDS_COMPUTER)
+                    FirstRunNotice.SIGN_OUT_NOT_CONFIRMED -> UiText.ph(Placeholder.NOTICE_SIGN_OUT_NOT_CONFIRMED)
                 },
             )
             Quieter(UiText.ph(Placeholder.DISMISS)) { model.act { entry.dismissNotice(screen) } }
@@ -205,7 +207,7 @@ internal fun HeldOperatorCard(model: TrustModel, s: AppSnapshot, held: io.silenc
             model.removeHeldAskTaken()
         }
     }
-    androidx.compose.material3.Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+    androidx.compose.material3.Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
         Column(Modifier.padding(16.dp)) {
             Say(held.line)
             Gap(8)

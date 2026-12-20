@@ -66,6 +66,18 @@ class PolicyWipeDrawnTest {
             }
         }
 
+        /**
+         * Renders until the notice was last drawn in [phase], at most [most] times, as [tabUntil] walks the focus. The
+         * window takes each new snapshot through a collector that Compose resumes on its own schedule, so a fixed two
+         * frames after an action do not always carry the new phase. A phase that never comes still fails the check after.
+         */
+        fun renderUntilDrawnIn(phase: AppPhase, most: Int = 40) {
+            repeat(most) {
+                if (drawn.lastOrNull()?.third == phase) return
+                render()
+            }
+        }
+
         init {
             render()
         }
@@ -106,16 +118,17 @@ class PolicyWipeDrawnTest {
         assertEquals(shown(notice), policyWipeLines(notice).map { it.shown() }, "the lines exactly as handed, in order, and nothing else")
         val w = Window(m)
         try {
+            w.renderUntilDrawnIn(AppPhase.LOCKED)
             assertEquals(Triple(notice, shown(notice), AppPhase.LOCKED), w.drawn.last(), "drawn above the lock screen")
             // An unlock and a lock do not take it.
             unlocked(api, m)
-            w.render()
+            w.renderUntilDrawnIn(AppPhase.UNLOCKED)
             assertSame(notice, api.snapshot.policyWipe)
             assertEquals(AppPhase.UNLOCKED, w.drawn.last().third, "drawn above the open vault")
             assertSame(notice, w.drawn.last().first)
             m.lockNow()
             m.onSnapshot(api.snapshot)
-            w.render()
+            w.renderUntilDrawnIn(AppPhase.LOCKED)
             assertSame(notice, api.snapshot.policyWipe)
             assertEquals(AppPhase.LOCKED, w.drawn.last().third)
             // Only its dismiss, from the keyboard as from a click.

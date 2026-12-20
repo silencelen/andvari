@@ -17,6 +17,7 @@ import kotlin.test.assertTrue
  * is refused with the file exactly as it was: the step never ran on it, so nothing was written to it.
  */
 class PutBackRefusedBeforeCatchUpTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     /** The table the start-up step adds where it is missing; nothing that decides whose database it is reads it. */
     private val addedTable = "attachment_released"
 

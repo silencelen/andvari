@@ -35,6 +35,7 @@ import kotlin.test.assertTrue
  * does its own database at the start.
  */
 class PutBackOtherInstanceTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     /** A server folder of this build with card 0 stored (an operator account, a card naming its settings). */
     private fun instanceWithCard(): Server = server().also { withCard0(it) }
 

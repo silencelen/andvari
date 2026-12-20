@@ -283,20 +283,30 @@ export const UNSENT_LOST_SESSION_ENDED_MANY = "{0} changes made in this browser 
  * Approved wording: on the card after a person's own sign-out of an account whose session this browser could not confirm
  * with its server (a refresh that got no answer; the token kept for the next sign-in's name goes with the sign-out).
  * Must say: the end of that session could not be confirmed with the server; to end it, sign in again on this browser and
- * then sign out, or remove this browser from the list of devices on another device. (A sign-in again alone does not end
+ * then sign out, or sign this browser out on the list of devices on another device. (A sign-in again alone does not end
  * it: a browser's entry at the server ends only what a sign-in names, and the token is no longer kept to be named.)
  */
 export const SIGN_OUT_NOT_CONFIRMED =
-  "You're signed out, but andvari couldn't confirm with your server that this browser's session ended. To end it, sign in again on this browser and then sign out, or remove this browser from your devices on another of your devices: Settings → Your devices. Otherwise it stays listed until it runs out.";
+  "You're signed out, but andvari couldn't confirm with your server that this browser's session ended. To end it, sign in again on this browser and then sign out, or open Settings → Your devices on another of your devices and choose Sign this device out for this browser. Otherwise it stays signed in until it runs out.";
 /**
  * Approved wording: on the card after a person's own sign-out of an account whose session this browser could not confirm
  * with its server, where removing what this browser kept of that session could not be written (tried twice). Must say:
  * the end of that session could not be confirmed with the server, and this browser still holds data of that session and
- * could not remove it; to end it, remove this browser from the list of devices on another device (the only way that
+ * could not remove it; to end it, sign this browser out on the list of devices on another device (the only way that
  * then works).
  */
 export const SIGN_OUT_KEPT_NOT_REMOVED =
-  "You're signed out, but andvari couldn't confirm with your server that this browser's session ended, and this browser still holds data of that session that it couldn't remove. To end it, remove this browser from your devices on another of your devices: Settings → Your devices.";
+  "You're signed out, but andvari couldn't confirm with your server that this browser's session ended, and this browser still holds data of that session that it couldn't remove. To end it, open Settings → Your devices on another of your devices and choose Sign this device out for this browser.";
+/**
+ * Approved wording: on the screen after a person's own sign-out in a browser that keeps no offline copy, after a lock
+ * ended this tab's session (confirmed). The browser's other sessions at the server were not ended, so a session an
+ * earlier visit left may still be valid, and the list of devices still shows the browser as signed in. Must say: this
+ * browser may still be signed in from an earlier visit; to end it, choose Sign this device out for this browser on the
+ * list of devices on another device (the sure way). Never shown on an end the browser decided itself (a server's
+ * refusal, a policy).
+ */
+export const SIGN_OUT_DEVICE_NOT_ENDED =
+  "You're signed out, but this browser may still be signed in from an earlier visit. To end it, open Settings → Your devices on another of your devices and choose Sign this device out for this browser.";
 /**
  * Approved wording: on the card a tab lands on when its session ended because another account was signed in on this browser
  * (with the offline copy on, a browser holds one account's session at a time; nothing was sent, and this account was not

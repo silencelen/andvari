@@ -28,8 +28,13 @@ extension UITestCase {
         return nil
     }
 
+    /// One of the app's screens, waited for up to [timeout]. Where none comes, the test fails at [file] and [line] with
+    /// the app's state, and says that its process is gone where it is ([goneProcessWords]): a new start would hide a
+    /// crash or a hang. Only a caller that names why a new start is expected
+    /// ([relaunchExpected]), as where an earlier test that stopped halfway may have left a sheet over the screen, has the
+    /// app started again after 20 s; it comes up locked.
     @discardableResult
-    func waitForScreen(_ timeout: TimeInterval = 60, file: StaticString = #filePath, line: UInt = #line) -> AppScreen {
+    func waitForScreen(_ timeout: TimeInterval = 60, relaunchExpected: String? = nil, file: StaticString = #filePath, line: UInt = #line) -> AppScreen {
         var seen: AppScreen?
         let search = app.searchFields.firstMatch
         let look: () -> Bool = {
@@ -38,16 +43,27 @@ extension UITestCase {
             if seen == nil && self.safelyHittable(search) { self.endSearch() }
             return seen != nil
         }
-        // A sheet an earlier test left open (it stopped halfway) hides the screen under it: start the app again, which
-        // comes up locked, rather than fail every test after it.
+        guard let relaunchExpected else {
+            if !waitUntil(timeout, look) {
+                dumpTree(app, as: "no-screen")
+                // One read of the state, for the number shown and for the words of a process that is gone.
+                let state = app.state
+                let gone = goneProcessWords(state).map { "; " + $0 } ?? ""
+                XCTFail("the app showed none of its screens within \(Int(timeout)) s (state \(state.rawValue))\(gone); a new start here would hide a crash or a hang", file: file, line: line)
+            }
+            return seen ?? .chooseServer
+        }
         let first = min(20, timeout)
         if waitUntil(first, look) { return seen ?? .chooseServer }
         dumpTree(app, as: "no-screen-so-relaunched")
+        print("A new start of the app, as expected here: \(relaunchExpected)")
         app.terminate()
         app.launch()
         if !waitUntil(max(timeout - first, 20), look) {
             dumpTree(app, as: "no-screen")
-            XCTFail("the app showed none of its screens within \(Int(timeout)) s, nor after it was started again", file: file, line: line)
+            let state = app.state
+            let gone = goneProcessWords(state).map { "; " + $0 } ?? ""
+            XCTFail("the app showed none of its screens within \(Int(timeout)) s, nor after it was started again (state \(state.rawValue))\(gone)", file: file, line: line)
         }
         return seen ?? .chooseServer
     }
@@ -65,14 +81,65 @@ extension UITestCase {
     }
 
     /// The app in front again, in the process it has: what a person does from the app switcher. It comes back
-    /// locked, because the vault locks whenever the app leaves the screen.
-    func bringAppForward() {
+    /// locked, because the vault locks whenever the app leaves the screen. The process is read first: activate() starts
+    /// an app that is not running, so a process that is gone fails the test at once (`failGoneBeforeBroughtBack`).
+    /// Where it does not come to the front within 15 s, the test fails too (`failNotBackInFront`): a new start would
+    /// hide a crash or a hang. Only a caller that names why a new start is expected ([relaunchExpected]) has a new
+    /// process start in either case.
+    func bringAppForward(relaunchExpected: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        let before = app.state
+        if !appProcessStands(before) {
+            guard let relaunchExpected else {
+                failGoneBeforeBroughtBack(before, file: file, line: line)
+                return
+            }
+            print("A new start of the app, as expected here: \(relaunchExpected)")
+            app.launch()
+            dismissLeftoverSystemSheets()
+            return
+        }
         app.activate()
         if !waitUntil(15, { self.app.state == .runningForeground }) {
-            // A process iOS ended in the background starts again.
+            guard let relaunchExpected else {
+                failNotBackInFront(file: file, line: line)
+                return
+            }
+            print("A new start of the app, as expected here: \(relaunchExpected)")
             app.launch()
         }
         dismissLeftoverSystemSheets()
+    }
+
+    /// Whether the app's process stands, in front or in the background, as read before it is brought back: activate()
+    /// starts an app that is not running, with its last launch arguments, so only this read tells a new process from
+    /// the one that left.
+    func appProcessStands(_ state: XCUIApplication.State) -> Bool {
+        state == .runningForeground || state == .runningBackground || state == .runningBackgroundSuspended
+    }
+
+    /// The words a failure adds for an app whose process is gone: it crashed, was killed, or was ended by iOS in the
+    /// background. nil where [state], read as the failure is made, is one in which the process stands
+    /// ([appProcessStands]), so the words go only where it does not stand at that moment: uitest/summarize.py classes
+    /// a failed try whose message says "crashed" as a crash or a timeout.
+    func goneProcessWords(_ state: XCUIApplication.State) -> String? {
+        appProcessStands(state) ? nil : "its process is gone: it crashed, was killed, or iOS ended it in the background"
+    }
+
+    /// The failure of an app whose process was gone before it was brought back, with the tree kept: it crashed, was
+    /// killed, or was ended by iOS in the background, and activate() would have started a new one unseen.
+    func failGoneBeforeBroughtBack(_ state: XCUIApplication.State, file: StaticString = #filePath, line: UInt = #line) {
+        dumpTree(app, as: "gone-before-brought-back")
+        XCTFail("the app's process was gone before it was brought back (state \(state.rawValue)): it crashed, was killed, or iOS ended it in the background; activate() would start a new one unseen", file: file, line: line)
+    }
+
+    /// The failure of an app that did not come back to the front within 15 s of its activate(), with the tree kept: a
+    /// process that is gone (in any state in which it does not stand, a state XCTest cannot tell included) crashed, was
+    /// killed, or was ended by iOS in the background; one that still runs is stuck.
+    func failNotBackInFront(file: StaticString = #filePath, line: UInt = #line) {
+        let state = app.state
+        dumpTree(app, as: "not-back-in-front")
+        let why = goneProcessWords(state) ?? "it still runs, but did not come to the front: it is stuck"
+        XCTFail("the app did not come back to the front within 15 s (state \(state.rawValue)): \(why); a new start here would hide which", file: file, line: line)
     }
 
     /// iOS asks which provider's list to open when two are on: choose andvari, and make sure the choice took. A tap

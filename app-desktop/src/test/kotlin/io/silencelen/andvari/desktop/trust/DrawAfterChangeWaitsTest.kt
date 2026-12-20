@@ -99,10 +99,31 @@ class DrawAfterChangeWaitsTest {
     @Test
     fun restoreTestKitsDrawnWaitsForTheWindowsThreadBeforeItReads() {
         val kit = codeOnly(File(dir, "RestoreTestKit.kt").readText())
-        val anchor = "fun lines(): List<String> {"
-        assertTrue(anchor in kit, "RestoreTestKit's Drawn has lines()")
-        val lines = kit.substringAfter(anchor).substringBefore("scene.render(")
-        assertTrue(Regex("""\bSettle\.windowThread\s*\(""").containsMatchIn(lines), "Drawn.lines waits until the window's thread has done all it was given")
+        // Drawn does each piece of work on its scene alone: the hold starts only once the window's thread has done all it
+        // was given before (a task queued after that work), and the window's thread is waited for again after the work.
+        // Every marker is asserted before the text is cut at it, so a renamed or moved piece fails here.
+        val drawnAt = "class Drawn("
+        assertTrue(drawnAt in kit, "RestoreTestKit has its Drawn window")
+        val drawn = kit.substringAfter(drawnAt)
+        val aloneAt = "private fun <T> alone(work: () -> T): T {"
+        val framesAt = "private fun frames()"
+        assertTrue(aloneAt in drawn && framesAt in drawn, "Drawn has alone() and frames()")
+        assertTrue(drawn.indexOf(aloneAt) < drawn.indexOf(framesAt), "frames() comes after alone(), so alone() is cut at it")
+        val alone = drawn.substringAfter(aloneAt).substringBefore(framesAt)
+        // Each step exactly once, in this order: the task queued on the window's thread lets this thread know it holds,
+        // then holds that thread until the work is done; this thread waits for the hold (bounded, failing), works, lets
+        // the window's thread go even when the work throws, then waits until that thread has done what it was given.
+        val steps = listOf(
+            "EventQueue.invokeLater", "held.countDown()", "done.await()", "assertTrue(held.await(Settle.SETTLE_MS", "work()",
+            "finally", "done.countDown()", "Settle.windowThread(who)",
+        )
+        for (step in steps) assertEquals(1, Regex(Regex.escape(step)).findAll(alone).count(), "alone() holds \"$step\" exactly once")
+        val at = steps.map { alone.indexOf(it) }
+        assertEquals(at.sorted(), at, "alone() holds the window's thread once it has done all it was given, bounded, then works, then lets it go and waits for it again")
+        assertEquals(1, Regex("""\bscene\.render\(""").findAll(drawn).count(), "Drawn draws in frames() only")
+        for (read in listOf("lines", "topLayerLines", "disabled", "bounds", "ticked", "press", "pressNamed", "pressLast", "type")) {
+            assertTrue(Regex("""fun $read\([^)]*\)[^{=]*(=\s*alone\s*\{|\{\s*return\s+alone\s*\{)""").containsMatchIn(drawn), "Drawn.$read works on its scene alone")
+        }
         val settle = codeOnly(File(dir, "Settle.kt").readText())
         val thread = settle.substringAfter("fun windowThread(").substringBefore("fun screen(")
         assertTrue("EventQueue.invokeLater" in thread && Regex("""\.await\s*\(\s*SETTLE_MS""").containsMatchIn(thread), "Settle.windowThread waits on the window's thread, bounded")

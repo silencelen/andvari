@@ -755,6 +755,14 @@ enum class FirstRunNotice {
      * ([SignInAnswer.OPERATOR_NEEDS_COMPUTER]), which has no wording yet.
      */
     OPERATOR_NEEDS_COMPUTER,
+
+    /**
+     * The person's own sign-out of a kept session ended on this device, but its server did not confirm it
+     * ([io.silencelen.andvari.core.client.session.SignOutOutcome.unconfirmed]: `NOT_SENT`, `NO_ANSWER` or `REFUSED`), so
+     * the device's sign-in may still be live there, until it lapses or another device signs this one out. Never after an
+     * end the server or the app decided ([SIGNED_OUT_BY_SERVER], [OPERATOR_NEEDS_COMPUTER]), nor when no session was kept.
+     */
+    SIGN_OUT_NOT_CONFIRMED,
 }
 
 /**

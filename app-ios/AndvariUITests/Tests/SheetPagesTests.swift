@@ -53,6 +53,9 @@ final class SheetPagesTests: UITestCase {
             openNewSettingsPage()
             require(newSettingsBack, "the Done of Settings in its sheet's bar")
             XCTAssertTrue(safelyHittable(newSettingsBack), "the Done of Settings cannot be tapped; \(newFeatureOnShow())")
+            // The tree is kept once while Settings stands, whatever the checks find, so that a run that passes still
+            // shows the list under the sheet with none of its parts in the tree.
+            dumpTree(app, as: "sheet-frozen-base-under-Settings")
             listUnderTheSheetIsOutOfReach("Settings")
             if let rootBar, let done = frameOf(newSettingsBack, "the Done of Settings") {
                 XCTAssertGreaterThan(done.minY, rootBar.minY + 4, "the bar of Settings stands where the vault list's bar stood, not in a sheet over it: \(done) against \(rootBar)")
@@ -197,9 +200,10 @@ final class SheetPagesTests: UITestCase {
     // MARK: - A lock, and the app going away
 
     /// A lock while Settings' sheet stands shows the lock screen alone: no sheet over it, nothing of Settings and nothing
-    /// of the vault list under it.
+    /// of the vault list under it, and the lock screen stands in the root, where the vault list stood before the sheet.
     func test09_ALockWhileASheetStandsShowsTheLockScreenWithNoSheetAndNoBase() {
         guard launchOverDemoVault() else { return }
+        guard let root = rootListFrame() else { return }
         openNewSettingsPage()
         step("09-locked-from-the-sheet") {
             lockNewFromSettings()
@@ -209,6 +213,7 @@ final class SheetPagesTests: UITestCase {
             for id in Self.vaultListRows {
                 XCTAssertFalse(element(id).exists, "\(id) of the vault list is drawn on the lock screen")
             }
+            lockScreenStandsInTheRoot("after the lock from Settings' sheet", root: root)
         }
     }
 
@@ -308,19 +313,24 @@ final class SheetPagesTests: UITestCase {
 
     /// A lock while a card's page of Settings stands, the password change page with something typed into its field of
     /// the current master password, by the lock the app has for leaving: the app goes to the background, as a Home press
-    /// sends it, and the open vault locks at once. Back in front, the lock screen stands alone, with no sheet, nothing of
-    /// the card's page or of Settings, and no element of the open vault. After the unlock nothing of it comes back by
-    /// itself: Settings opens on its own rows, and the password change page, opened again, holds nothing in its field,
-    /// which reads as it did before anything was typed into it.
+    /// sends it, and the open vault locks at once. Back in front, the lock screen stands alone in the root, with no
+    /// sheet, nothing of the card's page or of Settings, and no element of the open vault. After the unlock nothing of
+    /// it comes back by itself: Settings opens on its own rows, and the password change page, opened again, holds
+    /// nothing in its field, which reads as it did before anything was typed into it. Quick unlock is off before the app
+    /// leaves (`quickUnlockOffBeforeTheLeave`), so that the lock screen stands at the return.
     func test13_ALockOnLeavingWhileACardsPageStandsShowsTheLockScreenAloneAndKeepsNothingTyped() {
         guard launchOverDemoVault() else { return }
+        guard let root = rootListFrame() else { return }
+        guard quickUnlockOffBeforeTheLeave() else { return }
         openNewSettingsPage()
         let back = element(Self.passChangeBack)
         let field = element(Self.passChangeCurrent)
+        // The card's page draws no title, so its Back and its field are what stand for it here; Settings' title stands
+        // over Settings' own rows only, and stands for them.
         let gone: [(XCUIElement, String)] = [
             (back, "the Back of the password change page"),
             (field, "the password change page's field of the current master password"),
-            (newSettingsTitle, "the title of Settings"),
+            (newSettingsTitle, "the title of Settings, over its own rows"),
         ]
         // What the field reads while it holds nothing, read before anything is typed into it: a secure field reads
         // what it holds as dots, and an empty one may read a stand-in.
@@ -336,6 +346,7 @@ final class SheetPagesTests: UITestCase {
         step("13-locked-on-leaving") {
             guard lockOnLeaving("the password change page") else { return }
             lockScreenStandsAlone("after the lock on leaving with the password change page standing", gone: gone)
+            lockScreenStandsInTheRoot("after the lock on leaving with the password change page standing", root: root)
         }
         step("13-unlocked") {
             typeNewUnlock(password: Self.demoMasterWord)
@@ -363,12 +374,15 @@ final class SheetPagesTests: UITestCase {
 
     /// A lock while an item's editor stands holding work not saved, a marker of this run typed into its name field, by
     /// the lock the app has for leaving: the app goes to the background, as a Home press sends it, and the open vault
-    /// locks at once. Back in front, the lock screen stands alone, with no sheet, nothing of the editor and no element of
-    /// the open vault, and the marker is in no element's label or value. After the unlock nothing of it comes back by
-    /// itself: no editor stands, and the item's page shows its stored name, with the marker nowhere; and the vault list
-    /// says the lock cut short the work not saved, naming the item by that stored name.
+    /// locks at once. Back in front, the lock screen stands alone in the root, with no sheet, nothing of the editor and
+    /// no element of the open vault, and the marker is in no element's label or value. After the unlock nothing of it
+    /// comes back by itself: no editor stands, and the item's page shows its stored name, with the marker nowhere; and
+    /// the vault list says the lock cut short the work not saved, naming the item by that stored name. Quick unlock is
+    /// off before the app leaves (`quickUnlockOffBeforeTheLeave`), so that the lock screen stands at the return.
     func test14_ALockOnLeavingWhileAnEditorHoldsWorkNotSavedShowsTheLockScreenAloneAndKeepsNoneOfIt() {
         guard launchOverDemoVault() else { return }
+        guard let rootList = rootListFrame() else { return }
+        guard quickUnlockOffBeforeTheLeave() else { return }
         guard let root = openDemoLoginEditor() else { return }
         let marker = "Lock marker " + newRunStamp()
         let gone: [(XCUIElement, String)] = [
@@ -390,6 +404,7 @@ final class SheetPagesTests: UITestCase {
             }
             XCTAssertNil(shown, "the marker typed into the editor before the lock is on the lock screen: \(shown ?? "")")
             lockScreenStandsAlone("after the lock on leaving with the editor holding work not saved", gone: gone)
+            lockScreenStandsInTheRoot("after the lock on leaving with the editor holding work not saved", root: rootList)
         }
         step("14-unlocked") {
             typeNewUnlock(password: Self.demoMasterWord)
@@ -399,12 +414,12 @@ final class SheetPagesTests: UITestCase {
                 dumpTree(app, as: "sheet-unlock-marker-on-show")
             }
             XCTAssertNil(onTheList, "the marker typed into the editor before the lock is on show after the unlock: \(onTheList ?? "")")
-            // The lock's own line on the work it cut short, naming the item by its stored name: read while the vault list
-            // stands, and checked last, after the item's page.
+            // The lock's own line on the work it cut short, naming the item by its stored name, on the vault list: read
+            // while the list stands after the unlock, else after the item's page, by its Back; checked last.
             let notice = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", Self.contentNotice, Self.demoLogin)).firstMatch
-            let listStood = newVaultListStands
-            let noticed = listStood && waitUntil(15, { notice.exists })
-            if !noticed {
+            let listStoodFirst = newVaultListStands
+            var noticed = listStoodFirst && waitUntil(15, { notice.exists })
+            if listStoodFirst && !noticed {
                 dumpTree(app, as: "sheet-unlock-no-lock-notice")
             }
             // The lock ended the editor; where the item's page under it stands again, it shows the item, else the list
@@ -421,7 +436,18 @@ final class SheetPagesTests: UITestCase {
                 dumpTree(app, as: "sheet-unlock-marker-on-the-page")
             }
             XCTAssertNil(onThePage, "the marker typed into the editor before the lock is on the item's page after the unlock: \(onThePage ?? "")")
-            XCTAssertTrue(noticed, "no line of the vault list said after the unlock that the lock cut short the work not saved in the editor of \(Self.demoLogin) (the vault list stood: \(listStood ? "yes" : "no")): the notice at the next unlock did not come")
+            // Where the item's page stood after the unlock in place of the list, the list is looked at now.
+            var listStoodAfter = false
+            if !listStoodFirst {
+                pressNew(element(Self.itemBack), "the item's page's Back, to the vault list, after the unlock")
+                listStoodAfter = waitUntil(15, { self.newVaultListStands })
+                noticed = listStoodAfter && waitUntil(15, { notice.exists })
+                if !noticed {
+                    dumpTree(app, as: "sheet-unlock-no-lock-notice")
+                }
+            }
+            let looked = listStoodFirst ? "the vault list stood after the unlock" : "the item's page stood after the unlock, and by its Back the vault list then \(listStoodAfter ? "stood" : "did not stand")"
+            XCTAssertTrue(noticed, "no line of the vault list said after the unlock that the lock cut short the work not saved in the editor of \(Self.demoLogin) (\(looked)): the notice at the next unlock did not come")
         }
     }
 
@@ -572,6 +598,20 @@ final class SheetPagesTests: UITestCase {
         XCTAssertTrue(waitUntil(15, { self.safelyHittable(self.newVaultSettingsPress) }), "the vault list is not in reach after Settings closed by \(how)", file: file, line: line)
     }
 
+    /// Quick unlock off before the app leaves, by the Turn off on Settings' quick unlock card (`turnOffNewQuickUnlock`),
+    /// then Settings closed by its Done onto the vault list. The demo vault starts with quick unlock on, a return from
+    /// the background asks for it once by itself, and the demo grants it with no face: the vault would open again before
+    /// the lock screen could be looked at. With it off, the lock screen stands until the password is typed. False, with
+    /// the test failed, where quick unlock does not turn off or Settings does not close.
+    private func quickUnlockOffBeforeTheLeave(file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        guard turnOffNewQuickUnlock(file: file, line: line) else { return false }
+        pressNew(newSettingsBack, "the Done of Settings, after quick unlock was turned off", file: file, line: line)
+        if waitUntil(30, { !self.newSettingsTitle.exists && self.currentNewScreen() == .vaultList }) { return true }
+        dumpTree(app, as: "sheet-quick-off-settings-stayed")
+        XCTFail("Settings did not close onto the vault list within 30 s of its Done, after quick unlock was turned off; \(newFeatureOnShow())", file: file, line: line)
+        return false
+    }
+
     /// Any element of the open vault: the ids of its pages, its sheets and their rows all start with vault.
     private var anyVaultElement: XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "vault.")).firstMatch
@@ -638,6 +678,38 @@ final class SheetPagesTests: UITestCase {
         }
         XCTAssertNil(vaultLeft, "an element of the open vault, \(vaultLeft ?? ""), is in the accessibility tree on the lock screen \(when)", file: file, line: line)
         XCTAssertTrue(stillThere, "the lock screen's password field went, or the app left the front (state \(app.state.rawValue)), while the looks for a sheet and the open vault were made \(when), so they prove nothing; \(newScreenOnShow())", file: file, line: line)
+    }
+
+    /// The frame of the scroll view the vault list's rows stand in, read in the root before any sheet stands: where a
+    /// list drawn in the root has its top, for the lock screen's own list to be held against
+    /// (`lockScreenStandsInTheRoot`). Nil, with the tree kept and the test failed, where it cannot be read.
+    private func rootListFrame(file: StaticString = #filePath, line: UInt = #line) -> CGRect? {
+        let list = app.scrollViews.containing(.any, identifier: "vault.title").firstMatch
+        if waitUntil(15, { list.exists }), let frame = (try? list.snapshot())?.frame, frame.height >= 1 {
+            return frame
+        }
+        dumpTree(app, as: "sheet-root-list-not-read")
+        XCTFail("the scroll view of the vault list's rows could not be read in the root before the sheet, so where the lock screen stands cannot be held against it; \(newScreenOnShow())", file: file, line: line)
+        return nil
+    }
+
+    /// The lock screen stands in the root [when]: the scroll view its password field stands in has its top no lower
+    /// than the vault list's own had it in the root before the sheet ([root]), with four points of slack. A lock screen
+    /// drawn in a sheet stands lower, its list starting at the sheet's top, and a page kept under that sheet is hidden
+    /// from the accessibility tree, where no look for an element of the open vault can find it; so this is read by
+    /// frames, not by that tree. Where it does not hold, or the list cannot be read, the tree is kept before the test
+    /// fails.
+    private func lockScreenStandsInTheRoot(_ when: String, root: CGRect, file: StaticString = #filePath, line: UInt = #line) {
+        let list = app.scrollViews.containing(.any, identifier: "lock.password").firstMatch
+        guard list.exists, let frame = (try? list.snapshot())?.frame, frame.height >= 1 else {
+            dumpTree(app, as: "sheet-lock-list-not-read")
+            XCTFail("the scroll view the lock screen's password field stands in could not be read \(when), so whether the lock screen stands in the root is not shown; \(newScreenOnShow())", file: file, line: line)
+            return
+        }
+        if frame.minY > root.minY + 4 {
+            dumpTree(app, as: "sheet-lock-screen-not-in-the-root")
+            XCTFail("the lock screen's list has its top at \(frame.minY), lower than the vault list's list had its top in the root before the sheet, at \(root.minY): the lock screen stands in a sheet \(when), over whatever is kept under it; its list's frame: \(frame); \(newScreenOnShow())", file: file, line: line)
+        }
     }
 
     /// After the unlock [when]: within 60 s the open vault stands again, its list or the item's page, and nothing of the

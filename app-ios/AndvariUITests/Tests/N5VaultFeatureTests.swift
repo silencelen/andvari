@@ -143,9 +143,10 @@ final class N5VaultFeatureTests: UITestCase {
         step("unlocked-again-with-the-same-key") {
             if !bringNewScreensBack() { return }
             // The lock screen takes the password; from wherever the unlock lands, the road goes to the vault's list,
-            // then to Settings and the card, and the key is read anew.
+            // then to Settings. After the unlock the app puts the setup under way back on its confirm step, so Settings
+            // must open at the two-step card's page, and the key is read anew from that page without a press.
             reachNewVault()
-            openNewSettingsPage()
+            openNewSettingsPage(atResumedTwoStepCard: true)
             guard let afterLock = readNewTwoStepKey(afterATrip: true) else { return }
             XCTAssertEqual(afterLock, key, "the setup's key changed across the app's lock and unlock; \(newFeatureOnShow(newTwoStepKey))")
         }

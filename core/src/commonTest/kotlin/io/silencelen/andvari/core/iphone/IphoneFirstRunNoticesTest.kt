@@ -101,6 +101,7 @@ class IphoneFirstRunNoticesTest {
             FirstRunNotice.RECOVERY_STOPPED to IphonePlaceholder.RECOVERY_CHECK_STOPPED,
             FirstRunNotice.SIGNED_OUT_BY_SERVER to IphonePlaceholder.NOTICE_SIGNED_OUT_BY_SERVER,
             FirstRunNotice.OPERATOR_NEEDS_COMPUTER to IphonePlaceholder.NOTICE_OPERATOR_NEEDS_COMPUTER,
+            FirstRunNotice.SIGN_OUT_NOT_CONFIRMED to IphonePlaceholder.NOTICE_SIGN_OUT_NOT_CONFIRMED,
         )
         for ((kind, words) in kinds) {
             val b = RowsBed(FakeScene.FIRST_RUN)

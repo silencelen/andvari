@@ -36,6 +36,7 @@ import kotlin.test.assertTrue
  * test clock file.
  */
 class ServerBackupProcessTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private fun assertOneLine(r: Ran, start: String): String {
         assertEquals(1, r.code, "status 1: ${r.err}")
         assertEquals("", r.out, "nothing on standard output")

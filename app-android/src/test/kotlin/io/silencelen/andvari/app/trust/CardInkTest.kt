@@ -124,7 +124,7 @@ class CardInkTest {
         val CARD_CALL = Regex("""(?<![\w.])(?:androidx\.compose\.material3\.)?(Outlined|Elevated)?Card\s*[({]""")
 
         /** The cards of Material in the app's own code today; a scan that finds fewer has stopped seeing some. */
-        const val CARDS_IN_THE_APP = 18
+        const val CARDS_IN_THE_APP = 22
 
         /** The shared default's words, onSurface and not a longer name that starts with it. */
         val SHARED_INK = Regex("""contentColor: Color = MaterialTheme\.colorScheme\.onSurface(?!\w)""")
@@ -138,7 +138,6 @@ class CardInkTest {
          * otherwise.
          */
         val PLATES = mapOf(
-            "VaultHealthScreens.kt" to listOf("androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)"),
             "VaultItemsScreens.kt" to listOf("androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)"),
             "VaultScreens.kt" to listOf("androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer)"),
         )

@@ -371,27 +371,68 @@ final class N9jNoPasswordOfferTests: UITestCase {
         XCTAssertTrue(closed, "the new login's editor did not close within 30 s of its save; \(newItemLifeOnShow())")
     }
 
-    /// The Cancel or Close of a sheet of the system's, such as the one that saves a file: every press of the app's own
-    /// rows and of its ask carries an id of its own, and none of those is taken.
-    private var systemSheetCancel: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'} AND NOT (identifier BEGINSWITH 'vault.') AND NOT (identifier BEGINSWITH 'ask.')")).firstMatch
+    /// The Cancel or Close of a sheet of the system's, such as the one that saves a file: an element of the app's tree, of
+    /// whatever type, whose label reads Cancel or Close in any case of its letters. Every press of the app's own rows and
+    /// of its ask carries an id of its own, and none of those is taken.
+    private let systemSheetCancelFormat = "(label ==[c] 'cancel' OR label ==[c] 'close') AND NOT (identifier BEGINSWITH 'vault.') AND NOT (identifier BEGINSWITH 'ask.')"
+
+    /// Any element that tells a sheet of the system's in the app's tree: the document picker that saves a file, whose
+    /// root carries an id that begins DOC. (on iOS 26 its only Cancel is not a button), or any Cancel or Close of
+    /// systemSheetCancelFormat.
+    private var systemSheetMark: XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "(identifier BEGINSWITH 'DOC.') OR (" + systemSheetCancelFormat + ")")).firstMatch
+    }
+
+    /// The document picker's own More press, inside the picker (under its root whose id begins DOC.), so that no press
+    /// of the app's own is taken: on iOS 26 the picker keeps its Cancel in the overflow menu this press opens, and what
+    /// stands for that Cancel outside the menu is no button and lies right under More.
+    private var pickerMore: XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'DOC.'")).firstMatch.buttons["OverflowBarButtonItem"]
+    }
+
+    /// What closes a sheet of the system's where it can be tapped now, nil where nothing can. First a button or a menu's
+    /// item that reads Cancel or Close: the older sheet's own, or the overflow menu's once that menu is open. Else the
+    /// picker's More press ([pickerMore]), which opens that menu. Else a Cancel or Close of any type. Of each kind, the
+    /// first that can be tapped of the first four in the tree's order ([firstHittable]).
+    private func hittableSystemSheetClose() -> XCUIElement? {
+        let cancels = app.descendants(matching: .any).matching(NSPredicate(format: systemSheetCancelFormat))
+        let presses = cancels.matching(NSPredicate(format: "elementType == %lu OR elementType == %lu", XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue))
+        if let press = firstHittable(presses) { return press }
+        let more = pickerMore
+        if safelyHittable(more) { return more }
+        return firstHittable(cancels)
+    }
+
+    /// The first of at most four matches of [query], in the tree's order, that can be tapped now; nil where none can.
+    private func firstHittable(_ query: XCUIElementQuery) -> XCUIElement? {
+        for element in query.allElementsBoundByIndex.prefix(4) where safelyHittable(element) { return element }
+        return nil
     }
 
     /// From the export's Save press [start]: the offer looked for every 0.3 s with nothing that waits, while the file is
-    /// made and the system's sheet to save it comes. That sheet is cancelled where it stands, and the looks go on until
-    /// [watchSeconds] after it has gone, for at most 150 s in all. A sheet that never came, or never went, fails the case.
+    /// made and the system's sheet to save it comes. That sheet is told by systemSheetMark and closed through
+    /// hittableSystemSheetClose, one tap at a time, and the looks go on until [watchSeconds] after it has gone, for
+    /// at most 150 s in all. A sheet that never came, or one that came and was not closed, fails the case, each with a
+    /// line of its own and the tree kept.
     private func watchThroughFileSheet(since start: Date) {
         let deadline = start.addingTimeInterval(150)
         var seen = false
         var goneAt: Date?
+        var taps = 0
+        var nextTap = start
         while true {
             if offerUp(after: "the export's Save press", since: start) { return }
             let now = Date()
-            let cancel = systemSheetCancel
-            if cancel.exists {
+            if systemSheetMark.exists {
                 seen = true
                 goneAt = nil
-                if safelyHittable(cancel) { tapWhereItIs(cancel, in: app) }
+                // One tap at a time, the next at least 2.5 s after it, so that a menu a tap opens stands before the next
+                // look acts on it.
+                if now >= nextTap, let close = hittableSystemSheetClose() {
+                    tapWhereItIs(close, in: app)
+                    taps += 1
+                    nextTap = Date().addingTimeInterval(2.5)
+                }
             } else if seen && goneAt == nil {
                 goneAt = now
             }
@@ -400,9 +441,19 @@ final class N9jNoPasswordOfferTests: UITestCase {
                 return
             }
             if now >= deadline {
-                dumpTree(app, as: "export-file-sheet")
-                let what = seen ? "the system's sheet to save the file still stood" : "no system sheet to save the file came"
-                XCTFail("\(what) 150 s after the export's Save press; \(exportOnShow())")
+                if !seen {
+                    dumpTree(app, as: "export-file-sheet-never-came")
+                    XCTFail("no system sheet to save the file came within 150 s of the export's Save press: nothing with an id that begins DOC. and no Cancel or Close outside the app's own ids stood; \(exportOnShow())")
+                } else if let goneAt {
+                    dumpTree(app, as: "export-file-sheet-went-late")
+                    XCTFail("the system's sheet to save the file went only \(Int(deadline.timeIntervalSince(goneAt))) s before the 150 s from the export's Save press ran out, short of the \(Int(watchSeconds)) s of looks after it; \(exportOnShow())")
+                } else {
+                    let found = app.descendants(matching: .any).matching(NSPredicate(format: systemSheetCancelFormat)).firstMatch.exists || pickerMore.exists
+                    let tapped = taps == 1 ? "a tap" : "\(taps) taps"
+                    let why = taps > 0 ? "it still stood after \(tapped) on its Cancel, Close or More" : (found ? "no Cancel, Close or More of it could be tapped" : "it showed no Cancel, Close or More")
+                    dumpTree(app, as: "export-file-sheet-not-closed")
+                    XCTFail("the system's sheet to save the file came and could not be closed within 150 s of the export's Save press: \(why); \(exportOnShow())")
+                }
                 return
             }
             Thread.sleep(forTimeInterval: 0.3)

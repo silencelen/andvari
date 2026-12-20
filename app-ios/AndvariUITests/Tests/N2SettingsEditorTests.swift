@@ -236,8 +236,8 @@ final class N2SettingsEditorTests: UITestCase {
     }
 
     /// A new process on the new screens in [arguments], and the open vault list reached in it; false, with the test
-    /// failed, where it is not. The first screen is waited for here, as the drivers' own wait starts the app again
-    /// without these arguments where none comes.
+    /// failed, where it is not. The first screen is waited for here, as a new start that the drivers' own wait makes
+    /// where its caller expects one ([waitForNewScreen]) is made without these arguments.
     private func launchInLook(_ arguments: [String], file: StaticString = #filePath, line: UInt = #line) -> Bool {
         app.terminate()
         app.launchArguments = [UITestCase.newScreensArgument] + arguments

@@ -174,6 +174,7 @@ internal object IphoneEntryRows {
             FirstRunNotice.RECOVERY_STOPPED -> IphonePlaceholder.RECOVERY_CHECK_STOPPED
             FirstRunNotice.SIGNED_OUT_BY_SERVER -> IphonePlaceholder.NOTICE_SIGNED_OUT_BY_SERVER
             FirstRunNotice.OPERATOR_NEEDS_COMPUTER -> IphonePlaceholder.NOTICE_OPERATOR_NEEDS_COMPUTER
+            FirstRunNotice.SIGN_OUT_NOT_CONFIRMED -> IphonePlaceholder.NOTICE_SIGN_OUT_NOT_CONFIRMED
         },
     )
 

@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import io.silencelen.andvari.core.app.HealthTilesView
 import io.silencelen.andvari.app.ExternalExcursion
+import io.silencelen.andvari.app.andvariCardColors
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.app.copyToClipboard
 import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.CheckRunView
@@ -287,10 +289,11 @@ private fun HealthTiles(tiles: List<HealthTile>) {
             }
             val label = UiText.ph(tile.label)
             androidx.compose.material3.Card(
-                colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                colors = andvariCardColors(),
                 modifier = Modifier.clearAndSetSemantics {
                     contentDescription = label.shown() + ": " + tile.spoken + (tile.hint?.let { " · $it" } ?: "")
                 },
+                border = andvariCardEdge(),
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(tile.value, style = MaterialTheme.typography.titleMedium, color = tone)

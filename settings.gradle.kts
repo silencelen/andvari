@@ -1,8 +1,11 @@
 pluginManagement {
+    // Every plugin this build applies is published on Maven Central, or on Google's repository for the Android
+    // plugins, and gradle/verification-metadata.xml records the sums of those copies. The Gradle Plugin Portal is not
+    // listed: for several of these plugins it serves a marker file of its own, different from Central's, so a build
+    // that turned to the portal while Central did not answer failed its dependency verification.
     repositories {
         google()
         mavenCentral()
-        gradlePluginPortal()
     }
 }
 

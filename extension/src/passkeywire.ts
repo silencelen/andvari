@@ -39,20 +39,29 @@ export type WireGetOptions = {
 };
 
 /**
- * Page script -> relay: a request, with the options it read, or the end of one (the page's own signal aborted).
- * Everything here is page-said: the worker takes the site from the browser-set sender, never from this.
+ * Page script -> relay: a request, with the options it read, or the end of one (the page's own signal aborted, or its
+ * wait for the first answer ran out and it handed the request on). A request's deadline is the page script's clock
+ * (milliseconds since the epoch) at which its wait for the first answer ends: the worker does not take a request whose
+ * deadline its own clock has reached. A confirm says the page script still waited when "taken" came: the worker shows a
+ * request only once its port carried the confirm, and a page script that handed the request on never sends one, so for
+ * a page script acting alone andvari and the browser never both show the request at once (a refused request is shown
+ * by neither). A page that posts its own early confirm can make both show it, for its own request only. Everything
+ * here is page-said: the worker takes the site from the browser-set sender, never from this.
  */
 export type PasskeyAsk =
-  | { id: number; kind: "create"; options: WireCreateOptions }
-  | { id: number; kind: "get"; options: WireGetOptions }
-  | { id: number; cancel: true };
+  | { id: number; kind: "create"; options: WireCreateOptions; deadline: number }
+  | { id: number; kind: "get"; options: WireGetOptions; deadline: number }
+  | { id: number; cancel: true }
+  | { id: number; confirm: true };
 
 /** The two refusals a page can be given, as WebAuthn names them. */
 export type PasskeyRefusal = "NotAllowedError" | "InvalidStateError";
 
 /**
  * Relay -> page script:
- * - taken: andvari's prompt has the request; the page script stops its own wait and waits for the end;
+ * - taken: the worker claimed the request. A page script whose own wait still runs stops it, confirms the request
+ *   (the confirm above), and waits for the end; andvari opens its prompt only once that confirm came. A "taken" that
+ *   comes after the wait ran out finds the request handed on: no confirm;
  * - notMine: the browser's own function, with the page's own this and arguments (a request andvari does not take, or a
  *   deny in the prompt that hands it on);
  * - refused: a DOMException of that name, nothing handed on;

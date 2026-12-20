@@ -33,6 +33,7 @@ import io.silencelen.andvari.core.app.fake.FakeScenes
 import io.silencelen.andvari.desktop.AndvariDesktopTheme
 import io.silencelen.andvari.desktop.ThemeMode
 import java.awt.EventQueue
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -242,6 +243,9 @@ private fun askSeededAccount(logins: List<LoginInput>): FakeDesktopAppApi {
  * The vault window, drawn off screen in the light theme at [widthPx] x [heightPx] pixels, with its fake app interface at hand.
  * When [paced], it is paced as the real desktop window is: the scene and the model run their work on the AWT event thread,
  * always later rather than at once inside the caller, and every frame, read, press and typing happens on that thread.
+ * Otherwise the scene's work runs on the test's own thread alone ([TestThreadLater]): at once when the test's thread
+ * starts it, at the next frame when another thread hands it over, so no other thread draws while a key is sent or the
+ * window is read.
  */
 private class AskAnsweredAfterDrawWindow(widthPx: Int, private val heightPx: Int, seeded: List<LoginInput>, private val paced: Boolean = false) {
     val api: FakeDesktopAppApi = askSeededAccount(seeded)
@@ -262,12 +266,13 @@ private class AskAnsweredAfterDrawWindow(widthPx: Int, private val heightPx: Int
             override fun onLayoutChange(semanticsOwner: SemanticsOwner, semanticsNodeId: Int) {}
         }
     }
+    private val later = TestThreadLater(Thread.currentThread())
     private val scene = onThread {
         CanvasLayersComposeScene(
             Density(1f),
             LayoutDirection.Ltr,
             IntSize(widthPx, heightPx),
-            if (paced) AwtThreadLater else Dispatchers.Unconfined,
+            if (paced) AwtThreadLater else later,
             object : ComposeSceneContext {
                 override val platformContext: PlatformContext = platform
             },
@@ -287,6 +292,8 @@ private class AskAnsweredAfterDrawWindow(widthPx: Int, private val heightPx: Int
 
     fun frames() = onThread {
         repeat(4) {
+            // The scene's work other threads handed over since the last frame, done here on the test's thread (none when paced).
+            later.run()
             t += 50_000_000L
             surface.canvas.clear(0)
             scene.render(surface.canvas.asComposeCanvas(), t)
@@ -387,7 +394,7 @@ private class AskAnsweredAfterDrawWindow(widthPx: Int, private val heightPx: Int
 
     /** Waits until the window draws what a change made. */
     fun settle(what: String, ready: (List<String>) -> Boolean) =
-        Settle.screen(what, { frames() }, { shown() }, { onThread { scene.hasInvalidations() } }, ready)
+        Settle.screen(what, { frames() }, { shown() }, { onThread { scene.hasInvalidations() || later.waiting } }, ready)
 
     fun close() = onThread { scene.close() }
 
@@ -423,4 +430,31 @@ private data class AskTypingNode(val key: String, val focused: Boolean, val pass
  */
 private object AwtThreadLater : CoroutineDispatcher() {
     override fun dispatch(context: CoroutineContext, block: Runnable) = EventQueue.invokeLater(block)
+}
+
+/**
+ * Runs the scene's work on the test's own thread alone. What the test's thread starts (a key, a press, a frame and the
+ * effects it runs) goes on at once inside the caller, as with Dispatchers.Unconfined. What another thread hands over waits
+ * until the window's next frame, when the test's thread runs it, in order. Compose's global snapshot manager hands a
+ * change on from the AWT event thread, and a delay ends on the coroutines' timer thread: at once there, the scene's work
+ * would run on those threads while the test's thread sends a key or reads the window. With this, one thread does all of
+ * the scene's work, as the real window's one thread does.
+ */
+private class TestThreadLater(private val testThread: Thread) : CoroutineDispatcher() {
+    private val queued = ConcurrentLinkedQueue<Runnable>()
+
+    /** Whether work handed over on another thread waits for the next frame. */
+    val waiting: Boolean get() = queued.isNotEmpty()
+
+    /** At once on the test's own thread, as Dispatchers.Unconfined is; queued when handed over on any other thread. */
+    override fun isDispatchNeeded(context: CoroutineContext): Boolean = Thread.currentThread() !== testThread
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        queued.add(block)
+    }
+
+    /** Runs the work queued now, and what it queues in turn, up to 10000 pieces; anything past that waits for the next frame. */
+    fun run() {
+        repeat(10_000) { (queued.poll() ?: return).run() }
+    }
 }
