@@ -66,6 +66,26 @@ interface KeptStorage {
 }
 
 /**
+ * The reads of a [KeptStorage] for a check that only reads its records ([ContentStores.workAtRest],
+ * [ContentStores.workUnreadable]): a platform whose [KeptStorage.record] and [KeptStorage.blobs] take a record into this
+ * run (one store per name, held for the run and carried by its switch) hands here the one it already holds, or else a
+ * reader that this run never holds, so a check alone never makes a record part of the run. A storage without it is read
+ * through [KeptStorage.record] and [KeptStorage.blobs].
+ *
+ * It is apart from [KeptStorage], not two methods with default bodies there: a wrapper that delegates a [KeptStorage]
+ * with `by` and overrides [KeptStorage.record] would have such methods forwarded to the storage it wraps, past its own
+ * [KeptStorage.record]. A wrapper does not take this interface from what it wraps, so its own record() is what the
+ * checks read.
+ */
+interface KeptStorageChecks {
+    /** [name]'s record for a check: the one this run holds, or a reader this run never holds. */
+    fun recordToCheck(name: String): FillSnapshotStore
+
+    /** As [recordToCheck], for the set-aside files of [name]. */
+    fun blobsToCheck(name: String): BlobStore
+}
+
+/**
  * [name]'s record as this run writes it: every write goes to [KeptStorage.record] whole, and where its file at rest is
  * held until done ([KeptStorage.heldFile]) that file is narrowed to the entries it still holds, as this write holds them
  * ([narrowed]: empty where none is left, null where it cannot tell): a new entry of this run never reaches it, and it
@@ -158,6 +178,16 @@ class ContentStores(
     private val restoreLock = SynchronizedObject()
 
     /**
+     * [block] under [keptSavesLock], then [restoreLock]: the host's switch-off runs here its carry of each record from
+     * disk into memory, a compare-and-write, so that no read-modify-write of the kept saves ([ContentKeptSaves.keep],
+     * [ContentKeptSaves.forget], the whole deletes) and none of a restore record runs between a compare and its write.
+     * The order is the one [drop] takes (the kept saves lock, then the restore lock), taken here outside the account's
+     * key guard as [ContentKeeping.dropAll] takes it; [block] takes no key guard and only the host's own store locks,
+     * and calls nothing of this class back.
+     */
+    fun <T> keepOffCarry(block: () -> T): T = synchronized(keptSavesLock) { synchronized(restoreLock) { block() } }
+
+    /**
      * Changes a lock overtook before they were kept, per account at one server, with their names in memory; beside each,
      * its record of kinds and numbers ([UNSAVED]) on [disk] under every policy (it is no copy of anything in the vault),
      * in memory where there is no [disk].
@@ -202,12 +232,29 @@ class ContentStores(
     private fun unsavedOf(prefix: String): UnsavedAtLock = unsaved.getOrPut(prefix) { UnsavedAtLock(unsavedRecord(prefix)) }
 
     /**
+     * A yes named the loss lines ([UNSHOWN_LINES]) of the record's name [prefix] and they are deleted: the mark of
+     * unshown lines in what a lock overtook drops to 0, in this process's holder and in its record at rest, so the next
+     * opening says nothing of them. The record stays, with every other count as it lies. Called by a platform's
+     * deleter of a switch of "Keep me signed in" ([KeptSwitch]); it takes no key guard.
+     */
+    fun unshownLinesAsked(prefix: String): Unit = synchronized(restoreLock) {
+        val held = unsaved[prefix]
+        if (held != null) held.dropUnshownMark() else UnsavedAtLock.markAtRestDropped(unsavedRecord(prefix))
+    }
+
+    /**
      * The stores for [account] at [origin] under the policy as last read ([offlineCacheAllowed]; never read counts as
      * false). Where the policy allows a copy and [carry] (not for a copy that stopped), the records this process holds
      * for the account are carried to rest first ([toRest]), and once all of them lie there the opening is the records'
      * at rest, as in a freshly started app.
+     *
+     * [platformAtRest] reads the platform's own consent to keep data at rest: where it is off, the host's storage holds the
+     * records in memory (the desktop's switch off), so the record of unshown lines is not at rest
+     * ([ContentKeeping.unshownAtRest] false) and the content leaves its mark in the record of kinds and numbers.
+     * It is read at each write of the lines, never fixed here: a consent turned off while the vault stays open counts
+     * from the next write on.
      */
-    fun keeping(account: OpenedAccount, origin: String, offlineCacheAllowed: Boolean, carry: Boolean = true): ContentKeeping {
+    fun keeping(account: OpenedAccount, origin: String, offlineCacheAllowed: Boolean, carry: Boolean = true, platformAtRest: () -> Boolean = { true }): ContentKeeping {
         val prefix = ItemCacheNames.keptPrefix(crypto, origin, account.userId)
         memory[prefix]?.let { h ->
             if (offlineCacheAllowed && carry && disk != null && toRest(prefix, h, disk, LocalRecords(account, crypto))) memory.remove(prefix)
@@ -218,11 +265,16 @@ class ContentStores(
         // A holder that could not be carried stays beside the records at rest while they hold anything: this opening keeps
         // its own records in it, and the policy's run still takes the records at rest ([keepingForWipe]).
         if (offlineCacheAllowed && held != null) held.beside = disk != null && holdsAtRest(prefix)
+        // The restore record is a file wherever the policy allows a copy, whichever place holds the content's records
+        // ([restoreRecords]), and no other part of an opening reads it. It is taken into the run here, as the content's
+        // records are below, so that a switch-off of the host's own consent carries a restore stopped half way into
+        // memory with them instead of deleting it: choosing the same backup again then goes on where it stopped.
+        if (restoreRecordsAtRest(offlineCacheAllowed)) disk?.record("$prefix$RESTORES")
         if (offlineCacheAllowed && disk != null && held == null) {
             return ContentKeeping(
                 account, movesOf(disk, prefix, account), savesOf(disk, prefix, account), disk.blobs("$prefix$FILES"),
                 disk.record("$prefix$APPLIED"), queue, fillSnapshots, lost, uses, passkeys, disk.record("$prefix$UNSHOWN_LINES"),
-                unshownAtRest = true,
+                unshownAtRest = platformAtRest,
             ).also {
                 it.offerSends = disk.record("$prefix$OFFER_SENDS")
                 it.offerMarks = disk.record("$prefix$OFFER_MARKS")
@@ -296,6 +348,14 @@ class ContentStores(
         val o = runCatching { Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject }.getOrNull() ?: error("the restore's record cannot be read")
         return o.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.let { k to it.content } }.toMap()
     }
+
+    /**
+     * Whether the bytes of a restore record name a restore, read without any key: false only for a JSON object with no
+     * entries (what the removal of the last restore leaves). Bytes that do not read as a JSON object count as naming one:
+     * a record that cannot be told is never taken as empty.
+     */
+    private fun namesARestore(bytes: ByteArray): Boolean =
+        runCatching { (Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject)?.isEmpty() }.getOrNull() != true
 
     private fun write(store: FillSnapshotStore, map: Map<String, String>) {
         check(store.write(JsonObject(map.mapValues { JsonPrimitive(it.value) }).toString().encodeToByteArray())) { "the restore's record was not written" }
@@ -410,6 +470,70 @@ class ContentStores(
     }
 
     /**
+     * Whether a record of unsent work of [userId] at [origin] lies at rest and cannot be read: one of the [WORK_RECORDS]
+     * whose strict read fails, or the files set ([FILES]) whose ids cannot be listed. Reads no key and holds no lock: for
+     * the question before "Keep me signed in" goes off with the vault open, which carries every readable record this run
+     * holds: an opening over the records at rest ([keeping]) took each of them into the run, and the restore record
+     * wherever it is a file, so this check takes none in itself.
+     */
+    fun workUnreadable(origin: String, userId: String): Boolean {
+        val d = disk ?: return false
+        val prefix = ItemCacheNames.keptPrefix(crypto, origin, userId)
+        return WORK_RECORDS.any { workRead(d, "$prefix$it") is KeptRead.Unreadable } ||
+            runCatching { ((d as? KeptStorageChecks)?.blobsToCheck("$prefix$FILES") ?: d.blobs("$prefix$FILES")).idsStrict() }.isFailure
+    }
+
+    /**
+     * Whether any record of unsent work of [userId] at [origin] lies at rest, read or not: one of [kinds] (all the
+     * [WORK_RECORDS] unless told) that reads with bytes or cannot be read, or the files set ([FILES]) with any file or
+     * whose ids cannot be listed. Reads no key and holds no lock: for the question before "Keep me signed in" goes off
+     * while locked, when none can be opened, and, over the kinds the quit counts ([QUIT_WORK]), for [workInMemory].
+     */
+    fun workAtRest(origin: String, userId: String, kinds: List<String> = WORK_RECORDS): Boolean {
+        val d = disk ?: return false
+        val prefix = ItemCacheNames.keptPrefix(crypto, origin, userId)
+        return kinds.any { name ->
+            when (val r = workRead(d, "$prefix$name")) {
+                // A restore record counts only while it names a restore: the last restore's removal leaves an empty one.
+                is KeptRead.Read -> r.value?.let { name != RESTORES || namesARestore(it) } == true
+                KeptRead.Locked, KeptRead.Unreadable -> true
+            }
+        } || runCatching { ((d as? KeptStorageChecks)?.blobsToCheck("$prefix$FILES") ?: d.blobs("$prefix$FILES")).idsStrict().isNotEmpty() }.getOrDefault(true)
+    }
+
+    /**
+     * [name]'s record at rest as its strict read finds it, through [KeptStorageChecks.recordToCheck] where the storage
+     * has it, so that the check takes nothing into the run; a store that cannot even be reached is unreadable.
+     */
+    private fun workRead(d: KeptStorage, name: String): KeptRead<ByteArray?> =
+        runCatching { (d as? KeptStorageChecks)?.recordToCheck(name) ?: d.record(name) }.getOrNull()?.readKept() ?: KeptRead.Unreadable
+
+    /**
+     * Whether any record of unsent work of [userId] at [origin] that the quit counts ([QUIT_WORK]: the [WORK_RECORDS]
+     * less those [QUIT_NOT_COUNTED] names) is held in memory, where ending the process loses it: one of them, or the
+     * files set ([FILES]), that this process holds itself, and, where [platformInMemory] (the host's consent to keep its
+     * records at rest is off, so its own records live in memory), any of them that [workAtRest] finds in the host's
+     * records. Reads no key: for the quit's question while locked, when none can be opened.
+     */
+    fun workInMemory(origin: String, userId: String, platformInMemory: Boolean): Boolean {
+        val prefix = ItemCacheNames.keptPrefix(crypto, origin, userId)
+        val held = synchronized(restoreLock) {
+            val h = memory[prefix]
+            QUIT_WORK.any { name ->
+                when (name) {
+                    KEPT_SAVES -> h?.keptSaves?.bytes != null
+                    MOVES -> h?.moves?.bytes != null
+                    RESTORES -> restoresHeld[prefix]?.bytes?.let { namesARestore(it) } == true
+                    OFFER_SENDS -> h?.offerSends?.bytes != null
+                    // A record of the list this process has no place for cannot be told: it counts as held.
+                    else -> true
+                }
+            } || (h != null && runCatching { h.files.ids().isNotEmpty() }.getOrDefault(true))
+        }
+        return held || (platformInMemory && workAtRest(origin, userId, QUIT_WORK))
+    }
+
+    /**
      * The stores for [account] at [origin] while the server's policy forbids the copy and its wipe is owed: the records as
      * they are (the platform's files, or what this process holds in memory), so that the policy's run counts and tries
      * what they hold before [drop] removes them. Nothing is removed here. A holder an opening in memory made beside the
@@ -447,13 +571,16 @@ class ContentStores(
      */
     fun dropAtRest(origin: String, userId: String): Unit = drop(origin, userId, CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY, null, memoryToo = false)
 
-    private fun drop(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo?, memoryToo: Boolean): Unit =
+    /** As [drop], but the record of loss lines, its mark and the lock note stay, at rest and in memory: for the stopped line's yes at the switch-off, whose words name the copy and its records, not the lines. */
+    fun dropKeepingLines(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo?): Unit = drop(origin, userId, why, caught, memoryToo = true, linesStay = true)
+
+    private fun drop(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo?, memoryToo: Boolean, linesStay: Boolean = false): Unit =
         // The kept saves lock first, then the restore lock: a keep that read the kept saves before this delete writes
         // before it, never after it. Taken inside the key guard where the caller holds that; this never takes the guard.
-        synchronized(keptSavesLock) { dropKeptLocked(origin, userId, why, caught, memoryToo) }
+        synchronized(keptSavesLock) { dropKeptLocked(origin, userId, why, caught, memoryToo, linesStay) }
 
     @Suppress("UNUSED_PARAMETER")
-    private fun dropKeptLocked(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo?, memoryToo: Boolean): Unit = synchronized(restoreLock) {
+    private fun dropKeptLocked(origin: String, userId: String, why: CopyDeletion, caught: CaughtLoginsGo?, memoryToo: Boolean, linesStay: Boolean = false): Unit = synchronized(restoreLock) {
         val prefix = ItemCacheNames.keptPrefix(crypto, origin, userId)
         // A policy's removal makes the content again: the list of automatic saves the person was shown (an opening may
         // have saved a caught login by itself just before) is taken across it, in this process's memory only, as every
@@ -482,8 +609,8 @@ class ContentStores(
         // sign-out and a policy's removal of the copy included: they are said only to the opening that follows a lock.
         // The mark of unshown lines goes with them, at rest too: from the holder of a new process as well, which this
         // process has not made yet.
-        if (memoryToo) (unsaved[prefix] ?: UnsavedAtLock(unsavedRecord(prefix))).dropNotices()
-        if (memoryToo && !keepsUnsaved) unsaved.remove(prefix)?.clear()
+        if (memoryToo && !linesStay) (unsaved[prefix] ?: UnsavedAtLock(unsavedRecord(prefix))).dropNotices()
+        if (memoryToo && !keepsUnsaved && !linesStay) unsaved.remove(prefix)?.clear()
         // An editor a lock closed is not kept through the person's own sign-out : its entries go, here and at rest.
         if (memoryToo && why == CopyDeletion.SIGNED_OUT) (unsaved[prefix] ?: UnsavedAtLock(unsavedRecord(prefix))).dropEditors()
         // A holder made beside the records at rest was not part of the policy's count ([keepingForWipe]): it stays.
@@ -497,7 +624,7 @@ class ContentStores(
             h.offerMarks.delete()
         }
         restoresHeld.remove(prefix)?.delete()
-        disk?.let { deleteDisk(it, prefix, keepsUnsaved) }
+        disk?.let { deleteDisk(it, prefix, keepsUnsaved, linesStay) }
         // Logins the phone caught stay through a policy's wipe until the person answers them:
         // the sealed entries and the public key they are sealed to are not part of the copy. Otherwise [caught] says.
         if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY && caught != null) {
@@ -712,7 +839,7 @@ class ContentStores(
         }
     }
 
-    private fun deleteDisk(disk: KeptStorage, prefix: String, keepsUnsaved: Boolean) {
+    private fun deleteDisk(disk: KeptStorage, prefix: String, keepsUnsaved: Boolean, linesStay: Boolean = false) {
         runCatching { disk.record("$prefix$MOVES").delete() }
         runCatching { disk.record("$prefix$KEPT_SAVES").delete() }
         runCatching { disk.blobs("$prefix$FILES").clear() }
@@ -722,8 +849,8 @@ class ContentStores(
         runCatching { disk.record("$prefix$OFFER_MARKS").delete() }
         // The record of unshown lines goes on every such road, a sign-out and a policy's removal included: no name of it
         // outlasts them, as the lines and notices the holder carried in memory go there too ([UnsavedAtLock.dropNotices]).
-        runCatching { disk.record("$prefix$UNSHOWN_LINES").delete() }
-        if (!keepsUnsaved) runCatching { unsavedRecord(prefix).delete() }
+        if (!linesStay) runCatching { disk.record("$prefix$UNSHOWN_LINES").delete() }
+        if (!keepsUnsaved && !linesStay) runCatching { unsavedRecord(prefix).delete() }
     }
 
     companion object {
@@ -754,6 +881,27 @@ class ContentStores(
          * in it, and taken by [drop] on every road; it moves with the other records at [carry].
          */
         const val UNSHOWN_LINES = "-unshown-lines"
+
+        /**
+         * The suffixes of the one-record stores that hold unsent work ([workUnreadable], [workAtRest]): kept saves, moves,
+         * restores, the offer's sends and the unshown lines. The files set ([FILES]) is read beside them. Not work:
+         * [APPLIED] (the automatic saves' undo list), [OFFER_MARKS] (marks only, going with or after [OFFER_SENDS]) and
+         * [UNSAVED] (kinds and numbers, kept through the switch-off as at a sign-out).
+         */
+        internal val WORK_RECORDS = listOf(KEPT_SAVES, MOVES, RESTORES, OFFER_SENDS, UNSHOWN_LINES)
+
+        /**
+         * The kinds of [WORK_RECORDS] the quit's question does not count, open or locked, each with why. The quit counts
+         * every other kind ([QUIT_WORK]). A kind added to [WORK_RECORDS] is decided for the quit: counted, or named here.
+         */
+        internal val QUIT_NOT_COUNTED: Map<String, String> = mapOf(
+            // The desktop test KeepOffUnshownLinesAfterQuitTest shows why: lines of loss not yet seen are said again by
+            // the start after a quit.
+            UNSHOWN_LINES to "A quit does not lose them: the lock note on disk keeps their mark through it, and the next start says the existing line.",
+        )
+
+        /** The kinds of unsent work the quit's question counts: the [WORK_RECORDS] less those [QUIT_NOT_COUNTED] names. */
+        internal val QUIT_WORK: List<String> = WORK_RECORDS.filterNot { it in QUIT_NOT_COUNTED }
     }
 }
 

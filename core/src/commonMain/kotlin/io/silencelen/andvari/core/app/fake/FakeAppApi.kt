@@ -2145,6 +2145,12 @@ class FakeDesktopAppApi(
         return io.silencelen.andvari.core.app.KeepOffCheck(server.origin, account.userId, locked, count).also { keepOffShown = it }
     }
 
+    /** This fake keeps no copy at rest: none is carried. */
+    override fun keepOffCarries(): String? = null
+
+    /** This fake keeps no copy at rest: none is asked about. */
+    override fun keepOffAskedCopy(check: io.silencelen.andvari.core.app.KeepOffCheck): String? = null
+
     /**
      * As the engine: the answer to the question on show ends the stop (the copy at rest goes), open or locked; STALE for
      * another; FAILED where the copy's file could not be deleted ([FakeScript.undeletableCopyAtRest]).

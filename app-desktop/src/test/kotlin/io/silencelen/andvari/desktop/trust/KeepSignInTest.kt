@@ -246,7 +246,8 @@ class KeepSignInTest {
         assertEquals(Keep.OFF, h.keepAtStart)
         assertFalse(File(root, "v2/secure-state.json").exists())
         assertFalse(File(root, "v2/vault-cache/vault-abc.db").exists(), "a cache file Windows held at the switch-off goes now")
-        assertFalse(File(root, "v2/content").exists())
+        // A switch deletes exact paths, never a folder: the record goes by its own path, and the folder stays.
+        assertFalse(File(root, "v2/content/kept-record").exists())
     }
 
     @Test

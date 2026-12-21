@@ -52,6 +52,18 @@ class KeepStaysOnStoppedWordsTest {
                 this@Switch.keptFor = account
                 if (!on) api?.script?.keepSignedInTurnedOff()
             }
+
+            // As the home's keep-off: a stopped copy spared with its stop stays at rest and the switch goes off;
+            // otherwise as set(false, null), which leaves the switch on over a stopped copy at rest.
+            override fun setOff(ask: io.silencelen.andvari.core.app.content.SwitchAsk, askedCopy: String?, spareStopped: Boolean, carries: () -> String?) {
+                if (!spareStopped) {
+                    set(false, null)
+                    return
+                }
+                this@Switch.on = false
+                this@Switch.keptFor = null
+                api?.script?.keepSignedInTurnedOff()
+            }
         }
     }
 
@@ -107,14 +119,18 @@ class KeepStaysOnStoppedWordsTest {
     }
 
     @Test
-    fun lockedOverAnotherAccountsStoppedCopyTheNoOfTheMissingKeyStoreSaysTheOtherForm() {
+    fun lockedOverAnotherAccountsStoppedCopyTheNoOfTheMissingKeyStoreSparesTheStoppedCopyAndSwitchesOff() {
         val a = unlocked(Switch(on = true))
         a.sw.keptFor = assertNotNull(a.api.snapshot.account).accountId
         a.sw.stoppedAtRest = true
         a.lock()
         a.m.answerNoKeyStore(false)
         assertNull(a.m.keepOffAsked.value, "nothing asked")
-        assertKeepStaysForm(Placeholder.KEEP_STAYS_ON_STOPPED_OTHER, said(a.m), "locked, the missing key store's no")
+        // Nothing is asked, so the stopped copy stays with its stop and the switch goes off: no stays-on form.
+        assertKeepStaysForm(null, said(a.m), "locked, the missing key store's no")
+        assertFalse(a.sw.on, "the switch is off")
+        assertFalse(a.m.keepSignIn.value, "the switch reads off")
+        assertTrue(a.sw.stoppedAtRest, "the stopped copy stays at rest")
     }
 
     @Test
@@ -204,11 +220,15 @@ class KeepStaysOnStoppedWordsTest {
     }
 
     @Test
-    fun lockedOverTheLockedAccountsOwnStoppedCopyWithNoQuestionHandedTheNoOfTheMissingKeyStoreSaysTheFirstForm() {
+    fun lockedOverTheLockedAccountsOwnStoppedCopyWithNoQuestionHandedTheNoOfTheMissingKeyStoreSparesTheStoppedCopyAndSwitchesOff() {
         val a = lockedNoQuestion(ownStopped = true)
         a.m.answerNoKeyStore(false)
         assertNull(a.m.keepOffAsked.value, "nothing asked")
-        assertKeepStaysForm(Placeholder.KEEP_STAYS_ON_STOPPED_OPEN, said(a.m), "locked, own stopped copy, the missing key store's no")
+        // Nothing is asked, so the stopped copy stays with its stop and the switch goes off: no stays-on form.
+        assertKeepStaysForm(null, said(a.m), "locked, own stopped copy, the missing key store's no")
+        assertFalse(a.sw.on, "the switch is off")
+        assertFalse(a.m.keepSignIn.value, "the switch reads off")
+        assertTrue(a.sw.stoppedAtRest, "the stopped copy stays at rest")
     }
 
     @Test

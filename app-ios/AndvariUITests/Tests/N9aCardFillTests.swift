@@ -51,6 +51,7 @@ final class N9aCardFillTests: UITestCase {
                 XCTAssertTrue(line.exists, "\(name): the popup does not say to copy from the app. It says: \(popupWords())")
                 closePopup()
                 if name == "card-skimmer.html" {
+                    XCTAssertTrue(safari.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "nothing is filled into this page")).firstMatch.exists, "\(name): the line that nothing is filled into this page is not on show, so the check of what its form received proves nothing. The page saw: \(pageEvents())")
                     let got = safari.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cardnumber=' OR label CONTAINS 'cvc=' OR label CONTAINS 'exp-month=' OR label CONTAINS 'ccname=' OR label CONTAINS 'postal='")).firstMatch
                     XCTAssertFalse(got.exists, "the skimmer's form received: \(got.exists ? got.label : ""). The page saw: \(pageEvents())")
                 }
@@ -198,6 +199,7 @@ final class N9aCardFillTests: UITestCase {
             closePopup()
         }
         step("nothing-filled") {
+            XCTAssertEqual(numbers.count, 2, "the checkout page does not show its two card-number frames, so the check that both are empty proves nothing. The frames saw: \(pageEvents())")
             for index in 0..<numbers.count {
                 XCTAssertEqual(digits(numbers.element(boundBy: index)), "", "card-number frame \(index + 1) was filled, it holds \(text(numbers.element(boundBy: index))). The frames saw: \(pageEvents())")
             }
@@ -241,6 +243,7 @@ final class N9aCardFillTests: UITestCase {
             scrollToComfort(startOver, in: safari)
             tapWhereItIs(startOver, in: safari)
             XCTAssertTrue(waitUntil(10) { !mixed.exists }, "Start over left the two-forms line. The popup says: \(popupWords())")
+            XCTAssertTrue(popupSays(Fixture.cardItem).exists, "the popup no longer shows the card after Start over, so the check that the two-forms line went proves nothing. It says: \(popupWords())")
             closePopup()
         }
         step("code-tapped-again-and-filled") {
@@ -281,6 +284,7 @@ final class N9aCardFillTests: UITestCase {
             }
             let words = popupWords()
             closePopup()
+            XCTAssertTrue(postal.exists, "the postal code field of the clipped frame is not on show, so the check that nothing hidden was written proves nothing. The frames saw: \(pageEvents())")
             XCTAssertFalse(anyHiddenFilled(), "a detail the page clips away was written. The popup says: \(words). The frames saw: \(pageEvents())")
         }
     }

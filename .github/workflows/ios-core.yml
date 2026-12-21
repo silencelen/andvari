@@ -6,6 +6,9 @@
 # its merge base and says whether any of them is an iOS path (the list below). Only then do the two macOS jobs run.
 # "ios-core" passes only when "decide" passed and either both macOS jobs passed, or both were skipped because "decide"
 # found no iOS path. A failed, cancelled or missing result fails it. Pushes and manual runs always run the macOS jobs.
+#
+# GitHub lets a run on any branch restore the caches of the default branch, main, where outside work lands. So in a
+# run on main every cache key below starts with "main-": no run on another branch takes back what a run on main saves.
 name: iOS core
 
 on:
@@ -122,7 +125,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: core/build/libsodium
-          key: libsodium-ios-${{ hashFiles('scripts/ci/build-libsodium-ios.sh') }}
+          key: ${{ github.ref == 'refs/heads/main' && 'main-' || '' }}libsodium-ios-${{ hashFiles('scripts/ci/build-libsodium-ios.sh') }}
 
       - name: Build libsodium
         run: scripts/ci/build-libsodium-ios.sh
@@ -131,7 +134,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          key: ${{ github.ref == 'refs/heads/main' && 'main-' || '' }}konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
 
       # gradle.properties caps the heap for small Linux hosts. Kotlin/Native links inside Gradle and needs more.
       # The release framework: the one the app links (FRAMEWORK_SEARCH_PATHS in app-ios/project.yml).
@@ -196,13 +199,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: core/build/libsodium
-          key: libsodium-ios-${{ hashFiles('scripts/ci/build-libsodium-ios.sh') }}
+          key: ${{ github.ref == 'refs/heads/main' && 'main-' || '' }}libsodium-ios-${{ hashFiles('scripts/ci/build-libsodium-ios.sh') }}
 
       - name: Kotlin/Native tools cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          key: ${{ github.ref == 'refs/heads/main' && 'main-' || '' }}konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
 
       - name: Kotlin framework and Safari files
         run: app-ios/scripts/prepare.sh iosSimulatorArm64

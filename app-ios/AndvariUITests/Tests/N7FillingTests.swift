@@ -188,6 +188,7 @@ final class N7FillingTests: UITestCase {
         }
         let offer = containing("saved in", in: safari)
         step("https-login-not-offered") {
+            XCTAssertTrue(safari.webViews.staticTexts["Sign in"].exists, "the Sign in heading of the plain-http page is not on show, so the check of what the page is offered proves nothing; \(newFillingOnShow())")
             XCTAssertFalse(offer.exists && offer.label.contains("“\(Fixture.siteUser)”"), "the https site's login was offered on a plain-http page; \(newFillingOnShow())")
         }
         if !offer.exists && !safari.buttons["Passwords"].exists {

@@ -214,6 +214,7 @@ final class N9fSecretTypingTests: XCTestCase {
             app.staticTexts["rows-gallery-page"].firstMatch.tap()
         }
         XCTAssertTrue(holds(NSPredicate(format: "exists == false"), keyboard, within: 10), "the on-screen keyboard did not go away; \(describeScreen())")
+        XCTAssertTrue(app.staticTexts["rows-gallery-page"].firstMatch.exists, "the gallery page is not on show after the keyboard went away, so the check that the keyboard went proves nothing; \(describeScreen())")
     }
 
     /// A button of the on-screen keyboard named [name]: some systems draw the return key as a button, not a key (iOS 26

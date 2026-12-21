@@ -1,0 +1,334 @@
+# The web browser journeys, on every pull request and every push to main: the whole web test suite, run with the
+# server and the two command-line tools built from the same tree, and judged from vitest's own per-test records.
+#
+# WHY THE WHOLE SUITE RUNS HERE. Each journey under web/src/journeys/ starts the real server, and the engine's
+# command-line module or recovery-cli where it needs them, from this tree's Gradle output, and skips itself when that
+# output is missing (journeysUnavailable() and recoveryCliUnavailable() in web/src/journeys/harness.ts). vitest counts
+# a skip as a pass, so the web job of verify-js.yml, which builds nothing with Gradle, reports every journey as
+# skipped. This workflow builds the three outputs first so the journeys run, and then runs the whole web suite, as
+# scripts/verify.sh does, never a part of it: a filtered run could leave a test file out and still be green.
+#
+# TWO JOBS. "web: journeys" builds, runs the tests and keeps vitest's json report, the retry report and vitest's
+# exit code as an artifact. "web: journeys count" judges them. The count job is the check meant to become required.
+# It runs on a fresh runner where none of the build or the tests has run, from a fresh sparse checkout of the same
+# commit. That checkout asks for scripts/ci (the count, its self-test, the floor and the skip list) and
+# web/src/journeys (the list of journey files, read and never run). Sparse checkout runs in cone mode, so it also
+# brings the files at the top of the repository and the files directly in scripts/, web/ and web/src/; the job runs
+# none of those. Nothing is installed. Its python3 is the runner image's own, on a PATH that no step of the test job
+# has touched. So a test cannot rewrite the count, the floor or the skip list while the run is going on.
+#
+# WHAT THIS DOES NOT STOP. This job cannot stop test code from forging the report or the exit code it writes. Both
+# are written by the test job, where the pull request's test code runs and can write any file. What catches such a
+# test is that runs from outside contributors start only after a maintainer approves them (the repository's approval
+# setting), and that the code of a pull request is read before that approval. A pull request that only adds a test,
+# in a path that CODEOWNERS does not name, needs no other review and merges once its checks are green. The count job
+# only stops a pull request from changing its judge at run time.
+# The same gap holds for code outside web/src/journeys/ that runs with the journeys. web/vitest.config.ts is
+# code-owned, but what it loads is not: it aliases the vitest import to web/src/testkit/vitest-owned.testkit.ts, it
+# loads web/src/testkit/cutoff-wait-setup.testkit.ts as the setup file, and it imports
+# web/src/testkit/cutoff-wait.testkit.ts into vitest's main process, where the reporters run. The journeys also import
+# app modules (web/src/ui/session.ts, for one) that run in the same worker and can register vitest hooks too. Today no
+# CODEOWNERS line covers web/src/testkit/ or most of web/src/ui/. A change in any of those files needs no CODEOWNERS
+# review, and can make a failing journey record as passed. Code-owning web/src/testkit/** closes the plainest of these
+# roads, not all of them: what holds the rest is that a pull request's code is read before its run is approved.
+# On pull_request, the count job runs the pull request's own scripts/ci and its own copy of this workflow, so a pull
+# request can change its judge in its own commits. Such a change is held by the review that CODEOWNERS requires for
+# scripts/ci/** and .github/** before it can merge.
+#
+# HOW IT IS JUDGED, and the rule each check serves:
+# - Judged from the runner's own records. vitest writes its json report beside its usual output, and
+#   scripts/ci/vitest-retry-report.mjs, a reporter kept in scripts/ci, writes the retry report: a fixed reporter
+#   field, how vitest says the run ended, how many unhandled errors the run had, and each test's file, its name as
+#   the json report spells it, its retry and repeats settings, how many times it was retried and repeated, and its
+#   fails option. scripts/ci/journey-count.py reads only those two reports, never a log line. The count job fails
+#   when the test job did not succeed (failed, cancelled or skipped), when the report, the retry report or vitest's
+#   exit code is missing, when vitest exited non-zero, or when the count fails: a journey file with no test that ran,
+#   fewer journey files, journey tests or suite tests than scripts/ci/journeys-floor.txt, a failed test, a test record
+#   of any status that carries a failure message, a test with a retry or repeats setting above 0 or that was retried
+#   or repeated, a test under web/src/journeys/ with the fails option set, a retry report whose reporter field is not
+#   that reporter's, a run that did not end passed or had an unhandled error, two reports that do not name the same
+#   tests (each file and name as many times in one as in the other), or any skipped, pending or todo test anywhere in
+#   the suite that scripts/ci/journeys-skips.txt does not list as skipped by design, or that is seen more times than
+#   it is listed. The count's own self-test runs first.
+# - The retry report is written by the reporter in scripts/ci: no file a pull request adds elsewhere is resolved in
+#   its place; code in the main process, such as the testkit above, can still replace it. vitest loads a reporter
+#   path through vite's resolver, which tries an absolute path that is not under the root (web/) as a path relative
+#   to web/ first. So a plain absolute path could load in its place a file a pull request adds under web/ at that
+#   same absolute path, in a path that no CODEOWNERS line names. Two things hold it. The path is given as /@fs/
+#   followed by the absolute path: vite's resolver turns an id that starts with /@fs/ into the file path after it and
+#   returns that, before it tries any id as a path relative to web/ (it already turns the reporter's path into this
+#   form for its second lookup, as the file is outside web/). And a step before the tests fails when web/ holds the
+#   first directory of the absolute path, or a directory named @fs, the only places vite could look for such an id
+#   relative to web/. The fixed reporter field in the retry report catches a run where another reporter, or none,
+#   wrote that file; a copy of the reporter writes the same field, so it cannot catch a forged copy written by test
+#   code, which is the forging case above.
+# - A run that runs less fails. Before the tests, the three outputs are checked as scripts/e2e.sh checks them: each
+#   is where harness.ts reads it, and harness.ts still reads it there, so a moved output fails here and not as a
+#   skipped journey.
+# - No retry hides a red. vitest runs with --retry=0, but a test's or a describe block's own retry option wins over
+#   that flag. So the count fails every test whose retry or repeats setting is above 0, whether or not it was
+#   retried, and every test record, of any status, that carries a failure message. Known limits of vitest's json
+#   report: when a failed try is followed by a skip on a retry, vitest replaces the result with a plain skip and
+#   drops the errors and the retry count; and the report writes one failure message per error a try recorded, so a
+#   failed try that throws an empty array (or an AggregateError with no members) records no error and leaves no
+#   failure message. Neither shows in that report; both are caught only by the retry setting check. A test with
+#   vitest's fails option set is recorded as passed when it fails, so the count fails every test under
+#   web/src/journeys/ that has it; elsewhere in the suite it marks a test that is meant to fail. Test code that
+#   changes its own result or settings at run time is the forging case above. A red is mended, not run again until
+#   green.
+# - It never passes by being skipped. There is no paths or paths-ignore filter and no if: on the test job. The count
+#   job has if: always(), so it runs, and fails, when the test job failed, was cancelled or never ran.
+# - It judges this run's report and no other. The count job fetches the artifact by the id that the test job's
+#   upload step gave, never by its name, checks that the id is this run's report and that the zip's size, as the API
+#   reports it, is within the cap before it fetches it, and fails when the id is empty. What the zip unpacks to is
+#   bounded again by scripts/ci/journey-unzip.py.
+# - No road from a pull request to anything stored. Neither job uses a secret, and both run on GitHub-hosted
+#   runners. Each job's token is read-only. The checkout steps use the job's default token to read the repository,
+#   and do not keep it. The count job's token may also read the artifacts and logs of every workflow run in this
+#   repository (actions: read), read-only. The step that fetches the report is the only run step given the token (the
+#   checkout action also receives it, as its own input), and in that step only its two gh commands use it; the
+#   unpacking and the count run in later steps that do not have it. The install runs no dependency's install script,
+#   and every action is pinned by its full commit sha.
+#
+# The floor and the skip list come from a full local run of the whole web suite against the tree-built server and
+# tools. The first full run of this workflow on a hosted runner (the proving run) confirms them, or lowers the floor
+# to what it ran. The count job becomes a required check only after 3 clean runs on at least 2 different pull
+# requests or pushes, and only once web/src/testkit/** is code-owned (see WHAT THIS DOES NOT STOP for what that does
+# and does not close); that is set in the repository's rules, not in this file.
+name: Web journeys
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: the jobs read the tree and report a check, and ask for nothing more.
+permissions:
+  contents: read
+
+# On a pull request, the group is the pull request's ref, and a newer push cancels its older run, running or waiting.
+# On a push to main, the group is the commit's sha. GitHub cancels a waiting run when a newer run joins its group,
+# even with cancel-in-progress false, so one group for all of main would let a later commit's run cancel an earlier
+# commit's waiting run. With a group per commit, no other commit's run can cancel it, and every push to main is
+# judged.
+concurrency:
+  group: web-journeys-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  journeys:
+    name: "web: journeys"
+    runs-on: ubuntu-latest
+    # The three Gradle builds, then the whole web suite with every journey starting its own server. A first figure,
+    # to be set from the run times of the first hosted runs.
+    timeout-minutes: 90
+    # The id of the uploaded report, for the count job to fetch it by. It is empty when the upload did not happen.
+    outputs:
+      report-id: ${{ steps.keep.outputs.artifact-id }}
+    steps:
+      # The commit this run is for, by its sha, as the count job checks it out.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # The same check gradle-wrapper-validation.yml makes, here before this job runs the wrapper.
+      - name: Gradle wrapper validation
+        uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+
+      # The toolchain every module pins (jvmToolchain(17)).
+      - name: Java
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # One Node version for every run: 22, the lowest CONTRIBUTING.md allows.
+      - name: Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0; the tag points at this commit
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      # The pin above is the version the tests run on; fail at once if any other Node is first on the path.
+      - name: Node version
+        run: |
+          node --version
+          node -e 'const m=+process.versions.node.split(".")[0]; if (m !== 22) { console.error(`node ${process.versions.node} is not 22, the lowest CONTRIBUTING.md allows`); process.exit(1); }'
+
+      # :core has an Android target, so Gradle needs an Android SDK to configure the build at all, the server and the
+      # tools included (CONTRIBUTING.md). The hosted image ships one and names it in ANDROID_HOME.
+      - name: Android SDK
+        run: |
+          [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME" ] || { echo "no Android SDK on this runner (ANDROID_HOME)" >&2; exit 1; }
+          ls "$ANDROID_HOME/platforms"
+
+      # What the journeys run, built from this tree: the tasks scripts/verify.sh and scripts/e2e.sh run for them.
+      # The Kotlin compiler gets 4g, as in kotlin.yml.
+      - name: Build the server and the command-line tools
+        run: ./gradlew --no-daemon --console=plain --stacktrace -Pkotlin.daemon.jvmargs=-Xmx4g :server:installDist :tools:andvari-cli:installDist :tools:recovery-cli:installDist
+
+      # Each output where harness.ts looks for it, and harness.ts still looking there (the check scripts/e2e.sh and
+      # scripts/verify.sh make): a moved output fails here, not as a journey that skipped itself.
+      - name: Journey inputs where harness.ts reads them
+        run: |
+          for p in server/build/install/server/bin/server tools/andvari-cli/build/install/andvari-cli/lib \
+                   tools/recovery-cli/build/install/recovery-cli/bin/recovery-cli; do
+            if ! grep -qF "\"$p\"" web/src/journeys/harness.ts; then
+              echo "web/src/journeys/harness.ts no longer reads $p: point this check at what it reads now." >&2
+              exit 1
+            fi
+            if [ ! -e "$p" ]; then
+              echo "$p is missing after the build (its installDist task builds it); the journeys would skip." >&2
+              exit 1
+            fi
+          done
+
+      # --ignore-scripts: a pull request (a Dependabot one included) must never be able to run a dependency's install
+      # hook on this runner.
+      - name: Install (locked, no install scripts)
+        working-directory: web
+        run: npm ci --ignore-scripts
+
+      # The second guard for the retry report's path (see the header): vite could look for the reporter's id as a
+      # path relative to web/ only under the first directory of the checkout's absolute path, or under web/@fs. Fail
+      # when web/ holds either, as a file, a directory or a link.
+      - name: Nothing under web/ stands in for the retry report
+        run: |
+          top="${GITHUB_WORKSPACE#/}"
+          top="${top%%/*}"
+          if [ -z "$top" ]; then
+            echo "GITHUB_WORKSPACE ('$GITHUB_WORKSPACE') is not an absolute path under a directory" >&2
+            exit 1
+          fi
+          for p in "web/$top" "web/@fs"; do
+            if [ -e "$p" ] || [ -L "$p" ]; then
+              echo "$p exists: vite could load a file under it in place of scripts/ci/vitest-retry-report.mjs" >&2
+              exit 1
+            fi
+          done
+          if [ ! -f scripts/ci/vitest-retry-report.mjs ]; then
+            echo "scripts/ci/vitest-retry-report.mjs is missing" >&2
+            exit 1
+          fi
+
+      # The whole suite, no file filter and no retry, with the json reporter and the retry report beside the default
+      # one. The retry report is scripts/ci/vitest-retry-report.mjs, given as /@fs/ and its absolute path in this
+      # checkout, so that vite's resolver never takes it as a path under web/ (see the header). It writes the file
+      # JOURNEYS_RETRY_REPORT names, and refuses to start without it. npx --no runs the vitest that npm ci installed
+      # and never fetches one. This job does not judge the run: it keeps the two reports and vitest's exit code for
+      # the count job, and fails when vitest fails.
+      - name: Tests (the whole web suite)
+        working-directory: web
+        run: |
+          out="$RUNNER_TEMP/web-journeys"
+          rm -rf "$out"
+          mkdir -p "$out"
+          rc=0
+          JOURNEYS_RETRY_REPORT="$out/vitest-retry.json" npx --no vitest run --retry=0 --reporter=default \
+            --reporter=json --outputFile.json="$out/web-vitest.json" \
+            --reporter="/@fs$GITHUB_WORKSPACE/scripts/ci/vitest-retry-report.mjs" || rc=$?
+          echo "$rc" > "$out/vitest-exit.txt"
+          echo "WEB_TEST_EXIT=$rc"
+          exit "$rc"
+
+      # Always, so that the count job judges a failed run too. Its artifact-id output is the test job's report-id.
+      - name: Keep the report for the count job
+        id: keep
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: web-journeys-report
+          path: ${{ runner.temp }}/web-journeys/
+          if-no-files-found: error
+          retention-days: 7
+
+  count:
+    name: "web: journeys count"
+    needs: journeys
+    # Always: a failed, cancelled or skipped test job is judged, and fails here, never skips the check.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # contents: read for the checkout; actions: read so that gh can fetch the test job's artifact. actions: read lets
+    # this job's token read the artifacts and logs of every workflow run in this repository, read-only. The checkout
+    # action receives the job's default token as its own input to read the repository; the fetch step below is the
+    # only run step given the token.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # The same commit as the test job; nothing is built or installed. Sparse checkout runs in cone mode, so besides
+      # the two directories below it brings the files at the top of the repository and the files directly in
+      # scripts/, web/ and web/src/; of all these, only scripts/ci is run.
+      - name: Checkout the count
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            web/src/journeys
+
+      - name: Self-test of the count
+        run: bash scripts/ci/journey-count.test.sh
+
+      # By the id the test job's upload step gave, never by the name: gh run download takes a name or a pattern, not
+      # an id, so the runner's own gh fetches the zip through the API with this job's read-only token. The artifact
+      # must be this run's unexpired web-journeys-report, and its size_in_bytes (the zip's size as the API reports it),
+      # read in the same API call before the zip is fetched, must be a whole number no larger than 33554432 (32 MiB).
+      # That bounds the download; scripts/ci/journey-unzip.py bounds what the zip unpacks to, by a LIMIT of the same
+      # number. An empty id, a missing or malformed size, a size over the cap, or any failed fetch fails here. This is
+      # the only run step given the token, and its only commands that use it are the two gh calls.
+      - name: Fetch the test job's report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          REPORT_ID: ${{ needs.journeys.outputs.report-id }}
+        run: |
+          case "$REPORT_ID" in
+            '' | *[!0-9]*) echo "the test job gave no report id ('$REPORT_ID'): its upload did not happen" >&2; exit 1 ;;
+          esac
+          meta=$(gh api "repos/$REPO/actions/artifacts/$REPORT_ID" \
+            --jq '"\(.workflow_run.id) \(.name) \(.expired) \(.size_in_bytes)"')
+          size="${meta##* }"
+          if [ "${meta% *}" != "$RUN_ID web-journeys-report false" ]; then
+            echo "artifact $REPORT_ID is not this run's unexpired web-journeys-report: $meta" >&2
+            exit 1
+          fi
+          # jq writes null for a missing size. Only digits pass, and more than 9 digits is over the cap before the
+          # shell compares it as a number.
+          case "$size" in
+            '' | *[!0-9]*) echo "artifact $REPORT_ID has no size in bytes that is a whole number: '$size'" >&2; exit 1 ;;
+          esac
+          if [ "${#size}" -gt 9 ] || [ "$size" -gt 33554432 ]; then
+            echo "artifact $REPORT_ID is $size bytes, over the 33554432-byte cap of scripts/ci/journey-unzip.py" >&2
+            exit 1
+          fi
+          gh api "repos/$REPO/actions/artifacts/$REPORT_ID/zip" > "$RUNNER_TEMP/web-journeys.zip"
+
+      # scripts/ci/journey-unzip.py unpacks only the three report files, within its size cap, and without the token.
+      - name: Unpack the test job's report
+        run: python3 -I scripts/ci/journey-unzip.py "$RUNNER_TEMP/web-journeys.zip" "$RUNNER_TEMP/web-journeys"
+
+      # The web directory is this checkout's web/, at the same path as the test job's on a hosted runner; a report
+      # path outside it fails the count.
+      - name: The journey count
+        env:
+          TEST_JOB: ${{ needs.journeys.result }}
+        run: |
+          d="$RUNNER_TEMP/web-journeys"
+          rc=$(cat "$d/vitest-exit.txt" 2>/dev/null || true)
+          case "$rc" in
+            '' | *[!0-9]*) echo "no vitest exit code in the test job's report (vitest-exit.txt)" >&2; rc=missing ;;
+          esac
+          jc=0
+          python3 -I scripts/ci/journey-count.py "$d/web-vitest.json" "$d/vitest-retry.json" \
+            scripts/ci/journeys-floor.txt scripts/ci/journeys-skips.txt "$GITHUB_WORKSPACE/web" || jc=$?
+          echo "TEST_JOB=$TEST_JOB WEB_TEST_EXIT=$rc JOURNEYS_EXIT=$jc"
+          if [ "$TEST_JOB" != success ] || [ "$rc" != 0 ] || [ "$jc" -ne 0 ]; then
+            exit 1
+          fi

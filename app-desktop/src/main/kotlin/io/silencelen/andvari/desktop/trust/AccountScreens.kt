@@ -676,7 +676,7 @@ private fun AccountSettingsPage(model: TrustModel, s: AppSnapshot, account: Acco
     SignOutButton(model, s)
 }
 
-/** The sign-in and the offline copy stay on disk only while this is ticked. Off by default. */
+/** The sign-in is kept on disk only while this is ticked; unticked, unsent work stays at rest until its account opens again. Off by default. */
 @Composable
 internal fun KeepSignInTick(model: TrustModel, s: AppSnapshot) {
     val keep by model.keepSignIn.collectAsState()

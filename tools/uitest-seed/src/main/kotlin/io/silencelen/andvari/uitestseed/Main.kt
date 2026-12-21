@@ -38,9 +38,9 @@ import kotlin.system.exitProcess
  * (app-ios/uitest/start-backend.sh). Every step is a command of andvari-cli, run in this process, so the accounts are
  * made and filled exactly as the command-line tool makes and fills them: through an enrol link, past the Trust Gate
  * with the card 0 hash setup printed, the recovery kit captured and confirmed, the items written by the item engine.
- * `seed`, `verify` and `sign-in` read a password only from a file. `vault` and `share` take the test account's
- * password as the test site passes it (a fixture of a throwaway server, on loopback) and hand it to andvari-cli through
- * a file in their own owner-only work folder; they never print it.
+ * `seed`, `verify` and `sign-in` read a password only from a file. `vault`, `share` and `connect-link` take the test
+ * account's password as the test site passes it (a fixture of a throwaway server, on loopback) and hand it to andvari-cli
+ * through a file in their own owner-only work folder (`connect-link revoke` has no use for it); they never print it.
  *
  *   seed <origin> <setup output> <email> <password file> <https site origin> <http site origin>
  *        [<throwaway email> <throwaway password file>]
@@ -59,9 +59,18 @@ import kotlin.system.exitProcess
  *                     a second account, enrolled with a register link the test account makes, shares a new vault holding
  *                     one login read-only with the test account; another device of the test account types the sharer's
  *                     code and accepts it
+ *   connect-link make <origin> <email> <password> <link file>
+ *                     a second account, enrolled with a register link the test account makes, makes a connect link that
+ *                     lasts an hour and writes it into the link file, owner-only, never on its output: a link is a
+ *                     capability. Only on a loopback server (127.0.0.1, ::1 or localhost), so that the link opens
+ *                     nothing outside the machine it was made on. The second account's device is kept in a record for
+ *                     `revoke` (a folder named by a hash, beside `vault delete`'s records)
+ *   connect-link revoke <origin> <email> <password>
+ *                     the connect link on record for the account revoked by the second account's own device, and the
+ *                     record removed
  *
- * `verify`, `sign-in`, `vault` and `share` pass the Trust Gate with the card 0 hash in UITEST_CARD0. Nothing here is a backdoor: the
- * server is unmodified and every call is one the command-line tool makes.
+ * `verify`, `sign-in`, `vault`, `share` and `connect-link` pass the Trust Gate with the card 0 hash in UITEST_CARD0. Nothing here
+ * is a backdoor: the server is unmodified and every call is one the command-line tool makes.
  */
 fun main(args: Array<String>) {
     useOwnLogging()
@@ -73,7 +82,7 @@ fun main(args: Array<String>) {
         }
         "verify" -> if (args.size >= 5) verify(args[1], args[2], args[3], args.drop(4)) else usage()
         "sign-in" -> if (args.size == 4) signIn(args[1], args[2], args[3]) else usage()
-        "vault", "share" -> exitProcess(runControl(args.toList(), card0FromEnvironment()))
+        "vault", "share", "connect-link" -> exitProcess(runControl(args.toList(), card0FromEnvironment()))
         else -> usage()
     }
     // The HTTP client's threads are not daemons.
@@ -88,30 +97,44 @@ private class Stopped(val why: String) : Exception(why)
  *
  *   vault create|delete|restore <origin> <email> <password> <name>
  *   share <origin> <email> <password> <vault name> <item name>
+ *   connect-link make <origin> <email> <password> <link file>
+ *   connect-link revoke <origin> <email> <password>
  *
  * Answers the exit code: 0 when the server holds the change, 1 when a step was refused (said why on standard error),
  * 2 for a wrong call. Each device is a home of its own in this run's work folder, so every one of them is a new device
- * to the server. [card0] is the server's card 0 hash, for the Trust Gate; [beforeAccept] runs in `share` after the
- * second account added the test account and before the test account's device accepts; [state] is the folder of the
- * records `vault delete` leaves for `vault restore`.
+ * to the server; only `connect-link make` keeps one, the second account's, for `connect-link revoke`. [card0] is the
+ * server's card 0 hash, for the Trust Gate; [beforeAccept] runs in `share` after the second account added the test
+ * account and before the test account's device accepts; [state] is the folder of the records `vault delete` leaves for
+ * `vault restore` and `connect-link make` leaves for `connect-link revoke`.
  */
 fun runControl(args: List<String>, card0: String, beforeAccept: () -> Unit = {}, state: File = stateFolder()): Int {
     val vaultCall = args.size == 6 && args[0] == "vault" && args[1] in setOf("create", "delete", "restore")
     val shareCall = args.size == 6 && args[0] == "share"
-    if (!(vaultCall || shareCall) || args.any { it.isBlank() }) {
+    val linkCall = args.size >= 2 && args[0] == "connect-link" &&
+        ((args[1] == "make" && args.size == 6) || (args[1] == "revoke" && args.size == 5))
+    if (!(vaultCall || shareCall || linkCall) || args.any { it.isBlank() }) {
         System.err.println(
             "usage: uitest-seed vault create|delete|restore <origin> <email> <password> <name> | " +
-                "share <origin> <email> <password> <vault name> <item name>",
+                "share <origin> <email> <password> <vault name> <item name> | " +
+                "connect-link make <origin> <email> <password> <link file> | connect-link revoke <origin> <email> <password>",
         )
         return 2
     }
-    val (origin, email, given) = if (vaultCall) Triple(args[2], args[3], args[4]) else Triple(args[1], args[2], args[3])
+    val (origin, email, given) = if (vaultCall || linkCall) Triple(args[2], args[3], args[4]) else Triple(args[1], args[2], args[3])
     return try {
-        inWorkDir { dir ->
-            // andvari-cli reads a password only from a file: this run's folder is its user's alone.
-            val passFile = File(dir, "account-pass").also { it.writeText(given + "\n") }
-            val device = account(File(dir, "device"), origin, email, passFile.path, card0)
-            if (vaultCall) vault(device, args[1], args[5], origin, email, given, card0, state) else share(dir, device, origin, card0, args[4], args[5], beforeAccept)
+        if (linkCall && args[1] == "revoke") {
+            revokeConnectLink(origin, email, card0, state)
+        } else {
+            inWorkDir { dir ->
+                // andvari-cli reads a password only from a file: this run's folder is its user's alone.
+                val passFile = File(dir, "account-pass").also { it.writeText(given + "\n") }
+                val device = account(File(dir, "device"), origin, email, passFile.path, card0)
+                when {
+                    vaultCall -> vault(device, args[1], args[5], origin, email, given, card0, state)
+                    shareCall -> share(dir, device, origin, card0, args[4], args[5], beforeAccept)
+                    else -> makeConnectLink(dir, device, origin, email, card0, File(args[5]), state)
+                }
+            }
         }
         0
     } catch (e: Stopped) {
@@ -269,6 +292,71 @@ private fun share(dir: File, device: List<String>, origin: String, card0: String
         .mapNotNull { (it["doc"] as? JsonObject)?.text("name") }
     if (names != listOf(itemName)) throw Stopped("$vaultName does not hold the one login $itemName")
     println("shared read-only: $vaultName with $itemName")
+}
+
+/** The record of the connect link made for [email] at [origin]: a folder whose name is a hash of the two and nothing else. */
+private fun linkRecord(state: File, origin: String, email: String): File {
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest("connect-link\n$origin\n$email".toByteArray(Charsets.UTF_8))
+    return File(state, "link-" + digest.joinToString("") { "%02x".format(it) })
+}
+
+/** Whether [origin]'s host is 127.0.0.1, ::1 or localhost: a server that only the machine it runs on can reach. */
+private fun onLoopback(origin: String): Boolean {
+    val host = runCatching { java.net.URI(origin).host }.getOrNull()?.lowercase()?.removePrefix("[")?.removeSuffix("]") ?: return false
+    return host == "127.0.0.1" || host == "::1" || host == "localhost"
+}
+
+/**
+ * `connect-link make <link file>`: a second account, enrolled with a register link the test account's [device] makes,
+ * makes a connect link that lasts an hour, and [linkFile] receives it, owner-only. The link is never printed: it is a
+ * capability. It is made only on a loopback server ([onLoopback]); for any other origin nothing is sent. The two
+ * accounts stay as the enrolment leaves them, with no codes compared. The second account's device, address and
+ * password stay in the record [linkRecord] for `connect-link revoke`; a record already there is a link not revoked yet,
+ * and then nothing new is made. A step that fails takes the record away again.
+ */
+private fun makeConnectLink(dir: File, device: List<String>, origin: String, email: String, card0: String, linkFile: File, state: File) {
+    if (!onLoopback(origin)) throw Stopped("a connect link is made only on a loopback server (127.0.0.1, ::1 or localhost), not at $origin: nothing was sent")
+    val record = linkRecord(state, origin, email)
+    if (record.exists()) throw Stopped("a connect link made for $email is on record and not revoked yet: nothing new was made")
+    try {
+        val linkerEmail = "uitest-linker-${randomHex(6)}@example.org"
+        val linkerPass = File(record, "pass")
+        writeOwnerOnly(linkerPass, randomHex(24) + "\n")
+        writeOwnerOnly(File(record, "email"), linkerEmail + "\n")
+        val linker = account(File(record, "home"), origin, linkerEmail, linkerPass.path, card0)
+
+        // The invite: a register link of the test account (never printed: it is a capability), and the second account's enrolment.
+        val invite = step(device + listOf("link", "create", "--kind", "register", "--name", "UI test"), "the test account's invite was refused")
+            .lines().lastOrNull { it.isNotBlank() }?.trim() ?: throw Stopped("andvari-cli printed no invite")
+        step(linker + listOf("enrol", "-", "--name", "UI test linker", "--kit-out", File(dir, "linker-kit.txt").path), "the second account's enrolment was refused", invite)
+
+        val link = step(linker + listOf("link", "create", "--kind", "connect", "--hours", "1", "--name", "UI test linker"), "the second account's connect link was refused")
+            .lines().lastOrNull { it.isNotBlank() }?.trim() ?: throw Stopped("andvari-cli printed no connect link")
+        if (!link.startsWith("https://") || !link.contains("/l#")) throw Stopped("andvari-cli printed no connect link")
+        writeOwnerOnly(linkFile, link + "\n")
+    } catch (e: Exception) {
+        record.deleteRecursively()
+        throw e
+    }
+    println("connect link made for $email by a second account, written to ${linkFile.path}")
+}
+
+/**
+ * `connect-link revoke`: the connect link on record for [email] at [origin], revoked by the second account's own
+ * device, which `make` kept; then the record goes. With no record (nothing made, or revoked already) it stops.
+ */
+private fun revokeConnectLink(origin: String, email: String, card0: String, state: File) {
+    val record = linkRecord(state, origin, email)
+    val linkerEmail = File(record, "email").takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: throw Stopped("no connect link made for $email is on record")
+    val linker = account(File(record, "home"), origin, linkerEmail, File(record, "pass").path, card0)
+    val ids = rows(step(linker + listOf("link", "list", "--json"), "the second account's links could not be read"), "the second account's links")
+        .filter { it.text("kind") == "connect" }
+        .mapNotNull { it.text("linkId") }
+    if (ids.isEmpty()) throw Stopped("the second account holds no connect link to revoke")
+    for (id in ids) step(linker + listOf("link", "revoke", id), "the connect link was not revoked")
+    record.deleteRecursively()
+    println("connect link revoked for $email")
 }
 
 private fun usage(): Nothing {

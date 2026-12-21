@@ -70,6 +70,8 @@ internal object PlaintextRoads {
         "VaultContent.passkeyExcludes" to "credential ids of passkeys, which a page may know",
         "LinksApi.ownName" to "the account's own display name",
         "BiometricAnswer.useKey" to "a signature over the engine's challenge",
+        "DesktopAppApi.keepOffCarries" to "a copy's file name: vault-<32 hex>.db, a hash of origin and user id, already a name on disk",
+        "DesktopAppApi.keepOffAskedCopy" to "a copy's file name: vault-<32 hex>.db, a hash of origin and user id, already a name on disk",
     )
 
     val OUTSIDE_THE_ASK: Map<String, String> = linkedMapOf(

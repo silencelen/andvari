@@ -160,6 +160,10 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
     // health drawn over the editor loses none of it: a new one for each editor that opens, emptied as it closes.
     val draft = remember(opening, e) { e?.let { EditorDraft() } }
     DisposableEffect(draft) { onDispose { draft?.clear() } }
+    // A road held behind the editor's leave question ([TrustModel.leaveAsked]) waits as long as the editor stands, drawn
+    // or under a page drawn over it, and no longer: as the editor closes, or the vault's screens go (a lock, a page of
+    // their own), it is dropped ([TrustModel.keepEditing]; a link a lock let go stays kept for the unlock).
+    DisposableEffect(draft) { onDispose { if (draft != null) model.keepEditing() } }
     // The open editor's files ([ContentState.attachmentDraft]) live as long as its draft: opened as the editor opens (and
     // on a content composed again under it), given up only as it closes, never when vault health is drawn over it.
     DisposableEffect(c, draft) {
@@ -203,6 +207,26 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
     // The bar's back arrow over an open editor is the editor's Cancel, handed in by the editor as it is drawn; until
     // then it closes the editor. One for each editor that opens, as its draft is.
     val editorCancel = remember(opening, e) { EditorCancel { editing = null } }
+    // A road held behind the open editor's leave question while a page is drawn over the editor (vault health, the
+    // trash, deleted vaults, a lone history): the editor is not drawn to ask it, so its same question is asked here. The
+    // editor asks it itself whenever it is drawn, so it is never asked twice at once. Leave ends the editor as its own
+    // Leave does, then the road goes on; Keep editing, or the question closed, drops the road.
+    val held by model.leaveAsked.collectAsState()
+    if (held != null && e != null && editorOnShow == null) {
+        AlertDialog(
+            onDismissRequest = { model.keepEditing() },
+            title = { Say(Placeholder.ITEM_DISCARD_TITLE, style = MaterialTheme.typography.headlineSmall) },
+            text = { Say(Placeholder.ITEM_DISCARD_BODY) },
+            confirmButton = {
+                TextButton(onClick = {
+                    c.editorUnsaved(false)
+                    editing = null
+                    model.leaveAfterQuestion()
+                }) { Say(Placeholder.ITEM_DISCARD) }
+            },
+            dismissButton = { TextButton(onClick = { model.keepEditing() }) { Say(Placeholder.ITEM_KEEP_EDITING) } },
+        )
+    }
     // The current app's structure: one top bar over every vault screen, the floating Add button over the list only.
     Scaffold(
         topBar = {
@@ -1164,13 +1188,17 @@ private fun ItemEditor(
 
     // The current app's editor: Cancel (the page bar's back arrow) and Back both ask before typed work is thrown away.
     ActiveBackHandler(model) { confirmDiscard = true }
-    if (confirmDiscard) {
+    // A road that would close this editor (a link from another app, a press above it that opens a page of its own) is
+    // held until this same question is answered: Keep editing drops it, Leave ends the editor as its own Leave does and
+    // then the road goes on.
+    val held by model.leaveAsked.collectAsState()
+    if (confirmDiscard || held != null) {
         AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
+            onDismissRequest = { confirmDiscard = false; model.keepEditing() },
             title = { Say(Placeholder.ITEM_DISCARD_TITLE, style = MaterialTheme.typography.headlineSmall) },
             text = { Say(Placeholder.ITEM_DISCARD_BODY) },
-            confirmButton = { TextButton(onClick = { confirmDiscard = false; onDone() }) { Say(Placeholder.ITEM_DISCARD) } },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Say(Placeholder.ITEM_KEEP_EDITING) } },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; onDone(); model.leaveAfterQuestion() }) { Say(Placeholder.ITEM_DISCARD) } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false; model.keepEditing() }) { Say(Placeholder.ITEM_KEEP_EDITING) } },
         )
     }
     // An editor opened by vault health's offer of a new password, whose save failed: why it opened, first.

@@ -142,6 +142,7 @@ final class N9dSaveUndoTests: UITestCase {
                 closeNewSavePromptAppliedList(first)
             }
             XCTAssertFalse(firstLine.exists || secondLine.exists, "a line of a login drawn for this run stands before it was saved; \(newSaveUndoOnShow([first, second]))")
+            expectNewScreen(.vaultList)
         }
         // The app read and emptied the queue at the unlock just made, so after two saves it holds two entries.
         var afterFirst: [String] = []

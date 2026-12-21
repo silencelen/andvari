@@ -1153,7 +1153,7 @@ class TrustModel(
      * The switch turned off, by the tick ([ask]: on a stopped computer the shared code's question comes first) or by the
      * question's "Turn it off" (not [ask]: the question is not raised again).
      */
-    private fun keepOff(ask: Boolean): Job? {
+    private fun keepOff(ask: Boolean, answered: io.silencelen.andvari.core.app.KeepOffCheck? = null, spareStopped: Boolean = false): Job? {
         // While the shared code owes the policy's removal of the copy, unticking deletes nothing ahead of it: the switch
         // goes off by itself once the copy is gone ([keepFollows]); meanwhile the removal's own line is said. It comes
         // first, before the question of a stopped copy too, and at that question's answer again.
@@ -1165,11 +1165,11 @@ class TrustModel(
         if (ask && keepOffAsks()) return null
         // A stopped copy at rest with no question to ask: the store would refuse the switch-off, so nothing is switched;
         // the switch reads on, and the person is told why (it goes with that copy).
-        if (keeping.stoppedCopyAtRest) {
+        if (keeping.stoppedCopyAtRest && !spareStopped) {
             val (signedIn, ownCopyStopped) = whoseStoppedCopy()
             return staysOnStopped(keepStaysLine(signedIn = signedIn, ownCopyStopped = ownCopyStopped, unreadableRoad = false))
         }
-        switchOff()
+        if (answered == null && !spareStopped) switchOff() else switchOffAnswered(answered, spareStopped)
         return null
     }
 
@@ -1267,7 +1267,7 @@ class TrustModel(
         if (keepForbidden() && policyRemovalOwed()) return keepOff(ask = false)
         return scope.launchOvertakable(::lockOvertook, fault) {
             when (api.keepOffConfirmed(check)) {
-                io.silencelen.andvari.core.app.PlainResult.DONE -> keepOff(ask = false)
+                io.silencelen.andvari.core.app.PlainResult.DONE -> keepOff(ask = false, answered = check)
                 io.silencelen.andvari.core.app.PlainResult.STALE -> keepOffAsks()
                 else -> say(UiText.ph(Placeholder.SOMETHING_WENT_WRONG))
             }
@@ -1563,16 +1563,32 @@ class TrustModel(
         keepFlow.value = keeping.on
     }
 
-    private fun switchOff() {
-        keeping.set(false, null)
+    /** The switch goes off with no question answered and nothing stopped to spare. */
+    private fun switchOff() = switchOffAnswered(null, spareStopped = false)
+
+    /**
+     * The switch goes off with the yes [answered] gave in force (null: none), and with a stopped copy spared with its stop
+     * where [spareStopped] (no stopped line was shown).
+     */
+    private fun switchOffAnswered(answered: io.silencelen.andvari.core.app.KeepOffCheck?, spareStopped: Boolean) {
+        keeping.setOff(askOf(answered), answered?.let { api.keepOffAskedCopy(it) }, spareStopped, api::keepOffCarries)
         keepFlow.value = keeping.on
         askFlow.value = false
         keepRefresh()
     }
 
+    /** The yes [answered] gave, as the one may-delete set reads it. */
+    private fun askOf(answered: io.silencelen.andvari.core.app.KeepOffCheck?): io.silencelen.andvari.core.app.content.SwitchAsk = when {
+        answered == null -> io.silencelen.andvari.core.app.content.SwitchAsk.NONE
+        answered.stoppedAtJump -> io.silencelen.andvari.core.app.content.SwitchAsk.STOPPED_COPY
+        answered.locked -> io.silencelen.andvari.core.app.content.SwitchAsk.LOCKED_WORK
+        else -> io.silencelen.andvari.core.app.content.SwitchAsk.OPEN_WORK
+    }
+
     /** The person's answer to "could not read its settings": written as a new file; the unreadable one is kept aside. */
     fun answerKeepUnknown(on: Boolean) {
-        val keep = on && !keepForbidden()
+        val forbidden = on && keepForbidden()
+        val keep = on && !forbidden
         // "No" over a stopped copy at rest: the store keeps the settings as they are, unread, so the question stays up;
         // why is said under it.
         if (!keep && keeping.stoppedCopyAtRest) {
@@ -1580,7 +1596,8 @@ class TrustModel(
             staysOnStopped(keepStaysLine(signedIn = signedIn, ownCopyStopped = ownCopyStopped, unreadableRoad = true))
             return
         }
-        keeping.answerUnknown(keep, if (keep) api.snapshot.account?.accountId else null)
+        // "Keep" under a policy that forbids a copy turns the switch off, but it is not "Remove it": it deletes nothing unread.
+        if (forbidden) keeping.answerUnknownKeepForbidden() else keeping.answerUnknown(keep, if (keep) api.snapshot.account?.accountId else null)
         keepUnknownFlow.value = keeping.unknown
         keepFlow.value = keeping.on
         if (keep && !keeping.keyStoreReady()) askFlow.value = true
@@ -1643,7 +1660,7 @@ class TrustModel(
             return null
         }
         keepRefresh()
-        return if (keeping.on) setKeepSignIn(false) else null
+        return if (keeping.on) keepOff(ask = true, spareStopped = true) else null
     }
 
     private fun keepRefresh() {

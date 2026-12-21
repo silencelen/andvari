@@ -1,3 +1,9 @@
+@file:OptIn(ExperimentalPathApi::class)
+
+import java.io.IOException
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
+
 plugins {
     alias(libs.plugins.kotlinMultiplatform) apply false
     alias(libs.plugins.kotlinJvm) apply false
@@ -33,7 +39,10 @@ subprojects {
 // removes, then never reaches the machine's shared temporary directory and goes away with the build. The folder is
 // emptied when the task starts and removed when the task passes (one passing run of the server's tests leaves well
 // over a gigabyte there); after a failed run the files stay until the next run, for whoever is looking into the
-// failure. The path is handed over by an argument provider that has no properties, not as a
+// failure. Both remove a link in the folder as a link and never enter what it points to, so a link a test leaves there
+// to a folder elsewhere can't take that folder's files with it. What they can't remove stays, and the task goes on, as
+// before.
+// The path is handed over by an argument provider that has no properties, not as a
 // system property: it is then no input of the task, so the build cache key holds no absolute path and a cached
 // result still serves a copy of the tree at another place. The provider and the action hold only the folder's
 // provider, never the project, as the configuration cache asks. A child JVM that a test starts itself takes this
@@ -46,9 +55,9 @@ subprojects {
         )
         doFirst {
             val folder = dir.get().asFile
-            folder.deleteRecursively()
+            try { folder.toPath().deleteRecursively() } catch (left: IOException) {}
             folder.mkdirs()
         }
-        doLast { dir.get().asFile.deleteRecursively() }
+        doLast { try { dir.get().asFile.toPath().deleteRecursively() } catch (left: IOException) {} }
     }
 }

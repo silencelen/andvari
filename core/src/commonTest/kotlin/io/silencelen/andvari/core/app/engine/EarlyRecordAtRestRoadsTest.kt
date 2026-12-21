@@ -44,8 +44,8 @@ import kotlin.test.assertTrue
 /**
  * A pressed save keeps one sealed record at rest from the press on: before any wait, and before its files when it has
  * some. What every store must keep true of that record: a sign-out counts it and leaves nothing of it at rest; the
- * policy's wipe of the account's copy leaves nothing of it at rest; a kept store that cannot write it lets the save go
- * on and land once, with nothing half written and no new line; a file put refused after it leaves no kept save and
+ * policy's wipe of the account's copy leaves nothing of it at rest; a kept store that cannot write it with the account
+ * open fails a plain save before anything is sent, with nothing half written; a file put refused after it leaves no kept save and
  * nothing said. Each case first shows where the save stood and that its record was at rest there (or asked for), and
  * only then what is left.
  *
@@ -412,7 +412,7 @@ class EarlyRecordAtRestRoadsTest {
     @Test fun countedPolicyWipeAtALaterStartLeavesNothingAtRestOfASaveEndedJustAfterItsFirstFilePut() =
         fileSaveFrozenThen(Road.COUNTED_WIPE_AT_A_LATER_START)
 
-    @Test fun aKeptStoreRefusingTheRecordAtThePressLetsAPlainSaveLandOnceWithNoHalfRecordAndNoNewLine() = runBlocking<Unit> {
+    @Test fun aKeptStoreRefusingTheRecordAtThePressFailsAPlainSaveBeforeAnythingIsSentWithNoHalfRecord() = runBlocking<Unit> {
         withTimeout(120_000) {
             val kept = HookedKept(RestoredStopRig.Records())
             val e = hookedEnv(kept)
@@ -434,11 +434,11 @@ class EarlyRecordAtRestRoadsTest {
             val said = c.state.notice
             assertTrue(asked > 0,
                 "the kept store is asked to write the record of the save at its press (then: $answer, taken $taken, files $files, said: $said)")
-            assertEquals(ActionResult.Ok, answer.getOrNull(), "the save goes on with no record and answers Ok: $answer")
-            assertEquals(1, taken, "the save lands once")
+            assertEquals(ActionResult.Failed("This device couldn't keep a copy of the save, so nothing was saved. Free some space, then try again."), answer.getOrNull(), "the refused record fails the save before anything moves: $answer")
+            assertEquals(0, taken, "nothing is sent")
             assertEquals(bytesBefore, bytesAfter, "no half record of the save is left at rest")
             assertEquals(0, files, "no file of the save is at rest")
-            assertEquals(ordinary, said, "the save says what an ordinary save says")
+            assertEquals(ordinary, said, "nothing else is said: the notice is as the ordinary save left it")
         }
     }
 

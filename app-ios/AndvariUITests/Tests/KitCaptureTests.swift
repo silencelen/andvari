@@ -191,6 +191,7 @@ final class KitCaptureTests: UITestCase {
         requireCover("before the screenshot")
         kitIsGone(prefix, groups, "before the screenshot")
         noLineAfterAScreenshot("the covered kit")
+        requireCover("after the screenshot of the covered kit")
         KitCaptureSeam.setCaptured(false)
         kitIsBack(prefix, groups, "after the screenshot of the cover")
         let start = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "That screenshot is a copy")).firstMatch
@@ -324,6 +325,7 @@ final class KitCaptureTests: UITestCase {
         field.press(forDuration: 1.2)
         XCTAssertFalse(waitUntil(3, { self.copyOffered }), "\(what): a long press on the field offers Copy while the screen is captured", file: file, line: line)
         XCTAssertEqual(UIPasteboard.general.changeCount, before, "\(what): the general pasteboard changed while the screen was captured", file: file, line: line)
+        XCTAssertTrue(field.exists && field.elementType == .secureTextField, "\(what): the masked field is not on the page after the long press, so the check that no Copy was offered proves nothing; on show: \(newScreenOnShow())", file: file, line: line)
         KitCaptureSeam.setCaptured(false)
         if eye {
             // Hidden is the eye's own starting state: one press shows the text again.

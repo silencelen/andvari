@@ -163,8 +163,17 @@ interface SignInKeeping {
     /** Switch it; [account] is the account it belongs to while on. */
     fun set(on: Boolean, account: String?)
 
+    /** The switch goes off with the yes in force ([DesktopHome.setKeepOff]); by default as [set] off. */
+    fun setOff(ask: io.silencelen.andvari.core.app.content.SwitchAsk, askedCopy: String?, spareStopped: Boolean, carries: () -> String?) = set(false, null)
+
     /** The person's answer to the question an unreadable settings file raised. */
     fun answerUnknown(on: Boolean, account: String?) = set(on, account)
+
+    /**
+     * "Keep it on this computer", answered to that question while the open account's policy forbids a copy: the switch
+     * goes off, but the answer is not "Remove it from this computer", so it deletes nothing that was not read.
+     */
+    fun answerUnknownKeepForbidden() = answerUnknown(false, null)
 
     /**
      * A copy at rest on this computer is stopped at a jump of the server's change counter. While so, the switch does not
@@ -223,7 +232,12 @@ internal class HomeSignInKeeping(private val home: DesktopHome) : SignInKeeping 
 
     override fun set(on: Boolean, account: String?) = home.setKeepSignIn(on, account)
 
+    override fun setOff(ask: io.silencelen.andvari.core.app.content.SwitchAsk, askedCopy: String?, spareStopped: Boolean, carries: () -> String?) =
+        home.setKeepOff(ask, askedCopy, spareStopped, carries)
+
     override fun answerUnknown(on: Boolean, account: String?) = home.answerUnreadablePrefs(on, account)
+
+    override fun answerUnknownKeepForbidden() = home.answerUnreadablePrefs(false, null, offAsk = io.silencelen.andvari.core.app.content.SwitchAsk.NONE)
 
     override val stoppedCopyAtRest: Boolean get() = home.stoppedCopyAtRest()
 

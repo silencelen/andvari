@@ -161,6 +161,14 @@ class TrustModel(
         contentFlow.value = now?.let { GuardedContent(it, opening, ::fault) }
         // A fault said about the last unlock's content is not about this one.
         if (now != null) wentWrongFlow.value = null
+        // A lock lets the editor go, and the question it would ask with it. A press held behind the question is dropped:
+        // it never runs after the unlock. A link held behind it is let go and kept, as a link that comes while locked is
+        // kept: no editor stands after the unlock, so it opens then. (The new content's record of the editor's work starts
+        // at no; an editor still drawn over it tells it again.)
+        if (now == null) {
+            leaveAskedFlow.value = null
+            linkHeld = false
+        }
     }
 
     // ---- the content's notice on show ----
@@ -989,8 +997,61 @@ class TrustModel(
      */
     fun openLink(url: String) {
         if (!isAppLink(url)) return
+        // A new link is a new road: one held behind the editor's question is replaced by it, and the question asked for it.
+        linkHeld = false
         pendingLink = url
         tryPendingLink(api.snapshot)
+    }
+
+    /**
+     * Whether [pendingLink] waits behind the open editor's leave question ([leaveAsked]): it is neither asked again nor
+     * opened at a snapshot until the question is answered (Keep editing drops it, Leave opens it).
+     */
+    private var linkHeld = false
+
+    // ---- leaving an open item editor that holds work not saved ----
+
+    /**
+     * Whether the open item editor holds work not saved now: the last yes or no it told the content on show
+     * ([GuardedContent.editorHoldsWork]). No content, no editor.
+     */
+    private fun editorHoldsWork(): Boolean = (contentFlow.value as? GuardedContent)?.editorHoldsWork == true
+
+    private val leaveAskedFlow = MutableStateFlow<(() -> Unit)?>(null)
+
+    /** A road held until the open editor's own leave question is answered ([leaveEditorFirst]); null while none waits. */
+    val leaveAsked: StateFlow<(() -> Unit)?> get() = leaveAskedFlow
+
+    /**
+     * A road that would close the open editor (a page of its own over the vault: a comparison of codes, a new kit): with
+     * nothing typed and not saved it runs at once; otherwise it is held, and the editor asks its own leave question first.
+     * What the editor holds is read at the call ([editorHoldsWork]).
+     */
+    fun leaveEditorFirst(road: () -> Unit) {
+        if (editorHoldsWork()) leaveAskedFlow.value = road else road()
+    }
+
+    /**
+     * Keep editing (or the question closed, or the editor gone): the held road is dropped, nothing leaves. A link held
+     * behind the question is dropped for good while the vault is open with its content on show; once a lock has come
+     * (heard here or not yet), the link is only let go, kept for the unlock as the lock keeps it ([refreshContent]).
+     */
+    fun keepEditing() {
+        leaveAskedFlow.value = null
+        if (linkHeld) {
+            linkHeld = false
+            if (contentFlow.value != null && api.snapshot.phase == AppPhase.UNLOCKED) pendingLink = null
+        }
+    }
+
+    /** Leave, after the editor ended as its own Leave ends it: the held road goes on. Nothing held, nothing runs. */
+    fun leaveAfterQuestion() {
+        val road = leaveAskedFlow.value ?: return
+        leaveAskedFlow.value = null
+        linkHeld = false
+        // The editor ended: it holds no work any more, whatever it last told the content.
+        (contentFlow.value as? GuardedContent)?.editorHoldsWork = false
+        road()
     }
 
     // ---- a device link made on this phone ----
@@ -1249,6 +1310,14 @@ class TrustModel(
     private fun tryPendingLink(s: AppSnapshot) {
         val url = pendingLink ?: return
         if (linkRunning || s.busy || !canShowLink(s)) return
+        // Over an open editor that holds work not saved, the link's page waits behind the editor's own leave question,
+        // asked once: Keep editing drops the link, Leave opens it ([leaveEditorFirst]).
+        if (linkHeld) return
+        if (s.phase == AppPhase.UNLOCKED && editorHoldsWork()) {
+            linkHeld = true
+            leaveAskedFlow.value = { tryPendingLink(api.snapshot) }
+            return
+        }
         linkRunning = true
         val place = placeOf(s)
         // A lock overtaking the opening keeps the link for the next chance, as STALE does.

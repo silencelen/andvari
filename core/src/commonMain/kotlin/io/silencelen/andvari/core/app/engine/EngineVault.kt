@@ -851,7 +851,7 @@ internal class EngineVault private constructor(
             // to keep data switched off: such a platform keeps them in memory then (the desktop carries them there at the
             // switch-off), so this opening reads what was carried and finishes it.
             val allowed = app.policies.get(origin)?.offlineCacheAllowed == true
-            val keeping = if (owed) app.stores.keepingForWipe(account, origin) else app.stores.keeping(account, origin, allowed, carry = !items.stoppedAtJump)
+            val keeping = if (owed) app.stores.keepingForWipe(account, origin) else app.stores.keeping(account, origin, allowed, carry = !items.stoppedAtJump, platformAtRest = engine.keepsAtRest)
             return EngineVault(
                 app, origin, userId, link, contacts, store, logs, items, EngineVaultContent(items, crypto, host, keeping).also { it.gate = app.ask }, rows,
                 // A copy the server signed out rings no bell; otherwise a socket for THIS origin, asked anew at every opening.

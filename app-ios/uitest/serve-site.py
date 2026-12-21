@@ -10,7 +10,10 @@ to follow, and a test can check what was submitted without the page showing a va
 POST /control/vault-create|vault-delete|vault-restore?name=… let a test act as another device of the test
 account (tools/uitest-seed `vault`), and POST /control/share-read-only?name=…&item=… as a second account that
 shares a vault read-only with it, accepted on another device (tools/uitest-seed `share`), to see what the app
-learns at its next sync. Both ports listen on loopback only and the accounts are throwaway ones.
+learns at its next sync. POST /control/connect-link answers with a connect link a second account made
+(tools/uitest-seed `connect-link make`), for a test to hand to the app, and POST /control/connect-link-revoke
+revokes it: a link is a capability, so it leaves only as that answer's body and is never logged. Both ports
+listen on loopback only and the accounts are throwaway ones.
 
 GET <page>.html?uitest-events serves the page with a passive event log at the end of its body (presses, focus
 moves with the page's user activation and focus, window focus), so a test can read what the page saw.
@@ -19,9 +22,11 @@ import functools
 import hashlib
 import http.server
 import os
+import shutil
 import subprocess
 import ssl
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -171,6 +176,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             args = ["vault", vault_action] + account + [name]
         elif parsed.path == "/control/share-read-only" and name and item:
             args = ["share"] + account + [name, item]
+        elif parsed.path == "/control/connect-link":
+            return self.connect_link(account)
+        elif parsed.path == "/control/connect-link-revoke":
+            args = ["connect-link", "revoke"] + account
         else:
             self.send_error(404)
             return
@@ -183,6 +192,37 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ok, out = False, "timed out"
         sys.stderr.write("control %s %r: %s\n" % (parsed.path, name, "ok" if ok else out))
         body = out.encode()
+        self.send_response(200 if ok else 500)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def connect_link(self, account):
+        # The seed tool writes the link into a file of a folder made for this request alone (owner-only), never on its
+        # output; the link leaves only as this answer's body, is not logged, and the folder goes with the request.
+        folder = tempfile.mkdtemp(prefix="uitest-link-")
+        try:
+            command = ["java", "-jar", os.environ["UITEST_SEED_JAR"], "connect-link", "make"] + account + [os.path.join(folder, "link")]
+            try:
+                # Its sign-in and enrollment are key derivations, slow on a runner busy with the simulator, as the share's are.
+                done = subprocess.run(command, capture_output=True, text=True, timeout=300)
+                ok, out = done.returncode == 0, (done.stdout + done.stderr)[-2000:]
+            except subprocess.TimeoutExpired:
+                ok, out = False, "timed out"
+            body = out.encode()
+            if ok:
+                try:
+                    with open(os.path.join(folder, "link"), "rb") as f:
+                        body = f.read().strip()
+                except OSError:
+                    body = b""
+                if not body:
+                    ok, out = False, "the seed tool wrote no link"
+                    body = out.encode()
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        sys.stderr.write("control /control/connect-link: %s\n" % ("ok" if ok else out))
         self.send_response(200 if ok else 500)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

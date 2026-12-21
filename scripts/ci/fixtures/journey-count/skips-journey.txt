@@ -1,0 +1,2 @@
+src/journeys/j2-beta.journey.test.ts :: journey 2 shares a vault
+src/journeys/j2-beta.journey.test.ts :: journey 2 leaves it

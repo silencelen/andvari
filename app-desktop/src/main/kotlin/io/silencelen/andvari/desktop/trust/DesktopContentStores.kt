@@ -6,6 +6,7 @@ import io.silencelen.andvari.core.app.InMemoryBlobs
 import io.silencelen.andvari.core.app.InMemoryFillSnapshots
 import io.silencelen.andvari.core.app.content.ContentStores
 import io.silencelen.andvari.core.app.content.KeptStorage
+import io.silencelen.andvari.core.app.content.KeptStorageChecks
 import io.silencelen.andvari.core.app.content.StrictBlobStore
 import io.silencelen.andvari.core.app.content.StrictRecordStore
 import io.silencelen.andvari.core.crypto.CryptoProvider
@@ -18,14 +19,17 @@ import java.io.File
  * which the app interface asks every platform to pass: the content's own [ContentStores], made once for the
  * process over [storage]. Every record is sealed to its account by core, under its account's own names; core uses the
  * files only while the server's policy allows data at rest, and deletes them only by the person's own act (sign-out,
- * a forgotten server, account deletion, a policy that forbids an offline copy), never because the server ended a
+ * a forgotten server, account deletion, a policy that forbids an offline copy, a yes at the switch-off that names them),
+ * never because the server ended a
  * session.
  *
- * The desktop's own rule sits on top (as for the sign-in and the vault cache): the records are files
- * in [dir] only while the person keeps the sign-in on this computer, and in memory for the run otherwise. Turning the
- * opt-in on moves what memory holds to disk; turning it off moves what disk holds to memory and deletes the files, so
- * a kept save survives the switch either way. Files found without the opt-in (a crash between the switch and the
- * delete) are deleted unread when the stores are made. No extension saves on desktop, so there is no save queue.
+ * The desktop's own rule sits on top (as for the sign-in and the vault cache): records are written as files in [dir]
+ * only while the person keeps the sign-in on this computer, and in memory for the run otherwise. Turning the opt-in on
+ * moves what memory holds to disk. Turning it off deletes only what the one may-delete set names
+ * ([io.silencelen.andvari.core.app.content.KeptSwitch.mayDelete]): what the open vault's account carried into memory, and
+ * what a yes asked for; every other record of unsent work stays on disk until its account's next opening reads it, and
+ * so do the loss lines. A start with the switch off deletes by the same set. No extension saves on desktop, so there is
+ * no save queue.
  */
 class DesktopContentStores(
     private val dir: File,
@@ -44,13 +48,15 @@ class DesktopContentStores(
      * [DesktopHome] passes it from the switch's three states, so settings that cannot be read carry nothing.
      */
     private val carryAllowed: (() -> Boolean)? = null,
+    /** At a start with the switch off, the exact names that may go; null: as [spareAtStart] says. */
+    deletesAtStart: (() -> Set<String>)? = null,
     private val keepOnDisk: () -> Boolean,
 ) {
     private val records = HashMap<String, OptInRecord>()
     private val blobSets = HashMap<String, OptInBlobs>()
 
     init {
-        if (wipeAtStart ?: !keepOnDisk()) wipe(spareAtStart())
+        if (wipeAtStart ?: !keepOnDisk()) deletesAtStart?.let { wipeExactly(it()) } ?: wipe(spareAtStart())
     }
 
     /**
@@ -63,14 +69,27 @@ class DesktopContentStores(
         return COPY_PREFIX + name.substring(KEPT_PREFIX.length, KEPT_PREFIX.length + KEY_LENGTH) + COPY_SUFFIX in spared
     }
 
-    /** Every record and file set on disk goes but those that stay with a copy that stays. */
+    /**
+     * Every record and file set on disk goes but those that stay with a copy that stays, and the records of what a lock cut
+     * short ([unsavedKept]).
+     */
     private fun wipe(spared: Set<String>) {
-        if (spared.isEmpty()) {
+        val unsaved = SafeDelete.entries(dir).filter { unsavedKept(it) }
+        if (spared.isEmpty() && unsaved.isEmpty()) {
             SafeDelete.tree(dir, within)
             return
         }
-        SafeDelete.entries(dir).forEach { f -> if (!stays(f.name, spared)) SafeDelete.tree(f, within) }
+        SafeDelete.entries(dir).forEach { f -> if (!stays(f.name, spared) && f !in unsaved) SafeDelete.tree(f, within) }
     }
+
+    /**
+     * A record of what a lock cut short ([ContentStores.UNSAVED]: kinds and numbers, no copy of anything in the vault), a
+     * plain file: written to and read from disk whatever the switch says (an owner-only file, as every record), never
+     * carried into memory, and kept through the switch-off, as a sign-out keeps it, so that the next opening still tells
+     * the cut, after a quit, a crash or a kill alike.
+     */
+    private fun unsavedKept(f: File): Boolean =
+        f.name.startsWith(KEPT_PREFIX) && f.name.endsWith(ContentStores.UNSAVED) && SafeDelete.isRealFile(f)
 
     /** What waits for the records of a prefix that stay on disk until done to be done ([KeptStorage.whenNoneHeld]). */
     private val whenDone = HashMap<String, MutableList<() -> Unit>>()
@@ -84,19 +103,40 @@ class DesktopContentStores(
         due.forEach { runCatching(it) }
     }
 
+    /** A record [name] as this run makes it, held or not: the caller decides whether it enters [records]. */
+    private fun recordOf(name: String): OptInRecord {
+        val restores = name.endsWith(ContentStores.RESTORES)
+        // What a lock cut short ([unsavedKept]) is a file whatever the switch says: an end of the app without a quit
+        // still lets the next opening tell it.
+        val onDisk: () -> Boolean = if (name.endsWith(ContentStores.UNSAVED)) ({ true }) else keepOnDisk
+        return OptInRecord(File(dir, safe(name)), untilDone(name), { b -> restores && noRestoreLeft(b) }, { settled() }, onDisk)
+    }
+
+    /** A file set [name] as this run makes it, held or not: the caller decides whether it enters [blobSets]. */
+    private fun blobsOf(name: String): OptInBlobs = OptInBlobs(File(dir, safe(name)), within, { settled() }, keepOnDisk)
+
     /** Whether this run took the record or file set [name] into memory ([OptInRecord.carryOnce]). */
     private fun taken(name: String): Boolean = records[name]?.carried == true || blobSets[name]?.carried == true
 
     /** The kept records by the names core gives ([io.silencelen.andvari.core.client.items.ItemCacheNames.keptPrefix] and a suffix). */
-    val storage: KeptStorage = object : KeptStorage {
+    val storage: KeptStorage = object : KeptStorage, KeptStorageChecks {
         override fun record(name: String): FillSnapshotStore = synchronized(records) {
-            val restores = name.endsWith(ContentStores.RESTORES)
-            records.getOrPut(name) { OptInRecord(File(dir, safe(name)), untilDone(name), { b -> restores && noRestoreLeft(b) }, { settled() }, keepOnDisk) }
+            records.getOrPut(name) { recordOf(name) }
         }
 
         override fun blobs(name: String): BlobStore = synchronized(records) {
-            blobSets.getOrPut(name) { OptInBlobs(File(dir, safe(name)), within, { settled() }, keepOnDisk) }
+            blobSets.getOrPut(name) { blobsOf(name) }
         }
+
+        /**
+         * The record this run holds for [name], so that what its memory holds is seen while the switch is off; else one
+         * made as [record] makes it that never enters this run's holders, so the switch-off never carries it into memory:
+         * with the switch on it reads the file, with it off its memory, which is empty, as a record first made then.
+         */
+        override fun recordToCheck(name: String): FillSnapshotStore = synchronized(records) { records[name] ?: recordOf(name) }
+
+        /** As [recordToCheck], for the set-aside files of [name]. */
+        override fun blobsToCheck(name: String): BlobStore = synchronized(records) { blobSets[name] ?: blobsOf(name) }
 
         /**
          * The records and files of [prefix] that stayed on disk with their copy while the switch is off: each is copied
@@ -110,7 +150,8 @@ class DesktopContentStores(
          */
         override fun carryIntoRun(prefix: String): Boolean = synchronized(records) {
             if (keepOnDisk()) return@synchronized true
-            val there = keptEntries(dir, prefix)
+            // What a lock cut short is read where it lies ([unsavedKept]): nothing of it is carried.
+            val there = keptEntries(dir, prefix).filterNot { unsavedKept(it) }
             if (there.isEmpty()) return@synchronized true
             if (carryAllowed?.invoke() == false) return@synchronized false
             there.map { f ->
@@ -145,13 +186,57 @@ class DesktopContentStores(
 
     val stores: ContentStores = ContentStores(crypto, storage)
 
+    /** The names of the records and file sets at rest here. */
+    fun namesAtRest(): Set<String> = SafeDelete.entries(dir).map { it.name }.toSet()
+
+    /**
+     * Before the switch goes off: the records and file sets this run holds of the account [key] names (the account whose
+     * copy the open vault carries) and those of another form than core's (they go at the switch-off) are copied to memory,
+     * as [carryToMemory] copies them all; no other is. Returns their names: what the switch-off READ. Null [key]: only
+     * those of another form.
+     */
+    fun carryToMemory(key: String?): Set<String> {
+        val prefix = key?.let { KEPT_PREFIX + it }
+        fun carried(name: String) = (prefix != null && name.startsWith(prefix)) || io.silencelen.andvari.core.app.content.KeptSwitch.keyOf(name) == null
+        // Only what was copied whole is READ: a record or file set whose file could not be read stays at rest, unread.
+        return synchronized(records) {
+            val mine = records.filterKeys { carried(it) && !it.endsWith(ContentStores.UNSAVED) }.filter { it.value.copyToMemory() }
+            val sets = blobSets.filterKeys { carried(it) }.filter { it.value.copyToMemory() }
+            mine.keys + sets.keys
+        }
+    }
+
+    /**
+     * The switch went off: the records [read] names follow it into memory, and exactly the names of [deletes] go from disk
+     * ([io.silencelen.andvari.core.app.content.KeptSwitch.mayDelete]). Every other record stays where it lies, for its
+     * account's next opening to read ([KeptStorage.carryIntoRun]). The lock note always stays.
+     */
+    fun keepOff(deletes: Set<String>, read: Set<String>) {
+        // A file that could not be read at the switch is not carried: it stays where it lies, and is not deleted here.
+        val spared = HashSet<String>()
+        stores.keepOffCarry {
+            synchronized(records) {
+                records.forEach { (name, r) -> if (name in read && !name.endsWith(ContentStores.UNSAVED) && !r.keepChanged(false)) spared += name }
+                blobSets.forEach { (name, b) -> if (name in read && !b.keepChanged(false)) spared += name }
+            }
+        }
+        wipeExactly(deletes - spared)
+    }
+
+    /** Deletes exactly the entries [names] names here, each by its own path; never the lock note ([unsavedKept]). */
+    private fun wipeExactly(names: Set<String>) {
+        SafeDelete.entries(dir).forEach { f -> if (f.name in names && !unsavedKept(f)) SafeDelete.tree(f, within) }
+    }
+
     /**
      * The opt-in is about to go off: every record and file on disk is copied to memory, and nothing is deleted yet,
-     * so a reader between the switch and [keepChanged] finds what was kept.
+     * so a reader between the switch and [keepChanged] finds what was kept. A record of what a lock cut short
+     * ([unsavedKept]) is not: it is read and written on disk whatever the switch says, so a copy of it in memory would
+     * only go stale and be written back over the file at the next switch-on.
      */
     fun carryToMemory() {
         synchronized(records) {
-            records.values.forEach { it.copyToMemory() }
+            records.forEach { (name, r) -> if (!name.endsWith(ContentStores.UNSAVED)) r.copyToMemory() }
             blobSets.values.forEach { it.copyToMemory() }
         }
     }
@@ -161,15 +246,31 @@ class DesktopContentStores(
      * copies' file names), which are left on disk as they are.
      */
     fun keepChanged(on: Boolean, spared: Set<String> = emptySet()) {
+        // At the switch-off each record's compare-and-write ([OptInRecord.keepChanged]) runs under core's kept saves lock
+        // and restore lock ([ContentStores.keepOffCarry]), taken before this class's monitor and the record's, in the
+        // order core's own holders take them: no keep of the kept saves and no restore record's read-modify-write runs
+        // between a compare and its write. Every other record's writes each hold the record's own monitor.
+        if (on) follow(true, spared) else stores.keepOffCarry { follow(false, spared) }
+        if (!on) wipe(spared)
+    }
+
+    private fun follow(on: Boolean, spared: Set<String>) {
         synchronized(records) {
             if (on) records.values.forEach { it.carried = false; it.atRest = false }
             if (on) blobSets.values.forEach { it.carried = false; it.atRest = false }
             // With the switch on every record is read where it lies: nothing is held for an opening in memory any more.
             if (on) whenDone.clear()
-            records.forEach { (name, r) -> if (on || !stays(name, spared)) r.keepChanged(on) }
+            records.forEach { (name, r) ->
+                when {
+                    // What a lock cut short keeps its file through the switch-off ([wipe]), read where it lies, and is
+                    // never carried either way: nothing of it is in memory to write over the file at the switch-on.
+                    name.endsWith(ContentStores.UNSAVED) -> Unit
+                    !on && stays(name, spared) -> Unit
+                    else -> r.keepChanged(on)
+                }
+            }
             blobSets.forEach { (name, b) -> if (on || !stays(name, spared)) b.keepChanged(on) }
         }
-        if (!on) wipe(spared)
     }
 
     private companion object {
@@ -283,6 +384,16 @@ internal class FileBlobs(private val dir: File, private val within: File = dir.a
 
     override fun ids(): List<String> = neverThrows("kept files could not be listed") { idsOrThrow() } ?: emptyList()
 
+    /**
+     * [idsOrThrow], for core's strict readers through [OptInBlobs]: it also throws where an entry named as one of the
+     * set's files is not a file this process can read (a folder in its place, say), which [getOrThrow] cannot read and so
+     * the switch-off cannot carry into memory ([OptInBlobs.keepChanged] skips it, and the folder stays where it lies).
+     */
+    fun idsReadableOrThrow(): List<String> = idsOrThrow().onEach { id ->
+        val f = File(dir, id)
+        if (!f.isFile || !f.canRead()) throw java.io.IOException("a file of ${dir.name} is there but cannot be read")
+    }
+
     override fun clear() {
         SafeDelete.tree(dir, within)
     }
@@ -359,12 +470,24 @@ internal class OptInRecord(
         if (settled) done()
     }
 
-    /** What the file holds goes to memory as well; the file stays. One that cannot be read is logged and not carried. */
+    /**
+     * What memory held once [copyToMemory] was done: the switch-off's [keepChanged] puts the disk copy into memory only
+     * while memory still holds exactly this. Null for nothing there, as in a record first made after [copyToMemory].
+     */
+    private var offBase: ByteArray? = null
+
+    /**
+     * What the file holds goes to memory as well; the file stays. One that cannot be read is logged and not carried.
+     * True when the file was read (or there is none).
+     */
     @Synchronized
-    fun copyToMemory() {
-        runCatching { disk.readOrThrow() }
+    fun copyToMemory(): Boolean {
+        val read = runCatching { disk.readOrThrow() }
             .onSuccess { b -> b?.let { memory.write(it) } }
             .onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("a kept record could not be read before the switch-off", it) }
+            .isSuccess
+        offBase = memory.read()?.copyOf()
+        return read
     }
 
     /** The file was taken into memory in this run ([carryOnce]): it is never read into memory again until the switch is on. */
@@ -398,18 +521,29 @@ internal class OptInRecord(
         return !disk.there()
     }
 
+    /** False only at a switch-off whose read of the file failed: the file then stays on disk, spared. */
     @Synchronized
-    fun keepChanged(on: Boolean) {
+    fun keepChanged(on: Boolean): Boolean {
         if (on) {
             memory.read()?.let { if (disk.write(it)) memory.delete() }
         } else {
-            // A record that cannot be read cannot be carried into memory; the person's switch-off still removes the
-            // file (that is what it asks for), and the loss is logged, never silent.
-            runCatching { disk.readOrThrow() }
-                .onSuccess { b -> b?.let { memory.write(it) } }
-                .onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("a kept record could not be read at the switch-off", it) }
+            // A compare-and-write: the disk copy goes into memory only while memory still holds what [copyToMemory] left
+            // there ([offBase]). A write of the run made once the switch read off went to memory and is newer than the
+            // file: it stays, and nothing is written; the file still goes, as the switch-off asks. A record that cannot
+            // be read cannot be carried into memory: its file stays where it lies, for its account's next opening, and
+            // the failed read is logged, never silent.
+            val base = offBase
+            offBase = null
+            if (memory.read() contentEquals base) {
+                val failed = runCatching { disk.readOrThrow() }
+                    .onSuccess { b -> b?.let { memory.write(it) } }
+                    .onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("a kept record could not be read at the switch-off", it) }
+                    .isFailure
+                if (failed) return false
+            }
             disk.delete()
         }
+        return true
     }
 }
 
@@ -458,7 +592,7 @@ internal class OptInBlobs(
     override fun ids(): List<String> = side().ids()
 
     @Synchronized
-    override fun idsOrThrow(): List<String> = if (keepOnDisk()) disk.idsOrThrow() else memory.ids()
+    override fun idsOrThrow(): List<String> = if (keepOnDisk()) disk.idsReadableOrThrow() else memory.ids()
 
     override fun clear() {
         val settled = synchronized(this) {
@@ -469,15 +603,22 @@ internal class OptInBlobs(
         if (settled) done()
     }
 
-    /** Every file on disk is copied to memory as well; the files stay. What cannot be read is logged and not carried. */
+    /**
+     * Every file on disk is copied to memory as well; the files stay. What cannot be read is logged and not carried.
+     * True when the folder was listed and every file in it read.
+     */
     @Synchronized
-    fun copyToMemory() {
-        val ids = runCatching { disk.idsOrThrow() }.onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("kept files could not be listed before the switch-off", it) }.getOrDefault(emptyList())
+    fun copyToMemory(): Boolean {
+        var whole = true
+        val ids = runCatching { disk.idsOrThrow() }.onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("kept files could not be listed before the switch-off", it) }
+            .getOrElse { return false }
         for (id in ids) {
-            val bytes = runCatching { disk.getOrThrow(id) }.onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("a kept file could not be read before the switch-off", it) }.getOrNull() ?: continue
+            val bytes = runCatching { disk.getOrThrow(id) }.onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("a kept file could not be read before the switch-off", it) }
+                .getOrElse { whole = false; null } ?: continue
             memory.put(id, bytes)
             bytes.fill(0)
         }
+        return whole
     }
 
     /** The folder was taken into memory in this run ([carryOnce]). */
@@ -515,20 +656,28 @@ internal class OptInBlobs(
         return !disk.there()
     }
 
+    /** False only at a switch-off where the folder could not be listed or a file in it read: what is left stays on disk. */
     @Synchronized
-    fun keepChanged(on: Boolean) {
+    fun keepChanged(on: Boolean): Boolean {
         val (from, to) = if (on) memory to disk else disk to memory
         // As in [OptInRecord.keepChanged]: what cannot be read is not carried, and that is logged; it is never moved
-        // as if it were empty. The disk side is read with its strict readers.
+        // as if it were empty. The disk side is read with its strict readers. At a switch-off, a folder that could not be
+        // listed, or holds a file that could not be read, keeps what is left in it on disk, spared.
         fun ids(): List<String> = if (from === disk) disk.idsOrThrow() else from.ids()
         fun get(id: String): ByteArray? = if (from === disk) disk.getOrThrow(id) else from.get(id)
-        val ids = runCatching { ids() }.onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("kept files could not be listed at the switch", it) }.getOrDefault(emptyList())
+        var whole = true
+        val ids = runCatching { ids() }.onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("kept files could not be listed at the switch", it) }
+            .getOrElse { whole = false; emptyList() }
         for (id in ids) {
-            val bytes = runCatching { get(id) }.onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("a kept file could not be read at the switch", it) }.getOrNull() ?: continue
+            val bytes = runCatching { get(id) }.onFailure { io.silencelen.andvari.desktop.DesktopDiagnostics.logThrowable("a kept file could not be read at the switch", it) }
+                .getOrElse { whole = false; null } ?: continue
             if (to.put(id, bytes)) from.delete(id)
             bytes.fill(0)
         }
-        if (!on) disk.clear()
+        if (on) return true
+        if (!whole) return false
+        disk.clear()
+        return true
     }
 }
 

@@ -89,20 +89,42 @@ class ContentReadErrorsTest {
     }
 
     @Test
-    fun theSwitchOffStillRemovesWhatCannotBeReadAndDoesNotThrow() {
+    fun theSwitchOffKeepsWhatCannotBeReadAndDoesNotThrow() {
         val blocked = File(tmp, "kept-rec").apply { mkdirs() }
         var keep = true
         val rec = OptInRecord(blocked) { keep }
         assertFailsWith<IOException> { rec.readOrThrow() }
         keep = false
-        rec.keepChanged(false)
+        assertFalse(rec.keepChanged(false), "the switch-off tells that it could not carry it")
         assertNull(rec.readOrThrow(), "now in memory, and nothing was carried")
-        assertFalse(blocked.exists(), "the switch-off removed it")
+        assertTrue(blocked.exists(), "what could not be read stays where it lies")
 
         val dir = File(tmp, "kept-files").apply { mkdirs() }
         File(dir, id).mkdirs()
         val blobs = OptInBlobs(dir, tmp) { false }
-        blobs.keepChanged(false)
-        assertFalse(dir.exists(), "the switch-off removes the files")
+        assertFalse(blobs.keepChanged(false), "the switch-off tells that it could not carry them")
+        assertTrue(File(dir, id).exists(), "the file that could not be read stays where it lies")
+
+        val log = File(tmp, "diagnostic.log").readText()
+        assertTrue(log.contains("a kept record could not be read at the switch-off"), "the record's failed read is logged, not swallowed")
+        assertTrue(log.contains("a kept file could not be read at the switch"), "and so is the file's")
+    }
+
+    @Test
+    fun anOpeningKeepsWhatCannotBeReadAndLogsIt() {
+        val blocked = File(tmp, "kept-rec").apply { mkdirs() }
+        val rec = OptInRecord(blocked) { false }
+        assertFalse(rec.carryOnce(), "the opening tells that it could not carry it")
+        assertTrue(blocked.exists(), "what could not be read stays where it lies")
+
+        val dir = File(tmp, "kept-files").apply { mkdirs() }
+        File(dir, id).mkdirs()
+        val blobs = OptInBlobs(dir, tmp) { false }
+        assertFalse(blobs.carryOnce(), "the opening tells that it could not carry them")
+        assertTrue(File(dir, id).exists(), "the file that could not be read stays where it lies")
+
+        val log = File(tmp, "diagnostic.log").readText()
+        assertTrue(log.contains("a kept record could not be read for an opening"), "the record's failed read is logged, not swallowed")
+        assertTrue(log.contains("a kept file could not be read for an opening"), "and so is the file's")
     }
 }

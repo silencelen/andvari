@@ -66,13 +66,16 @@ class ContentKeeping(
      */
     val unshown: FillSnapshotStore = InMemoryFillSnapshots(),
     /**
-     * True only where [unshown] is at rest, the host's storage ([ContentStores.keeping] with the policy allowing a copy and
-     * no holder in memory); false wherever it is this keeping's memory (a policy that forbids a copy or is not read yet,
+     * True only where [unshown] is at rest, the host's storage ([ContentStores.keeping] with the policy allowing a copy,
+     * no holder in memory and the platform's consent to keep data at rest); false wherever it is memory (that consent
+     * off, where the host's storage holds its records in memory; a policy that forbids a copy or is not read yet,
      * an opening beside a holder in memory, the policy's wipe ([ContentStores.keepingForWipe]), a keeping a host builds
      * itself). Where false, the content also leaves a mark with no name ([UnsavedAtLock.markUnshown]) in [unsaved]'s
      * record of kinds and numbers, so a later process still says that earlier messages could not be shown.
+     * The platform consent is read at each use, never fixed when the vault is composed: turned off while the vault
+     * stays open, the lines written from then on lie in memory and leave that mark.
      */
-    val unshownAtRest: Boolean = false,
+    val unshownAtRest: () -> Boolean = { false },
 ) {
     /**
      * The records of the offer's first sends ([ContentOfferSends]): a record of the host's storage where the copy may be

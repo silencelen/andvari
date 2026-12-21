@@ -21,6 +21,7 @@ final class N9cSavePromptTests: UITestCase {
                 closeNewSavePromptAppliedList()
             }
             XCTAssertFalse(newSavePromptAppliedName(holding: user).exists, "a line of the login drawn for this run stands before it was saved; \(newSavePromptOnShow(user))")
+            expectNewScreen(.vaultList)
         }
         step("save-offered-and-taken") {
             let offered = submitLoginAndSaveWithSavePrompt(page: "signup.html", heading: "Sign up", user: user, word: sampleWord, wordField: "New password", submit: "Create account")

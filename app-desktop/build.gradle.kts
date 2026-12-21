@@ -7,6 +7,8 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.Properties
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
 
 plugins {
     alias(libs.plugins.kotlinJvm)
@@ -274,7 +276,47 @@ fun debFileList(deb: File): List<String> =
         if (f.size < 6) throw GradleException("dpkg-deb -c printed a line it can't read: $line")
         listOf(f[0], f[1], f[2], f[5]).joinToString(" ")
     }.also { if (it.isEmpty()) throw GradleException("dpkg-deb -c listed no files in ${deb.name}") }
+// Removes the repack's temporary files and folders without following links: a link among them (a .deb may hold links,
+// to a full path or up through "../") is removed as a link, and whatever it points to is never entered. A path it can't
+// remove stops the build.
+@OptIn(ExperimentalPathApi::class)
+fun deleteTemps(temps: List<File>) = temps.forEach { it.toPath().deleteRecursively() }
+// Runs before every .deb repack: a folder outside the files the clean-up removes must keep its file, although links
+// reach it from inside them (one to a full path, one up through "../") and one of the paths removed is itself a link
+// to it. The paths removed must be gone.
+val checkDebTempsCleanUp = tasks.register("checkDebTempsCleanUp") {
+    val dir = temporaryDir
+    doLast {
+        val outside = dir.resolve("outside")
+        val tree = dir.resolve("tree")
+        val linkItself = dir.resolve("link-itself")
+        deleteTemps(listOf(tree, linkItself, outside))
+        val kept = outside.resolve("kept.txt")
+        outside.mkdirs()
+        kept.writeText("kept")
+        tree.resolve("a").mkdirs()
+        tree.resolve("a/file.txt").writeText("removed")
+        val fullPath = tree.resolve("a/full-path")
+        val upPath = tree.resolve("a/up-path")
+        Files.createSymbolicLink(fullPath.toPath(), outside.toPath().toAbsolutePath())
+        Files.createSymbolicLink(upPath.toPath(), Path.of("../../outside"))
+        Files.createSymbolicLink(linkItself.toPath(), outside.toPath().toAbsolutePath())
+        val reached = listOf(fullPath, upPath, linkItself).map { it.resolve("kept.txt") }
+        if (reached.any { !it.isFile || it.readText() != "kept" }) {
+            throw GradleException("the .deb's clean-up check couldn't set up: its links don't reach the folder outside")
+        }
+        deleteTemps(listOf(tree, linkItself))
+        if (!kept.isFile || kept.readText() != "kept") {
+            throw GradleException("the .deb's clean-up deleted a file outside its temporary files, through a link")
+        }
+        if (tree.exists() || Files.exists(linkItself.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            throw GradleException("the .deb's clean-up left some of its temporary files behind")
+        }
+        deleteTemps(listOf(outside))
+    }
+}
 tasks.withType<AbstractJPackageTask>().matching { it.targetFormat == TargetFormat.Deb }.configureEach {
+    dependsOn(checkDebTempsCleanUp)
     val started = temporaryDir.resolve("deb-build-started")
     doFirst { started.writeText("") }
     doLast {
@@ -291,7 +333,7 @@ tasks.withType<AbstractJPackageTask>().matching { it.targetFormat == TargetForma
         val contentBefore = temporaryDir.resolve("deb-content-before")
         val contentAfter = temporaryDir.resolve("deb-content-after")
         val temps = listOf(work, before, after, packed, contentBefore, contentAfter)
-        temps.forEach { it.deleteRecursively() }
+        deleteTemps(temps)
         runDpkgDeb("-R", deb.path, work.path)
         val wrapped = listOf("postinst", "prerm").associateWith { name ->
             val f = work.resolve("DEBIAN/$name")
@@ -322,7 +364,7 @@ tasks.withType<AbstractJPackageTask>().matching { it.targetFormat == TargetForma
             throw GradleException("the repacked .deb installs other content than jpackage's")
         }
         packed.copyTo(deb, overwrite = true)
-        temps.forEach { it.deleteRecursively() }
+        deleteTemps(temps)
         logger.lifecycle("${deb.name}: menu steps wrapped; all ${installed.size} installed paths equal to jpackage's")
     }
 }

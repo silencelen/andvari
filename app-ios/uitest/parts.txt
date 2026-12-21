@@ -17,6 +17,8 @@
 1 N2SettingsEditorTests
 3 N3HealthAndDeletionTests
 3 N4ItemLifeTests
+2 N4LinkOverEditorTests
+0 N4NoticeOverEditorTests
 2 N5VaultFeatureTests
 3 N6OtherSideTests
 2 N7FillingTests

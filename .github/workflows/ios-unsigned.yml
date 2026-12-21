@@ -132,12 +132,10 @@ jobs:
       # workflow, so every run fetches the pinned release, checks its SHA-256 and builds it: prepare.sh runs
       # scripts/ci/build-libsodium-ios.sh, which stops before it unpacks a file with another hash. The two test
       # workflows keep their cache of the built library.
-
-      - name: Kotlin/Native tools cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      #
+      # Nor are the Kotlin/Native tools (~/.konan) taken from a cache: a run on any branch can restore the caches a run
+      # on main saved, and the tools build what is signed. Every run downloads them, and Gradle checks the
+      # Kotlin/Native download against gradle/verification-metadata.xml. This workflow keeps no cache at all.
 
       - name: Kotlin framework and Safari files
         run: app-ios/scripts/prepare.sh iosArm64

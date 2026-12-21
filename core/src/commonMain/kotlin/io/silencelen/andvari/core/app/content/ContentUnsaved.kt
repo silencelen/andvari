@@ -451,6 +451,15 @@ class UnsavedAtLock internal constructor(
     internal fun unshownMark(): Int = synchronized(lock) { unshown }
 
     /**
+     * A yes deleted the lines the mark of unshown lines counts: the mark is 0, here and at rest ([markAtRestDropped]).
+     * Nothing else this holder holds changes, and its record at rest is never removed.
+     */
+    internal fun dropUnshownMark() = synchronized(lock) {
+        unshown = 0
+        markAtRestDropped(rest)
+    }
+
+    /**
      * [n] more unshown lines on the mark, here and at rest, in one write: the mark of a record that the account's records
      * moved onto ([ContentStores.carry]) and wrote over. Nothing below 1 changes it.
      */
@@ -619,5 +628,16 @@ class UnsavedAtLock internal constructor(
             val editorOpen = if (o.containsKey("editorOpen")) count(o["editorOpen"]) else 0
             AtRest(count(o["saves"]), count(o["importKept"]), count(o["importLost"]), cuts, unshown, editorOpen)
         }.getOrNull()
+
+        /**
+         * The record at rest [store] written again with its mark of unshown lines at 0 and every other count as it
+         * lies. Never removed, even where the mark was all it held; nothing is written where the mark is 0 already or
+         * the record is not there or cannot be read. Nothing throws.
+         */
+        fun markAtRestDropped(store: FillSnapshotStore?) {
+            val held = runCatching { store?.read()?.let { decode(it) } }.getOrNull() ?: return
+            if (held.unshown == 0) return
+            runCatching { store?.write(encode(AtRest(held.saves, held.importKept, held.importLost, held.cuts, 0, held.editorOpen))) }
+        }
     }
 }

@@ -889,6 +889,20 @@ enum class CopyKey(
     RESTORED_KEEP_OFF_LOCKED("Turning this off deletes this computer's copy, with saves the server may no longer have. To keep them, cancel, unlock and make a backup file first."),
 
     /**
+     * [KeepOffCheck.line] while the vault is open and its copy is not stopped, else [KeepOffCheck.workLine] after
+     * [RESTORED_KEEP_OFF_OPEN]: asked on a computer before "Keep me signed in" goes off where a record of unsent work
+     * kept for later cannot be read.
+     */
+    KEEP_OFF_WORK_UNREAD_OPEN("andvari can't read some saves, changes or messages this computer kept for later, so it can't tell what's waiting. Turning this off deletes them for good, and a backup file doesn't have them. Cancel to keep them here."),
+
+    /**
+     * [KeepOffCheck.line] while the vault is locked and its copy is not stopped, else [KeepOffCheck.workLine] after
+     * [RESTORED_KEEP_OFF_LOCKED]: asked on a computer before "Keep me signed in" goes off where any record of unsent
+     * work kept for later lies at rest (none can be read while locked).
+     */
+    KEEP_OFF_WORK_UNREAD_LOCKED("While the vault is locked, andvari can't tell what saves, changes or messages this computer kept for later. Turning this off now deletes them for good. To keep them, cancel and unlock first."),
+
+    /**
      * [ForgetServerCheck.restoredLine]: what to do before "Forget this server" ends the stop of a copy stopped at a jump of
      * the server's counter.
      */

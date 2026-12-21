@@ -1,0 +1,23 @@
+{
+ "numTotalTestSuites": 2,
+ "numTotalTests": 7,
+ "numPassedTests": 7,
+ "numFailedTests": 0,
+ "numPendingTests": 0,
+ "numTodoTests": 0,
+ "startTime": 0,
+ "success": true,
+ "testResults": [
+  {"startTime": 0, "endTime": 1, "status": "passed", "message": "", "name": "src/journeys/j1-alpha.journey.test.ts", "assertionResults": [
+   {"ancestorTitles": [], "fullName": "journey 1 step 1", "status": "passed", "title": "journey 1 step 1", "duration": 1, "failureMessages": []},
+   {"ancestorTitles": [], "fullName": "journey 1 step 2", "status": "passed", "title": "journey 1 step 2", "duration": 1, "failureMessages": []},
+   {"ancestorTitles": [], "fullName": "journey 1 step 3", "status": "passed", "title": "journey 1 step 3", "duration": 1, "failureMessages": []},
+   {"ancestorTitles": [], "fullName": "journey 1 step 4", "status": "passed", "title": "journey 1 step 4", "duration": 1, "failureMessages": []}
+  ]},
+  {"startTime": 0, "endTime": 1, "status": "passed", "message": "", "name": "src/util.test.ts", "assertionResults": [
+   {"ancestorTitles": [], "fullName": "util adds", "status": "passed", "title": "util adds", "duration": 1, "failureMessages": []},
+   {"ancestorTitles": [], "fullName": "util splits", "status": "passed", "title": "util splits", "duration": 1, "failureMessages": []},
+   {"ancestorTitles": [], "fullName": "util refuses a bad name", "status": "passed", "title": "util refuses a bad name", "duration": 1, "failureMessages": []}
+  ]}
+ ]
+}

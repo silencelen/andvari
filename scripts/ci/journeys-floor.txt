@@ -1,0 +1,11 @@
+52 26
+suite 7515 708
+# The least the web journeys job accepts; scripts/ci/journey-count.py reads this file.
+# Line 1, "<tests> <files>": the journey tests that ran (passed or failed) and the journey files
+# (src/journeys/*.journey.test.ts) in vitest's json report.
+# The suite line, "suite <tests> <files>": the tests that ran (passed or failed) in the whole web suite, and the
+# test file records in the report, one for each test file vitest ran.
+# These numbers come from a full local run of the whole web suite, against the server and the command-line tools
+# built from the same tree: 26 journey files with 52 journey tests that ran, and 708 test files with 7515 tests that
+# ran (47 more skipped, each on the skip list). The first full run of the job on a hosted runner (the proving run)
+# confirms them, or lowers them to what that run ran.

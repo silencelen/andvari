@@ -622,6 +622,8 @@ class EngineStoppedCopyAsksNothingTest {
         w("DesktopAppApi.getOperatorApi/0") { a.operatorApi }
         w("DesktopAppApi.getRestores/0") { a.restores }
         w("DesktopAppApi.keepOffCheck/0") { a.keepOffCheck() }
+        w("DesktopAppApi.keepOffCarries/0") { a.keepOffCarries() }
+        w("DesktopAppApi.keepOffAskedCopy/1") { a.keepOffAskedCopy(any()) }
         w("DesktopAppApi.keepOffConfirmed/1") { a.keepOffConfirmed(any()) }
         w("AppApi.signInAgain/1") { a.signInAgain(any()) }
         w("AppApi.lock/0") { a.lock() }

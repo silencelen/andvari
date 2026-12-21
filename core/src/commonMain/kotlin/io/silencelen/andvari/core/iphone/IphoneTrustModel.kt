@@ -1829,6 +1829,7 @@ class IphoneTrustModel(
         val editor = held.editor ?: return
         if (!editor.leaveAsked) return
         itemFlow.value = held.withEditor(editor.asking(false))
+        dropRoadBehindEditor(number)
     }
 
     /** The question's yes: the editor [number] on the page of [itemId] closes, while its question stands. */
@@ -1840,6 +1841,7 @@ class IphoneTrustModel(
         discardEditorDraft()
         itemFlow.value = held.withEditor(null)
         letGoEditorDraft()
+        takeRoadBehindEditor(number)
     }
 
     /**
@@ -1906,11 +1908,16 @@ class IphoneTrustModel(
         return null
     }
 
-    /** The question for leaving the editor on show is taken away ([closeAsks]); the editor stays. */
+    /**
+     * The question for leaving the editor on show is taken away ([closeAsks]); the editor stays, and the road that waited
+     * behind the question goes with it ([dropRoadBehindEditor]).
+     */
     private fun closeLeaveAsk() {
         val held = itemFlow.value ?: return
         val editor = held.editor ?: return
-        if (editor.leaveAsked) itemFlow.value = held.withEditor(editor.asking(false))
+        if (!editor.leaveAsked) return
+        itemFlow.value = held.withEditor(editor.asking(false))
+        dropRoadBehindEditor(editor.number)
     }
 
     /** A save of an item's editor is under way: one at a time for the whole model, whichever editor asked. */
@@ -2066,6 +2073,8 @@ class IphoneTrustModel(
             r is ActionResult.Ok -> {
                 itemFlow.value = held.withEditor(null)
                 letGoEditorDraft()
+                // The editor went by its save: what waited behind its question does not run.
+                dropRoadBehindEditor(number)
             }
             line != null -> {
                 itemFlow.value = held.withEditor(editor.withSave(running = false, message = null))
@@ -3440,6 +3449,8 @@ class IphoneTrustModel(
         val account = snapshotOrNull()?.account ?: return null
         if (account.comparing != null) return null
         if (account.prompts.none { it === prompt }) return null
+        // The comparison's page would stand in place of an editor that holds a change: it waits behind its question.
+        if (pressWaitsBehindEditor { openCompareForNewKeyAnswering(prompt, after) }) return null
         keyChangedSaid.removeAll { it.prompt === prompt }
         letGoCompare()
         return promptRun(shown, { contacts.openCompareForNewKey(prompt) }, { null }) { r ->
@@ -3845,6 +3856,8 @@ class IphoneTrustModel(
     internal fun finishUnfinishedMoveAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
         val shown = unfinishedMoveAlone() ?: return null
         val move = unfinishedMoveAt(number) ?: return null
+        // The move's page would stand in place of an editor that holds a change: it waits behind its question.
+        if (pressWaitsBehindEditor { finishUnfinishedMoveAnswering(number, after) }) return null
         return promptRun(shown, { vaults.openMoveEverything(move.vault) }, { wordsFor(it) }, after)
     }
 
@@ -10956,6 +10969,7 @@ class IphoneTrustModel(
         val (held, _) = addingIn(number) ?: return
         if (!held.leaveAsked) return
         adding = held.with(leaveAsked = false)
+        dropRoadBehindEditor(number)
     }
 
     /**
@@ -10970,6 +10984,7 @@ class IphoneTrustModel(
         discardEditorDraft()
         adding = null
         letGoEditorDraft()
+        takeRoadBehindEditor(number)
     }
 
     /** The password the Generate press of the new item's editor [number] made is let go, at any other press of it. */
@@ -11014,10 +11029,15 @@ class IphoneTrustModel(
         return made
     }
 
-    /** The question for leaving the new item's editor is taken away ([closeAsks]); the editor stays. */
+    /**
+     * The question for leaving the new item's editor is taken away ([closeAsks]); the editor stays, and the road that
+     * waited behind the question goes with it ([dropRoadBehindEditor]).
+     */
     private fun closeAddingLeaveAsk() {
         val held = adding ?: return
-        if (held.leaveAsked) adding = held.with(leaveAsked = false)
+        if (!held.leaveAsked) return
+        adding = held.with(leaveAsked = false)
+        dropRoadBehindEditor(held.number)
     }
 
     /**
@@ -11100,6 +11120,8 @@ class IphoneTrustModel(
             r is ActionResult.Ok -> {
                 adding = null
                 letGoEditorDraft()
+                // The editor went by its save: what waited behind its question does not run.
+                dropRoadBehindEditor(number)
             }
             line != null -> {
                 adding = held.with(saving = false, said = null)
@@ -12364,6 +12386,8 @@ class IphoneTrustModel(
         // A real trip to the background: the return may ask for quick unlock by itself once more.
         quickMayAskByItself = true
         inBackground = true
+        // The trip locks the open vault: a link that waited behind an editor's question is kept for later, a press goes.
+        releaseRoadBehindEditor()
         closeAsks()
         letGoHeldAsk()
         kitContained {
@@ -12523,6 +12547,8 @@ class IphoneTrustModel(
 
     /** The model's own lock of what is under the clock: whatever is held of a kit goes with it, and so does the content. */
     private fun lockNow() {
+        // A link that waited behind an editor's question is kept for the unlock; a press that waited goes.
+        releaseRoadBehindEditor()
         // Every ask of the person's closes with the lock, and what it held goes, in this same call.
         closeAsks()
         // The question of the list of copies no longer shared goes with them.
@@ -14313,6 +14339,9 @@ class IphoneTrustModel(
      */
     fun openLink(url: String) {
         if (closed || !isAppLink(url)) return
+        // A new link is a new road: it takes the place of the link or press held behind an editor's question, and is
+        // held there in turn ([linkWaitsBehindEditor]).
+        linkBehindEditor = null
         pendingLink = url
         contained { tryPendingLink(api.snapshot) }
     }
@@ -14374,9 +14403,25 @@ class IphoneTrustModel(
 
     private var linkRunning = false
 
+    /**
+     * The number of the editor, of an item or of a new item, whose leave question an opened link waits behind; null for
+     * none. That editor's Keep editing lets the link go ([dropRoadBehindEditor]); its Leave opens the link once the editor
+     * went ([takeRoadBehindEditor]). It stays set where a later press took the link's place as the road
+     * ([pressBehindEditor]), so that the link is neither asked for again nor takes the road back.
+     */
+    private var linkBehindEditor: Long? = null
+
+    /**
+     * The press that waits behind the leave question of an editor, of an item or of a new item: that editor's number and
+     * the press's act; null for none. One road waits behind a question: this press where one is held, else the link
+     * ([linkBehindEditor]).
+     */
+    private var pressBehindEditor: Pair<Long, () -> Unit>? = null
+
     private fun tryPendingLink(s: AppSnapshot) {
         val url = pendingLink ?: return
         if (linkRunning || s.busy || !canShowLink(s)) return
+        if (linkWaitsBehindEditor()) return
         linkRunning = true
         val place = placeOf(s)
         val journey = journeyOf(s)
@@ -14397,6 +14442,120 @@ class IphoneTrustModel(
                 }
             }
         }
+    }
+
+    /**
+     * An editor, of an item or of a new item, that holds a change keeps an opened link waiting: the link's page would
+     * stand in its place and the change would be lost unasked. The editor's own leave question is raised once, as its way
+     * back raises it, and the link becomes the road that waits behind it ([holdLinkBehindEditor]); later snapshots neither
+     * raise it again nor take the road back from a press that came after the link. A question that cannot stand yet (a
+     * new item's save runs, another ask stands, or a generated password waits for its field) is raised at a later
+     * snapshot, and nothing is held until then. True while the link waits; an editor with no change lets it open.
+     */
+    private fun linkWaitsBehindEditor(): Boolean {
+        val number = editorWithChange()
+        if (number == null) {
+            linkBehindEditor = null
+            return false
+        }
+        if (linkBehindEditor == number) return true
+        if (raiseLeaveFor(number)) holdLinkBehindEditor(number)
+        return true
+    }
+
+    /** The link becomes the road that waits behind the leave question of the editor [number]; a press held there goes. */
+    private fun holdLinkBehindEditor(number: Long) {
+        linkBehindEditor = number
+        pressBehindEditor = null
+    }
+
+    /**
+     * A press whose [act] would put another page in place of an editor, of an item or of a new item, that holds a change:
+     * the editor's own leave question is raised, and the press becomes the road that waits behind it, in place of a link
+     * or press held there before. Leave runs [act] once; Keep editing drops it. True while it waits, and also where the
+     * question cannot be raised now (another ask stands, or a generated password waits for its field): then nothing is
+     * held and nothing runs. False where no editor holds a change: the press runs now, as before.
+     */
+    private fun pressWaitsBehindEditor(act: () -> Unit): Boolean {
+        val number = editorWithChange() ?: return false
+        if (raiseLeaveFor(number)) pressBehindEditor = number to act
+        return true
+    }
+
+    /** The number of the editor, of an item or of a new item, that stands now and holds a change not saved; null for none. */
+    private fun editorWithChange(): Long? {
+        val number = editorDraft?.takeIf { it.changed }?.number ?: return null
+        if (itemFlow.value?.editor?.number == number || adding?.number == number) return number
+        return null
+    }
+
+    /** Whether the leave question of the editor [number], of an item or of a new item, stands now. */
+    private fun leaveAskedOf(number: Long): Boolean =
+        itemFlow.value?.editor?.takeIf { it.number == number }?.leaveAsked == true ||
+            adding?.takeIf { it.number == number }?.leaveAsked == true
+
+    /**
+     * The leave question of the editor [number] is raised for a road that would wait behind it, as the editor's way back
+     * raises it. Never over another ask that stands, which raising it would close, nor while a password the editor's
+     * Generate made waits for its field, which raising it would let go. True once the question stands.
+     */
+    private fun raiseLeaveFor(number: Long): Boolean {
+        if (leaveAskedOf(number)) return true
+        if (otherAskStands(number) || generatedWaits(number)) return false
+        val onShow = itemFlow.value?.takeIf { it.editor?.number == number }
+        if (onShow != null) askLeaveItemEditor(onShow.itemId, number) else askLeaveAddingItem(number)
+        return leaveAskedOf(number)
+    }
+
+    /** Whether an ask stands now that is not the leave question of the editor [number]: one that [closeAsks] closes. */
+    private fun otherAskStands(number: Long): Boolean {
+        if (askKind != null || signOutAskOpen != null || nameAskFlow.value != null || linksNameWait != null) return true
+        if (forgetUnknownAskedFlow.value != null || removeHeldAskFlow.value) return true
+        if (forgetServerAskFlow.value != null || forgetOtherAskFlow.value != null) return true
+        val held = itemFlow.value
+        if (held != null && (held.deleteAsked || held.passkeyAsked || held.versionAsk != null)) return true
+        if (held?.editor?.takeIf { it.number != number }?.leaveAsked == true) return true
+        return adding?.takeIf { it.number != number }?.leaveAsked == true
+    }
+
+    /** Whether a password the Generate press of the editor [number] made still waits to be handed to its field. */
+    private fun generatedWaits(number: Long): Boolean =
+        itemFlow.value?.editor?.takeIf { it.number == number }?.generated?.text != null ||
+            adding?.takeIf { it.number == number }?.generated?.text != null
+
+    /**
+     * Keep editing of the editor [number], or its question closed any other way than by Leave or a lock: the road that
+     * waited behind it goes for good. A press never runs; a link held there goes too, also where a press took its place.
+     */
+    private fun dropRoadBehindEditor(number: Long) {
+        if (pressBehindEditor?.first == number) pressBehindEditor = null
+        if (linkBehindEditor != number) return
+        linkBehindEditor = null
+        pendingLink = null
+    }
+
+    /**
+     * Leave of the editor [number], once the editor went: the road that waited behind its question is taken, once. A press
+     * runs its act; else the link is taken now. A link a press took the place of is let go and kept, and opens at a later
+     * snapshot, as on Android.
+     */
+    private fun takeRoadBehindEditor(number: Long) {
+        val press = pressBehindEditor?.takeIf { it.first == number }?.second
+        val link = linkBehindEditor == number
+        if (press == null && !link) return
+        pressBehindEditor = null
+        linkBehindEditor = null
+        if (press != null) contained { press() } else contained { tryPendingLink(api.snapshot) }
+    }
+
+    /**
+     * A lock, or a trip to the background that locks: the editor's question closes with the editor. A link that waited
+     * behind it is let go and kept, as a link that comes while locked is kept: it opens at the next chance, and is asked
+     * for again only where an editor holding a change stands then. A press that waited goes and never runs.
+     */
+    private fun releaseRoadBehindEditor() {
+        linkBehindEditor = null
+        pressBehindEditor = null
     }
 
     /** A link is acted on only when a person can see what it opens, and never over a screen that cannot be left. */

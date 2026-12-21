@@ -511,6 +511,10 @@ object ContentCopy {
     // ---- kept saves with files (the old `AttachmentCopy`, word for word) ----
 
     const val FILE_NOT_SET_ASIDE = "This file could not be set aside for the save. Try again."
+
+    /** Said when a plain save (one with no new files) fails because this device could not keep its record, as on a full disk: nothing was saved, and the editor keeps the draft. */
+    const val PLAIN_SAVE_NOT_KEPT = "This device couldn't keep a copy of the save, so nothing was saved. Free some space, then try again."
+
     const val KEPT_SAVE_DONE = "A save that was cut short is done."
     const val KEPT_SAVES_DONE = "saves that were cut short are done."
 

@@ -459,6 +459,13 @@ android {
                 layout.buildDirectory.file("intermediates/merged_manifest/$testedVariant/process${testedTitle}MainManifest/AndroidManifest.xml")
                     .get().asFile.absolutePath,
             )
+            // The drawn main window reads the passkey switch: InAppAskRebuiltWindowTest answers it with the value the
+            // build under test generated, the debug one for the debug tests, the release one for the release tests.
+            it.dependsOn("generate${testedTitle}ResValues")
+            it.systemProperty(
+                "andvari.testedResValues",
+                layout.buildDirectory.file("generated/res/resValues/$testedVariant/values/gradleResValues.xml").get().asFile.absolutePath,
+            )
             // TargetSdkPinTest reads the debug manifest exactly as it is built, so the debug tests build it first.
             if (it.name.contains("Debug")) {
                 it.dependsOn("processDebugMainManifest")
