@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="only light"><title>Test card</title>
+<style>
+/* The Fold walk's card fill target: state borders. Every input: a 14px border,
+   grey #808080 while empty (:placeholder-shown, placeholder is one space), green #00A000 once it holds a value. The
+   control box above the fields keeps the grey border and never changes. ONE form in the top frame with the W3C tokens
+   cc-name, cc-exp-month, cc-exp-year, cc-csc and cc-number. The number box is LAST, so the suggestion list that opens
+   below it when it is tapped covers no other box. Submits nowhere. */
+:root{color-scheme:only light}
+*{-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:#fff;color:#000;font:14px/1.2 sans-serif}
+body{padding:6px 12px}
+h1{font-size:14px;font-weight:normal;margin:0 0 6px}
+form{margin:0;max-width:360px}
+label{display:block;font-size:12px;margin:0 0 6px}
+input{display:block;box-sizing:border-box;width:100%;height:52px;margin:4px 0 0;padding:0 6px;border:14px solid #808080;border-radius:0;background:#fff;color:#000;font-size:16px;box-shadow:none;-webkit-appearance:none;appearance:none}
+input:placeholder-shown{border-color:#808080}
+input:not(:placeholder-shown){border-color:#00A000}
+input:focus{outline:3px solid #0000ff;outline-offset:3px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;column-gap:8px}
+.control{box-sizing:border-box;width:52px;height:52px;margin:0 0 8px calc(50% - 26px);border:14px solid #808080;background:#fff}
+button{font-size:12px;margin:2px 0 0;padding:4px 10px;border:2px solid #000;border-radius:0;background:#fff;color:#000}
+</style></head>
+<body><h1>Test card (nothing real)</h1>
+<form method="dialog">
+<div class="control" aria-hidden="true"></div>
+<label>Name on card <input name="ccname" id="cc-name" autocomplete="cc-name" placeholder=" "></label>
+<div class="row3">
+<label>Month <input name="exp-month" id="cc-exp-month" autocomplete="cc-exp-month" inputmode="numeric" placeholder=" "></label>
+<label>Year <input name="exp-year" id="cc-exp-year" autocomplete="cc-exp-year" inputmode="numeric" placeholder=" "></label>
+<label>Code <input name="cvc" id="cc-csc" autocomplete="cc-csc" inputmode="numeric" placeholder=" "></label>
+</div>
+<label>Card number <input name="cardnumber" id="cc-number" autocomplete="cc-number" inputmode="numeric" placeholder=" "></label>
+<button type="button">Continue</button>
+</form></body></html>
