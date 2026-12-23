@@ -2,9 +2,11 @@
 
 Goal: get **genuine store-signed auto-updates** for the browser extension (the real H2 fix for the
 extension — self-hosted zips have no integrity). Chrome: *unlisted* before 1.0.0, *public* from 1.0.0's
-release day; Firefox: *self-distribution*. Safe for andvari because it's zero-knowledge: no secrets in
-the code, the only host permission is the andvari server URL the user configures, and it
-collects/transmits nothing to anyone but that server.
+release day; Firefox: *self-distribution*. Safe for andvari: no secrets in the code. In Chrome the
+only install-time host permission is the public andvari server (`https://vault.andvaripass.com/*`),
+with `https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` as optional host permissions; in
+Firefox the manifest lists all four as host permissions. It collects/transmits nothing to anyone
+but the andvari server the user configures.
 
 > **Which part of this runbook do you want?**
 >
@@ -146,15 +148,15 @@ andvari is a password manager. Its single purpose is giving the user access to t
 
 Do **not** provide test credentials: a vault is one household's real credentials, and there is no
 signup surface in the extension to hand a reviewer either — accounts exist only by a household
-admin's invite. The default server IS reachable from a review environment (the public reference
-instance), so the honest framing is "no account to give you", not "no server to reach". Paste this:
+admin's invite. The extension has no default server: until the person picks one, it connects to
+nothing. The honest framing is "no account to give you". Paste this:
 
 ```
-andvari is the companion client to the andvari password manager. It talks to exactly one server: the andvari server configured in its options, which defaults to the project's public reference instance and can be changed to a server the user hosts themselves. There is no signup in the extension — accounts on any andvari server are created by that household's admin sending an invite — so we cannot supply a test account without handing over a real household's vault. Everything below is verifiable without one.
+andvari is the companion client to the andvari password manager. It talks to exactly one server: the andvari server configured in its options, which has no default (until one is chosen, the extension connects to nothing) and can be a server the user hosts themselves. There is no signup in the extension — accounts on any andvari server are created by that household's admin sending an invite — so we cannot supply a test account without handing over a real household's vault. Everything below is verifiable without one.
 
 What you can verify without an account:
-1. Install and open the popup — the locked screen renders (email + master password + "Test server connection").
-2. Click "Test server connection" — it reaches the configured server and reports the result. Signing in with anything else fails with an authentication error; no other traffic is sent.
+1. Install and open the popup — the locked screen renders (email + master password).
+2. Open the options page; where "Test server connection" shows beside the server address, click it — it reaches the configured server and reports the result. Signing in with anything else fails with an authentication error; no other traffic is sent.
 3. Open the options page — the server URL is a user setting. Point it at any host and the extension talks only to that one.
 4. Visit any login page (for example https://fill.dev) — autofill needs a broad host permission that is OPTIONAL and not granted on install, so with the vault locked and no grant the extension injects nothing, fills nothing and transmits nothing. Grant it from the extension's own prompt and the content script reads form structure only.
 5. Observe network traffic: every request goes to the configured server origin and nowhere else. There are no analytics and no third-party endpoints anywhere in the code.
@@ -259,8 +261,9 @@ with the key locations in its §1. Publish `manifest.json` + `manifest.json.sig`
 byte-identical to what was signed. Skipping this leaves armed (0.18+) reference-origin installs
 showing the muted "update listing couldn't be verified" line — fielded sentinel builds (≤0.17.0 ext
 / ≤0.19.0 desktop) never fetch and don't care. It also leaves the channel **behind** rather than
-broken: clients keep reporting the last signed version as latest, which is exactly the state the
-reference instance is in at 0.25.0 (seq 7).
+broken: clients keep reporting the last signed version as latest, which is the state the
+reference instance was in at 0.25.0 (seq 7), a lag since cleared. No file in this repo states the
+channel's current state any more (`docs/runbooks/release-signing-keys.md`).
 
 ### Releases faster than Chrome reviews — the push queue (standard process 2026-07-17)
 

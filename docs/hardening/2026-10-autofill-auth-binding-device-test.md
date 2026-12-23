@@ -47,7 +47,7 @@ test vault holds one web login for the chosen domain and one card, andvari is th
 
 | # | Step | Last release | This branch |
 |---|---|---|---|
-| 1 | Lock andvari. Open the probe app, focus the username field, tap "Unlock andvari", unlock | the probe's `onActivityResult` receives the web login's username + password and the card dataset | the unlock overlay closes without prompting (`BINDING_REFUSED` in Settings → Autofill status), result is `RESULT_CANCELED`, no dataset |
+| 1 | Lock andvari. Open the probe app, focus the username field, tap "Unlock andvari", unlock | the probe's `onActivityResult` receives the web login's username + password and the card dataset | the unlock overlay closes without prompting (`BINDING_REFUSED` as the Outcome of "Last fill request" in Settings → Autofill, under "Details for troubleshooting"), result is `RESULT_CANCELED`, no dataset |
 | 2 | Same, but forward the **original** fill-in unchanged (control) | probe gets only logins saved for `androidapp://com.example.autofillprobe` (normally none → "no match" toast) | identical — the honest path is unchanged |
 | 3 | With andvari unlocked (open the main app first), re-fire the captured IntentSender with the forged fill-in | silent fill of the forged domain, no prompt | refused, no prompt, `BINDING_REFUSED` |
 | 4 | Real Chrome, real site with a saved login: lock, tap "Unlock andvari", unlock | fills | fills (regression check) |
@@ -62,7 +62,42 @@ narrower than the source reading suggested, which changes the severity but not t
 ## Not covered here
 
 The PendingIntent is still `FLAG_MUTABLE` (the platform must add the inline-suggestions request) and
-not `FLAG_ONE_SHOT`; a captured IntentSender can be replayed, but after this branch a replay only ever
-fills the form the service originally parsed for the original requesting app. Making it one-shot was
-left out because a cancelled unlock followed by a second tap on the same row would then fail, and that
-needs its own device check first.
+not `FLAG_ONE_SHOT`. What a captured IntentSender does when it is fired again depends on the row:
+
+- "Unlock andvari" carries a one-use nonce in its base intent: once a result has been delivered,
+  firing it again shows nothing and returns nothing (logged `BINDING_REFUSED`, system log
+  `NONCE_SPENT`); after a cancel, the nonce stays live and the unlock prompt shows again.
+- "Trust {browser} to fill here" carries no nonce: firing it again only shows the trust card again.
+  Nothing is trusted or filled without the person's tap on the armed Trust button (armed only after
+  focus and a delay, other apps' overlays hidden, obscured touches dropped; the default result is
+  cancel).
+- "Open andvari" carries no nonce: firing it again opens andvari's own screen and fills nothing.
+- The confirm rows (an app's login, a card, and the chooser list) carry no nonce: firing one again
+  shows its confirm card or the list again, and nothing is filled without the person's tap on an
+  enabled Fill button, or their pick in andvari's list.
+- The inline suggestion's attribution link opens andvari and fills nothing.
+- Passkey entries carry one-use tokens: a second firing does nothing.
+- The rows behind each login and card carry no nonce. For a vetted app (a system app, one installed
+  from Play, or one whose package and signer the person confirmed) and for a trusted browser, each
+  fills only through andvari's value check, which the person's pick opens; any other app's rows fill
+  only after a one-tap confirm. The "Unlock andvari" row's result and the trust row's refill travel
+  through the requesting app. For an app, vetted or not, that result holds only the row that opens
+  andvari's own list. But for a trusted browser it holds a sender for every row offered, and that
+  browser can fire any of them itself, without the person's pick. While the vault is open, the check
+  then hands back that item's values with nothing shown, in three cases: the first fill within 30
+  seconds of an unlock, for that browser; the 30 seconds after any yes, for any item; and at any time
+  when the person has turned off asking before filling. Otherwise the person sees the master password
+  or fingerprint ask, and nothing comes back without a yes. It reaches only a trusted browser, and
+  never beyond the form the row was offered for (the logins of the sites that browser reported for
+  that form, and the cards offered on that form); it needs the vault open and an unlock or trust
+  result that reached that browser; and only that browser's own process can do it: no web page,
+  other app or server can. It stays open until a fix ships.
+- An app or browser that was handed a login or card row at the person's pick can keep that row and
+  fire it again later. That hands back only the same item, read fresh while the vault is open, with
+  nothing shown only in the three cases above; otherwise the ask is shown. It reaches no other item.
+  This also stays open until a fix ships.
+
+After a tap on Trust, the refill uses the form baked into the row (same package only) and only while
+the vault is open, and its rows carry no value: each value is read by that row's own check (the last
+kind above). Making the PendingIntent one-shot was left out because a cancelled unlock followed
+by a second tap on the same row would then fail, and that needs its own device check first.

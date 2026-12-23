@@ -376,31 +376,64 @@ final class N9jNoPasswordOfferTests: UITestCase {
     /// of its ask carries an id of its own, and none of those is taken.
     private let systemSheetCancelFormat = "(label ==[c] 'cancel' OR label ==[c] 'close') AND NOT (identifier BEGINSWITH 'vault.') AND NOT (identifier BEGINSWITH 'ask.')"
 
-    /// Any element that tells a sheet of the system's in the app's tree: the document picker that saves a file, whose
-    /// root carries an id that begins DOC. (on iOS 26 its only Cancel is not a button), or any Cancel or Close of
-    /// systemSheetCancelFormat.
+    /// Any element that shows a sheet of the system's stands in the app's tree: an element of the document picker that
+    /// saves a file, whose own elements carry ids that begin DOC. (on iOS 26 its only Cancel is not a button), or any
+    /// Cancel or Close of systemSheetCancelFormat.
     private var systemSheetMark: XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "(identifier BEGINSWITH 'DOC.') OR (" + systemSheetCancelFormat + ")")).firstMatch
     }
 
-    /// The document picker's own More press, inside the picker (under its root whose id begins DOC.), so that no press
-    /// of the app's own is taken: on iOS 26 the picker keeps its Cancel in the overflow menu this press opens, and what
-    /// stands for that Cancel outside the menu is no button and lies right under More.
-    private var pickerMore: XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'DOC.'")).firstMatch.buttons["OverflowBarButtonItem"]
+    /// The first sort item of the view menu of the Files sheet that saves a file, where that menu stands; its sort items
+    /// carry ids that begin DOC.sortMenuButton. On iOS 26.2 the sheet's More press opens that menu: a new folder, the
+    /// view and the sort, and no Cancel or Close.
+    private var filesViewMenu: XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'DOC.sortMenuButton.'")).firstMatch
     }
 
-    /// What closes a sheet of the system's where it can be tapped now, nil where nothing can. First a button or a menu's
-    /// item that reads Cancel or Close: the older sheet's own, or the overflow menu's once that menu is open. Else the
-    /// picker's More press ([pickerMore]), which opens that menu. Else a Cancel or Close of any type. Of each kind, the
-    /// first that can be tapped of the first four in the tree's order ([firstHittable]).
+    /// What closes a sheet of the system's by a tap where it can be tapped now, nil where nothing can: a button or a
+    /// menu's item that reads Cancel or Close (an older sheet's own), the first that can be tapped of the first four in
+    /// the tree's order ([firstHittable]). The Files sheet of iOS 26.2 has none: what reads Cancel there is not a button
+    /// and lies right under its More, which opens its view menu ([filesViewMenu]) with no Cancel in it. So neither is
+    /// tapped, and that sheet is swiped down from its top instead ([swipeSystemSheetDown]).
     private func hittableSystemSheetClose() -> XCUIElement? {
         let cancels = app.descendants(matching: .any).matching(NSPredicate(format: systemSheetCancelFormat))
         let presses = cancels.matching(NSPredicate(format: "elementType == %lu OR elementType == %lu", XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue))
-        if let press = firstHittable(presses) { return press }
-        let more = pickerMore
-        if safelyHittable(more) { return more }
-        return firstHittable(cancels)
+        return firstHittable(presses)
+    }
+
+    /// The Files sheet's view menu ([filesViewMenu]) closed by a tap beside it: on the side of the screen with more room,
+    /// halfway across that room, at the height of its first sort item. A tap outside a menu closes the menu alone and
+    /// reaches nothing under it.
+    private func closeFilesViewMenu() {
+        let screen = app.windows.firstMatch.frame
+        let item = filesViewMenu.frame
+        let right = screen.maxX - item.maxX
+        let left = item.minX - screen.minX
+        let x = right >= left ? item.maxX + right / 2 : screen.minX + left / 2
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: item.midY)).tap()
+    }
+
+    /// A swipe down from the top of a sheet of the system's, one way a person may close a sheet that offers no Cancel.
+    /// The drag runs down the middle of the screen, from the height of what reads Cancel or Close in the sheet's top
+    /// bar (else 24 points below the top of the first element whose id begins DOC., else a tenth of the screen down) to
+    /// 12 points above the keyboard where one stands, else to a twelfth of the screen above its foot, and is at least
+    /// 200 points long.
+    private func swipeSystemSheetDown() {
+        let screen = app.windows.firstMatch.frame
+        let cancel = app.descendants(matching: .any).matching(NSPredicate(format: systemSheetCancelFormat)).firstMatch
+        let picker = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'DOC.'")).firstMatch
+        let top: CGFloat
+        if cancel.exists {
+            top = cancel.frame.midY
+        } else if picker.exists {
+            top = picker.frame.minY + 24
+        } else {
+            top = screen.minY + screen.height / 10
+        }
+        let keyboard = app.keyboards.firstMatch
+        let foot = max(top + 200, keyboard.exists ? keyboard.frame.minY - 12 : screen.maxY - screen.height / 12)
+        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        origin.withOffset(CGVector(dx: screen.midX, dy: top)).press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: screen.midX, dy: foot)))
     }
 
     /// The first of at most four matches of [query], in the tree's order, that can be tapped now; nil where none can.
@@ -409,29 +442,44 @@ final class N9jNoPasswordOfferTests: UITestCase {
         return nil
     }
 
-    /// From the export's Save press [start]: the offer looked for every 0.3 s with nothing that waits, while the file is
-    /// made and the system's sheet to save it comes. That sheet is told by systemSheetMark and closed through
-    /// hittableSystemSheetClose, one tap at a time, and the looks go on until [watchSeconds] after it has gone, for
-    /// at most 150 s in all. A sheet that never came, or one that came and was not closed, fails the case, each with a
-    /// line of its own and the tree kept.
+    /// From the export's Save press [start]: the offer is looked for every 0.3 s, without waiting on anything, while the
+    /// file is made and the system's sheet to save it comes. That sheet is found by systemSheetMark and given 1.5 s to
+    /// draw. Then its tree is kept, and the test tries to close it, one act at a time, each at least 2.5 s after the
+    /// last: a tap on its Cancel or Close where one can be tapped (hittableSystemSheetClose), else a tap beside its view
+    /// menu where that stands (at most three), else a swipe down from its top (at most three). The looks go on until
+    /// [watchSeconds] after it has gone, for at most 150 s in all. A sheet that never came, went too late for those
+    /// looks, or came and was not closed fails the case, each with a line of its own and the tree kept.
     private func watchThroughFileSheet(since start: Date) {
         let deadline = start.addingTimeInterval(150)
         var seen = false
         var goneAt: Date?
         var taps = 0
-        var nextTap = start
+        var menuTaps = 0
+        var swipes = 0
+        var nextAct: Date?
         while true {
             if offerUp(after: "the export's Save press", since: start) { return }
             let now = Date()
             if systemSheetMark.exists {
+                if !seen { nextAct = now.addingTimeInterval(1.5) }
                 seen = true
                 goneAt = nil
-                // One tap at a time, the next at least 2.5 s after it, so that a menu a tap opens stands before the next
-                // look acts on it.
-                if now >= nextTap, let close = hittableSystemSheetClose() {
-                    tapWhereItIs(close, in: app)
-                    taps += 1
-                    nextTap = Date().addingTimeInterval(2.5)
+                // One act at a time, the next at least 2.5 s later, so that whatever an act opens or moves has settled
+                // before the next act.
+                if let due = nextAct, now >= due {
+                    // What this iOS draws in the sheet, kept before the first act, whatever happens after it.
+                    if taps + menuTaps + swipes == 0 { dumpTree(app, as: "export-file-sheet-first-sight") }
+                    if let close = hittableSystemSheetClose() {
+                        tapWhereItIs(close, in: app)
+                        taps += 1
+                    } else if menuTaps < 3, filesViewMenu.exists {
+                        closeFilesViewMenu()
+                        menuTaps += 1
+                    } else if swipes < 3 {
+                        swipeSystemSheetDown()
+                        swipes += 1
+                    }
+                    nextAct = Date().addingTimeInterval(2.5)
                 }
             } else if seen && goneAt == nil {
                 goneAt = now
@@ -448,9 +496,11 @@ final class N9jNoPasswordOfferTests: UITestCase {
                     dumpTree(app, as: "export-file-sheet-went-late")
                     XCTFail("the system's sheet to save the file went only \(Int(deadline.timeIntervalSince(goneAt))) s before the 150 s from the export's Save press ran out, short of the \(Int(watchSeconds)) s of looks after it; \(exportOnShow())")
                 } else {
-                    let found = app.descendants(matching: .any).matching(NSPredicate(format: systemSheetCancelFormat)).firstMatch.exists || pickerMore.exists
-                    let tapped = taps == 1 ? "a tap" : "\(taps) taps"
-                    let why = taps > 0 ? "it still stood after \(tapped) on its Cancel, Close or More" : (found ? "no Cancel, Close or More of it could be tapped" : "it showed no Cancel, Close or More")
+                    var acts: [String] = []
+                    if taps > 0 { acts.append(taps == 1 ? "a tap on its Cancel or Close" : "\(taps) taps on its Cancel or Close") }
+                    if menuTaps > 0 { acts.append(menuTaps == 1 ? "a tap beside its view menu" : "\(menuTaps) taps beside its view menu") }
+                    if swipes > 0 { acts.append(swipes == 1 ? "a swipe down from its top" : "\(swipes) swipes down from its top") }
+                    let why = acts.isEmpty ? "it came too late for any act" : "it still stood after " + acts.joined(separator: ", ")
                     dumpTree(app, as: "export-file-sheet-not-closed")
                     XCTFail("the system's sheet to save the file came and could not be closed within 150 s of the export's Save press: \(why); \(exportOnShow())")
                 }

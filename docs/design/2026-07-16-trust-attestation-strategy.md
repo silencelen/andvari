@@ -1,5 +1,7 @@
 # andvari — public-release trust & attestation strategy (design, 2026-07-16)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 > Status: DRAFT for owner ratification — **pickup by the coordinating pass planned.** Source: interactive
 > strategy session 2026-07-16, grounded against spec 02 §5 / spec 05 at
 > HEAD `30bdc22`. Companion docs (this one deliberately does NOT re-decide anything they settled):

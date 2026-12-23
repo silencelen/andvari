@@ -546,6 +546,19 @@ class ItemEngine(
     @Volatile
     private var closedFlag = false
 
+    /**
+     * Whether the server has ended the session of this engine's account, as the keeper marks it before the refused
+     * request answers. Set by the composition; by default, never.
+     */
+    internal var serverEnded: () -> Boolean = { false }
+
+    /**
+     * The server ended the session while this engine is still open and not halted. The app hears of the end, and closes
+     * this engine, only later (EngineAppApi's `keeper.onEnded` launches it), so the refused request can answer first:
+     * what waits in a cache held only in memory is then left for the end to keep.
+     */
+    private val endedOpen: Boolean get() = !closedFlag && !halted && serverEnded()
+
     /** Whether the outbound queue survives the process ([VaultCache.durable]). */
     val holdsDurableCache: Boolean get() = store.durable
 
@@ -4753,7 +4766,9 @@ class ItemEngine(
      * it. Where a lock or the server's end of the session closed the copy while [m] was on its way, the copy's queue was
      * already kept with [m] in it (EngineAppApi.keepWaitingAtLock), and the closed content says nothing of it at once (a
      * delete is said at the next opening as one that may not have landed): what this does to the closed copy's queue
-     * then changes nothing that is kept.
+     * then changes nothing that is kept. Where the server's refusal answers first, while this engine is still open
+     * ([endedOpen]), [m] stays queued with the puts it folded, for the end to keep, and the write is answered as locked
+     * ([KeysGoneException]), as when the end comes first.
      *
      * A write that counts only once the server took it never comes here: it is sent first and stored after
      * ([sendFirst]).
@@ -4776,6 +4791,10 @@ class ItemEngine(
         } catch (e: Stop) {
             val queued = store.pending().any { it.mutationId == m.mutationId }
             if (queued && !store.durable) {
+                // The server ended the session while [m] was on its way, and the app hears of it only after this answer.
+                // The end keeps the copy's queue as it finds it, so [m] stays, with the earlier changes it folded, and
+                // is answered as locked, as when the end came first.
+                if (endedOpen) throw KeysGoneException("the server ended the session while the write was on its way: it stays queued")
                 // Out in one transaction: the failed change leaves, and the earlier ones it folded go back as they were.
                 store.atomically {
                     store.dequeue(m.mutationId)
@@ -5029,6 +5048,13 @@ class ItemEngine(
                             if (keptFor == null && (closedFlag || !keys.keysLive) && kept < items.size) {
                                 keptByTheClose = true
                                 throw LockedBeforeKept(kept)
+                            }
+                            // Every item was sealed and queued, and the server ended the session while the last batch was on
+                            // its way, with this engine still open: the end keeps the copy's queue only later. The batch
+                            // stays queued, as when the end comes first, and the import is answered as locked.
+                            if (keptFor == null && endedOpen) {
+                                keptByTheClose = true
+                                throw KeysGoneException("the server ended the session while the import's last batch was on its way: it stays queued")
                             }
                             if (keptFor == null) {
                                 onStopped?.invoke(importStopped(ids, items.size, kept, null))

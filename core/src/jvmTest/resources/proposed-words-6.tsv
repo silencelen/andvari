@@ -11,7 +11,7 @@ LOCK_CUT_DELETE	andvari locked while “{0}” was being deleted, so it may stil
 LOCK_CUT_FILE	The file “{0}” wasn't added: andvari locked while it was being added. Add it again.
 LOCK_CUT_RESTORE	andvari locked while “{0}” was being restored from the trash, so it may not have been. Check the vault and the trash, and restore it again if it's still in the trash.
 LOCK_CUT_VERSION	The earlier version of “{0}” wasn't put back: andvari locked first. Put it back again from the item's history.
-SIGN_OUT_UNSENT_LOST	{0} changes on this device haven't synced yet. If you continue, they're lost.
+SIGN_OUT_UNSENT_LOST	{0} changes on this device haven't synced yet. If you continue, any the server doesn't have are lost.
 SIGN_OUT_UNSENT_UNKNOWN	andvari can't tell while it's locked whether changes on this device haven't synced yet. Unlock first to see. If you continue, any that haven't are lost.
 SIGN_OUT_SEND_FIRST	Sync first
 MOVE_WAITING_REFUSED	This vault's deletion is waiting for the server, so it can't be changed until its move is finished. Finish the move first.
@@ -82,8 +82,8 @@ POLICY_COPY_REMOVED_NONE_KNOWN_LOST	{1} doesn't allow a saved copy of your vault
 VAULT_CLOSED_DELETION_MAY_BE_WAITING	A change to this vault is waiting for the server, and andvari can't tell whether it's the vault's deletion. Until its move is finished, nothing can be added or changed in it here. You can still copy items out.
 TRASH_LIST_INCOMPLETE	andvari couldn't load the whole trash from the server, so it isn't shown. Try again later, and tell the server's admin if it keeps happening.
 PEOPLE_BODY_OPERATOR_UNKNOWN	You signed in without linking from another device, so andvari can't check this list yet. It may be missing people, or show someone you removed or don't know. If you chose admin recovery, the server's admin could have added someone. Untick anyone you don't recognize.
-DELETION_UNKNOWN_FORGET_UNSENT	{0} changes on this device haven't synced yet. If you continue, they're lost.
-DELETION_UNKNOWN_FORGET_ONE_UNSENT	1 change on this device hasn't synced yet. If you continue, it's lost.
+DELETION_UNKNOWN_FORGET_UNSENT	{0} changes on this device haven't synced yet. If you continue, any the server doesn't have are lost.
+DELETION_UNKNOWN_FORGET_ONE_UNSENT	1 change on this device hasn't synced yet. If you continue and the server doesn't have it, it's lost.
 DELETION_UNKNOWN_FORGET_UNSENT_CANNOT_TELL	andvari can't tell whether changes on this device have synced. If you continue, any that haven't are lost.
 DELETION_UNKNOWN_FORGET_ALL_SENT	Every change on this device has synced.
 DELETION_UNKNOWN_FORGET_CONFIRM	Forget {0} on {1} ({2}) on this device? This device's copy of the account is deleted, and changes on this device that haven't synced yet are lost. This device still knows {1}. If the account wasn't deleted, it is still on the server, and you can sign in to it again. andvari asks the server to sign this device out there.

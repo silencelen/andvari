@@ -1,5 +1,7 @@
 # andvari — Auth / Secret / Recovery Architecture Review + Per-Member Recovery Redesign
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 - **Date:** 2026-07-12
 - **Status:** DECIDED 2026-07-12 → **building**. Owner chose **(b) Hybrid + per-member opt-out** and **recovery first, web-offline as its own later cut**. Build proceeds under full doctrine (design → breaker → parallel builders → gates → review → ship).
 - **Grounding:** 4 parallel read-only code-survey passes at HEAD `74c2f8e`, every load-bearing claim cited `file:line`. Crypto is byte-parity across four impls (core Kotlin, web TS, MV3 extension, server) — `spec/01-key-hierarchy.md:1-9`.

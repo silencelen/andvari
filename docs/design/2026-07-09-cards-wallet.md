@@ -1,5 +1,7 @@
 # Cards / wallet items + card autofill — design (2026-07-09)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 Queue item 4 (remaining half; the login "Save to andvari?" flow already shipped). Output of a
 4-design tournament × 12 adversarial breakers × judge/synthesis (all designs adversarially broken;
 every claim below re-verified against the tree and the fielded 0.2.x MSI at its build commit

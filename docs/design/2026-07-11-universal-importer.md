@@ -1,5 +1,7 @@
 # N3b — universal importer (design-lite, 2026-07-11, owner-ratified)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 > Owner: *"is there a point to specifying different browsers with each their own import popup,
 > or can we have a universal importer, and just specify to the user that its universal"* →
 > survey (2026-07-11 survey session) → *"go ahead with the universal importer after N3."*

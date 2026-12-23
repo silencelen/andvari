@@ -34,6 +34,18 @@ echo "==> doc-leak scan self-test"
 shopt -s nullglob
 for d in "$FIXTURES"/fail-*/; do expect 1 "trips on ${d#"$FIXTURES"/}" "${d%/}"; done
 for d in "$FIXTURES"/pass-*/; do expect 0 "passes ${d#"$FIXTURES"/}" "${d%/}"; done
+# A pin, not a red-first case (old and new scanner both pass it): a scoped root file that is ABSENT
+# is nothing to scan, never an error. A tree may lack AGENTS.md, CODE_OF_CONDUCT.md and
+# SECURITY-REVIEW.md for a while. pass-new-root-files-absent, scanned clean by the loop above, holds
+# a clean README.md and none of the three; this check keeps it that way, so the pin stays real.
+absent="$FIXTURES/pass-new-root-files-absent"
+ran=$((ran + 1))
+if [ -f "$absent/README.md" ] && [ ! -e "$absent/AGENTS.md" ] && [ ! -e "$absent/CODE_OF_CONDUCT.md" ] && [ ! -e "$absent/SECURITY-REVIEW.md" ]; then
+  echo "  ok   absent new root files: pass-new-root-files-absent holds README.md and none of the three"
+else
+  echo "  FAIL absent new root files: pass-new-root-files-absent must hold README.md and none of AGENTS.md, CODE_OF_CONDUCT.md, SECURITY-REVIEW.md" >&2
+  fails=$((fails + 1))
+fi
 # Scanning nothing must not pass: an empty scope exiting 0 is the collected-nothing trap that
 # scripts/verify.sh calls out for `node --test`, and a gate is the last place to repeat it.
 empty=$(mktemp -d); expect 1 "refuses a root with none of the scoped paths" "$empty"; rmdir "$empty"
@@ -44,8 +56,8 @@ expect 0 "live tree is clean" "$REPO_DIR"
 # Floors, so a deleted fixture cannot silently shrink the claim this test makes.
 n_fail=$(find "$FIXTURES" -maxdepth 1 -type d -name 'fail-*' | wc -l)
 n_pass=$(find "$FIXTURES" -maxdepth 1 -type d -name 'pass-*' | wc -l)
-if [ "$n_fail" -lt 5 ] || [ "$n_pass" -lt 2 ]; then
-  echo "  FAIL fixture floor: $n_fail fail-* / $n_pass pass-* dirs, expected at least 5/2 — did a fixture get deleted?" >&2
+if [ "$n_fail" -lt 8 ] || [ "$n_pass" -lt 4 ]; then
+  echo "  FAIL fixture floor: $n_fail fail-* / $n_pass pass-* dirs, expected at least 8/4 — did a fixture get deleted?" >&2
   fails=$((fails + 1)); ran=$((ran + 1))
 fi
 

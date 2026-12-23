@@ -1,5 +1,7 @@
 # Android vault health — the phone finally reads what it writes
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status:** **BUILT 2026-08-23** — all three layers plus §7 are on `main` and the full
 `scripts/verify.sh` gate is green at 0.26.0 (one §6 sub-promise did not ship — the per-item
 breach affordance; see the correction note there). Commits: `20a6e77` (ItemDoc promotion + staleness

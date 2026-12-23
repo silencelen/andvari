@@ -1,5 +1,7 @@
 # In-page card chip (C1) — the field-anchored card affordance
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: SHIPPED — extension 0.19.0 (`59d523f`, 2026-07-26; both stores).** Breaker review is
 folded in: two passes (security/egress and correctness) plus a find→refute review, whose binding
 amendments are the `[S*]`/`[K*]` markers below — notably `[S3]`, which struck the drafted "vault

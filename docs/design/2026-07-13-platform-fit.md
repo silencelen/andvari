@@ -1,5 +1,7 @@
 # Platform fit — extension quick-unlock tier, desktop menu bar + Ctrl+L, CMP screen-reader verification (design, 2026-07-13)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: DESIGNED 2026-07-13 — NOT SCHEDULED; next-cycle candidate.** This is UI-audit
 action-plan **item 27** (docs/design/2026-07-12-frontend-ui-audit.md, "Platform-fit roadmap",
 Effort L): the three pieces of structural friction the audit deliberately fenced off from the

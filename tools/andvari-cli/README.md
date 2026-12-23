@@ -6,7 +6,8 @@ home directory (`--home`, `$ANDVARI_CLI_HOME` or `~/.andvari-cli`), the engine o
 
 `andvari-cli account identity-step [--email E]` takes the identity step of the server's operator account (spec 01 §5.7.1),
 once, with the master password, on a device whose pinned card names that account as the operator: it sends one step,
-and the account opens only with the step the server then serves. For any other account it stops before anything of
+and the account opens only with the step the server then serves. It sends none when the server serves one at the
+sign-in, or when the account needs none (a version-3 genesis). For any other account it stops before anything of
 the account is opened: where the device already knows the address's account it sends nothing; otherwise it learns it
 from its sign-in, and at once ends the session that sign-in opened.
 
@@ -14,8 +15,11 @@ from its sign-in, and at once ends the session that sign-in opened.
 
 A secret is never a command-line argument: the master password (`--password-file` / `$ANDVARI_PASSWORD`), a new one
 (`--new-password-file` / `$ANDVARI_NEW_PASSWORD`), a two-step code (`--totp-file` / `$ANDVARI_TOTP`), an emailed code,
-a kit (`--kit-file`), a link (`--link-file`, or `-` for standard input). Without a file or the environment the tool asks
-at the terminal, or reads one line of standard input when there is none. Something that must be captured (a new
+a kit (`--kit-file`). Without a file or the environment the tool asks at the terminal, or reads one line of standard
+input when there is none. A link is given with `--link-file`, or `-` for standard input. A link typed as a plain
+argument still works (kept for scripts), but while the command runs every user of the computer can read it in the
+process list. A link has no environment variable and is never asked for: without one the command stops with exit 2
+(usage). Something that must be captured (a new
 recovery kit) or confirmed (the Trust Gate, an account deletion) is refused without a terminal unless its own
 non-interactive form is given: `--kit-out FILE`, `--trust-card <card0Hash>`, `--confirm-email <address>`.
 
@@ -35,8 +39,11 @@ shell word: quoted when it holds anything but plain characters, since an address
 | 0 | done |
 | 1 | refused; the message on standard error says why and whether anything was sent |
 | 2 | usage: the command was not understood; nothing was sent |
-| 3 | the server's answer was larger than this device accepts for it (`[server_answer_too_large]`), or held a row this device will not show (`[server_row_refused]`) |
+| 3 | the server's answer was larger than this device accepts for it (`[server_answer_too_large]`), held a row this device will not show (`[server_row_refused]`), or named a password-hashing cost outside the allowed range (`[server_kdf_refused]`) |
 | 4 | the account is short of space, so a copy did not start (`[account_short_of_space]`; `restore --json` prints `{error, short: [{quota, used, limit, adds, by}]}` on standard output, after the preview) |
+| 5 | too many wrong passwords for the account: wait the time the message names, then try again (`[too_many_wrong_passwords]`); or too many wrong two-step codes where one was sent (`[too_many_wrong_codes]`). The tool never tries again by itself |
+| 6 | the account's keys on the server are not the ones this run knows, so no proof of the password was made or sent: run the command again (`[server_keys_not_known_here]`) |
+| 7 | the server refused a proof the password made here (`[proof_refused_by_server]`) |
 | 8 | another andvari-cli command was running in this home for the whole wait (`[home_busy]`): nothing was sent or changed; run it again |
 | 9 | done, but andvari-cli couldn't save this device's newer version of an item as a copy, so that version was removed from this device (the end of the output says so). A command that failed ends with its own code |
 
@@ -70,15 +77,19 @@ request code by any recovery list.
 | `vault list` | `[{vaultId, name, kind, log, owner, members, headSeq}]`; `kind` is `personal` or `shared`; `log` is the shared vault's log status (`verified`, ...), `null` for the personal vault; `owner`, `members` (a count) and `headSeq` only from a verified log |
 | `item list V` | `[{itemId, doc}]`, `doc` the decrypted item |
 | `link list` | `[{linkId, kind, shares}]`, `shares` a count |
+| `link answers` | `[{outcome, userId, label, code, linkId, reason}]`; `outcome` is `connected`, `key_changed`, `deferred` or `ignored` |
 | `recovery-requests` | `{offered, requests: [{requestId, state, createdAt, verifiedAt, holdEndsAt, platform}]}`; `platform` is self-reported |
-| `recovery show` | `{posture, recorded, fp, operatorOffered}`; `posture` is `private` when none is recorded |
-| `account quota` | `{quota: {accountBytes, items, ownedSharedVaults, openLinks: {used, limit}} \| null}` from a fresh sync; `null` when the server gave no figures |
+| `recovery-requests veto ID` | `{requestId, state}`; `state` is `vetoed` |
+| `recovery show` | `{posture, recorded, fp, operatorOffered}`; `posture` is `unconfirmed`, and `recorded` `false`, when none is recorded |
+| `account quota` | `{quota: {accountBytes: {used, limit}, items: {used, limit}, ownedSharedVaults: {used, limit}, openLinks: {used, limit}} \| null}` from a fresh sync; `null` when the server gave no figures |
 | `account signing-key` | `{userId, signingKey, shortForm}` from this device's own copy of the account: what `operator hand-over` names |
+| `account delete --check` | `{origin, account, state}`; `state` is `exists` |
+| `restore` | `{exportedAt, origin, vaults: [{vaultId, name, type, items, chosen}], attachments, attachmentsOverCap, undecryptable, restored: {items, vaults, refused, attachmentsCarried, attachmentsStripped} \| null}`; `restored` is `null` with `--dry-run` |
 | `account devices`, `operator devices E` | `[{deviceId, platform, name, clientVersion, createdAt, lastSeenAt, live, how, linkedFrom?, current}]` |
 | `operator accounts` | `[{userId, email, displayName, role, status, createdAt, lastSeenAt, disabledAt?, recovery, ..., quota?}]`, the server's rows; without `--json` each line ends with the meters as `used/limit`, or `quota unknown` |
 | `operator status` | the server's `AdminStatus` object |
-| `operator audit` | `[{id, at, type, userId?, deviceId?, ip?, meta?}]` |
-| `operator recovery-requests` | `[{requestId, userId, email, rPub, platform, createdAt, verifiedAt, holdEndsAt}]`: never the request code, and never the server's account ID (what the operator checks comes from the person: the code they read out and the account ID on their kit). Every field is checked first; when a row fails, nothing is printed and the command exits 3 with `[server_row_refused]` |
+| `operator audit` | `{rows: [{id, at, type, userId?, deviceId?, ip?, meta?}], more, after}` |
+| `operator recovery-requests` | `[{requestId, userId, email, rPub, platform, createdAt, verifiedAt, holdEndsAt, state, escrowFingerprint, rKem}]`: never the request code, and never the server's account ID (what the operator checks comes from the person: the code they read out and the account ID on their kit). Every field is checked first; when a row fails, nothing is printed and the command exits 3 with `[server_row_refused]` |
 | `operator policy` | the policy object, always JSON, with or without `--json`; `operator policy set --file` takes the same |
 
 Times are milliseconds since the epoch.

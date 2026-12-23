@@ -252,9 +252,11 @@ sign-in) need the master-password proof, checked before the code is looked at, s
 wrong hands can neither remove the second factor by guessing codes nor add a factor of its own. (c) The code that verifies an
 operator-assisted recovery request has a rate bucket per caller address, and each wrong code leaves
 an audit row that names the account only when the request is real, so that a decoy answers exactly as
-a real request does. (d) The sign-in back-off per address stays: anyone who knows an address can make
-its sign-ins wait, and a signed-in session is not affected; an exemption for a device the account
-already knows is a possible later improvement, not built. A stranger using up an applicant's sign-up
+a real request does. (d) The sign-in back-off per address stays for callers that prove nothing: anyone
+who knows an address can make their sign-ins wait, and a signed-in session is not affected. A sign-in
+that proves a device the account already knows (a live, unrevoked deviceId and a matching deviceSecret
+hash) skips the per-address back-off and counts on that device's own back-off, and a device-link pickup
+approved by a known device works the same way. A stranger using up an applicant's sign-up
 codes stays as well: the daily cap bounds it, and it touches no account. (e) The rate buckets of the
 routes that need a session are kept per device too, with a ceiling per account of four times the
 device's limit (rule of 2026-11-17, spec 03 §0.1), so a session held without the password spends only
@@ -340,7 +342,10 @@ the link's origin on a new device that links to a private instance, and a link-o
 signs in to. Each passes the Trust Gate, which names the origin; for a device link the existing device
 shows its address beside the QR, and the bundle must agree afterwards. Invites (for creating accounts)
 and setup links avoid the gate. **Residual:** a person who confirms the gate for an address that is not
-their server's gives that server their `authKey`. A pin made on a server that was already hostile cannot
+their server's gives that server a sign-in signed over that server's own nonce and origin, never
+their `authKey` (no client's sign-in sends it; the one `authKey` send left is the command-line
+tool's one-time upgrade, T2): it cannot be relayed to their real server, but, as with any
+signature, that server can test guesses of the master password offline (T8). A pin made on a server that was already hostile cannot
 detect a recovery key that server named from card 0 (spec 04 §2).
 **R23 Password-only devices.** The one-tap contacts list (spec 02 §9) trusts the account-state copy the
 server serves. The server alone can hide contacts or restore a removed one, never add one. A holder of
@@ -465,14 +470,18 @@ per-device prompt.
 **R36 An old address after a move.** An instance that moved leaves its old address in the public
 chain. Whoever later controls that address (a lapsed domain, a reused dynamic-DNS or tunnel name) can
 serve the genuine chain cut off before the move, and a device that never saw the move still trusts it:
-a sign-in there can be relayed, a session token sent there used, and a recovery kit made before the
-move accepted there and its proof replayed at the real instance. No client check can tell a cut-off
+a session token sent there can be used, and a recovery kit made before the move accepted there. A
+sign-in, pickup or kit proof made there cannot be relayed or replayed at the real instance: every such
+proof is checked against the server's own `canonicalOrigin` and a single-use 120 s nonce that this
+server issued and holds in memory, so a proof made for the old address, or relayed from it, does not
+verify there. Two proofs carry no origin and no nonce, and a server at the old address could replay
+either: a legacy account's legacy kit still opens with its reusable `recoveryAuthKey` (no 1.0 client
+sends it, but older ones can), and andvari-cli's one-time upgrade sends a reusable `authKey`. No
+client check can tell a cut-off
 chain from a current one. Controls: the operator keeps every address the chain has named (the
 self-hosting guide says so in its section on moving); apps ask for a new kit after following a move;
 store builds never follow a move of the public instance. Not done: refusing kits made before a move at
-the server would lock out everyone who had not re-made theirs, and binding the sign-in and recovery
-proofs to the address dialed (a signature over a server nonce and the origin, in place of a reusable
-key) would remove relaying altogether but replaces the login protocol: a later design.
+the server would lock out everyone who had not re-made theirs.
 **R37 A stranger can delay assisted recovery.** The per-address cap on opening recovery requests
 (5 per window of 24 hours that starts at the first request it counts, spec 03 §18.1) is what keeps a
 mailbox from being flooded with codes, and it counts every request for the address, whoever opens
@@ -644,13 +653,14 @@ named. A server that appends it late gains nothing the person had not signed. **
 on what is remembered** (accepted, 2026-11-19): the web client remembers at most eight such changes
 for one vault, letting go first of those already told "not made"; a person who withdraws more than
 eight changes to one vault while nothing reaches it is not told if the server makes the oldest of
-them after all. The shared code is to bound its records at sixteen and thirty-two, in the order spec
-03 §10.3 gives, with a cost of the same kind (rule of 2026-11-19, not built yet). **A tab that still runs the code from before a deploy** rewrites the records at rest in
+them after all. The shared code bounds its records at sixteen and thirty-two, in the order spec
+03 §10.3 gives, with a cost of the same kind (rule of 2026-11-19). **A tab that still runs the code from before a deploy** rewrites the records at rest in
 the old form until it reloads (from then on a reader carries what it does not know and never
 consumes a record of a newer form, but an old tab predates that rule): what it drops of a newer
 record is not remembered (accepted, 2026-11-19). The web client keeps this since 2026-11-19 (it
 remembers what it gave up, withdrew or called not made, bounded at eight, and says a later append).
-**Not kept yet (2026-11-19):** the shared code does not yet remember such a change.
+The shared code keeps this too: per vault it remembers at most sixteen changes it let go
+(`MAX_WATCHES`) and at most thirty-two findings (`MAX_FINDINGS`).
 
 **R43 A member's save between the read of a vault and its deletion.** Before a half-made vault of a
 stopped move is deleted, the device reads it and deletes it only if it holds nothing but the move's
@@ -1297,7 +1307,7 @@ subordinate uid the container's user maps to. Residual accepted: `users.totpSecr
 database (encrypting it at rest is not built), so anyone who reads the file, now root or the container's user only,
 reads every member's TOTP seed.
 (c) **One sender gate in the extension's service worker** (F3/F4/F11): every message type is classified as sent by
-content scripts (the 17 types `content.ts` sends) or extension-page-only; the other 27 are answered with their own
+content scripts (18 types: the 17 `content.ts` sends and `passkeyRequest` from `passkey-relay.ts`) or extension-page-only; the other 46 are answered with their own
 refusal shape unless `sender.url` is one of this extension's pages (`chrome.runtime.getURL("")`, either engine; a
 malformed base fails closed), before the handler runs, and a refused message does not re-arm the idle lock. `status`,
 `ping`, `updateStatus` and `linkUri` are gated too: no content script sends them. Unknown types are refused. The
@@ -1414,8 +1424,9 @@ A14's F11 (code with content-script privileges, i.e. a compromised renderer), an
 gate through storage: a `serverUrl` written to storage.local repointed the extension with no Trust Gate (the worker
 switched on `onChanged` and adopted the value at every start), and a stored update offer put an unverified "Download &
 reload" link into the popup (MEDIUM each); planted item homes hid items from fill (LOW).
-(a) **The update link has one shape** (step 0): `${DEFAULT_SERVER_URL}/downloads/<basename>` (a plain file name: no
-slash, dot-dot, query, fragment or escape), only while the current server is the default, whose `/downloads` is what
+(a) **The update link has one shape** (step 0): `${UPDATE_ORIGIN}/downloads/<basename>` (a plain file name: no
+slash, dot-dot, query, fragment or escape), with `UPDATE_ORIGIN = PUBLIC_INSTANCE.origin`, only while the current
+server is the public instance, whose `/downloads` is what
 the pinned key signs. The worker builds it from the verified manifest, re-checks the stored offer on every read
 (version, server and both links; `updateoffer.ts`), and the popup checks the link again before it becomes an href.
 (b) **The storage areas are restricted at worker start** (step 1): `setAccessLevel(TRUSTED_CONTEXTS)` on
@@ -1432,89 +1443,34 @@ could read, the biometric credential id, the offer-dismissed flag). The update t
 marker are not trust state and live in storage.session. The popup and the options page never touch a storage area or
 the store: they ask the worker (`serverInfo`), and the server choice changes only through `setServerUrl`, which the
 options page sends after the Trust Gate's Connect and which the A14 gate admits from our pages only (with
-`serverInfo` and `forgetLegacyServer`, 30 extension-page-only types now); the worker canonicalizes, writes the store
+`serverInfo`, 46 extension-page-only types now); the worker canonicalizes, writes the store
 and runs the origin-clean switch. The `onChanged` trigger is gone. "Remove data for this server" now removes every
 record under that origin's namespace in every store, by prefix, including the per-user item homes, personal wrap and
 pending change that the fixed key list had always missed although the options copy promised "cached state for that
 server". Source fences hold the layout: the content bundle and our pages never name chrome.storage or IndexedDB, and
-the worker hands storage.local to three leaves only (the migration, which reads it only when owed; the server state,
-which reads its `serverUrl` only with no store and only to block; the purge) and otherwise only removes from it. Since
+the worker writes nothing to storage.local and reads no value from it: it only lists its keys to delete them. Since
 the A15 review every store operation, the open and the transaction together, is bounded at 4 s and then rejects as
 "unavailable, timed out" (S1: an IndexedDB open that never settled wedged worker start and with it every message),
 and a transaction whose body throws is aborted (S2: the puts issued before the throw used to auto-commit, so a write
 reported as failed had half happened); the quick-unlock co-key database opens under the same bound.
-(d) **The one-time migration adopts nothing a web page could have planted, and runs only on the upgrade it exists
-for.** Any pre-A15 storage.local value may be planted and cannot be told apart from a real one, so: a non-default
-`serverUrl` is NOT adopted; it becomes a pending server ((f) below). The update channel is not migrated (the seq floor
-restarts at `MIN_SEQ`; the forced start/install check re-derives the offer). A pending personal change is dropped (the
-next unlock re-stages it). Item homes and the personal wrap move under their strict decoders, the same trust they had
-(homes are ids the server knows; the wrap is AEAD-sealed under the UVK). The conveniences move shape-checked. Since the
-A15 review (F2) storage.local is read only when the browser attested an upgrade from a pre-A15 build:
-`runtime.onInstalled` with reason `update` and a `previousVersion` no newer than 0.28.1, the last release without the
-store (`LAST_PRE_A15_VERSION`, to be raised should another release without A15 ship first). That event is recorded in
-the store as "owed" before anything is read; the flag and the owed mark are swapped in one write when the copy has been
-read back and compared, so a migration cut short once "owed" is recorded finishes at the next start (owed alone, no
-event needed). That first write is the one thing a later start cannot redo, since the event exists only in that worker
-life: when the store refuses it or does not answer, nothing is recorded, so the worker retries it within the same life
-(at once, then after 2, 10 and 30 s), and the block stays `unsettled` meanwhile (A16 review R3: before, the next start
-then skipped the migration and dialed the default while storage.local still named the self-hoster's server). Every
-other start without the flag (a fresh install, an update from an A15 build, a browser update, or a start with no install
-event at all) sets the flag WITHOUT reading storage.local, and in the same write a mark that it did so. With the store
-holding no server choice, that start then reads storage.local's `serverUrl` ONLY to block, decline-only as in (e): when
-it names another server, the worker signs in nowhere and the address is never offered for connecting (the user enters
-their server in Options, or chooses "Not mine"), so a planted value is only a denial of service. The origin is kept in
-the mark, so later starts block on it without reading storage.local again; it goes when that start finds no other
-server named there, when a server is chosen, or on "Not mine" (which also removes the old value). Before F2 any flagless start migrated, so a store that was
-unavailable at the upgrade and available later (Firefox's "Never remember history" turned off), or that lost its data
-while storage.local kept its own, moved whatever a content script had written there in the meantime (a planted server
-suggestion, homes, an older wrap, an email, a credential id); the Options copy "Before an update, this browser was set
-to connect to" was then untrue. Worker start waits for the install event at most 5 s, and only while the store holds
-neither the flag nor the owed mark (the event arrives right after the worker first runs); an attesting event that
-lands after that wait is recorded as owed and migrated then. The migration flag and the owed mark live in the store
-only, so a content script can neither skip, re-run nor owe the migration; the old keys are deleted only after the copy
-was verified; a value the store already holds is never overwritten. **No store at the attested upgrade** (Firefox
-"Never remember history"): there is nowhere trustworthy to record "owed", so nothing migrates, then or ever. The fail
-safe is (e)'s block, and once the store is available again the first start sets the flag without reading: the device
-is on the default server with nothing migrated (a fresh install's posture) and the user enters their server in Options.
+(d) **No migration: a new-format build wipes the old stores.** The one-time migration is gone. With the trusted
+store, the first start of a new-format build deletes every pre-cut-over store (the trusted store, storage.local,
+storage.session, and the co-key and seal-key databases) and records that it did; a delete that fails is not retried.
+Without the trusted store, storage.local and storage.session are cleared at every start. No value in them is read or
+migrated (formatwipe.ts :34-42). There is no `LAST_PRE_A15_VERSION`, no
+`previousVersion` handling, no `forgetLegacyServer`, no pending-server block and no default server. The worker's
+blocks are `no_server`, `no_store`, `unsettled`, `pin_damaged` and `fork`.
 (e) **No IndexedDB means safe defaults, never storage.local for trust.** Firefox blocks IndexedDB for extension pages
 in private browsing, and under permanent private browsing ("Never remember history") that includes the background page
 (bug 1841806, Firefox 117, 116.0.3 and ESR 115.2; https://bugzilla.mozilla.org/show_bug.cgi?id=1841806; an extension
 page in a private window cannot open it either, which is one reason the pages ask the worker). There the extension can
-keep no server choice: Options says why and refuses a switch rather than pretend. The default server is the only one
-in effect, except that since the A15 review (F1) storage.local's `serverUrl` is read at each worker start ONLY to
-block: when it names another server, the worker signs in nowhere and the popup says the previous server cannot be kept
-in this mode (turn the setting off, restart, enter the address in Options), with "Not mine" (which removes that old
-value) as the way to the default. It is never adopted and never offered for connecting. Item homes are kept for the
+keep no server choice: Options says why and refuses a switch rather than pretend. There is no default server to fall
+back to. Item homes are kept for the
 browser session (in the session snapshot), the personal vault is asked for at each unlock (the staged choice is held in
 worker memory, and an accepted one applies to that session), there is no update banner (a failed seq read ends the
 check before anything is fetched; Firefox's own `update_url` still updates the add-on), and no email is remembered;
 quick unlock already did not work there (its co-key is in IndexedDB).
-(f) **A pending server dials nothing, the default included** (A15 review F1). Before the review the worker dialed
-DEFAULT_SERVER_URL while a migrated server waited for its confirm, with nothing stopping a sign-in. The update clears
-storage.session, so the user signed in again, the email prefilled, and the reference instance, which answers an unknown
-email with a deterministic fake salt, received the email and an authKey derived from the master password under a salt
-it chose (an offline-guessable verifier at the KDF floor). The update channel polled it, the open-vault, forgot and
-must-change buttons opened it, and the self-host vault UI lost its autofill exclusion. Now, while a server is pending
-(`serverstate.ts`): every sign-in lane and the connection test (`unlock`, `unlockTotp`, `unlockWithPin`,
-`unlockWithBio`, `ping`) are answered `confirm_server` right after the sender gate, before any handler; the update
-check returns before it fetches; and since the A16 review (R4) nothing else dials either: the worker's api refuses
-every request (a hydrated session's sync and saves, a token refresh, the socket's ticket), the resync and the socket do
-not start, and a sign-out wipes locally without its revoke; the pending origin's match pattern joins the autofill exclusions, and an origin that
-cannot be written as one (a bracketed IPv6 literal) means no autofill at all (excluding a planted origin is harmless);
-the popup shows the confirm route INSTEAD of any sign-in form ("Before this update, andvari was set to use: …",
-"Confirm in Options" first, "Not mine — use <default host> instead" second), its header names no server, and no server
-page opens. Only the Trust Gate's Connect (`setServerUrl`, after the choice was kept) or "Not mine"
-(`forgetLegacyServer`) lifts the block; the pending state is read from the store at every start, so it survives
-restarts. The same block, `unsettled`, stands when the store did not answer in time or an owed migration did not
-complete: the worker cannot tell which server the user chose, so it signs in nowhere, registers no autofill (the
-user's vault origin is unknown) and says so (the next worker start retries). A later re-read of the store in the same
-worker life (a late install event, the retried owed write) never moves the dialed origin, so when it names another
-origin than the one the worker dials, the block stays `unsettled`. A page that gets no answer from the worker
-opens nothing and shows no origin (S3: before, it fell back to the default, and a click opened the reference instance).
-Checked in a headless Chrome 149 over the pre-A15 build's profile: after the update, the five dials were refused with
-no request to any server (an update poll and a prelogin to the default on the build before the review), the pending
-origin was excluded from autofill, the popup showed the confirm card, the block survived a restart, "Not mine" lifted it
-(a ping then reached the default), and a store wiped while storage.local held a plant migrated nothing.
+(f) **No pending server.** It went with the migration; the worker's blocks are listed in (d).
 (g) **The rest of the review.** F3: the anti-rollback seq is read with the store's own `get` before the fetch, and a
 failed read ends the check (before, a read error folded into the `MIN_SEQ` floor and a verified manifest could then
 write a lower seq). S1: a lock never waits on the store beyond 1.5 s: the popup's Lock skips the general load, and
@@ -1525,30 +1481,19 @@ record stays unarmed, so the next unlock is a full one), and a load that read th
 hydrate it. The autofill registration also reconciles one call at a time now: worker start and the install event both
 reconcile on an update, and two overlapping runs made the second register fail on a duplicate id and, failing closed,
 unregister the first (no autofill until the next worker start; seen in the live check).
-Residuals: (1) Chrome 127–139 and Firefox: storage.local stays open to content scripts. The extension reads it for trust
-only during the attested migration, so what is left is the window before the upgrade: values planted then move with the
-trust they always had (homes, the wrap, the conveniences), and a planted server only ever becomes a pending server. On
+Residuals: (1) Chrome 127–139 and Firefox: storage.local stays open to content scripts. The extension writes
+nothing to it and reads no value from it: it only lists its keys to delete them, and nothing there decides trust. On
 Chrome 140+ the area is locked, and the level is kept in the extension's prefs across restarts. (2) A15 left
 storage.session as it was: on Firefox, its exclusion of content scripts was relied on for the session snapshot and the
-armed quick-unlock record. Since A16 it is not relied on (below). (3) A server planted before the
-upgrade is shown as the user's previous server, and "Confirm in Options" is the popup's first button; the Trust Gate
+armed quick-unlock record. Since A16 it is not relied on (below). (3) Gone with the migration: no previous or pending server is shown; the Trust Gate
 still shows the raw origin and Connect is still the only commit. (4) Firefox permanent private browsing loses the
-self-host choice and the remembered state across restarts, as (e) says; a value a content process plants in
-storage.local there blocks sign-in until "Not mine" (a denial of service, never a repoint); and turning the mode off
-lands on the default server with nothing migrated and no pending server, so a self-hoster must re-enter the address
-(the popup's header shows the default's origin, and the earlier block told them to). (5) `LAST_PRE_A15_VERSION` is a
-release fact: if a release without A15 ships after 0.28.1, an update from it to A15 attests nothing and migrates
-nothing (the fail-safe direction: no read, the default with no pending server). (6) A session that hydrates in a
+self-host choice and the remembered state across restarts, as (e) says; there is no default server to fall back to.
+(5) Gone with the migration: there is no `LAST_PRE_A15_VERSION`. (6) A session that hydrates in a
 worker life where a block stands — from a sealed snapshot of the dialed origin, when the trusted store did not answer
 but the seal's key did (`unsettled`), or in the no-store mode, where the block is recomputed at each start — stays
 unlocked on this device and serves what it holds, but dials nothing until the block is lifted (no sync, save, refresh,
 socket or revoke); signed out meanwhile, it is wiped locally only, and its refresh token stays valid server-side until
-it expires or the device is revoked. (7) The unattested block (d) rests on storage.local at the one start that skips
-the migration: a content process that deletes the old value before that start (after an attested upgrade whose "owed"
-write failed, and was not recorded by the retries within that worker life) leaves no block, and the default is then the
-server, as in the no-store mode (4); one that plants a value then gets a denial of service until "Not mine". After that
-start the origin is kept in the store, and storage.local no longer moves it. If the write of the flag and the mark
-fails, the next start skips again, reads again and blocks again.
+it expires or the device is revoked. (7) Gone with the migration: there is no unattested block.
 
 **A16 (security review 2026-10, sealed custody in storage.session).** The extension keeps unlocked custody in
 `storage.session` on both engines, because the worker is stopped when idle: the session snapshot (tokens, unwrapped

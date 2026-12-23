@@ -11,6 +11,10 @@ import XCTest
 /// line of its own. Each test starts the app itself in each look, so any one of them runs alone, and the test log ends
 /// each test with how many starts it made.
 final class N2PicturesTests: UITestCase {
+    /// A reach of this class stops 90 s before the test's own allowance runs out, so a reach that cannot end fails with
+    /// its own line before the allowance cuts the test.
+    override class var reachStopsBeforeTheAllowance: Bool { true }
+
     /// A look a picture is taken in: the end of the picture's name, and what the app is started with for it.
     private struct Look {
         let name: String
@@ -308,13 +312,14 @@ final class N2PicturesTests: UITestCase {
     /// the vault by its master password, turns quick unlock on and leaves Settings, each later start opens it by a
     /// matching face. Settings' Lock runs the same lock, but at the largest text it stands thousands of points down
     /// Settings' page, more drags away than a test has time for. Quick unlock is off again at the end, and, where the
-    /// test stops before that, once it has stopped.
+    /// test stops before that, once it has stopped, by a sign-out at the lock screen (`signOutAtTheLockScreen`), with
+    /// no drag through Settings' page.
     private func pictureLockScreens(_ screen: String) {
         XCTAssertTrue(Biometrics.setEnrolled(true), "the simulator's biometric could not be enrolled")
         addTeardownBlock {
             guard self.quickUnlockLeftOn else { return }
-            print("N2 pictures note: quick unlock is turned off after a test that stopped with it on")
-            self.turnOffNewQuickUnlock()
+            print("N2 pictures note: quick unlock is turned off by a sign-out at the lock screen after a test that stopped with it on")
+            self.signOutAtTheLockScreen()
             self.lookDropped()
         }
         for (index, look) in Self.looks.enumerated() {
@@ -335,9 +340,45 @@ final class N2PicturesTests: UITestCase {
             XCTAssertTrue(settled, "the lock screen's quick unlock press did not stand enabled within 20 s in the look \(look.name); \(newQuickUnlockOnShow())")
             pictureScreenfuls(screen, look, downTo: Self.lockSignOutId, settling: newLockQuick)
         }
-        turnOffNewQuickUnlock()
+        signOutAtTheLockScreen()
         lookDropped()
         quickUnlockLeftOn = false
+    }
+
+    /// Quick unlock off with no drag through Settings' page: a sign-out ends the session on this device, and its
+    /// quick-unlock record with it. A new start in the first look; where the lock screen offers quick unlock, the
+    /// start's own ask for a face is answered by a matching face, and the vault list's own Lock brings the lock screen
+    /// back with no ask of the system over it. Then the lock screen's sign-out press, the yes of its question, and the
+    /// yes of its second question where changes wait to be sent, tapped until it goes, as a tap in its first moment on
+    /// show does nothing; the first screen must then stand. An app that starts on the first screen is signed out
+    /// already, and nothing more is done.
+    private func signOutAtTheLockScreen() {
+        launch(Self.looks[0])
+        if currentNewScreen() == .firstRun {
+            print("N2 pictures note: the app started on the first screen, signed out already")
+            return
+        }
+        expectNewScreen(.locked)
+        if waitUntil(30, { self.newLockQuick.exists }) {
+            openNewVaultByFace()
+            lockNewFromList()
+        } else {
+            print("N2 pictures note: the lock screen offered no quick unlock within 30 s; it is signed out where it stands")
+        }
+        pressNew(element(Self.lockSignOutId), "the lock screen's sign-out press")
+        pressNew(element("lock.signOutAsk.yes.first"), "the yes of the lock screen's sign-out question")
+        let second = element("lock.signOutAsk.yes.second")
+        if !waitUntil(60, { self.currentNewScreen() == .firstRun || second.exists }) {
+            dumpTree(app, as: "n2-pictures-not-signed-out")
+            XCTFail("neither the first screen nor the second question of the lock screen's sign-out came within 60 s of the yes of its question; on show: \(newScreenOnShow())")
+            return
+        }
+        for _ in 0..<5 {
+            if !second.exists { break }
+            pressNew(second, "the yes of the second question of the lock screen's sign-out")
+            _ = waitUntil(5) { !second.exists }
+        }
+        expectNewScreen(.firstRun, timeout: 60)
     }
 
     // MARK: - Pictures, drags and what shows

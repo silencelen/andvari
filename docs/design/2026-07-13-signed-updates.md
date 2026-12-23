@@ -1,5 +1,7 @@
 # Signed update channel (H2) — design
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Date:** 2026-07-13 · **Status:** ratified (owner chose Option B — workstation key) · **armed 2026-07-18**: the ceremony key is pinned in `core` `UpdateVerify.PINNED` and the extension's `PINNED_UPDATE_KEYS` (`updateverify.ts`); public record `docs/runbooks/release-signing-keys.md`. Where the sections below disagree, §M overrides §A–§K, and §N overrides §D/§M for the desktop.
 **Source:** pentest 2026-07-13 finding **H2** (`docs/pentest/2026-07-13-comprehensive-pentest.md`).
 

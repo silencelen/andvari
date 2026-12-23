@@ -729,7 +729,7 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * composed, so a stop between the end of a session and the deletion of its data is finished at the next start.
      */
     /**
-     * The account's changes made here and not sent, for the forgetting after a deletion whose outcome is not known: as a
+     * The account's changes made here that have not synced, for the forgetting after a deletion whose outcome is not known: as a
      * sign-out counts them ([signOutCheck]), plus its signed changes to shared vaults waiting to be sent. Null: this device
      * cannot tell (its copy held and not open, or not readable now). [byIdToo]: false where the end keeps what is kept by
      * the account's id (a sign-out, "Keep me signed in" turned off, an end after which the sweep still knows the account:
@@ -760,7 +760,10 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
                 }.getOrNull() ?: return null
                 // A conflict copy of an item with files that waits (kept with its files in the copy) is one change more.
                 val copies = runCatching { v.items.conflictCopiesWaiting() }.getOrNull() ?: return null
-                queued + (v.content.keptSavesWaiting() ?: return null) + (v.content.movesWaiting() ?: return null) + copies
+                // A save from the weak-password offer whose put went and whose answer was lost is one change more, as the
+                // quit counts it ([waitingInMemory]).
+                queued + (v.content.keptSavesWaiting() ?: return null) + (v.content.movesWaiting() ?: return null) + copies +
+                    (v.content.offerSendsWaiting() ?: return null)
             }
             // No copy and no kept records: only the held copies a rule's removal kept apart ([EngineHeldStore]) may hold
             // changes, each parked one counted as the holding area's are (read without the keys).

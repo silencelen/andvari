@@ -41,10 +41,11 @@ framework.
 
 The classes run in three parts, three jobs of the same workflow at the same time, each with its own server,
 simulator and build, so a run takes about as long as its longest part. `parts.txt` gives each class its part,
-chosen so that the parts' test times stay close; a class it does not name runs in part 3. A line of `parts.txt`
-that is not a part and a class, or that names a class with no file under `Tests/`, stops the run, and so does a
-part left with no class. A run that names its tests runs them in part 1; parts 2 and 3 then build nothing and
-end at once.
+chosen so that the parts' test times stay close. A class of the new screens that it does not name stops the run
+(`parts.txt gives <Class> no part: each class of the new screens needs a line there`), and so do a class it names
+twice, a line of `parts.txt` that is not a part and a class or that names a class with no file under `Tests/`,
+and a part left with no class. A run that names its tests runs them in part 1; parts 2 and 3 then build nothing
+and end at once.
 
 A class drawn over the made-up demo vault gets part 0, which none of the three runs: the parts link the release
 Kotlin framework, which hands out no demo. The pictures job, which links the debug one, runs it instead, after the
@@ -71,8 +72,12 @@ summary carries the reason.
 
 ## What the simulator can and cannot show
 
-Measured on the iOS 26.5 simulator of the `macos-26` runner. Every test is green or skipped with its reason in
-the summary; a red test is a regression or a new finding, never a known gap.
+Measured on the iOS 26.5 simulator of the `macos-26` runner. The aim is that every test is green or skipped with
+its reason in the summary, so that a red test is a regression or a new finding.
+
+The table records what the `T` classes showed when it was last updated, in November 2026. Those classes drive the
+old screens and run only when named (above), so it is a past record, not what a run that names no tests checks, and it does not say which `N` class
+checks each item today.
 
 | Checklist item | In the simulator | Test |
 |---|---|---|
@@ -120,7 +125,7 @@ seconds, "certificate unknown" alerts in the site's log) and then passes again, 
 minutes. Each helper retries a bounded number of times and then fails with a tree dump; none of them loosens an
 assertion.
 
-A test class does not rely on what the class before it left. Since ios-ui 93101b2c, deleting an account (`T5`)
+A test class does not rely on what the class before it left. Deleting an account (`T5`)
 leaves the app as a fresh install for that server: the next sign-in passes the Trust Gate again, is asked once
 more to confirm the personal vault, and has Face ID off. So a class that needs the extensions signs in, confirms,
 turns Face ID on and unlocks once for itself (`requireAutoFillProvider`), and every way to the vault answers the
@@ -129,8 +134,7 @@ fills the first screen, and the rows under it are not built until it goes.
 
 ### Findings the tests show
 
-- **Saves made before the app is next opened overwrote each other** (found 2026-11-12, fixed on ios-ui by
-  6e90fc5 and 4b8c7c0). The AutoFill
+- **Saves made before the app is next opened overwrote each other** (found 2026-11-12, fixed). The AutoFill
   extension queues a save under `ASSavePasswordRequest.sessionID`, which is "1" for every save on the iOS 26.5
   simulator (each save runs in a fresh extension process), and the queue's `put` replaces an entry with the same
   id. After three saves the App Group's `saves/` held only `q-s-1.json`, and the app listed only the last one.
@@ -142,18 +146,20 @@ fills the first screen, and the rows under it are not built until it goes.
   rest of the keys were lost (a password saved as "Fi" for "First-Passw0rd"). `LoginEditorView` and
   `CardEditorView` make their `SecretTextField` without `focused`, which defaults to false, and every update of the
   field (each key changes the draft) ran `updateUIView`, which resigned the first responder of a field that was not
-  `focused` (`Support/SecretFields.swift`, since bfd0b412). The field now follows a change of its focus request
-  only, and `T4…test08` fails if it lets go again. The rows draw every secret kind through the same field
-  (`RowLineField` in `Views/Rows/RowInputView.swift`), with the screen's focus as its request, so the rule holds
-  there too.
+  `focused` (`Support/SecretFields.swift`). The field now follows a change of its focus request
+  only, and `T4…test08`, which runs only when named, fails if it lets go again. The rows draw every secret kind
+  through the same field (`RowLineField` in `Views/Rows/RowInputView.swift`), with the screen's focus as its
+  request, so the rule holds there too; `N9fSecretTypingTests` checks a secret typed through the rows' inputs, in
+  the gallery of rows.
 
 - **Card fill into merchant pages, before 2026-11-14** (overtaken by the owner's redesign: a card goes only into a
   payment provider's card form). Under the earlier design the tests found that closing the keyboard with its Done
-  dropped the tapped field, that a form holding only a security code was never filled, and that since 3ef56e8b a
+  dropped the tapped field, that a form holding only a security code was never filled, and that a
   page with no frame was refused as having something over or under the field. The new design keeps the choice
-  across Done and fills a provider frame holding only a security code (T5 test05, test06).
+  across Done and fills a provider frame holding only a security code (T5 test05, test06, which run only when
+  named).
 
-- **The personal-vault notice on a device's first sign-in** (found 2026-11-12, fixed on ios-ui by d6ff8074;
+- **The personal-vault notice on a device's first sign-in** (found 2026-11-12, fixed;
   the test still accepts both sentences) opened with "The server says your personal vault
   is Personal." even when the account's own record names the same vault, where a device that had read the
   record says "Confirm your personal vault on this device: Personal." Reproduced on the JVM with the core's

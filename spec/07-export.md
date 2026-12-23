@@ -95,14 +95,16 @@ Everything the key derivation needs, nothing else. There is deliberately **no
 authenticated `payload.exportedAt` (§2.4) is the only creation time restore may
 display. Restore validation, in order, **before running Argon2**:
 
-1. magic == `ANDVBK01`, else `unknown_format`.
+1. magic == `ANDVBK01`, else `unknown_format`; then headerLen at most 64 KiB, else
+   `too_large`, before the header is parsed.
 2. `format` == `andvari-backup` else `unknown_format`; `v` == 1 else
    `unknown_version` (fail closed — never downgrade-parse).
 3. `kdfParams.v == 1 && alg == "argon2id13"` else `unsupported_kdf`; **ceilings**
    `memBytes ≤ 256 MiB && opsLimit ≤ 16` else `unsupported_kdf` (an attacker-supplied
-   file must not be able to OOM the client; there is NO floor — weakening a header
-   only breaks that file's own tag).
-4. headerLen at most 64 KiB. Every section is framed from its 8 length bytes before any key is
+   file must not be able to OOM the client; there is NO policy floor, only libsodium's own
+   minima: `memBytes` below 8 KiB or `opsLimit` below 1 is `unsupported_kdf` — weakening a
+   header only breaks that file's own tag).
+4. Every section is framed from its 8 length bytes before any key is
    derived, and each bound is checked from that length before a byte of the section is read:
    the items part (section 0) at most 256 MiB and each file's part at most 2,147,450,751 bytes
    (a file of just under 2 GiB), else `too_large`; at most 65,536 sections; each file's part at least
@@ -252,8 +254,9 @@ instance** (accounts never move between instances, so a person makes a new accou
 restores into it); and **the onboarding-and-trust cut-over**, which is a clean break (below). In
 Settings it is plainly labeled: *"Only for rebuilding after total server loss or moving to another
 server — if your server is alive, your data syncs by itself."* A restore on a living vault duplicates
-everything. **Not kept yet (2026-11-21):** no app has a restore entry in its Settings yet, so no app
-shows that label; the one restore is `andvari-cli restore` (Implementations, below).
+everything. **Not kept yet (2026-11-21):** no app shows that label. Besides `andvari-cli restore`
+(Implementations, below), the desktop app has its own "Restore a backup" flow, built on core's
+restore (`api.restores`).
 
 - Preflight: after open, show the **authenticated** `exportedAt`, per-vault item counts, the
   attachment manifest incl. named skips, and what a backup cannot carry (attachments a writer with

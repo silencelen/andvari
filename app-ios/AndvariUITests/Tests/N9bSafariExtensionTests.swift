@@ -124,7 +124,8 @@ final class N9bSafariExtensionTests: UITestCase {
             XCTAssertFalse(listedForThisSite(row), "a login for \(Fixture.siteHost) is listed under this site's heading on \(Fixture.otherHost); \(newSafariExtOnShow())")
         }
         let username = webField("Username")
-        let warning = safari.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'is saved for' AND label CONTAINS %@ AND label CONTAINS %@", Fixture.siteHost, Fixture.otherHost)).firstMatch
+        // The question is one box whose label is its whole sentence, both hosts in order; its own texts hold each host in pieces.
+        let warning = safari.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "This login is saved for \(Fixture.siteHost). You are on \(Fixture.otherHost). Fill it here only if you trust this page.")).firstMatch
         step("confirmation-names-both-sites") {
             row.tap()
             // The row opens the login; its Fill button is further down the sheet, and a tap scrolls to it.
@@ -133,7 +134,14 @@ final class N9bSafariExtensionTests: UITestCase {
             fill.tap()
             if !waitUntil(8, { warning.exists }) {
                 dumpTree(safari, as: "no-cross-site-confirmation")
-                XCTFail("no confirmation naming \(Fixture.siteHost) and \(Fixture.otherHost) appeared; \(newSafariExtOnShow())")
+                let boxes = popupWebView.descendants(matching: .other).matching(NSPredicate(format: "label != ''"))
+                var labels: [String] = []
+                for index in 0..<min(boxes.count, 12) {
+                    let label = boxes.element(boundBy: index).label
+                    if !labels.contains(label) { labels.append(label) }
+                }
+                let seen = labels.isEmpty ? "none" : labels.joined(separator: " | ")
+                XCTFail("no confirmation naming \(Fixture.siteHost) and \(Fixture.otherHost) appeared; the popup's labelled boxes: \(seen); \(newSafariExtOnShow())")
             }
             XCTAssertTrue(((username.value as? String) ?? "").isEmpty, "the page was filled before the confirmation was answered; \(newSafariExtOnShow())")
         }

@@ -1,5 +1,7 @@
 # iOS app: the road to parity with Android
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 Date: 2026-11-11. Status: inventory for the owner to order; nothing here is built.
 
 ## Goal

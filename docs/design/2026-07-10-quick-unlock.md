@@ -1,5 +1,7 @@
 # Quick unlock (Android biometric) + KDF upgrade — design (2026-07-10)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status:** cycle-2 design, resolves backlog **F84** (quick
 unlock) with **F61** (KDF upgrade) riding along. Spec deltas landed with this doc:
 spec 01 §7 (F61 normative), spec 01 §8.1 (Android quick unlock normative, Windows explicitly

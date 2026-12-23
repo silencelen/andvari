@@ -1,5 +1,7 @@
 # Onboarding and trust: signed events, the public instance, links (design, 2026-11-15)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 > **Status (2026-11-16):** this design is being built on the integration branch. A rule the code does
 > not keep yet is marked "Not built yet" or "Not kept yet" in its own section, with the date. Nothing
 > of it is released.

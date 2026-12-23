@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
-import { addRigCheck, JS_ERROR_CLASSES } from "./rigchecks.ts";
+import { addRigCheck, errorText, JS_ERROR_CLASSES } from "./rigchecks.ts";
 
 export type Answer = (msg: { type: string; [k: string]: unknown }) => unknown;
 
@@ -25,8 +25,23 @@ const watched = new Set<Watched>();
 
 /** The name an error is allowed by: its class's name (a page's errors come from its own realm), or what it is. */
 function errorName(e: unknown): string {
-  const name = e !== null && typeof e === "object" ? (e as { name?: unknown }).name : undefined;
-  return typeof name === "string" && name !== "" ? name : typeof e;
+  try {
+    const name = e !== null && typeof e === "object" ? (e as { name?: unknown }).name : undefined;
+    return typeof name === "string" && name !== "" ? name : typeof e;
+  } catch {
+    return typeof e; // a getter that throws, or a revoked proxy
+  }
+}
+
+/** What a kit caught [e], under its [name], as text; it never throws (errorText describes what cannot be shown). */
+function caughtText(e: unknown, name: string): string {
+  try {
+    const message = e !== null && typeof e === "object" ? (e as { message?: unknown }).message : undefined;
+    if (typeof message === "string") return `${name}: ${message}`;
+  } catch {
+    // told by errorText, below
+  }
+  return errorText(e);
 }
 
 /** Every error a kit caught since the last read that no test allowed, and every allowed count not met, as text; the
@@ -36,24 +51,26 @@ export function takeUnexpectedPageErrors(): string[] {
   const told = new Set<unknown>(); // a rejection seen by two live kits is told once
   for (const w of watched) {
     const caught = new Map<string, number>(); // allowed name -> how many this kit caught
-    for (const e of w.fresh.splice(0)) {
-      const name = errorName(e);
-      if (w.allowed.has(name)) {
-        caught.set(name, (caught.get(name) ?? 0) + 1);
-        continue;
+    // Every step below is total; the finally still ends the allowances, so none is ever charged to the next test.
+    try {
+      for (const e of w.fresh.splice(0)) {
+        const name = errorName(e);
+        if (w.allowed.has(name)) {
+          caught.set(name, (caught.get(name) ?? 0) + 1);
+          continue;
+        }
+        if (told.has(e)) continue;
+        told.add(e);
+        found.push(`${w.page}: ${caughtText(e, name).slice(0, 600)}`);
       }
-      if (told.has(e)) continue;
-      told.add(e);
-      const message = e !== null && typeof e === "object" ? (e as { message?: unknown }).message : undefined;
-      const text = typeof message === "string" ? `${name}: ${message}` : String(e);
-      found.push(`${w.page}: ${text.slice(0, 600)}`);
+      for (const [name, { count }] of w.allowed) {
+        const seen = caught.get(name) ?? 0;
+        if (seen !== count) found.push(`${w.page}: ${name}: ${seen} caught, ${count} allowed`);
+      }
+    } finally {
+      w.allowed.clear();
+      if (w.disposed) watched.delete(w);
     }
-    for (const [name, { count }] of w.allowed) {
-      const seen = caught.get(name) ?? 0;
-      if (seen !== count) found.push(`${w.page}: ${name}: ${seen} caught, ${count} allowed`);
-    }
-    w.allowed.clear();
-    if (w.disposed) watched.delete(w);
   }
   return found;
 }

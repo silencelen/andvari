@@ -570,10 +570,10 @@ enum class CopyKey(
     ACCOUNT_DELETED_SERVER_FORGOTTEN("{0} on {1} ({2}) was deleted. Everything only that account held is gone from the server, and nothing of it is left on this device. This device has also forgotten {1}: to use it again, connect to it by its address, as on a new device."),
 
     /** [ForgetUnknownDeletion.unsentLine]: {0} the number of changes made here and not sent that go (more than one). */
-    DELETION_UNKNOWN_FORGET_UNSENT("{0} changes on this device haven't synced yet. If you continue, they're lost."),
+    DELETION_UNKNOWN_FORGET_UNSENT("{0} changes on this device haven't synced yet. If you continue, any the server doesn't have are lost."),
 
     /** [ForgetUnknownDeletion.unsentLine] for exactly one change not sent. */
-    DELETION_UNKNOWN_FORGET_ONE_UNSENT("1 change on this device hasn't synced yet. If you continue, it's lost."),
+    DELETION_UNKNOWN_FORGET_ONE_UNSENT("1 change on this device hasn't synced yet. If you continue and the server doesn't have it, it's lost."),
 
     /** [ForgetUnknownDeletion.unsentLine] where every change made here was sent. */
     DELETION_UNKNOWN_FORGET_ALL_SENT("Every change on this device has synced."),
@@ -793,8 +793,8 @@ enum class CopyKey(
     OTHER_INSTANCE_SIGNS_OUT_LINK_UNKNOWN("Switching signs you out of {0} ({1}) on this device, as Sign out does, and deletes this device's copy. If this account has “New devices must be linked” on, signing in here again won't bring it back by itself: another of your devices has to link this one, or you recover the account with your recovery kit."),
 
     /** [SignOutCheck.line]: {0} how many changes made on this device were not sent. */
-    SIGN_OUT_UNSENT_LOST("{0} changes on this device haven't synced yet. If you continue, they're lost."),
-    SIGN_OUT_UNSENT_LOST_ONE("1 change made on this device hasn't been sent yet. Signing out deletes this device's copy, and it is lost. You can try sending it first."),
+    SIGN_OUT_UNSENT_LOST("{0} changes on this device haven't synced yet. If you continue, any the server doesn't have are lost."),
+    SIGN_OUT_UNSENT_LOST_ONE("1 change made on this device hasn't synced yet. Signing out deletes this device's copy, so the change is lost if the server doesn't have it. You can try sending it first."),
 
     /** [SignOutCheck.line] while the vault is locked. */
     SIGN_OUT_UNSENT_UNKNOWN("andvari can't tell while it's locked whether changes on this device haven't synced yet. Unlock first to see. If you continue, any that haven't are lost."),
@@ -836,10 +836,10 @@ enum class CopyKey(
      * [SignOutCheck.line] over a stopped copy, and [ForgetServerCheck.countLine] over any copy, stopped or not: {0} changes
      * made on this device that the server does not have, which go with this device's copy.
      */
-    RESTORED_UNSENT_MANY("{0} changes made on this device aren't on the server. They go with this device's copy."),
+    RESTORED_UNSENT_MANY("{0} changes made on this device haven't synced. Any the server doesn't have go with this device's copy."),
 
     /** As [RESTORED_UNSENT_MANY], for one change, over any copy too. */
-    RESTORED_UNSENT_ONE("1 change made on this device isn't on the server. It goes with this device's copy."),
+    RESTORED_UNSENT_ONE("1 change made on this device hasn't synced. If the server doesn't have it, it goes with this device's copy."),
 
     /** [SignOutCheck.sendFirstLabel]: the button. */
     SIGN_OUT_SEND_FIRST("Sync first"),

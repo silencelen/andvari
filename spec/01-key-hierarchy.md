@@ -1,14 +1,19 @@
 # andvari spec 01 — key hierarchy
 
-All primitives are libsodium constructions except HKDF-SHA-256, HMAC-SHA-1/SHA-256,
-and SHA-1/SHA-256, which use platform crypto (javax.crypto on JVM/Android, WebCrypto
-on web). The one whole-stack exception is the MV3 extension: its service-worker CSP
-rules out WASM, so it implements the entire hierarchy (Argon2id, HKDF,
-XChaCha20-Poly1305, X25519 sealed boxes, BLAKE2b) in pure-JS @noble + tweetnacl —
+All primitives are libsodium constructions except: HMAC-SHA-1/SHA-256/SHA-512 and
+SHA-1/SHA-256, which use platform crypto (javax.crypto on JVM/Android, WebCrypto on web);
+HKDF-SHA-256, written in the repo over the platform's HMAC-SHA-256; ML-KEM-768, which on
+JVM/Android runs on Bouncy Castle; and SHA3-256, which the core writes itself (below). The
+one whole-stack exception is the MV3 extension: its service-worker CSP rules out WASM, so it
+implements the hierarchy (Argon2id, HKDF, XChaCha20-Poly1305, X25519 sealed boxes, BLAKE2b)
+in pure-JS @noble + tweetnacl, and of ML-KEM-768 it only makes the encapsulation key
+(through @noble/post-quantum) —
 byte-parity with libsodium proven against the shared test vectors by the extension's own
 gated vector run (`extension/src/crypto.vectors.test.ts`; the older
 `web/src/crypto/noble-extension-poc.test.ts` is an opt-in spike that no default gate runs).
-No hand-rolled primitives anywhere.
+One hand-rolled primitive exists: the core's own SHA3-256 (Keccak-f[1600]), used only in the
+ML-KEM-768 decapsulation-key check (FIPS 203 §7.3), over public key bytes; known-answer tests
+pin it. HKDF-SHA-256 (RFC 5869) is written in the repo over the platform's HMAC-SHA-256.
 
 ## 1. Master key derivation
 
@@ -399,7 +404,7 @@ auth-key-upgrade:   {"v":2,"purpose":"auth-key-upgrade","userId":<uuid>,"origin"
 
 **`auth-key-upgrade` (0x0C)** is signed by the account's Ed25519 joint key (§5), which only the master password reaches (MK → wrapKey → UVK →
 identitySeed) and which no TLS edge has seen. `nonce` is the upgrade ticket (spec 03 §2.2). Version 2, like the 0x0A veto it is checked as: it
-names no identity for a reader to pin. Reserved codes start at 0x0D. The operator's 0x0B step (§5.7) does not change the account's keys, so that
+names no identity for a reader to pin. Reserved codes start at 0x0E. The operator's 0x0B step (§5.7) does not change the account's keys, so that
 step and the upgrade may happen in either order.
 
 **Version-3 templates** (2026-11-16). Two purposes have a second template, version
@@ -539,7 +544,8 @@ it.
 - `instanceId` is constant along the chain. `origin` is the instance's canonical origin. `name` is
   the display name. `kind` is `ANDVARI_INSTANCE_KIND`: it selects the copy and defaults that differ
   between a public instance and a private (family) instance, and grants nothing. `recoveryFp` is
-  `hexLower(SHA-256(instance recovery public key))`, or `none` when the instance offers no operator
+  the recovery fingerprint over both instance recovery keys (the X25519 key and the SHA-256 of the
+  ML-KEM key, under `andvari/v2|recovery-f3`; §6.8), or `none` when the instance offers no operator
   recovery (spec 04 §1).
 - `operator` and `operatorSignKey` name the operator account and its **Ed25519 joint key** (§5). The
   card names the Ed25519 form so that a verifier without a Montgomery map (the extension) can check the
@@ -769,7 +775,7 @@ All new labels live in the `andvari/v2|` namespace. Every HKDF is HKDF-SHA-256 w
 | Hybrid seal label | the ASCII bytes `andvari/v2\|seal\|x25519mlkem768` (§6.8) |
 | Device-link id | `b64url(HKDF(ikm = s, info = "andvari/v2\|device-link\|id", L = 16))` |
 | Device-link MAC key | `HKDF(ikm = s, info = "andvari/v2\|device-link\|mac", L = 32)`; MAC inputs in spec 03 §16.1 |
-| Device-link comparison code | `u32be(SHA-256("andvari/v2\|device-link\|code\|" + linkId + "\|" + nPub + "\|" + b64url(nonceN) + "\|" + b64url(nonceE))[0..4]) mod 10^6` |
+| Device-link comparison code | `u32be(SHA-256("andvari/v2\|device-link\|code\|" + linkId + "\|" + b64url(nPub) + "\|" + nKemHash + "\|" + b64url(nonceN) + "\|" + b64url(nonceE))[0..4]) mod 10^6`, where `nKemHash` = `hexLower(SHA-256(nKem))` over the new device's 1,184-byte ML-KEM key |
 | Device-link bundle key | `HKDF(ikm = UVK, info = "andvari/v2\|device-link\|bundle\|" + linkId, L = 32)`; envelope AD `andvari/v2\|device-link-bundle\|{linkId}` |
 | Notes word index key | `HKDF(ikm = UVK, info = "andvari/v2\|note-words", L = 32)`, used as an HMAC-SHA-256 key and held in memory only; a word's mark is `hexLower(HMAC-SHA-256(key, word))` over the word's UTF-8 bytes, the words cut as `note-words.json` describes (NFKC, then lower case with no locale, then cut at every character outside Unicode L, M and N) |
 | Sign-up code check | `HMAC-SHA-256(signupSecret, "andvari/v2\|signup-code\|" + emailNorm + "\|" + code)` |
@@ -781,13 +787,16 @@ All new labels live in the `andvari/v2|` namespace. Every HKDF is HKDF-SHA-256 w
 | Kit sign key | `crypto_sign_seed_keypair(HKDF(ikm = recoverySecret, info = "andvari/v2\|recovery-sign", L = 32))` (§2.1) |
 | Proof message label | the ASCII bytes `andvari/v2\|auth-proof` (spec 03 §2.1) |
 
-No clash (every info and label, grouped by input): MK → `andvari/v1/auth`, `andvari/v1/wrap`, `andvari/v2|auth-sign`. recoverySecret →
+No clash (the infos and labels below, grouped by input; the list does not name every one in use): MK → `andvari/v1/auth`, `andvari/v1/wrap`, `andvari/v2|auth-sign`. recoverySecret →
 `andvari/v1/recovery-wrap`, `andvari/v1/recovery-auth`, `andvari/v2|recovery-sign`. identitySeed → libsodium's SHA-512 seed path (X25519 + joint
 Ed25519), `andvari/v2|account-mlkem768`. Recovery seed (spec 04) → `andvari/v2|recovery-mlkem768`, `andvari/v2|recovery-f3`. Hash/sign domains:
-`andvari/v2|signed-statement` (0x01-0x0C), `identity-f3`, `seal|x25519mlkem768`, `vk-commit|`, `link|{id,offer,answer,register,code|}`,
+`andvari/v2|signed-statement` (0x01-0x0D), `identity-f3`, `seal|x25519mlkem768`, `vk-commit|`, `link|{id,offer,answer,register,code|}`,
 `device-link|{id,mac,code|,bundle|,claim|,approve|,pickup|}`, `code-commit|`, `signup-code|`, `signup-pow|`, `recovery-request|{code|,commit|}`,
 `recovery-request-code|`, `address|`, `address-record-key`, `vault-key-seal|`, `link-records|` (all under `andvari/v2|`); ADs `andvari/v1|{uvk,idkey,
-recovery-uvk,vk,item,vaultmeta,account-state,usage,quick-unlock,ext-quick-unlock,export,lifecycle}|…`, `andvari/v1/export`. The three new strings
+recovery-uvk,vk,item,vaultmeta,account-state,usage,quick-unlock,ext-quick-unlock,export,lifecycle}|…`, `andvari/v1/export`. Also in use and not grouped above: `andvari/v2|note-words` (a UVK HKDF info),
+`andvari/v2|recovery-mailbox-value|`, `andvari/v1|vk-personal`, `andvari/v1|held-kit`, `andvari/v1|held-kit-reveal`,
+`andvari/v2|vk-shared`, `andvari/v2|link-offer`, `andvari/v2|link-answer`, `andvari/v2|device-link-bundle` and
+`andvari local record v1|`. The three new strings
 (`andvari/v2|auth-sign`, `andvari/v2|recovery-sign`, `andvari/v2|auth-proof`) equal none of these. Each new key comes from its own label of its own
 input; only these two keys sign the proof message, with disjoint purposes (spec 03 §2.1); the identity key signs only statements (0x0C included,
 §5.1).
@@ -1163,8 +1172,9 @@ verification. It follows this rule instead:
    server.
 4. **It writes only to the personal vault**, for every kind of item and every write path, a card's
    update included: the one function that sends an item refuses any other vault. A matching login
-   that lives in a shared vault is not updated: "This login is in *vault*. Update it in the andvari
-   app."
+   that lives in a shared vault is not updated: "This login is in the shared vault “*vault*”, and
+   andvari can't change it from this browser." (or, when the vault's name cannot be read, "This
+   login is in a shared vault, and andvari can't change it from this browser.")
 5. Its strict statement parser for purposes 0x04 and 0x05 is a third implementation, graded by the
    same vectors.
 6. **It never seals or re-seals an escrow and never changes the recovery posture**: it cannot verify a
@@ -1542,10 +1552,11 @@ database (spec 02 section 5.1):
       equal to the first exchange's, then the identity checks) by opening the copy's own sealed
       identity seed with the signed-in key (`openAccount`) and requiring the identity it gives to
       equal the signed-in one. A refusal (`keys_not_this_account`) writes nothing, and the copy
-      and its waiting wraps stay as they were; it says `SIGN_IN_KEYS_NOT_THIS_ACCOUNT` ("The
-      server's keys for this account aren't this account's keys as this browser knows them, so
-      nothing was opened or changed here, and this browser's copy stays as it was. Contact the
-      person who runs this server."). When it is shown, a signed-in wrap equal to the copy's own
+      and its waiting wraps stay as they were; it says `SIGN_IN_KEYS_NOT_THIS_ACCOUNT` ("This
+      server's security details for your account don't match what this browser knows, so nothing
+      was opened or changed. Ask the server's admin what changed. If you're sure the server is
+      right, sign out here and sign in again. Sign-out shows first how many unsent changes would
+      be lost."). When it is shown, a signed-in wrap equal to the copy's own
       or a pending one costs nothing more; otherwise the typed password is tried on the copy's
       wraps, and when none opens, one line above every view, for that session only, says
       `COPY_FOLLOWS_SERVER` ("This browser's copy of your vault was sealed under another master
@@ -2071,7 +2082,7 @@ database (spec 02 section 5.1):
       copy first, which says how many changes were not sent (design §4.4). The check is made
       before the person is asked anything (for the kit, right after the kit opens the key; for
       the operator's help, at the pick-up) and again before the commit is sent. The shared code
-      does this (`KeptAccountCheck.recoveredKeyIsKept`).
+      does this (`KeptAccountCheck.recoveredKeyRefusal`).
     - **A device link on a device that already keeps the account follows the sign-in's rule in
       full** (rule of 2026-11-17): the kept keys are made ready before anything is derived for
       the pickup, and the comparison is made after the wrap opens and before the account is
@@ -2237,7 +2248,8 @@ database (spec 02 section 5.1):
         beside the kit says how long it holds; and for a kit shown with a late refusal it hands
         the apps the idle limit (five minutes) and the warning line thirty seconds before.
       - **Kept since 2026-11-19:** the shared code hands every kit its limit and its warning as
-        above (a policy may give as little as one second; the warning's line names no figure),
+        above (a policy may give as little as one second; the warning's line names a figure:
+        thirty seconds, or, for a limit of thirty seconds or less, the limit in whole seconds),
         keeps the record that a kit was shown as a record of its server (a followed move carries
         it; the server's forgetting, the account's deletion on the device and the forgetting of an
         earlier account for that address remove it), says on a kit's first step that it replaces
@@ -2524,19 +2536,19 @@ database (spec 02 section 5.1):
       calls `KdfReKeyCore` after an online sign-in or full-password unlock. It does not try
       a served wrap; the rule above is not built there.
     - **The sentence each client says for a proof the server refused while the mark is set:**
-      the web client a line of its own (`SERVER_KEYS_NOT_KNOWN_REFUSED`: "The server's keys for
-      this account aren't the ones this browser knows, so it didn't accept your master password
-      here. Nothing changed.");
+      the web client a line of its own (`SERVER_KEYS_NOT_KNOWN_REFUSED`: "The server didn't
+      accept your master password here, because its keys for this account aren't the ones this
+      browser knows. That isn't a wrong password. Nothing changed.");
       `andvari-cli` exit 6 or exit 7 above; the app engine its `KEYS_NOT_KNOWN_HERE` result
       for every action that proves the password, with a sentence that asks for a sign-in on
       this device. **Without the mark:** the web client `SERVER_REFUSED_PROOF` ("The server
-      didn't accept your master password, although it opened your account in this browser.
-      Nothing changed. If it keeps refusing, sign in again."), for every action that sends a
+      didn't accept your master password, even though it opens your account in this browser.
+      Your password is right. If this keeps happening, sign in again."), for every action that sends a
       proof; `andvari-cli` exit 7; the app engine its `PROOF_REFUSED` result, with a sentence of
       its own (above).
 - **In-session password proofs (NORMATIVE; security review 2026-10, branch A9, M-1).** Every
   credential a client derives from the master password AFTER unlock and sends to the server — the
-  `currentAuthKey` of a password change or KDF re-key, a TOTP enrolment, the recovery-capture gate,
+  proof of a password change or KDF re-key, a TOTP enrolment, the recovery-capture gate,
   a recovery-posture change, a device revoke, account deletion and every operator † route (spec 03
   §0.1) — MUST go through
   ONE proof per client: in the app engine `SessionKeeper`'s proof against the device's own wrap
@@ -2544,7 +2556,7 @@ database (spec 02 section 5.1):
   the engine's own proof `EstablishedSession.proveAuthKey` on the session the tool holds, then,
   only for a wrong password while a password change is pending, on a session the engine rebuilds
   over the pending wrap; below as well); in the web
-  client `Account#reauthAuthKey`, against the session's own wrap (`SessionWrap`; below as well); in
+  client `SessionWrap.prove`, which `Account` calls, against the session's own wrap (below as well); in
   the older core client code (`SessionController`, which the iPhone app still uses)
   `Account.reauthAuthKey`. The last one takes the account's keys as `GET /account/keys` serves them,
   so that one request precedes its local proof; nothing derived from the password follows it when
@@ -2571,8 +2583,10 @@ database (spec 02 section 5.1):
   for the session (core `SessionKeeper`; the tool's held session; the web's `SessionWrap`): the salt, cost and `wrappedUvk` it
   holds from the sign-in or
   from its own last password change, and, while a password change is pending, the pending wrap too.
-  The kept cost passes the same sanity bounds. `currentAuthKey` comes from that same pass, under the
-  session's own salt and cost; no value a server names at that moment goes into it, and nothing is
+  The kept cost passes the same sanity bounds. In the app engine and the web client the sign-in key's
+  secret half comes from that same pass, under the session's own salt and cost, and signs the proof
+  that is sent (no `currentAuthKey` is derived or sent); no value a server names at that moment goes
+  into it, and nothing is
   dialed for the proof: no prelogin, no `GET /account/keys`. A wrong password is found out on the
   device, and the action behind the re-authentication sends nothing at all: no proof, no signed
   statement, no request of its own (in the app engine an account deletion fetches not even its
@@ -2936,7 +2950,7 @@ cold start still enforces it.
   while the app keeps syncing or filling.
 - **Expiry** drops the in-memory keys via exactly the manual lock path of that
   platform (web `onLock`/session clear, Android `VaultSession.lock()`, desktop
-  `DesktopState.lock()`) and shows the normal unlock screen. The native durable
+  `TrustModel`'s `lockNow`/`tick`, then `AppApi.lock()`) and shows the normal unlock screen. The native durable
   offline queue (spec 02 §8) survives a lock that lands mid-push; the mutation
   replays after the next unlock. Clients may **defer** (never skip) the lock while a
   user-initiated operation is in flight rather than yank the engine mid-write — the

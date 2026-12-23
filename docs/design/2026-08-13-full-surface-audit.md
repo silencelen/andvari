@@ -1,5 +1,7 @@
 # Full-surface audit — every platform at 0.21.0, remediated into 0.22.0
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: CLOSED — every finding is shipped, deliberately deferred, or refuted. The closure ledger is
 in this file (§5), not in a future session's memory.** The 2026-07-27 audit learned this the hard way:
 its own `hygiene-docs--7` was "compliance review published with no closure ledger", and that document

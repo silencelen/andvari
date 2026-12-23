@@ -910,10 +910,13 @@ internal class ContentController(
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
+            // The server ended the session, and the main thread closes this content only later: a write stopped in
+            // between, when the keys went, is answered as the closed content answers it, never as a failure. Locks: as before.
+            val locked = closed || (t is KeysGoneException && host.serverEnded())
             // The offer's end known before the throw (a lock before its put went): said here once no screen stands.
-            offer?.told(handed = caller?.isActive != false && !closed)
+            offer?.told(handed = caller?.isActive != false && !locked)
             // Not swallowed: the person is told, in the one neutral sentence (never raw exception text).
-            if (closed) {
+            if (locked) {
                 ActionResult.NotDone(null)
             } else {
                 ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG).also { if (!readOnly && caller?.isActive == false) leftBehind(it) }
@@ -1596,6 +1599,11 @@ internal class ContentController(
                 is ItemResult.Failed -> writeFailed(r.why, ContentCopy.During.SAVE, target)
             }
         } finally {
+            // The server ended the session while this save ran, and closes this content only after the save answered. This
+            // rests on the save's own road telling every outcome of it (kept in the queue, kept at the press, noted as not
+            // kept, or answered failed), never on the save being kept: as for a save the close finds running ([editorAtLock]),
+            // which the close does not note, its editor is not noted a second time.
+            if (d != null && !closed && host.serverEnded()) d.unsaved = false
             d?.saving = false
             // A save that did not take leaves its editor open with the work still in it: the mark comes back.
             if (d != null && !closed && draft === d && d.unsaved) markEditor(true)

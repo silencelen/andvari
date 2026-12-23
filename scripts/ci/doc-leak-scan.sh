@@ -45,7 +45,8 @@ ROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 
 # The current-facing prose surface. spec/ is here because it is NORMATIVE: it is the document a
 # reimplementer is told to follow, and it was the one part of the public tree the gate never read.
-SCOPE=(spec docs README.md SECURITY.md CONTRIBUTING.md LICENSING.md extension/README.md)
+# AGENTS.md, CODE_OF_CONDUCT.md, SECURITY-REVIEW.md: root prose for contributors.
+SCOPE=(spec docs README.md SECURITY.md CONTRIBUTING.md LICENSING.md extension/README.md AGENTS.md CODE_OF_CONDUCT.md SECURITY-REVIEW.md)
 
 # Exempt, each for a stated reason. Everything else in scope is held to the rule — including the
 # user guide that triggered the original gate, because the point of a gate is to hold the file

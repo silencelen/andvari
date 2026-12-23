@@ -17,8 +17,12 @@ final class SheetPagesTests: UITestCase {
     /// A login of the demo vault with a password, whose page `openNewEntry(named:)` opens.
     private static let demoLogin = "GitHub"
     /// The rows of the vault list that stand under a sheet opened over it, each of which a frozen page keeps out of the
-    /// accessibility tree.
+    /// accessibility tree. Its Lock is looked up as the press of its bar ([listBarLock]).
     private static let vaultListRows = ["vault.search", "vault.new", "vault.settings", "vault.lock", "vault.syncNow"]
+    /// The vault list's Lock, found as the press of the list's bar that it is. A page drawn in a sheet may hold a Lock
+    /// row of its own under the same id (the new login's editor does, under its fields): that row is the sheet's, in
+    /// reach by design, and looked up by its id anywhere it would be taken for the list's.
+    private var listBarLock: XCUIElement { app.navigationBars.buttons.matching(identifier: "vault.lock").firstMatch }
     /// Settings' press of the devices card's page, that page's Back, its press that starts a link, and the page of a
     /// link it opens.
     private static let devicesOpen = "vault.settings.devices.open"
@@ -48,6 +52,7 @@ final class SheetPagesTests: UITestCase {
     /// so none is in reach of a tap.
     func test01_SettingsOpensAsASheetOverTheVaultListWhichIsOutOfReach() {
         guard launchOverDemoVault() else { return }
+        listBarLockIsInReach()
         let rootBar = frameOf(newVaultSettingsPress, "the vault list's Settings press in its bar")
         step("01-settings-sheet") {
             openNewSettingsPage()
@@ -90,6 +95,7 @@ final class SheetPagesTests: UITestCase {
     /// Settings back, whose Done then closes it.
     func test04_APageOpenedInsideSettingsStaysInItsSheet() {
         guard launchOverDemoVault() else { return }
+        listBarLockIsInReach()
         openNewSettingsPage()
         guard let done = frameOf(newSettingsBack, "the Done of Settings") else { return }
         step("04-settings-inner-page") {
@@ -168,6 +174,7 @@ final class SheetPagesTests: UITestCase {
     /// sheet; with a name typed, a swipe down asks the same, and the yes closes it onto the vault list.
     func test07_ANewItemsCancelAndASwipeDownAskAndTheNoKeepsTheSheet() {
         guard launchOverDemoVault() else { return }
+        listBarLockIsInReach()
         guard let root = openNewLoginForm() else { return }
         step("07-new-item-cancel-asks") {
             listUnderTheSheetIsOutOfReach("the new login's editor")
@@ -225,6 +232,7 @@ final class SheetPagesTests: UITestCase {
     /// cover itself is hidden from accessibility, so the pictures show it.
     func test10_ThePrivacyCoverStandsOverTheSheet() {
         guard launchOverDemoVault() else { return }
+        listBarLockIsInReach()
         openNewSettingsPage()
         step("10-away-with-the-sheet") {
             // The app switcher, as a person opens it from inside the app: from the bottom edge up to the middle, held.
@@ -259,6 +267,7 @@ final class SheetPagesTests: UITestCase {
     /// list stays out of reach under it.
     func test11_ACardsPageHasNoDoneAndASwipeDownKeepsIt() {
         guard launchOverDemoVault() else { return }
+        listBarLockIsInReach()
         openNewSettingsPage()
         step("11-card-page-swipe-down") {
             pressNew(element(Self.devicesOpen), "Settings' press of the devices card's page")
@@ -515,23 +524,39 @@ final class SheetPagesTests: UITestCase {
     /// The rows [ids] of [page] under the sheet of [what]: none is in the accessibility tree, and so none is in reach of
     /// a tap. Where one is listed, the tree is kept once, before any check, so that its type and flags can be read.
     private func pageUnderTheSheetIsOutOfReach(_ ids: [String], of page: String, under what: String, file: StaticString = #filePath, line: UInt = #line) {
-        if ids.contains(where: { element($0).exists }) {
+        if ids.contains(where: { underTheSheet($0).exists }) {
             dumpTree(app, as: "sheet-bar-press-listed-under-" + String(what.map { $0.isLetter || $0.isNumber ? $0 : "-" }))
         }
         for id in ids {
-            let row = element(id)
+            let row = underTheSheet(id)
             XCTAssertFalse(row.exists, "\(id) of \(page) is in the accessibility tree under \(what); \(newScreenOnShow())", file: file, line: line)
             XCTAssertFalse(row.exists && row.isHittable, "\(id) of \(page) can be tapped under \(what)", file: file, line: line)
         }
     }
 
-    /// The vault list's Settings, Lock and New presses and its search field, found by its type, are each in the
-    /// accessibility tree and in reach of a tap [when], each within 15 s. Where one is not, the tree is kept before the
-    /// test fails.
+    /// The row [id] of a page under a sheet, as the checks of that page look it up: the vault list's Lock as the press of
+    /// its bar ([listBarLock]), every other row by its id anywhere.
+    private func underTheSheet(_ id: String) -> XCUIElement {
+        id == "vault.lock" ? listBarLock : element(id)
+    }
+
+    /// The control of the Lock's check under a sheet: before any sheet, the vault list's Lock is found by the same
+    /// query ([listBarLock]) and is in reach of a tap within 15 s, so its absence under a sheet is the absence of that
+    /// very press and never a query that matches nothing. Where it is not, the tree is kept before the test fails.
+    private func listBarLockIsInReach(file: StaticString = #filePath, line: UInt = #line) {
+        if !waitUntil(15, { self.safelyHittable(self.listBarLock) }) {
+            dumpTree(app, as: "sheet-list-bar-lock-out-of-reach")
+            XCTFail("vault.lock of the vault list's bar is not in the accessibility tree and in reach of a tap before any sheet (in the tree: \(listBarLock.exists)); \(newScreenOnShow())", file: file, line: line)
+        }
+    }
+
+    /// The vault list's Settings press, the Lock of its bar ([listBarLock]), its New press and its search field, found
+    /// by its type, are each in the accessibility tree and in reach of a tap [when], each within 15 s. Where one is not,
+    /// the tree is kept before the test fails.
     private func listIsInReach(_ when: String, file: StaticString = #filePath, line: UInt = #line) {
         let parts: [(XCUIElement, String)] = [
             (newVaultSettingsPress, "vault.settings of the vault list"),
-            (newVaultLock, "vault.lock of the vault list"),
+            (listBarLock, "vault.lock of the vault list's bar"),
             (element("vault.new"), "vault.new of the vault list"),
             (newVaultSearchField, "the vault list's search field, found by its type"),
         ]

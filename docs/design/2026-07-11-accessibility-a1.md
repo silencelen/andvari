@@ -1,5 +1,7 @@
 # A1 — accessibility across all four clients (design, 2026-07-11) → web/android/desktop 0.15.0, extension 0.11.0
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 > Input: 45 adversarially-confirmed findings (2026-07-11 quad-sweep at HEAD `d69af1c`) —
 > 23 in `a1-findings.json` (web 9 / android 6 / desktop 8, incl. the sweep's only P1
 > `a11yweb-01`) + 22 in `a1-extension-findings.md` (0 P1 / 9 P2 / 13 P3). This batch makes

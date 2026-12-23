@@ -1,5 +1,7 @@
 # andvari — Web durable offline cache (encrypted IndexedDB)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: SHIPPED — DEPLOYED to the reference server 2026-07-15 (explicit owner OK; snapshot-first, served==built
 byte-verified through CF, healthz + register_public_disabled re-confirmed, offline-cache markers
 present in the served bundle). Unit suite (592 web tests + tsc) and live e2e green (PHASE C: A2

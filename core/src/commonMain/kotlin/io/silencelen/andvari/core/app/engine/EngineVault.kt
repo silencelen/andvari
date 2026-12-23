@@ -809,6 +809,10 @@ internal class EngineVault private constructor(
             )
             // A watched first send records the device id of this account's session at this origin as its put goes.
             items.sendDevice = { app.keeper.session?.takeIf { it.origin == origin && it.userId == userId }?.deviceId }
+            // Whether the server ended this account's session, as the keeper marks it before the refused request answers
+            // ([ItemEngine.serverEnded], [ContentHost.serverEnded]).
+            val serverEndedHere = { app.keeper.session?.let { it.origin == origin && it.userId == userId && it.endedByServer } == true }
+            items.serverEnded = serverEndedHere
             // Signed out by the server (design §4.4): the copy is served read-only, nothing is sent or written.
             val byServer =app.keeper.session?.let { it.origin == origin && it.userId == userId && it.endedByServer } == true
             // "Update required": read-only too, the same standing, until it clears.
@@ -843,6 +847,7 @@ internal class EngineVault private constructor(
                 // Derived under the UVK's guard: a lock that wiped the account's keys leaves no key to derive from.
                 override fun noteWordKey(): ByteArray = account.uvk.use { io.silencelen.andvari.core.client.NoteWords.key(crypto, it) }
                 override fun keysWiped(): Boolean = account.isWiped
+                override fun serverEnded(): Boolean = serverEndedHere()
                 override fun diagnose(event: String, detail: String) = app.diagnostics.warn(event, detail)
             }
             // What a lock cuts short is kept sealed to the account in the process's stores, which outlive the lock. A copy

@@ -46,7 +46,9 @@ blobs between items, vaults, or purposes (`|`-joined UTF-8, spec 00 conventions)
 | UVK wrap | wrapKey | `andvari/v1|uvk|{userId}` |
 | Member-recovery UVK wrap (spec 04 §per-member) | recoveryWrapKey | `andvari/v1|recovery-uvk|{userId}` |
 | Identity seed | UVK | `andvari/v1|idkey|{userId}` |
-| Personal-vault VK wrap | UVK | `andvari/v1|vk|{vaultId}|{userId}` |
+| Personal-vault VK wrap (`personalWrap`) | UVK | `andvari/v1|vk-personal|{vaultId}|{userId}` |
+| Personal vault's grant row VK wrap (`wrappedVk`) | UVK | `andvari/v1|vk|{vaultId}|{userId}` |
+| Shared vault's VK wrap (`wrappedVk`: the owner's wrap and each member's self-wrap) | UVK | `andvari/v2|vk-shared|{vaultId}|{userId}|{genesisHash}` |
 | Vault metadata (§4) | VK(vaultId) | `andvari/v1|vaultmeta|{vaultId}` |
 | Usage ledger (§8.2) | usageKey = HKDF-SHA-256(VK(personal), `andvari/v1\|usage`) | `andvari/v1|usage|{userId}` |
 
@@ -596,7 +598,7 @@ spec violation.
 | attachment_released | attachmentId, releasedAt: when the last stored thing stopped naming the file (§6), or when a file nothing names was sent again (its fresh day). No row while something names it, or for a file nothing ever named until it is sent again. No reference to `attachments`, for the same reason as `item_version_files`. A server of the version before may have run in between without keeping it, so: a row never decides alone that nothing names a file (the sweep asks the live item, the kept versions and the tombstones); a row whose file is named again is cleared, not acted on; a row whose attachment row is gone is dropped by the sweep; a new attachment row clears any row for its id; a file that nothing names counts its day from the later of its row's `releasedAt` and its upload (`createdAt`), so a row older than the upload (a version before took the id again) never shortens it, and a file with no row counts from its upload |
 | escrow | userId, sealed blob, fingerprint (of the recovery key), updatedAt — operator-posture accounts on private instances only. Only the version-3 form is stored (spec 04 §3): every route that stores a copy reads its algorithm id (spec 01 §6.7) first: a copy of the old form (`0x01`) is refused at any size (`400 escrow_wrong_form`), any other id but `0x02`, or a `0x02` copy shorter than 1,240 or longer than 2,262 bytes, is `400 bad_escrow`, and a `0x02` copy within those bounds whose size is not exactly `1,544 + E` bytes (the id included), `E` the length of the unpadded base64url of the account's `emailNorm`, is `400 escrow_wrong_form` (spec 03 §3.1, §3.2, §14.3). A row an earlier development build stored in the old form is left as it is at start: the server cannot open a copy, and the offline tool and the fleet check name it |
 | account_state | userId, sealedState (UVK ciphertext, §9), seq (the compare-and-set counter), **updatedAt** (when the blob was last written: an operational timestamp like `escrow.updatedAt`, served by no route; the server sees each write as it happens anyway) |
-| personal_wrap | userId, vaultId, wrappedVk (UVK ciphertext) |
+| personal_wrap | userId, vaultId, wrappedVk (UVK ciphertext), updatedAt (plaintext; register writes it) |
 | identity_steps | userId (TEXT PRIMARY KEY), step (TEXT NOT NULL: the operator account's identity step, spec 01 §5.7, the frame of purpose 0x0B as canonical unpadded base64url, the exact characters posted: public, signed), storedAt (INTEGER NOT NULL). At most one row per account, which the key enforces too: a second insert is refused (`409 step_taken`, spec 03 §3). A table of its own, never a column of `users`, so the version before still starts (§5.1, "A roll-back stays possible"); no foreign key. Every delete of a `users` row deletes its row here in the same transaction; the janitor deletes rows whose user is gone. Read by `LEFT JOIN` on `userId`: no row means no step, and `AccountKeys.identityStep` is then absent |
 | usage_ledger | userId, **sealedUsage** (the per-user "last used" map sealed under the VK(personal)-derived usageKey (§2/§8.2) — ciphertext, opaque; AD `andvari/v1\|usage\|{userId}`, §2), updatedAt — the staleness-ranking input (§8.2). ONE aggregate blob by design, never per-item rows: the server sees THAT a user's ledger changed and its size, never WHICH login |
 | member_recovery | userId, **recoveryWrappedUvk** (the UVK sealed under the member's recovery-secret-derived wrap key — ciphertext, opaque; AD `andvari/v1\|recovery-uvk\|{userId}`, §2), **recoveryVerifier** (`ed25519:v1:` + `recoverySignPub`; a legacy row: hex `crypto_pwhash_str(recoveryAuthKey)`, only while the account is legacy), **pieceId** (opaque random id of the current kit, spec 03 §12; not a secret), **setupDeviceId**, updatedAt — the recovery-kit row (spec 04 §6); ZK-clean |
@@ -625,7 +627,7 @@ sign-up code or ticket in flight at the upgrade (fifteen and thirty minutes) be 
 writes exactly these. Sessions and sign-in: `register`, `login`, `login_fail`, `logout`, `session_end`,
 `refresh_grace` (a replaced refresh token presented again within the sixty-second grace and answered with the
 same pair; one row per answer, the account, the device and the caller's address only), `refresh_reuse`,
-`reauth_fail`; a refusal by a back-off, **one row per key per fifteen minutes, never one per refused request**
+`reauth_fail`, `proof_upgrade`; a refusal by a back-off, **one row per key per fifteen minutes, never one per refused request**
 (rule of 2026-11-17; the first refusal in each period writes it, the others write nothing):
 `login_wait` (a sign-in or a device-link pickup refused by its address's back-off; the account when the address
 has one, the caller's address, meta `addr=` and the first 8 hex characters of the address's keyed hash, then
@@ -640,7 +642,7 @@ two-step sign-in locked), `totp_unlock` (an unlock event; meta `password_change`
 `recovery_self_confirm_stale`, `recovery_self_confirm_unbound`; the account: `account_delete`,
 `account_delete_denied`, `account_delete_reauth_fail`, `account_delete_stale` (a deletion refused
 `409 account_delete_log_stale` because a vault's log moved on; once per account per hour, never per try; meta
-`vaults=` and how many vaults the refusal named), `account_recovery_change`, `identity_step_stored`,
+`vaults=` and how many vaults the refusal named), `account_recovery_change`, `account_wipe`, `identity_step_stored`,
 `account_device_revoke`, `escrow_self_reseal`, `push_denied`; the operator: `operator_disable`,
 `operator_disable_denied`, `operator_enable`, `operator_delete`, `operator_delete_denied`,
 `operator_device_revoke`, `device_revoke_denied`, `operator_quota`, `operator_policy`,
@@ -816,7 +818,7 @@ is a numbered, tested migration (spec 07 §3), and this section no longer applie
 
 > **Status note (v5; caution satisfied 2026-07-10):** two kinds of pruning must not be
 > confused. **item_versions IS capped live** — every overwrite keeps only the newest 10
-> versions per item and hard-deletes the rest (`Repo.archiveVersion`), so an 11th-oldest
+> versions per item and hard-deletes the rest (`Items.archive`, cap `Items.VERSIONS_KEPT`), so an 11th-oldest
 > version is already unrecoverable. The *tombstone/oldestRetainedRev* GC and its
 > 410-resync trigger — dormant when this note was written — are **now ACTIVE** (n2
 > residue hardening, design 2026-07-10 §5): item tombstones purge at 30 days and the
@@ -856,13 +858,13 @@ window was minted by a pull that already delivered the revoked grant (`removedGr
 the `g.rev > since` arm), so the vault is absent locally by delivery — such a cursor may
 never 410 at all on an idle server (the MAX(rev) fence floor + strict `since < fence`).
 Either way a post-horizon teleport re-push degrades into the accepted re-add class (a clean INSERT
-of the pusher's own re-encrypted copy into their own vault; pinned in `JanitorTest`, same
+of the pusher's own re-encrypted copy into their own vault; same
 class as the >180d mutation replay). The janitor's v1 scope was **vault purge
 + ownership-offer expiry ONLY** — the general retention machinery had to stay dormant until
 it could satisfy the (a)–(d) invariants of that note plus a quiet-server integration test
 (delete → idle past retention → full janitor cycle → all client generations converge
 without 409/410 loops). **Activation record (2026-07-10, n2 residue hardening §5): that
-caution is satisfied, not repealed.** The daily janitor now prunes `changes` and advances
+caution was taken as satisfied, not repealed.** The daily janitor now prunes `changes` and advances
 `oldestRetainedRev` in the SAME transaction, with the fence **keyed to the 30-day
 item-tombstone horizon** — one shared constant (`Janitor.ITEM_TOMBSTONE_RETENTION_MS`), so
 any cursor old enough to have missed a purged tombstone 410s into a full resync (this
@@ -871,10 +873,9 @@ Invariant (a) is implemented as a **MAX(rev) floor**: the horizon rev is
 `min(oldest rev inside the window, MAX(rev))`, so on an idle server every stale row below
 the newest is pruned but the MAX(rev) row is always retained and `currentRev` never
 regresses; (b) holds by the same-transaction fence advance; (c) the mutation-dedup journal
-retains 180 days; and (d)'s quiet-server test exists —
-`JanitorTest.quietServer_convergence_afterFullSweep` (delete → idle past the fence → full
-sweep → up-to-date cursor no-ops, stale cursor 410s then converges via `since=0`,
-`currentRev` never regresses).
+retains 180 days. No test in the repository today runs (d), the quiet-server case (delete →
+idle past the fence → full sweep → up-to-date cursor no-ops, stale cursor 410s then converges
+via `since=0`, `currentRev` never regresses).
 
 - **Delete** = tombstone (`deleted=true`, blob dropped; the attachment rows and files stay,
   named by the version archived at the delete, so an edit over the delete or a restore from

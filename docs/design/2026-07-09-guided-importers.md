@@ -1,5 +1,7 @@
 # Guided importers — design (2026-07-09)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 > **SUPERSEDED (2026-07-11)** by [`2026-07-11-universal-importer.md`](2026-07-11-universal-importer.md):
 > the per-source picker/steps screens this design specified are replaced by ONE universal
 > import screen (the file decides — header detection was always authoritative). The guided

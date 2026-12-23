@@ -307,7 +307,8 @@ do not sign, do not upload until they have passed for the exact commit being rel
 
 1. **Android crypto, graded on a real device (audit H94) — blocks the APK.** Every byte-locked
    vector suite (`VectorsTest`, `MemberRecoveryVectorTest`, `UsageKeyVectorTest`,
-   `LifecycleProofVectorTest`) lives in `jvmTest` and links **lazysodium-java**. The phone links
+   `LifecycleProofVectorTest`) lives in the shared `commonTest` source set and, on the JVM target,
+   links **lazysodium-java**. The phone links
    **lazysodium-android**, a different artifact with a different bundled libsodium and a different
    loader, and no test in the tree executes it. Byte-identity is expected by construction — same
    algorithms, same parameters — so what this catches is not a maths error but the class of defect
@@ -320,8 +321,9 @@ do not sign, do not upload until they have passed for the exact commit being rel
    (`./gradlew :app-android:connectedDebugAndroidTest`) and require it green **with a non-zero
    test count** — an empty `androidTest` source set makes that task succeed having run nothing,
    so read the count, not the exit code. It drives the same `spec/test-vectors` through
-   `createCryptoProvider()` on-device — at minimum the `kdf.json` chain, `wrap.json`, `seal.json`
-   and `usagekey.json`. **A JVM-suite pass is not a substitute**: it grades a different native
+   `createCryptoProvider()` on-device — `envelope.json`, the `kdf.json` chain, `seal.json`,
+   `sharedgrant.json` and `usagekey.json`; it does not read `wrap.json`, and `wrapKey` is checked
+   from another case. **A JVM-suite pass is not a substitute**: it grades a different native
    binary. This lives in the release checklist rather than the PR gate because CI has no emulator
    (see docs/ROADMAP.md "CI posture").
 
@@ -376,7 +378,7 @@ commit the build host says it cut, before the signing box runs a line of the tre
 - **Public key (base64url):** `e_2TpyoQG4ygtbdVO9RUWbUW4MTHGPO8eXL7Jqc_tHI`
 - **ARMED 2026-07-18**, pinned in `core/.../client/UpdateVerify.kt` `PINNED` + the extension's
   `updateverify.ts PINNED_UPDATE_KEYS` (byte-locked by `updateverify.test.ts`). The channel is
-  **reference-instance-scoped** (multi-tenant §9): desktop `Platform.checkForUpdate` and extension
+  **reference-instance-scoped** (multi-tenant §9): desktop `Platform.checkForUpdates` and extension
   `background.checkForUpdate` run it ONLY when the configured server is the shipped default origin —
   a self-host/custom origin never fetches the manifest (quiet "disabled", exactly the un-armed
   posture), so this single key never renders anyone else's `/downloads` "unverified".
@@ -585,7 +587,7 @@ would hurt most — an old `.xpi` that `firefox-updates.json` still points at mu
   the manifest went seq 8 → 9 with exactly one signing. Both times the only detection was a
   hand-typed paragraph in this file, which is stale the moment the next ceremony runs — and this
   paragraph itself then rotted two releases behind for the third time (audit H110). Two changes
-  close it. **(1)** `signandvari.ps1` now ends with a **post-publish read-back** (§9): after the
+  close it. **(1)** `signandvari.ps1` now ends with a **post-publish read-back** (its step 9): after the
   drop it polls the public `/downloads/manifest.json`, cache-busted, until the watcher has
   published, then fails hard unless the served manifest carries the seq this run minted, names the
   tag just signed on `linux` and `windows`, and matches the MSI digest this run hashed. It also
@@ -612,7 +614,10 @@ Four things cost time on a run that was otherwise clean. None is a script defect
 state, so they recur on a fresh box or after a long gap.
 
 1. **`signtool` is usually not on PATH.** Launch from a Developer Command Prompt / Windows SDK
-   shell, or pass `-SignToolPath "C:\Program Files (x86)\Windows Kits\10\bin\<ver>\x64\signtool.exe"`.
+   shell. `signandvari.ps1` (§0) takes no `-SignToolPath`: it takes signtool from
+   `$env:ANDVARI_SIGNTOOL` and passes `-SignToolPath` on to the release script it runs. Only when
+   you run that release script directly, pass
+   `-SignToolPath "C:\Program Files (x86)\Windows Kits\10\bin\<ver>\x64\signtool.exe"`.
    The script preflights for it and stops early rather than failing after the MSI build.
 2. **Check out the TAG, not `main`.** `main` moves on after a release; an MSI built from it would
    carry dependencies no other artifact of that version has, so Windows would silently diverge from

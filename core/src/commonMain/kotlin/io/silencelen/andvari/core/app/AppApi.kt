@@ -1051,7 +1051,7 @@ class KeepOffCheck internal constructor(
      */
     val locked: Boolean = false,
     /**
-     * The changes made on this computer that the server does not have and that go with the copy, counted as the sign-out
+     * The changes made on this computer that have not synced (the server may not have them) and that go with the copy, counted as the sign-out
      * counts them ([SignOutCheck.unsentChanges]); null where it cannot tell (locked), and where the copy is not stopped
      * ([stoppedAtJump] false: nothing is counted then). Additive.
      */

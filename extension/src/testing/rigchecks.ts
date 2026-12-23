@@ -32,7 +32,23 @@ export function addRigCleanup(headline: string, step: () => Promise<void> | void
   cleanups.push({ headline, step });
 }
 
-const asText = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+/**
+ * What was thrown [e], as the rigs' records show it: "name: message" for an Error, else the value as text. It never
+ * throws: a value that cannot be shown as text (an object with no prototype, a getter that throws, a revoked proxy) is
+ * described as such, so a record keeps the throw and the caller can still throw the original value on.
+ */
+export function errorText(e: unknown): string {
+  try {
+    return e instanceof Error ? `${String(e.name)}: ${String(e.message)}` : String(e);
+  } catch {
+    try {
+      return `a thrown value that cannot be shown as text (${Object.prototype.toString.call(e)})`;
+    } catch {
+      return "a thrown value that cannot be shown as text";
+    }
+  }
+}
+const asText = errorText;
 
 /** Runs every settle step, then every take; returns each rig's findings under its headline (empty when none). */
 export async function gatherRigFindings(): Promise<string[]> {
@@ -49,7 +65,8 @@ export async function gatherRigFindings(): Promise<string[]> {
   }
   for (const c of checks) {
     try {
-      add(c.headline, c.take());
+      // Each line is made text here, so the join below never throws on what a take returns.
+      add(c.headline, Array.from(c.take(), (line: unknown) => (typeof line === "string" ? line : asText(line))));
     } catch (e) {
       add(c.headline, [`its check threw: ${asText(e)}`]);
     }

@@ -1,5 +1,7 @@
 # andvari — user test guide
 
+> Written for andvari 0.6.0. Some parts may no longer match the version you are testing.
+
 Thanks for helping test **andvari**. The goal is simple: use it for real, on the devices you
 actually use, and try to break it. This guide is deliberately version-neutral and
 instance-neutral — for what changed in the release you are testing, read
@@ -12,19 +14,22 @@ instance's.
 
 - **You need your instance's address.** andvari is self-hosted, and every client works with
   any andvari server — so the address is whatever the person who runs your instance gave
-  you (`https://<your-origin>`). Open it in a browser and you have the full vault; nothing
-  to install. There is no single "the andvari service": the shipped builds default to a
-  reference instance, but it is not privileged in the protocol, and pointing a client at
-  your own is a supported first-class path (*Settings → Server*, or opening an invite link
-  from that instance).
-- **Sign-up is invite-only.** No account yet? Ask whoever runs your instance for an invite.
-  The link points at that instance's address and expires, so redeem it on a device that can
-  reach that address.
-- **Save your recovery phrase when it is shown.** Registration shows it once. If your
-  instance was set up without an admin backstop, that phrase plus your master password are
-  the *only* things that can restore the account — nobody, including the server operator,
-  can read or reset your vault for you. That is the point of the design, and it is worth
-  testing that the reveal screen actually made you save it.
+  you (`https://<your-origin>`). To sign in, or to sign up on an instance with open sign-up,
+  open it in a browser and you have the full vault; nothing to install. To join with an
+  invite, you need an andvari app first (see below). There is no single "the andvari
+  service": the shipped builds default to a reference instance, but it is not privileged in
+  the protocol, and pointing a client at your own is a supported first-class path
+  (*Settings → Server*, or opening an invite link from that instance).
+- **How you sign up depends on your instance.** Its server is set to invite links (the default),
+  open sign-up or closed. With open sign-up, the web vault offers **Create an account here**.
+  With invite links, ask whoever runs your instance for an invite.
+  The link points at that instance's address and expires, so redeem it in an andvari app on a
+  device that can reach that address; the web vault cannot take an invite.
+- **Save your recovery kit when it is shown.** You check it by typing groups of it back, and you
+  can make a new kit later from Settings. If your instance was set up without an admin backstop,
+  that kit plus your master password are the *only* things that can restore the account —
+  nobody, including the server operator, can read or reset your vault for you. That is the
+  point of the design, and it is worth testing that the reveal screen actually made you save it.
 
 ---
 
@@ -32,8 +37,8 @@ instance's.
 
 Everything an instance publishes for its users is listed in the web vault under
 **Settings → Your devices**. That page renders exactly what *your* server publishes, so if a
-row says a platform isn't published yet, that instance genuinely has no build for it — not a
-broken link.
+Windows, Linux, Arch Linux or browser extension row says it isn't published yet, that instance
+genuinely has no build for it — not a broken link.
 
 **Web (any computer or phone browser)**
 Open your instance's address and sign in. The web vault is served by every andvari server at
@@ -56,8 +61,11 @@ below, which explains what is in it and how to find it.
 
 **Android**
 *Settings → Your devices → Android* lists the app (`.apk`) when your instance publishes one.
-If the row says it isn't published yet, that instance builds and hands out the app itself —
-ask whoever runs it.
+If the row instead says *"Ask your household admin for the Android app — this server doesn't
+hand out the phone build"*, ask whoever runs your instance for it.
+
+**iPhone / iPad**
+There is an andvari app for iPhone and iPad, but *Settings → Your devices* has no row for it.
 
 The first unlock on a freshly installed client takes a few seconds on purpose: your keys are
 derived from your master password on the device, and that work is deliberately slow.
@@ -73,19 +81,20 @@ Anything confusing, ugly, or plain wrong is worth telling us.
 
 **Sync.** Make a change on one device and watch it appear on another. Anything slow, stuck,
 duplicated, or out of order? Bonus points for editing the same item on two devices at once —
-you should get a visible "(conflict copy)" rather than a silent overwrite.
+you should get a visible conflict copy, named like "Shared login (conflict YYYY-MM-DD)", rather
+than a silent overwrite.
 
 **Version history.** Change a login's password two or three times, then open the item and use
-**Version history** to reveal an old value and restore it. Does the right value come back? Does
+its earlier versions to reveal an old value and restore it. Does the right value come back? Does
 it reach your other devices? Honest limit: **up to the last 10 saves**, not forever.
 
 **Trash.** Delete a login, open **Trash** (the trash-can icon on the vault), and restore it. It
-should reappear everywhere. Try it while the same item is open on another device. Two limits to
+should reappear everywhere. Try it while the same item is open on another device. Two things to
 check we state honestly: deleted items are kept **30 days** and then removed automatically, and
-**file attachments on a deleted item are not recovered** — the login, password, and notes come
-back, but not attached files.
+**file attachments come back too** — they go to Deleted items with the item and return with it.
 
-**Vault health** (web vault and the Android app). Open **Vault health** and look at what it
+**Password health** (web vault, Android, iPhone and the desktop app, where it is a toolbar
+icon). Open **Password health** and look at what it
 says about weak and reused passwords, then run the breach scan — it is on demand, and only a
 truncated hash prefix of each password ever leaves the device. The duplicate-entry finding is
 worth pushing on hardest: identical copies offer a guided merge (the extras go to Deleted
@@ -98,10 +107,11 @@ claim two genuinely different accounts are the same one?
 a small andvari dropdown should list your matching logins. Submit a login andvari doesn't know
 and a *"Save this login for … to andvari?"* bar should appear. Open the popup from the
 toolbar icon to see whether the vault is unlocked; its **Lock** button wipes it from memory
-straight away. (The toolbar icon itself does not signal lock state — only a small badge
-marking a page where a card can be filled.) Known-rough edge worth probing: multi-step
-logins (email first, password on the next screen) may only half-work — telling us *where* is
-exactly the feedback we want.
+straight away. (The toolbar icon itself does not signal lock state. Its small badge shows the
+number of matching logins, a dot "•" on a page where a card can be filled (the count wins over
+the dot), or "!" when the password you just typed is a reused one.) Known-rough edge worth
+probing: multi-step logins (email first, password on the next screen) may only half-work —
+telling us *where* is exactly the feedback we want.
 
 **Autofill on Android.** Turn andvari on as your phone's autofill service, then the first time
 you use a login page in a given browser you'll be offered a row to **trust that browser on this
@@ -128,10 +138,11 @@ tell us if any surface lets you rotate a stored second factor without going ther
 
 No bug is too small — "this was confusing" counts. When you report, please include:
 
-- **Which device/app** (web / Android / Windows / Linux / extension) and roughly when.
+- **Which device/app** (web / Android / iPhone or iPad / Windows / Linux / extension) and
+  roughly when.
 - **What you did** (the steps) and **what happened** vs. what you expected.
 - A screenshot if you can grab one — but check it first: screenshots of the vault contain real
-  secrets, and a recovery phrase or master password must never end up in a bug report.
+  secrets, and a recovery kit or master password must never end up in a bug report.
 - **On the Windows/Linux desktop app, the diagnostic log** — `~/.andvari-desktop/diagnostic.log`
   (on Windows, `C:\Users\<you>\.andvari-desktop\diagnostic.log`). The desktop app's *About*
   dialog shows the exact path and has an **Open folder** button, because that directory is hidden
@@ -141,7 +152,7 @@ No bug is too small — "this was confusing" counts. When you report, please inc
   **What it holds:** the technical reason behind the calm on-screen message — the type of error,
   where it happened, the stack trace, and basic facts about the machine (OS, Java version, whether
   the encryption library loaded). **What it never holds:** anything from the vault. No item names,
-  usernames, passwords, notes, attachment names, recovery phrases or server tokens — the app strips
+  usernames, passwords, notes, attachment names, recovery kits or server tokens — the app strips
   error text down to a fixed set of structural fields precisely so this file is safe to send. It
   also holds your **home-directory path**, which usually contains your account name, so it is not
   secret but it is not anonymous either.

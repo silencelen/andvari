@@ -243,8 +243,9 @@ still use, so succession is not lost by it.
 
 **Reading an escrow.** `POST /admin/accounts/{userId}/escrow` with no body + a
 `reauth|POST|/api/v1/admin/accounts/{userId}/escrow` proof by the operator's sign-in key (spec 03 §2.1, §18.6)
-answers `{ userId, sealed, encryptedIdentitySeed, identityPub, genesis }`: the blob plus the account's identity
-file and its stored genesis (`users.genesis`, base64url), all server-supplied and used only as something to check against. It emails the person "the
+answers `{ userId, sealed, encryptedIdentitySeed, identityPub, genesis, fingerprint? }`: the blob plus the account's
+identity file, its stored genesis (`users.genesis`, base64url) and, whenever the escrow row has one, `fingerprint`,
+the recovery-key fingerprint the copy was stored under (the server's word), all server-supplied and used only as something to check against. It emails the person "the
 operator downloaded your recovery copy" and is audited. It is the first step of an assisted recovery
 (§7), never a recovery on its own.
 
@@ -296,9 +297,11 @@ exception's class, never its message) and the stage, never a secret, with a non-
 produced. The tool never ends in a stack trace. A flag given last with no value is an absent argument,
 named by its own check. An option given more than once, with the same value or another, is
 `repeated_option`, decided while the command line is read (with `unknown_option`), never taken as its
-last value; this holds for every command. `rotate`'s own: `unknown_option`, `repeated_option`,
-`bad_instance` (`--instance` absent or not a lowercase uuid), `bad_key` (`--to` absent or not a 32-byte
-key in canonical base64url exactly as given), `bad_seed`, `same_key` (the new key is the outgoing one),
+last value; this holds for every command but `pubkey`, where anything other than exactly `--out <file>`
+(a second `--out` included) is `unknown_option` with the usage text. `rotate`'s own: `unknown_option`, `repeated_option`,
+`bad_instance` (`--instance` absent or not a lowercase uuid), `bad_key` (`--to` absent, its file unreadable,
+or not holding the new key's `<x25519>.<mlkem>` text as `pubkey --out` writes it, or the new two-part key not
+usable), `bad_seed`, `same_key` (the new key is the outgoing one),
 `unexpected_fault`. `canary verify`'s: `bad_copy`, `bad_seed`, `canary_failed` (the canary does not
 open to its fixed payload with this sheet); `canary make` and `fingerprint`: `bad_key`; a `canary`
 subcommand it does not have: `unknown_option`. The fleet `verify`: `missing_argument` (a file not

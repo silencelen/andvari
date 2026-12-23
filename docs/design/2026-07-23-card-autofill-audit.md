@@ -1,5 +1,7 @@
 # Card autofill audit — 2026-07-23
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 Cross-platform audit of payment-card ("wallet") autofill, driven by two reported symptoms (2026-07-23): **(1)** cards do not prompt for autofill on some forms; **(2)** manual fill on those forms fills only part of the card — expiration date and/or card type are left empty.
 
 Evidence base: adversarially verified code findings against this tree; primary-source research of Bitwarden (`bitwarden/clients` @ main) and Chromium (`components/autofill` @ main); a behavior survey of 1Password/Dashlane/Safari; and an empirical run of a 37-pattern real-checkout corpus (Chromium heuristics captures + platform templates + PSP docs) through Andvari's **actual** classifier stack (`extension/src/detect.ts`, `urimatch.ts`, `card.ts` imported directly). All file:line citations were verified against the tree at audit time.

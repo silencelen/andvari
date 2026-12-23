@@ -1,5 +1,7 @@
 # Card autofill — GATED items G1–G4 (design + breaker verdict)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: BREAKER-VETTED 2026-07-24 — 4 lenses (G1-PSP, G2-save-card, G3/G4, cross-cutting).**
 Per-item verdict: **G1 = DO-NOT-BUILD (stays gated, structural); G2/G3/G4 =
 BUILD-WITH-AMENDMENTS** (all [X*] amendments folded below). Owner ratified building the gated

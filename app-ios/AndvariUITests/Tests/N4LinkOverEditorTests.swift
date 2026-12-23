@@ -1,16 +1,16 @@
 import XCTest
 
-/// A link opened while an item's editor holds a change nobody saved. The link waits behind the editor's own question
-/// before leaving: Keep editing drops the link and keeps the editor with what was typed; Leave closes the editor and
-/// opens the link's page. Over the vault list, with nothing to lose, the same link opens its page at once, which shows
-/// that a link handed to the app reaches it at all. The link is a connect link that a second account makes on the job's
-/// server (tools/uitest-seed `connect-link`); it is a capability, never printed, and revoked when the test ends.
+/// Checks that a link handed to the app over the vault list opens its page. XCUIApplication.open(_:) hands the link over
+/// by launching the app, and that locks an open vault, as any trip away from the app does: the link waits behind the lock
+/// screen, and its page opens after the unlock. In the simulator every link arrives this way, so none can reach an item's
+/// editor with a change in it. That side is proven in core: the editor's question before it leaves, and what it does with
+/// a link, in IphoneLinkOverEditorTest and IphoneLinkOverEditorAnswersTest, and what a lock does with unsaved work in
+/// EditorLockCutTest. The link is a connect link that a second account makes with tools/uitest-seed `connect-link` on the
+/// job's own loopback server, so it opens nothing outside this machine; it lasts an hour, and the test revokes it when it
+/// ends. XCTest's own log names the link as it hands it over; the test itself never prints it.
 final class N4LinkOverEditorTests: UITestCase {
     /// Whether a link was made for this test, so that its end revokes it.
     private var linkMade = false
-
-    /// What the test types into the editor's name field: its own, so that what the field holds tells it apart.
-    private lazy var typedName = " link " + newRunStamp()
 
     private var linkPageConnect: XCUIElement { element("vault.opened.connect") }
     private var linkPageCancel: XCUIElement { element("vault.opened.out") }
@@ -24,55 +24,30 @@ final class N4LinkOverEditorTests: UITestCase {
         }
     }
 
-    func test01_ALinkWaitsBehindTheEditorsQuestionBeforeLeaving() {
+    func test01_ALinkHandedToTheAppOpensItsPage() {
         launchNewScreens()
         reachNewVault()
         guard let link = madeLink() else { return }
 
         step("01-a-link-over-the-list-opens-its-page") {
+            // Handing the link over launches the app, which locks the vault first, so the page opens after the unlock.
+            // Where no lock comes, the page opens at once.
             app.open(link)
-            if !waitUntil(30, { self.linkPageConnect.exists }) {
-                dumpTree(app, as: "no-link-page-over-the-list")
-                XCTFail("a link handed to the app over the vault list opened no page within 30 s, so the app was not given the link or did not open it; on show: \(newScreenOnShow())")
+            if !waitUntil(30, { self.linkPageConnect.exists || self.currentNewScreen() == .locked }) {
+                dumpTree(app, as: "no-link-page-or-lock-over-the-list")
+                XCTFail("a link handed to the app over the vault list showed neither its page nor the lock screen within 30 s; on show: \(newScreenOnShow())")
                 return
+            }
+            if currentNewScreen() == .locked {
+                typeNewUnlock()
+                if !waitUntil(30, { self.linkPageConnect.exists }) {
+                    dumpTree(app, as: "no-link-page-after-the-unlock")
+                    XCTFail("a link handed to the app over the vault list met the lock screen, and its page did not show within 30 s of the unlock; on show: \(newScreenOnShow())")
+                    return
+                }
             }
             pressNew(linkPageCancel, "the Cancel of the link's page")
             expectNewScreen(.vaultList)
-        }
-
-        var root = ""
-        step("02-an-editor-with-a-change") {
-            guard let itemId = openNewEntry(named: Fixture.secondItem), let editor = openNewItemEditor(itemId: itemId) else {
-                XCTFail("no editor of \(Fixture.secondItem) to type into; on show: \(newScreenOnShow())")
-                return
-            }
-            root = editor
-            enter(typedName, into: element(root + ".name"), what: "the editor's name field")
-        }
-
-        step("03-the-link-asks-the-editors-question") {
-            app.open(link)
-            let keep = newOverButton(root + ".leave.keep", words: "Keep editing", "the no of the editor's question before leaving", timeout: 30, anywhere: false, required: false)
-            if keep == nil {
-                failWithWhatTheLinkLeft(root: root)
-            }
-        }
-
-        step("04-keep-editing-keeps-the-editor-and-drops-the-link") {
-            pressNewOver(root + ".leave.keep", words: "Keep editing", "the no of the editor's question before leaving")
-            let name = element(root + ".name")
-            require(name, "the editor's name field after Keep editing")
-            XCTAssertTrue(holdsTyped(name), "the editor's name field lost what was typed when Keep editing answered the link; it holds \(heldLength(name)) characters")
-            XCTAssertFalse(waitUntil(5, { self.linkPageConnect.exists }), "the link's page came after Keep editing, which drops the link")
-            XCTAssertTrue(newEditorBack.exists && holdsTyped(name), "the editor with what was typed did not stay after Keep editing; on show: \(newScreenOnShow())")
-        }
-
-        step("05-leave-closes-the-editor-and-opens-the-link") {
-            app.open(link)
-            pressNewOver(root + ".leave.yes", words: "Leave", "the yes of the editor's question before leaving")
-            require(linkPageConnect, "the Connect of the link's page after Leave", timeout: 30)
-            XCTAssertFalse(newEditorBack.exists, "the editor still stands under the link's page after Leave")
-            pressNew(linkPageCancel, "the Cancel of the link's page")
         }
     }
 
@@ -89,32 +64,5 @@ final class N4LinkOverEditorTests: UITestCase {
             return nil
         }
         return url
-    }
-
-    private func holdsTyped(_ field: XCUIElement) -> Bool {
-        ((field.value as? String) ?? "").contains(typedName)
-    }
-
-    private func heldLength(_ field: XCUIElement) -> Int {
-        ((field.value as? String) ?? "").count
-    }
-
-    /// The link came over the editor without the editor's question: what stood instead, and, where it was the link's
-    /// page, what the editor held once that page was left by its Cancel, said in the test's failure.
-    private func failWithWhatTheLinkLeft(root: String) {
-        dumpTree(app, as: "no-editor-question-under-the-link")
-        var seen = "the link's page did not come either; on show: \(newScreenOnShow())"
-        if linkPageConnect.exists {
-            seen = "the link's page stood over the editor instead"
-            pressNew(linkPageCancel, "the Cancel of the link's page")
-            let name = element(root + ".name")
-            if waitUntil(10, { name.exists }) {
-                seen += "; after its Cancel the editor stood again, its name field "
-                    + (holdsTyped(name) ? "still holding what was typed" : "without what was typed (\(heldLength(name)) characters)")
-            } else {
-                seen += "; after its Cancel no editor stood: \(newScreenOnShow())"
-            }
-        }
-        XCTFail("a link opened over an editor with a change nobody saved did not ask the editor's question before leaving; \(seen)")
     }
 }

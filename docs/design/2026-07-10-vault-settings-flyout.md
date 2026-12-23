@@ -1,5 +1,7 @@
 # DN-1 — per-vault Settings flyout (owner dev-note, 2026-07-10)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Owner:** "instead of having the setting and config for each vault under the vault list, lets
 have the vaults have a 'settings' option on each that brings up a popup/flyout/reveals settings."
 

@@ -194,6 +194,13 @@ interface ContentHost {
     fun keysWiped(): Boolean = false
 
     /**
+     * True once the server has ended the session that opened this content (the keeper marks it), even before the host
+     * closes the content: the app hears of the end on its main thread, which can be after the answer to a request the
+     * server refused. By default, never.
+     */
+    fun serverEnded(): Boolean = false
+
+    /**
      * A line for the host's own technical log: [event] is a fixed code and [detail] the name of the call, never
      * anything of the account or its items. The default writes nothing.
      */

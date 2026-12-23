@@ -1,5 +1,7 @@
 # andvari — multi-tenant / self-hostable / endpoint-agnostic pivot (design, 2026-07-15)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 > Status: DRAFT for owner ratification. Breaker-vetted (2 adversarial passes, both GO-WITH-AMENDMENTS; 1 blocking + 10 required + 6 recommended, all folded). Workflow wf_46f6e9d9-4b1. Owner decisions locked 2026-07-15: self-hostable + endpoint-agnostic; default reference instance andvari.monahanhosting.com (landing/self-host-nudge, no open signup); server-declared policy replaces the hostname heuristic; TOTP optional (per-instance); un-arm the update-check.
 
 ## 1. Model & goals

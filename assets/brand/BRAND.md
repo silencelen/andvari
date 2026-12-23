@@ -2,9 +2,11 @@
 
 The identity of every andvari surface: the apps' icons, the browser extension, the web vault, the
 website, the store listings and this repository. The files named here are the sources; every icon
-and picture is rendered from them. Inside the apps only the icon, the rune and the drawn name carry
-the brand; the apps keep their platform's own text style and their own palette. `design-card.html`
-shows all of it on one page (open it in a browser; it is generated from these files).
+and picture is rendered from them. Inside the apps the icon, the rune, the drawn name and the
+palette carry the brand: every app takes the ground, text, dim text, gold, success and error colors
+below (the iPhone's light success and error aside). The apps keep their platform's own faces, with
+titles in the platform's serif. `design-card.html` shows all of it on one page (open it in a
+browser; it is generated from these files).
 
 ## The mark
 
@@ -21,7 +23,9 @@ Geometry, in a 24-unit box (y down):
 
 Both bands are 2.6 wide. The falling stroke drops 6 for every 13 across; the stave's ends are cut
 on that slope and the stroke's ends on the line of the stave. Draw the stroke first and the stave
-over it. The mark is never rotated, mirrored, outlined or given a shadow.
+over it. The mark is never rotated, mirrored or outlined. The web vault, the extension's popup, the
+iPhone and the website give it a soft gold glow in both themes (a drop shadow in gold at 35 %);
+Android draws it flat.
 
 It has two drawings:
 
@@ -54,10 +58,12 @@ flat hardwood and the rune flat.
 **andvari**, always lowercase, also at the start of a sentence. The drawn wordmark is EB Garamond
 at weight 620, 8/1000 em tighter than the font's own spacing, outlined: `wordmark.svg` draws in
 `currentColor`, so it never depends on an installed font. One color, bone on dark and ink on
-light; the gold belongs to the rune. As a mark, never set the name in another face or in two colors;
-in running text it takes the text's own face. One place can't take the drawing: the browser
-extension's panel inside other sites' pages, whose script has a strict size limit, shows the name as
-plain text in one color.
+light; the gold belongs to the rune. As a mark, never set the name in another face or in two colors,
+except on the iPhone (below); in running text it takes the text's own face. Android, the desktop
+app, the web vault and the extension's popup draw the outline in one color. Two places don't take
+the drawing: the browser extension's panel inside other sites' pages, whose script has a strict size
+limit, shows the name as plain text in one color; and the iPhone app sets the name as text in
+Apple's serif (New York) semibold, with "and" in gold and "vari" in the text color.
 
 ## The line
 
@@ -71,7 +77,7 @@ set in the app's own text style.
 |---|---|
 | `lockup-horizontal-{dark,light}.svg` | headers, the website's top bar, the README: the rune as tall as the d |
 | `lockup-stacked-{dark,light}.svg` | first-run and lock screens, splash, social cards |
-| `lockup-stacked-line-{dark,light}.svg` | the same with the line, for store art and the About box |
+| `lockup-stacked-line-{dark,light}.svg` | the same with the line, for store art |
 
 Keep clear space around a lockup at least the width of the rune on every side, and never place the
 rune after the name.
@@ -88,13 +94,13 @@ word is outlined, so a picture never depends on an installed font.
 
 | Step | Face | Size / line height | Use |
 |---|---|---|---|
-| Display one | EB Garamond 600 | 56 px / 1.05 | the website's opening line; store-art headlines |
-| Display two | EB Garamond 600 | 38 px / 1.1 | section headings |
-| Display three | EB Garamond 600 | 26 px / 1.2 | card titles |
+| Display one | EB Garamond 600 | up to 54 px / 1.06 | the website's opening line; store-art headlines |
+| Display two | EB Garamond 600 | 24 px / 1.1 | section headings |
+| Display three | EB Garamond 600 | 18 to 20 px / 1.2 | card and feature titles |
 | Lead | Alegreya Sans 400 | 19 px / 1.55 | the line under a headline |
-| Body | Alegreya Sans 400 | 17 px / 1.6 | everything you read |
+| Body | Alegreya Sans 400 | 18 px / 1.6 | everything you read |
 | Small | Alegreya Sans 400 | 14 px / 1.5, dim | captions and notes |
-| Label | Alegreya Sans 600 | 12 px, spaced capitals | eyebrows, store-art labels |
+| Label | Alegreya Sans 500 | 12 px, spaced capitals | eyebrows, store-art labels |
 
 ## Color
 
@@ -103,24 +109,27 @@ word is outlined, so a picture never depends on an installed font.
 | Ground | `#14120E` | `#F4EFE4` | the apps' and the website's ground |
 | Text | `#EDE4D0` bone | `#2C2517` ink | the name, text (14.8:1, 13.2:1) |
 | Text, dim | `#A79C85` | `#6B6047` | the line, secondary text (6.9:1, 5.4:1) |
-| Gold | `#D0A94A` | `#7D5E14` | the rune, accents, links (8.4:1, 5.3:1) |
-| Success | `#7FA86A` | `#42672F` | done, saved (6.9:1, 5.7:1) |
+| Gold | `#D0A94A` | `#7D5E14` | the rune (in light, on Android only), accents, links, gold text (8.4:1, 5.3:1) |
+| Gold, light rune | | `#9A7420` | the rune in light on the web vault, the extension's popup and the iPhone, a graphic (3.7:1) |
+| Success | `#7FA86A` | `#42672F` | done, saved (6.9:1, 5.7:1); the iPhone's light is `#4C7538` (4.7:1) |
 | Warning | `#E08A4F` | `#A3521C` | needs care (7.1:1, 4.8:1) |
-| Error | `#D97F6F` | `#A33A28` | failed, destructive: the apps' own (6.4:1, 5.7:1) |
+| Error | `#D97F6F` | `#A33A28` | failed, destructive: the apps' own (6.4:1, 5.7:1); the iPhone's light is `#B3402C` (5.0:1) |
 | Info | `#8FA6C0` | `#3F5F82` | neutral notices (7.5:1, 5.8:1) |
 | Gold, lit / shade | `#E9C978` / `#A8832F` | | the two walls of a gilded groove |
 | Hardwood | `#1F1711` | | the icon ground at 32 px and below; wide dark surfaces |
 | Polished hardwood | `#33261A` → `#1F1711` → `#120D09` | | radial, center 28 % across and 22 % down, radius 95 % |
 
-The ratios are each color against its own ground (WCAG; text needs 4.5:1).
+The ratios are each color against its own ground (WCAG; text needs 4.5:1). There is no warning or
+info color: neutral notices are plain text or dim text in the apps, and gold on the web vault's
+information strip.
 
 ## Surfaces
 
 Large fields (link previews, the website's hero, store art, the README's pictures) are **polished
-hardwood with carved grooves**: hairlines on the rune's own slope (6 down for 13 across), 22 px
-apart at 1200 px wide, each a shaded line (black, 28 %) with a lit line (`#F3D9A0`, 7 %) 1.6 px
-below it, so the grooves are lit like the rune's. Up close they read as carved wood; from afar,
-as plain hardwood. `grooves.svg` covers any box.
+hardwood with carved grooves**: hairlines on the rune's own slope (6 down for 13 across),
+16.5 px apart at 1200 px wide, each a shaded line (black, 28 %) with a lit line (`#F3D9A0`,
+7 %) 1.6 px below it, so the grooves are lit like the rune's. Up close they read as carved wood;
+from afar, as plain hardwood. `grooves.svg` covers any box.
 
 ## Screenshots
 
@@ -146,8 +155,9 @@ with their logos.
 ## Voice
 
 Plain, honest sentences in US English. Say what andvari does and what it can't. The hoard is the
-one metaphor, kept to the line and small places in the apps ("Search the hoard"); everything about
-safety is said plainly. No exclamation marks, no superlatives, no claims the design can't back.
+one metaphor, kept to the line; everywhere else the apps say "your vault" ("Search your vault").
+Everything about safety is said plainly. No exclamation marks, no superlatives, no claims the
+design can't back.
 
 ## The marks and the licenses (decided on 21 November 2026)
 

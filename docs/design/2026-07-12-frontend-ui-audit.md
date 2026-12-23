@@ -1,5 +1,7 @@
 # Andvari — Frontend & UI Design Audit (All Platforms)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 > **Date:** 2026-07-12 · **Repo:** andvari @ HEAD `46e1e4e` · **Auditor:** automated audit by parallel reviewers
 > **Versions audited:** server/web 0.16.0 · extension 0.12.0 · android/desktop 0.15.0 (code 0.16.0)
 > **Scope:** visual design · cross-platform consistency · accessibility · UX/flows · responsive/layout · microcopy · interaction/feedback · password-manager trust-UX.

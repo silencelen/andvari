@@ -1,5 +1,7 @@
 # Cut 2 — Fix the dup-registration bug (dev-note BUG) — 2026-07-12
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 > Owner dev-note (ROADMAP §Onboarding & reach, 2026-07-12, reproduced live): on a re-login form
 > that shows ONLY a password field, the owner autofills the password from an andvari suggestion and
 > submits; andvari's save-offer then asks to "save this login?" as if new, and accepting creates a

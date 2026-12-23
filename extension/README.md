@@ -1,14 +1,17 @@
 # andvari browser extension (MV3)
 
-Desktop autofill for Chromium (Chrome/Edge/Brave) + Firefox — logins and payment cards.
+Desktop autofill for Chromium (Chrome/Edge/Brave) + Firefox — logins, payment cards and passkeys
+for sites. The tree also builds a Safari target, the iOS app's Safari Web Extension, from its own
+`manifest.safari.json`.
 **Status: shipping.** The version lives in `manifest.json` — read it there, this sentence
 deliberately does not repeat the number (a hand-copied literal beside "the version lives in
 manifest.json" is exactly the drift the G43 pins were added to stop, and it had already gone
 stale by one release). The extension rides its **own** version track — separate store-review
 cadence, so it does not move with every fleet release — and the top `CHANGELOG.md` heading names
 both versions;
-`package.mjs` refuses to package if `manifest.json`, `manifest.firefox.json`, and
-`package.json` disagree, so that one file is the answer. Per-release detail is in the repo-root
+`package.mjs` refuses to package if `manifest.json`, `manifest.firefox.json`,
+`manifest.safari.json`, and `package.json` disagree, so that one file is the answer. Per-release
+detail is in the repo-root
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 It is a full client, not a shim: pure-JS `@noble` crypto (no WASM, no `eval`) byte-identical to
@@ -36,7 +39,7 @@ npm run build        # → dist/ release build (minified, no payment-provider te
 DEBUG=1 npm run build  # → dist/ dev build (readable, sourcemaps, the providers' test hosts listed)
 npm run typecheck    # tsc --noEmit
 npm run test         # node --test over src/**/*.test.ts
-npm run package      # → artifacts/andvari-extension-{chrome,firefox}-<ver>.zip (minified release)
+npm run package      # → artifacts/andvari-extension-{chrome,firefox}-<ver>.zip + andvari-extension-chrome-store-<ver>.<n>.zip (minified release)
 ```
 
 ## Tests — where they actually live
@@ -53,10 +56,12 @@ automated:
   enforcement is driven under plain node instead of a hand-rolled mirror. The `*.vectors.test.ts`
   files in that set read `spec/test-vectors/` directly — the same bytes the Kotlin and web engines
   are graded against (provenance: `spec/test-vectors/README.md`).
-- **`web/src/extension-pins.test.ts`** — the house pattern, stated at that file's top: because the
-  extension has no suite of its own for cross-engine values, its safety-critical constants
-  (`format.ts` format-version ceiling/floor, `card.ts` derivations, `detect.ts` CVV classification,
-  `cardrelease.ts` card-release rule) are pinned **from the web vitest suite**; the proof that the
+- **`web/src/extension-pins.test.ts`** — the house pattern, stated at that file's top: the
+  extension has a suite of its own, and this file holds what must match across the
+  extension/web seam — its safety-critical constants (`format.ts` format-version ceiling/floor,
+  `card.ts` derivations, `detect.ts` CVV classification, `cardrelease.ts` card-release rule),
+  pinned **from the web vitest suite** — plus source-text pins over the chrome-bound modules
+  (`background.ts`, `content.ts`, `content-ui.ts`, `popup.ts`); the proof that the
   `@noble` + `tweetnacl` crypto is byte-identical to libsodium is the extension's own gated
   `src/crypto.vectors.test.ts` (`web/src/crypto/noble-extension-poc.test.ts` is an opt-in spike
   no default gate runs).
@@ -69,9 +74,9 @@ engines' suites; that is the gate for every ship.
 
 ## Release & distribution
 
-`npm run package` produces both zips, then `scripts/publish-extension.sh` uploads them:
+`npm run package` produces three zips (firefox, chrome-store and chrome), then `scripts/publish-extension.sh` uploads them:
 
-- **Chrome Web Store**, *public* from 1.0.0 (unlisted before it). Updates
+- **Chrome Web Store**, unlisted (set in the store dashboard). Updates
   auto-install like any store extension. The store gets its own package,
   `andvari-extension-chrome-store-<version>.<n>.zip` (`CHROMESTORE` in `build.mjs`): the Chrome
   build without the self-update banner and its download link, and without `INSTALL.txt`. Its
@@ -88,7 +93,7 @@ engines' suites; that is the gate for every ship.
   overwrite it — the desktop installer entries live in the same file. There is no origin gate:
   a self-host instance advertises its own `/downloads` exactly like the reference instance does.
 
-Both stores review every update, even unlisted ones. Credentials and the full field kit live in
+Credentials and the full field kit live in
 [`docs/runbooks/extension-store-publishing.md`](../docs/runbooks/extension-store-publishing.md).
 
 ## Load + verify (manual, on a real browser)
@@ -101,7 +106,8 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
 3. Service-worker console (chrome://extensions → "service worker"): **no CSP violation** — confirms
    the bundled `@noble` crypto loads (the spike's whole premise: no WASM, no eval).
 4. Open a login page (e.g. https://fill.dev), unlock in the popup, then click a username/password
-   field → the andvari fill dropdown appears; submit an unknown login → the "Save to andvari?" bar.
+   field → the andvari fill dropdown appears; submit an unknown login → the "Save this login for
+   {0} to andvari?" bar.
 
 ## What's wired
 
@@ -109,9 +115,20 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
   - `src/crypto.ts` — @noble Argon2id / HKDF / XChaCha20-Poly1305 envelope + the item/UVK/VK
     **associated-data** constructions (byte-exact vs core `Ad.kt`; vector-parity proven).
   - `src/api.ts` — prelogin / login / sync (+ `clientPolicy` smoke test), Bearer JSON, no CORS.
-  - `src/background.ts` — the full **unlock flow**: prelogin → Argon2id → login (authKey) → unwrap
-    UVK from the returned accountKeys → sync → unwrap each vault key from its grant → **decrypt items
-    under the VK**. Holds the decrypted set in memory only (ZK). `matches` returns host-matching
+  - `src/background.ts` — the full **unlock flow**: prelogin → Argon2id → a signed sign-in (the
+    sign-in key, made from the master password, stays in the extension and signs the request over
+    the server's nonce and origin; the request carries that signature and the device's own random
+    secret, and no key; as with any signature, a server that sees one can test guesses of the
+    master password offline) → unwrap UVK from the returned accountKeys → sync → unwrap the
+    personal vault key from `AccountKeys.personalWrap` and each shared vault's key from its grant
+    row's wrap → **decrypt items under the VK**. Each item is kept closed between uses: its secrets
+    are not kept, among them its notes, a login's password, its one-time code key and history, a
+    passkey's private key, a card's holder, number, expiry, security code and postal code, each
+    attachment's file key and every field the extension does not know; the whole item is opened from
+    its envelope for one use. That closed set, with the tokens and vault keys, is also written to a snapshot in `storage.session`,
+    encrypted with AES-GCM under a non-extractable key in the extension's own IndexedDB, one key per
+    browser session, so the vault survives the worker stopping when idle; where there is no such key
+    store, nothing secret is written, and a stopped worker means a locked vault. `matches` returns host-matching
     logins (name + username, never the password until a fill).
   - `src/popup.ts` + `popup.html` + `popup.css` — the **functional, treasury-themed vault surface**:
     current-site matches + search-all, per-row copy username/password + live TOTP, a password
@@ -126,7 +143,8 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
     the native value setter (React/Vue-safe); a fill dropdown (matches / strong-password, plus a
     search-all row that opens the popup — cross-site picks are confirmed there, never in-page)
     → SW `reveal` → fields set; every in-page activation passes an IntersectionObserver-v2
-    visibility check (`src/visibilityguard.ts`) and is refused on engines without it; captured logins raise a "Save to andvari?" / "Update password?" banner
+    visibility check (`src/visibilityguard.ts`) and is refused on engines without it; captured logins raise a
+    "Save this login for {0} to andvari?" or "Update the password for {0} at {1} in “{2}”?" (or similar) banner
     that survives the post-login navigation. The UI renders in a **closed shadow root** styled by a
     constructed `CSSStyleSheet` (`adoptedStyleSheets`) — page-CSS-isolated AND immune to the site's
     `style-src`, so it works on strict-CSP sites (github.com, banks), not just fill.dev.
@@ -138,9 +156,9 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
     worker stops, and quick unlock is off. `chrome.alarms` drive policy autolock + periodic resync. Secret egress stays `reveal`-only: host-bound for page frames, or by a click in the popup.
   - **KDF in a Web Worker** (`src/kdf-worker.ts`) — the ~5.8 s Argon2id runs off the SW event loop,
     with an inline fallback where nested workers aren't allowed.
-  - **Member (shared-vault) grants** — `sealedVk` opened via `crypto_box_seal_open` reconstructed
-    from **tweetnacl** (box) + `@noble` blake2b (nonce), verified byte-identical to libsodium
-    by `src/crypto.vectors.test.ts` against `spec/test-vectors/sharedgrant.json`. Shared-vault
+  - **Member (shared-vault) grants** — no grant seal is opened: a shared vault's key comes only
+    from a UVK wrap (the owner's wrap or the member's self-wrap), taken after the adoption check
+    on a verified vault log (`src/grantkeys.ts`); a row with a grant but no wrap waits. Shared-vault
     logins fill too now.
   - **Token refresh** — a 401 rotates the single-use token pair and retries once.
   - **Live change-push (`src/events.ts` + `src/livemsg.ts`)** — an unlock-scoped dirty-bell
@@ -184,8 +202,8 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
     per-item carried re-seal fv; new logins still seal at fv 1 (`src/format.ts`, pinned by
     `web/src/extension-pins.test.ts`). A lone password-typed field whose name/id token-matches
     `cvv`/`cvc`/`csc` suppresses the save/update banner, so a checkout security code can't be
-    offered as an overwrite of a stored login password (the id is consulted only when the name is
-    empty).
+    offered as an overwrite of a stored login password (the name and the id are each checked on
+    their own).
   - **Signup reuse alert (`src/reusealert.ts`)** — when you type your own password into a
     registration form instead of taking the generated one, the extension says so if that password
     is already on another login in the vault: the toolbar badge shows **!** and the popup says how
@@ -212,8 +230,9 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
     unwritable from the client that does most of the filling.
   - **Any server, safely (`src/options.ts`, `serverurl`, `serverswitch`, `trustgate`)** — the
     options page repoints the extension at any andvari origin behind an anti-phishing Trust Gate
-    that shows the **raw origin only**, never a server-supplied display name. A switch is
-    origin-clean: locks, clears tokens, and namespaces storage per origin.
+    that shows the **raw origin**, then the card line naming what the server calls itself (always
+    beside the origin, never as a verified identity) and the operator key's 32-hex short form. A
+    switch is origin-clean: locks, clears tokens, and namespaces storage per origin.
   - **Quick unlock (`src/quickunlock.ts`)** — an optional PIN (or platform passkey) that turns the
     idle relock's full sign-in + multi-second Argon2id into a short one. The UVK is **double**-wrapped:
     a PIN-derived key over a non-extractable WebCrypto key held in IndexedDB, so the blob alone is
@@ -263,7 +282,7 @@ Both stores review every update, even unlisted ones. Credentials and the full fi
 
 ## Next
 
-- More item types in-page beyond logins and cards.
+- More item types in-page beyond logins, cards and passkeys.
 - Per-instance signing keys for the update channel, so a self-host origin can have one too.
 - A real browser harness. On-browser behaviour is manual today; the B2-10 procedure above is the
   only thing standing between a host-permission change and a silently disabled extension, and it

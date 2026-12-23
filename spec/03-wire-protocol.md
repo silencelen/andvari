@@ -90,13 +90,15 @@ extra fields **beside** `error` and `message`, at the top level, and the index w
 |---|---|
 | none | unauthenticated; a capability in the body or path (a link token, a device-link proof, a poll secret) may still be required, as the row says |
 | session | `Authorization: Bearer <accessToken>` of a live session of an `active` account (§2) |
-| session† | a session plus a fresh **sign-in proof** (§2.1) in the `X-Andvari-Proof` header whose purpose names this route (`reauth\|<METHOD>\|<path>`), made with a nonce from `POST /account/challenge` (row 94) on the same session; every † row is **V** |
+| session† | a session plus a fresh **sign-in proof** (§2.1) in the `X-Andvari-Proof` header whose purpose names this route (`reauth\|<METHOD>\|<path>`), made with a nonce from `POST /account/challenge` (row 94) on the same session |
 | operator | a session of the instance's operator account (`role = operator`, §7) |
 | operator† | an operator session plus a fresh **sign-in proof** (§2.1), as session† |
 | host | not reachable from the network (`/metrics`), or not an HTTP route at all (`andvari admin`, §7.4) |
 
 A **V** after the mark means the route is version-checked (§1): a caller below
-`minVersion[platform]` gets `426 upgrade_required`.
+`minVersion[platform]` gets `426 upgrade_required`. Every route, V or not, also answers
+`426 upgrade_required` when `X-Andvari-Client` declares no valid version or one below the
+server's built-in floor (`<server major>.0.0`); V adds the policy's `minVersion` on top.
 
 **Generic refusals.** These apply to every route of the kind named and are **not** repeated in the
 index:
@@ -108,7 +110,7 @@ index:
 | session†, operator† | `403 reauth_required` when the request carries no proof header at all (the proofs' back-off counts nothing, no nonce is spent and nothing is audited; the client then asks for the master password); `403 reauth_failed` (a malformed, wrong, expired, used or foreign proof, one answer for all; audited), on **every** re-authenticated route (`PUT /account/password`, `PUT /account/recovery`, `PUT /recovery/self-setup`, the device revoke, the device-link approval, `PUT /account/require-link`, `POST /account/delete`, `POST /account/totp/disable` and the operator's † routes; the same answer on `POST /account/totp/setup`, row 14): a `401` on a live session would read as an expired session to the client's refresh logic. That is also why `401 credential_changed` (rows 21 and 31) stays a `401`: it means the session itself is no longer valid, because the credential was changed or recovered elsewhere, so the client must sign in again, which is exactly what a `401` tells the refresh logic. Routes with no session keep the uniform `401`: login, device-link pickup, and `POST /recovery/self/verify` and `/commit`, which run on a recovery ticket. On a † route a refusal for the request's own shape or size (a body that does not parse, an empty or oversized blob such as `400 bad_account_state`) may come before the password is checked. So may a refusal that tells the session only what that session can read for itself: `POST /account/totp/disable` says `400 totp_not_enrolled` (two-step sign-in is not set up, which `GET /account/totp` says too, §2), and `POST /account/delete` says `400 confirm_email_mismatch` (the typed address is not this account's, §13). Every other refusal that depends on what the server stores comes after the password is checked. Every † route has a bucket of 5 per minute per device, with the ceiling per account of the rate buckets' rule below (each verify is one signature check against the stored sign-in key), unless its row names another. **Every proof also draws on its device's own proof back-off (§8: per device), never the sign-in's**, on every route that takes one (the † routes and the proof on row 14), the operator's and an ordinary account's alike: a wrong proof is counted on it, and while it is in force the proof is refused before it is checked with `429 rate_limited`, whose `Retry-After` is its own device's real remaining wait (§8, "The waits a refusal names"). It has the sign-in back-off's curve, so the routes together give a session no more guesses than the sign-in gives, and no number of wrong sign-ins refuses a signed-in account's proof. A `currentAuthKey` field is no longer read; a body that still carries one, with a proof header, is refused `403 reauth_failed` in the same shape as a wrong proof, before anything in the body is checked |
 | every route on a sign-in proof (§2.1: rows 10, 14, 32, 33, 66, 96 and every † row), and row 95 (§2.2), which carries the old password and no proof | `421 origin_moved` when the request names, in `X-Andvari-Origin`, any string but the server's canonical origin (§2.1, "The named origin"): the same bytes on every such route, for every caller and account state (on a † route, after the session's own token check), with `Cache-Control: no-store`, no `Retry-After`, no `Location`, and nothing in the body or a header that names the canonical origin. It comes after the caller's own checks (R, V, the session above, and on the operator rows `403 not_operator` and `403 operator_web_refused` below) and before the route's bucket and anything the route itself does, `403 reauth_required` included; it draws on no bucket or back-off, takes no nonce or ticket, and is not audited |
 | operator, operator† | `403 not_operator` (the caller is not the operator account); `403 operator_web_refused` (the session was minted by a request whose `X-Andvari-Client` platform was `web`, §7) |
-| V | `426 upgrade_required` |
+| every route (no valid declared version, or one below the built-in floor `<server major>.0.0`), and V (below `minVersion[platform]`) | `426 upgrade_required` |
 | marked **R** in the index | on an instance whose `ANDVARI_INSTANCE_KIND` is `public`, the route answers `404 not_found` before anything else, and does nothing (§18.6: variant R) |
 
 **Rate buckets.** Every `/api/v1` route has one. Unauthenticated routes are bucketed per IP, with the
@@ -169,11 +171,11 @@ index is a defect.
 | **Instance and policy** |
 | 1 | `GET /client-policy` | none | — | `200 ClientPolicy` | — | `client_policy` 60/min per IP | §1.1 |
 | 2 | `GET /instance` (`If-None-Match` honoured) | none | — | `200 {cards, rotations}`, or `200 {cards: [], setup}` before card 0; `304` on a matching ETag | — | `instance` 60/min per IP | §17.1 |
-| 3 | `PUT /instance/card` | operator†, V | `{card, accept?}` + proof | `200 {seq, hash}` | `400 bad_card`; `409 card_head_moved {seq, hash}`; `409 handover_target_invalid`; `400 bad_accept` | † | §17.2 |
-| 4 | `PUT /instance/rotation` | operator†, V, **R** | `{statement}` + proof | `200 ok` | `400 bad_rotation` | † | §17.3 |
+| 3 | `PUT /instance/card` | operator† | `{card, accept?}` + proof | `200 {seq, hash}` | `400 bad_card`; `409 card_head_moved {seq, hash}`; `409 handover_target_invalid`; `400 bad_accept` | † | §17.2 |
+| 4 | `PUT /instance/rotation` | operator†, **R** | `{statement}` + proof | `200 ok` | `400 bad_rotation` | † | §17.3 |
 | 5 | `GET /recovery-pubkey` | none, **R** | none | `200` text: the recovery public keys, `<x25519>.<mlkem>` | `404 not_found` (no recovery key) | `recovery_pubkey` 60/min per IP | §17.4 |
 | **Sign-up and registration** |
-| 6 | `POST /signup/start` | none | `{email, ageConfirmed, pow?}` | `202 {status: "sent"}` | `403 signup_closed`; `403 signup_full`; `400 invalid_email`; `400 email_domain_blocked`; `400 age_confirm_required`; `400 pow_required`; `400 bad_pow`; `503 mail_unavailable` | `signup_start_ceiling` 30/h per IP, never given back (§14.1); `signup_start` 3/h and 10/day per IP; 5 per 24-hour window per address (`signup_start_address`, which names its real wait, §8) | §14.1 |
+| 6 | `POST /signup/start` | none | `{email, ageConfirmed, pow?}` | `202 {status: "sent"}` | `403 signup_closed`; `403 signup_full`; `400 invalid_email`; `400 email_domain_blocked`; `400 age_confirm_required`; `400 pow_required`; `400 bad_pow`; `503 mail_unavailable` | `signup_start_ceiling` 30/h per IP, never given back (§14.1); `signup_start` 3/h per IP; `signup_start_day` 10/day per IP; 5 per 24-hour window per address (`signup_start_address`, which names its real wait, §8) | §14.1 |
 | 7 | `POST /signup/verify` | none | `{email, code}` | `200 {signupTicket, expiresAt}` | `400 bad_code` | `signup_verify` 20/h per IP | §14.2 |
 | 8 | `POST /auth/register` | none, V | Register (§14.3): `authPub` for `authKey`, `memberRecovery.recoverySignPub` for `recoveryAuthKey`. A body that still names `authKey`, `newAuthKey` or `recoveryAuthKey` anywhere, whatever its value (null included), is refused `400 old_sign_in_key` before anything else is checked; nothing is stored and the value is neither audited nor logged. The password change (row 21), the kit commit (row 33), the kit setup (row 34) and the assisted commit (row 72) refuse such a body the same way | `200` SessionResponse + `recoveryPieceId` | `400 old_sign_in_key` (first); then §14.3's table, by step: `403 signup_closed`, `403 setup_done`, `409 setup_incomplete`, `400 bad_ticket`, `404 link_unknown`, `410 link_expired`, `409 link_used`, `409 kind_mismatch`, `403 email_mismatch`, `400 age_confirm_required`, `403 signup_full`, `429 signup_daily_max`, `409 email_taken`, `409 user_id_taken`, `409 vault_id_taken`, `400 bad_genesis`, `400 escrow_not_allowed`, `400 operator_recovery_unavailable`, `400 bad_escrow`, `400 escrow_wrong_form`, `400 personal_vault_mismatch`, `400 kdf_too_weak`, `400 kdf_mem_not_kib_multiple`, `400 bad_kdf_salt`, `400 recovery_required`, `400 bad_auth_pub`, `400 bad_recovery_pub` | `register` 10/h per IP | §14.3 |
 | **Sessions** |
@@ -186,9 +188,9 @@ index is a defect.
 | 95 | `POST /auth/upgrade/verify` | none, V | `{email, authKey, totp?}` | `200 {upgradeTicket, userId, wrappedUvk, encryptedIdentitySeed, identityPub, kdfSalt, kdfParams}` | `401 invalid_credentials` (uniform); `401 totp_required` | `login` per IP; email back-off (§8); the account's two-step lock (§2.3) | §2.2, §2.3 |
 | 96 | `POST /auth/upgrade/commit` | none, V | `{upgradeTicket, newAuthPub, statement, device}` + proof (`auth-key-upgrade`) | `200` SessionResponse + `kitRetired?` | `401 invalid_credentials` (uniform); `400 bad_auth_pub`; `403 link_required` + `kitRetired?` | `upgrade_commit` 5/min per IP | §2.2 |
 | 13 | `GET /account/totp` | session | — | `200 {enrolled, pendingSetup}` (`pendingSetup` only while the waiting secret can still be confirmed, §2) | — | read 60/min | §2 |
-| 14 | `POST /account/totp/setup` | session, V | `{code?}` + proof (an account with two-step sign-in sends both, §2) | `200 {secretBase32, otpauthUri}` | `403 reauth_required` (no proof header); `403 reauth_failed` (any other proof failure, or a non-empty body that is not a JSON object or still carries `currentAuthKey`); `400 bad_totp_code` (an account with two-step sign-in: a missing, wrong or used code, checked after the proof) | `totp_setup` 5/min per device; the proofs' back-off and the codes' back-off (§8) | §2 |
+| 14 | `POST /account/totp/setup` | session | `{code?}` + proof (an account with two-step sign-in sends both, §2) | `200 {secretBase32, otpauthUri}` | `403 reauth_required` (no proof header); `403 reauth_failed` (any other proof failure, or a non-empty body that is not a JSON object or still carries `currentAuthKey`); `400 bad_totp_code` (an account with two-step sign-in: a missing, wrong or used code, checked after the proof) | `totp_setup` 5/min per device; the proofs' back-off and the codes' back-off (§8) | §2 |
 | 15 | `POST /account/totp/confirm` | session | `{code}` | `200 ok` (every other session of the account ends, §2) | `400 no_pending_totp` (none waiting, or one this session may not confirm: another session's, or past its 10 minutes, §2; before the code); `400 bad_totp_code` | `totp_confirm` 5/min; the codes' back-off (§8) | §2 |
-| 16 | `POST /account/totp/disable` | session†, V | `{code}` + proof (the proof before the code, §2) | `200 ok` | `400 totp_not_enrolled`; `403 reauth_required`; `403 reauth_failed`; `400 bad_totp_code` | `totp_verify` 5/min; the codes' back-off (§8) | §2 |
+| 16 | `POST /account/totp/disable` | session† | `{code}` + proof (the proof before the code, §2) | `200 ok` | `400 totp_not_enrolled`; `403 reauth_required`; `403 reauth_failed`; `400 bad_totp_code` | `totp_verify` 5/min; the codes' back-off (§8) | §2 |
 | **Account** |
 | 17 | `GET /account/keys` | session | — | `200 AccountKeys` | — | read 60/min | §3 |
 | 18 | `GET /account/state` | session | — | `200 {sealedState, seq}` | — | read 60/min | §3 |
@@ -201,15 +203,15 @@ index is a defect.
 | 24 | `GET /usage` | session | — | `200 {sealedUsage, updatedAt}` | — | read 60/min | §3 |
 | 25 | `PUT /usage` | session, V | `{sealedUsage}` | `200 ok` | `400 bad_usage_blob` | `usage` 60/min | §3 |
 | 26 | `GET /account/devices?after=` | session | — | `200 [Device]`, one page of at most 500 | `400 bad_request` (an `after` that names no device of the account) | read 60/min | §16.7 |
-| 27 | `POST /account/devices/{deviceId}/revoke` | session†, V | — + proof | `200 ok` | `404 no_such_device`; `400 cannot_target_self` | † | §16.7 |
-| 28 | `PUT /account/require-link` | session†, V | `{enabled}` + proof | `200 ok` | — | † | §16.8 |
+| 27 | `POST /account/devices/{deviceId}/revoke` | session† | — + proof | `200 ok` | `404 no_such_device`; `400 cannot_target_self` | † | §16.7 |
+| 28 | `PUT /account/require-link` | session† | `{enabled}` + proof | `200 ok` | — | † | §16.8 |
 | 29 | `GET /account/recovery-requests` | session, **R** | — | `200 [RecoveryRequestSummary]` | — | read 60/min | §18.3 |
 | 30 | `GET /account/delete/preview` | session, V | — | `200 AccountDeletePreview` | — | read 60/min | §13 |
 | 31 | `POST /account/delete` | session†, V | `{confirmEmail, totp?, leaves}` + proof | `200 {deletedAt}` | `400 confirm_email_mismatch`; `403 reauth_failed`; `401 credential_changed`; `400 totp_code_required`; `400 bad_totp_code` (the proof before the code, §13); `409 account_delete_blocked {blockers}`; `409 account_delete_log_stale {vaultIds}`; `400 at_ahead`; `400 bad_leaves` | `account_delete` 5/h; `totp_verify` 5/min when a code is sent; the codes' back-off (§8) | §13 |
 | **Recovery with the kit** |
 | 32 | `POST /recovery/self/verify` | none | `{email}` + proof (kit key, `recovery-verify`); legacy kit of a legacy account: `{email, recoveryAuthKey}` | `200 {recoveryTicket, userId, recoveryWrappedUvk, encryptedIdentitySeed, identityPub, role?}` | `401 invalid_credentials` (uniform) | `recovery_verify` 5/min per IP | §12 |
 | 33 | `POST /recovery/self/commit` | none, V | `{recoveryTicket, newAuthPub, newKdfSalt, newKdfParams, newWrappedUvk, newMemberRecovery{recoveryWrappedUvk, recoverySignPub}, device}` + proof (kit key, `recovery-commit`; none for a legacy kit's ticket) | `200` SessionResponse + `recoveryPieceId` | `400 old_sign_in_key` (first, before the ticket is spent: a body that names `authKey`, `newAuthKey` or `recoveryAuthKey` anywhere, null included; nothing stored, as row 8); `401 invalid_ticket`; `400 recovery_account_not_active`; `400 kdf_too_weak`; `400 kdf_mem_not_kib_multiple`; `400 bad_kdf_salt`; `400 recovery_required`; `400 bad_auth_pub`; `400 bad_recovery_pub` | `recovery_commit` 5/min per IP | §12, §2.3 |
-| 34 | `PUT /recovery/self-setup` | session†, V | `{memberRecovery}` + proof | `200 {pieceId}` | `400 old_sign_in_key` (right after the proof, before the body is read: a body that names `authKey`, `newAuthKey` or `recoveryAuthKey` anywhere, null included; nothing stored, as row 8); `400 recovery_required`; `400 bad_recovery_pub` | `recovery_setup` 5/min per device | §12 |
+| 34 | `PUT /recovery/self-setup` | session† | `{memberRecovery}` + proof | `200 {pieceId}` | `400 old_sign_in_key` (right after the proof, before the body is read: a body that names `authKey`, `newAuthKey` or `recoveryAuthKey` anywhere, null included; nothing stored, as row 8); `400 recovery_required`; `400 bad_recovery_pub` | `recovery_setup` 5/min per device | §12 |
 | 35 | `POST /recovery/self/confirm` | session | `{pieceId?}` | `200 ok` | `409 recovery_piece_stale` | `recovery_confirm` 5/min per device | §12 |
 | **Sync, items, attachments, events** |
 | 36 | `GET /sync?since=<rev>` | session, V | — | `200 SyncResponse`, with the caller's own `quota` (§14.4) | `410 resync_required` | read 60/min | §4 |
@@ -255,19 +257,19 @@ index is a defect.
 | 72 | `POST /recovery/requests/{requestId}/commit` | none, V, **R** | `{pollSecret, commit, newAuthPub, newKdfSalt, newKdfParams, newWrappedUvk, newMemberRecovery{recoveryWrappedUvk, recoverySignPub}, device}` | `200` SessionResponse + `recoveryPieceId` | `404 request_unknown` for a `requestId` in the path that is not a `b64_16` (checked first, before the body is read); `400 old_sign_in_key` (next, before the request is looked up: a body that names `authKey`, `newAuthKey` or `recoveryAuthKey` anywhere, null included; nothing stored, as row 8); `404 request_unknown`; `409 request_state`; `400 bad_commit`; `403 commit_mismatch` (audited each time, and never cancels the request: rule of 2026-11-16); `400 recovery_account_not_active`; `400 kdf_too_weak`; `400 kdf_mem_not_kib_multiple`; `400 bad_kdf_salt`; `400 recovery_required`; `400 bad_auth_pub`; `400 bad_recovery_pub` | `recovery_commit` 5/min per IP | §18.5, §2.3 |
 | **Operator** |
 | 73 | `GET /admin/accounts` | operator | — | `200 [AccountSummary]`, each with its account's `quota` (§14.4) | — | read 60/min | §7.1 |
-| 74 | `POST /admin/accounts/{userId}/disable` | operator†, V | `{reason}` + proof | `200 ok` | `400 no_such_user`; `400 cannot_target_self` | † | §7.1 |
-| 75 | `POST /admin/accounts/{userId}/enable` | operator†, V | — + proof | `200 ok` | `400 no_such_user` | † | §7.1 |
-| 76 | `POST /admin/accounts/{userId}/delete` | operator†, V | `{reason?}` + proof | `200 {deletedAt}` | `400 no_such_user`; `400 cannot_target_self`; `400 bad_reason`; `409 not_disabled_long_enough {disabledAt}`; `409 account_delete_blocked {blockers}` | † | §7.1 |
+| 74 | `POST /admin/accounts/{userId}/disable` | operator† | `{reason}` + proof | `200 ok` | `400 no_such_user`; `400 cannot_target_self` | † | §7.1 |
+| 75 | `POST /admin/accounts/{userId}/enable` | operator† | — + proof | `200 ok` | `400 no_such_user` | † | §7.1 |
+| 76 | `POST /admin/accounts/{userId}/delete` | operator† | `{reason?}` + proof | `200 {deletedAt}` | `400 no_such_user`; `400 cannot_target_self`; `400 bad_reason`; `409 not_disabled_long_enough {disabledAt}`; `409 account_delete_blocked {blockers}` | † | §7.1 |
 | 77 | `GET /admin/accounts/{userId}/devices?after=` | operator | — | `200 [Device]`, one page of at most 500 | `400 no_such_user`; `400 bad_request` (an `after` that names no device of the account) | read 60/min | §7.1 |
-| 78 | `POST /admin/devices/{deviceId}/revoke` | operator†, V | — + proof | `200 ok` | `404 no_such_device` | † | §7.1 |
-| 79 | `PUT /admin/accounts/{userId}/quota` | operator†, V | `{accountBytes, items, ownedSharedVaults, openLinks}` + proof | `200 Quota` | `400 no_such_user` | † | §7.1 |
+| 78 | `POST /admin/devices/{deviceId}/revoke` | operator† | — + proof | `200 ok` | `404 no_such_device` | † | §7.1 |
+| 79 | `PUT /admin/accounts/{userId}/quota` | operator† | `{accountBytes, items, ownedSharedVaults, openLinks}` + proof | `200 Quota` | `400 no_such_user` | † | §7.1 |
 | 80 | `GET /admin/policy` | operator | — | `200 AdminPolicy` | — | read 60/min | §7.2 |
-| 81 | `PUT /admin/policy` | operator†, V | AdminPolicy + proof | `200 AdminPolicy` | `400 kdf_too_weak`; `400 kdf_mem_not_kib_multiple`; `400 not_tighter` | † | §7.2 |
+| 81 | `PUT /admin/policy` | operator† | AdminPolicy + proof | `200 AdminPolicy` | `400 kdf_too_weak`; `400 kdf_mem_not_kib_multiple`; `400 not_tighter` | † | §7.2 |
 | 82 | `GET /admin/audit?since=&type=&userId=&after=` | operator | — | `200 [AuditRow]`, one page of at most 500, newest first | `400 bad_since`; `400 bad_type`; `400 bad_user_id`; `400 bad_request` (an `after` that is not a positive integer) | read 60/min | §7.3 |
 | 83 | `GET /admin/status` | operator | — | `200 AdminStatus` | — | read 60/min | §7.3 |
 | 84 | `GET /admin/recovery-requests` | operator, **R** | — | `200 [AdminRecoveryRequest]` | — | read 60/min | §18.6 |
-| 85 | `POST /admin/accounts/{userId}/escrow` | operator†, V, **R** | — + proof | `200 {userId, sealed, encryptedIdentitySeed, identityPub}` | `400 no_such_user`; `404 no_escrow` | † | §18.6 |
-| 86 | `POST /admin/recovery-requests/{requestId}/fulfil` | operator†, V, **R** | `{sealed, requestKey, commitHash}` + proof | `200 ok` (repeatable until the commit) | `400 bad_sealed`; `400 bad_request_key`; `400 bad_commit_hash`; `404 request_unknown`; `409 request_state` (also a request with no `rKem`); `400 request_key_mismatch` | † | §18.6 |
+| 85 | `POST /admin/accounts/{userId}/escrow` | operator†, **R** | — + proof | `200 {userId, sealed, encryptedIdentitySeed, identityPub}` | `400 no_such_user`; `404 no_escrow` | † | §18.6 |
+| 86 | `POST /admin/recovery-requests/{requestId}/fulfil` | operator†, **R** | `{sealed, requestKey, commitHash}` + proof | `200 ok` (repeatable until the commit) | `400 bad_sealed`; `400 bad_request_key`; `400 bad_commit_hash`; `404 request_unknown`; `409 request_state` (also a request with no `rKem`); `400 request_key_mismatch` | † | §18.6 |
 | **Misc** |
 | 87 | `GET /api/v1/hibp/range/{prefix}` | session | — | `200` text | `400 bad_prefix`; `502 hibp_timeout` (HIBP did not answer in time or could not be reached at all: a refused or failed connection); `502 hibp_upstream_<status>` | `hibp` 600/min | §8 |
 | 88 | `GET /healthz` (at the origin's root, not under `/api/v1`) | none | — | `200 ok`, or `503` | — | — (not an API route) | §8 |
@@ -413,7 +415,8 @@ which leaves that account unable to complete the read on that route.
 
 ## 1. Client identification & version pinning
 
-Every request carries `X-Andvari-Client: <platform>/<semver>` with platform from §0.1's list. If policy pins `minVersion[platform]` above the caller on a
+Every request carries `X-Andvari-Client: <platform>/<semver>` with platform from §0.1's list. On every route, a header that declares no valid
+version, or one below the server's built-in floor (`<server major>.0.0`), is answered `426 upgrade_required`. If policy pins `minVersion[platform]` above the caller on a
 version-checked route (**V** in §0.2), the server answers **426** with the standard error shape:
 `{ "error": "upgrade_required", "message": "min <platform> <minVersion>" }`. Clients key on the BODY
 code, never the bare status (`message` is human-only; the actual pin comes from `/client-policy`);
@@ -422,9 +425,9 @@ they block writes and show the upgrade path (devstore / /downloads / reload).
 policy (§1.1); it carries a per-IP rate bucket (60/min) — it is the most-hammered anonymous route on a
 public instance.
 
-**What an old client sees after the signing sign-in.** At the release deploy `minVersion` is raised to the 1.0.0 build on every platform and every †
-row is V: an old (0.30.x) client gets `426 upgrade_required` ("update") on every V route, never "wrong password"; its sessions on an upgraded account
-ended at the swap, so it meets 426 at sign-in.
+**What an old client sees after the signing sign-in.** At the release deploy `minVersion` is raised to the 1.0.0 build on every platform. An old
+(0.30.x) client is also below the server's built-in floor, so it gets `426 upgrade_required` ("update") on every route, V or not, never "wrong
+password"; its sessions on an upgraded account ended at the swap, so it meets 426 at sign-in.
 
 The header also decides one operator rule: a session minted by a request whose header platform is
 `web` is a **web session**, and every operator route refuses it (`403 operator_web_refused`, §7), as
@@ -879,9 +882,10 @@ server re-prompts authoritatively), durable cache OFF.
     worker stopped) and holds an access token with no renewal of its own on the wire ends the
     session as the end that could not be confirmed at the first need of a renewal, once, sending
     nothing and keeping no token (it was lost at the restart), where every request used to fail
-    without a word. The renewal's route is not version-checked, so a stale client's renewal never
-    answers `426 upgrade_required`; its next version-checked request does, and that raises the
-    upgrade bar.
+    without a word. The renewal's route is not version-checked, so a client below only the
+    policy's `minVersion` renews without `426 upgrade_required`; its next version-checked request
+    gets it, and that raises the upgrade bar. A renewal that declares no valid version, or one below
+    the server's built-in floor (a 0.30.x client against a 1.x server), does get `426`.
   The extension's line at a sign-out whose end could not be confirmed names its two ways (a sign-in
   again in the extension, which ends its row's earlier sessions, or removing the extension from the
   list of devices on another device). Kept since 2026-11-19: after a quick unlock whose record held
@@ -1070,7 +1074,7 @@ M = ASCII("andvari/v2|auth-proof") ‖ 0x00 ‖ ASCII(purpose) ‖ 0x00 ‖ ASCI
 ```
   `purpose`, `origin` and `subject` are ASCII from grammars without 0x00 and the tail is fixed at 64 bytes, so `M` parses one way only.
 - **origin**: one canonical form on both sides, byte for byte: the spec 01 §5.1 `origin` grammar (lowercase scheme and host, no default port, no
-  path, no trailing slash). The server uses `ANDVARI_CANONICAL_ORIGIN` and refuses to start unless it is in that form (Config.kt:140 already checks the
+  path, no trailing slash). The server uses `ANDVARI_CANONICAL_ORIGIN` and refuses to start unless it is in that form (Config.kt:175 already checks the
   grammar); the client uses the origin it pinned, in that form, and refuses to sign for any other string.
 - **The named origin.** Every request on a proof that the Android, desktop and iPhone apps (the shared core), andvari-cli, the web app and the
   browser extension send also names the origin its proof was signed for, the exact `origin` string of `M`, in the header
@@ -1092,7 +1096,7 @@ M = ASCII("andvari/v2|auth-proof") ‖ 0x00 ‖ ASCII(purpose) ‖ 0x00 ‖ ASCI
   `recovery-verify`, `recovery-commit`, `auth-key-upgrade`); the session's `userId` (lowercase uuid) for `reauth|…`.
 - **body**: the exact bytes of the HTTP request body as sent; no body hashes as `SHA-256("")` = `e3b0c442…7852b855` (never 32 zero bytes). The
   client serialises once, hashes those bytes and sends those bytes. The server reads the raw bytes once, hashes them, and parses exactly those bytes:
-  never a second read, never a re-serialisation (the `Req.body()`/`jsonBody()` paths of Api.kt:192-207 change to read bytes first).
+  never a second read, never a re-serialisation (the raw-bytes reader is `rawBody()`, Api.kt:268).
 - **Purposes** (closed list; the server builds each from the route it is on, never from the request): `login` (row 10) · `device-link-pickup|<linkId>`
   (row 66) · `reauth|<METHOD>|<path>` (the 18 † rows and row 14) · `recovery-verify` (row 32) · `recovery-commit` (row 33) · `auth-key-upgrade` (row 96).
   **Path**: both sides build `<path>` from the route TEMPLATE (`WireRoute`, e.g. `/api/v1/admin/devices/{deviceId}/revoke`) with the parsed,
@@ -1148,7 +1152,7 @@ M = ASCII("andvari/v2|auth-proof") ‖ 0x00 ‖ ASCII(purpose) ‖ 0x00 ‖ ASCI
   every failure `401 invalid_credentials`: the proof under `newAuthPub`; the statement's strict parse; its signer maps to the account's STORED
   `identityPub` (as the 0x0A veto, §18.3); its signature; `userId` = the ticket's, `origin` = the canonical origin, `newAuthPub` = the body's, `nonce` =
   the ticket. No code is asked here: row 95 minted the ticket only after the code verified, so holding it is the proof. Then one transaction: `UPDATE users SET verifier = 'ed25519:v1:' || :newAuthPub WHERE userId = :u AND verifier =
-  :ticketVerifier AND status = 'active'` (0 rows: `401 invalid_credentials`, audited `credential_changed`); every other session of the account ends
+  :ticketVerifier AND status = 'active'` (0 rows: `401 invalid_credentials`, audited `login_fail` with meta `credential_changed`); every other session of the account ends
   (revoked as at a password change: their next request is the uniform `401 invalid_credentials`, sockets told); the device and its session are created as at a sign-in; audited `proof_upgrade`;
   mail `sign_in_upgraded` (facts only: the account ID, the time, the device and its name, "the sign-in was changed to the
   new form by the operator's command"; it mails like `password_changed`). Answer: `200 SessionResponse`. Where the account has `requireLink` on and
@@ -1217,7 +1221,9 @@ authenticator gets a bounded number of code guesses on an account, however many 
   identityPub, recoveryConfirmed, personalWrap, genesis, identityStep? }`.
   - **What it asks of its caller** (established by the server's tests, 2026-11-19): any live session
     of the account, of any kind, the operator's and a web session's included, and nothing else:
-    nothing of the device beyond its not being removed, no client header and no version check; it
+    nothing of the device beyond its not being removed, and only the generic client-header check (a
+    missing `X-Andvari-Client`, one with no `/`, or a version below the built-in floor is refused
+    `426 upgrade_required`; the policy's `minVersion` is not applied); it
     serves the token's own account only. Its limit is the read default (60 a minute per device, 240
     per account); a call writes no audit row and moves the device's `lastSeenAt` (below). An
     ended session, an ended device and a disabled account get the answer an unknown token gets. So
@@ -2169,8 +2175,8 @@ setup link the same way (§15.1). The operator's runbook is `docs/self-hosting.m
   self-host docs.
 - `GET /healthz` (200 when the DB is readable — the probe is a read-only rev
   SELECT, so an unwritable-but-readable DB still answers 200) — Kuma target.
-  `GET /metrics` — Prometheus, bound to localhost for Alloy only; it includes
-  `andvari_mail_outbox_oldest_seconds` and `andvari_mail_failed_total` (§14.5).
+  `GET /metrics` — Prometheus, bound to localhost for Alloy only; it includes the gauges the server
+  registers as `andvari.mail.outbox.oldest.seconds` and `andvari.mail.failed.total` (§14.5).
 - `GET /robots.txt` → `User-agent: *` / `Disallow: /` (the instance is never indexed).
 - The instance serves **no** app-association files (`/.well-known/assetlinks.json`,
   `apple-app-site-association`): links and their association files live on the product origin
@@ -3034,7 +3040,10 @@ log entries.
   sign `restore`. A `restore` re-grants every grant still revoked with reason `vault_delete`, so
   members return with full access and need no new `add`; a member who left during the grace stays
   out.
-- **Purge.** When the grace ends, the janitor (daily 04:30, and once after boot) purges the vault as
+- **Purge.** When the grace ends, the janitor's whole sweep purges the vault (on a paced purge clock; the whole
+  sweep runs when the daily 04:30 wait ends, or after one hour of uptime while this process has run none, and
+  either way only when the last whole sweep is at least 20 h old; the sweep after boot purges no vault data, and
+  prunes only expired sign-up codes, sign-up tickets and recovery mailbox values) as
   spec 02 §7 says: its archived versions and attachments are deleted, its items become ciphertext-free
   skeletal tombstones, and every grant row is kept with its key material blanked. It keeps the vault
   row as a **tombstone** `{finalHead, purgedAt}` **together with the vault's log rows**, readable for
@@ -3043,7 +3052,7 @@ log entries.
   `GET /vaults/{vaultId}/log` then answers with `purged: { purgedAt }` and `head` = `finalHead`. No
   entry is appended after the purge: every non-genesis append is `403 no_grant`, the owner's `restore`
   included, and a byte-identical retry of a stored frame still answers `200` (§10.3 step 5,
-  `spec/test-vectors/logappend.json`). A Loki alert fires on any vault with `purgeAt < now − 2 d` and no `purgedAt`.
+  `spec/test-vectors/logappend.json`). The server exports a gauge, `andvari.vaults.purge.overdue`; no alert rule for it is in the repository.
 - A year after the purge the janitor deletes the log rows. The vault row itself stays for good, as do
   the blanked grant rows, because a vault id is never reused (§10.3 step 5).
 - **What a device makes of it** is spec 02 §10.6: "deleted for good" only after it verified the log
@@ -3118,7 +3127,7 @@ form (below) takes `recoveryAuthKey`, and no client sends it (spec 01 §2):
   runs the same one strict verify against a fixed dummy key and returns the same uniform
   `401 invalid_credentials` as a bad proof — shape-uniform across all three states, mirroring login; a
   null/absent/malformed stored key never matches. On success **only** → mint a **single-use, short-TTL, userId-bound recovery ticket**
-  (same store as the §6 WS ticket) and return `{ recoveryTicket, userId, recoveryWrappedUvk,
+  (its own in-memory store, `RecoveryTickets`: a 5-minute TTL, bound to both verifiers; not the §6 WS ticket store) and return `{ recoveryTicket, userId, recoveryWrappedUvk,
   encryptedIdentitySeed, identityPub, role }`. No UVK ciphertext is ever served before this verifier gate
   passes. `userId` is needed to open `recoveryWrappedUvk` (AD
   `andvari/v1|recovery-uvk|{userId}`) and the identity seed, and for the identity-key hard-fail.
@@ -3210,7 +3219,8 @@ then delete) and version-checked. Table `retired_ids` (below; spec 02 §5).
   still be restored until its `purgeAt`, and goes for good with the account now. A vault in neither the device's
   store nor that list is counted as "other vaults only you hold", as before.
   `leftVaults` (sorted) are memberships it drops, `totpRequired` means the deletion must carry the current code. The
-  deletion re-checks everything inside its own transaction. No rate bucket (a read, like the members GET).
+  deletion re-checks everything inside its own transaction. Its rate bucket is the default of an authenticated GET, as for the members GET: `read_<route>`, 60 per minute per
+  device.
   `memberships` lists exactly the vaults that need a leave: every shared vault where the account holds a **non-owner
   grant row** that is active or revoked with reason `vault_delete` (a vault in its grace), whether or not the deleting
   device ever adopted it, each with its stored log `head` `{seq, hash, at}`. `memberships` leaves out a vault whose
@@ -3504,8 +3514,9 @@ deletion include `login_wait`, `reauth_wait`, `totp_verify_wait` and `account_de
   (`400 email_domain_blocked`, checked before any account lookup and identical for every address in
   the domain: it reveals the domain policy, never whether an address is registered); `ageConfirmed` is not `true` while `ageConfirmRequired`
   (`400 age_confirm_required`); a proof of work is required and missing (`400 pow_required`) or wrong
-  (`400 bad_pow`); the per-address bucket (`429 rate_limited`); the mail outbox is stalled (§14.5,
-  `503 mail_unavailable`, for every address alike).
+  (`400 bad_pow`); the mail outbox is stalled or the sign-up secret is missing (§14.5,
+  `503 mail_unavailable`, for every address alike; the caller's draws are given back); the per-address bucket
+  `signup_start_address`, 5 a day (`429 rate_limited`).
 - **Otherwise the answer is always `202 {"status":"sent"}`**, whether or not the address has an
   account:
   - the address has an account: the `signup_existing` email goes out, at most once a day per address;
@@ -3773,8 +3784,8 @@ above).
   message is deleted unsent when its code expires.
 - **Stalled** means the outbox is non-empty and nothing has been sent successfully for 10 minutes.
   While stalled, `POST /signup/start` and `POST /recovery/requests` answer `503 mail_unavailable`,
-  uniformly; `GET /admin/status` reports `mail.stalled`; `/metrics` exposes
-  `andvari_mail_outbox_oldest_seconds` and `andvari_mail_failed_total`. Security notices stay queued.
+  uniformly; `GET /admin/status` reports `mail.stalled`; `/metrics` includes the gauges the
+  server registers as `andvari.mail.outbox.oldest.seconds` and `andvari.mail.failed.total`. Security notices stay queued.
 - **Per-recipient caps:** three counters per address, each counting in a window of 24 hours that
   starts at the first mail it counts (not a calendar day), each with its own budget: code messages
   (`signup_code`, `recovery_request_code`) 5; the unsolicited notices an unauthenticated request can
@@ -3985,7 +3996,8 @@ caller did not create is `404 link_unknown`; one not `open` is `409 link_state`.
 
 Table `links`: `linkId` (primary key), `kind`, `creatorUserId` (null for host-minted links),
 `createdAt`, `expiresAt`, `offer`, `tokenHash` (register, setup, enrol), `boundEmailHash` (an enrol
-link minted with `--email`: hex SHA-256 of `emailNorm`), `state` (`open`, `answered`, `revoked`,
+link minted with `--email`: the keyed address hash of `emailNorm`; an older link may hold the plain hex SHA-256
+of `emailNorm`, which register still accepts), `state` (`open`, `answered`, `revoked`,
 `expired`), `answererUserId`, `answer`, `answeredAt`, `deliveredAt`, `reveal`. Host-minted rows are
 written directly into the database by `andvari setup` / `andvari admin` (setup: 24-hour expiry; enrol:
 `--expires`).
@@ -4204,16 +4216,18 @@ on the new device". **The digits must be typed into E**, and are compared as tex
   (purpose `device-link-pickup|<linkId>`) → `200 { inner, session: SessionResponse }`, where `session` is the same `SessionResponse` a login
   answers (§2): `role`, the two-step flags and `accountKeys` are inside it, and there is no top-level
   `accountKeys`. Unauthenticated; sent only to the pinned origin. **Checks, in order:** the per-IP login bucket and the
-  email backoff (§8); `proof` against `proofHash` (`403 bad_proof`); the state is `approved`
+  email backoff (§8), except on the member's own pickup (the caller holds the link's proof, an unrevoked
+  device approved the link and the account is `active`), where the email backoff is neither checked nor
+  counted and failures count on the approving device's own counter; `proof` against `proofHash` (`403 bad_proof`); the state is `approved`
   (`409 link_state`); the sign-in proof exactly like a login — one verify, then the TOTP rules (a body
   that still carries `authKey` is refused in the same shape): an account with
   two-step sign-in answers `401 totp_required` until `totp` carries a valid code, and a wrong password
-  or code is the uniform `401 invalid_credentials`, counted against the email backoff (audited
+  or code is the uniform `401 invalid_credentials`, counted against the email backoff, or on the member's own pickup against the approving device's counter (audited
   `device_link_pickup_denied`); a wrong or replayed code also counts on the account's two-step lock, and while
   it holds every code is refused with the same answer, a right one too (§2.3). `requireLink` does not apply: this is a linked device. Only then, in one
   transaction, the server re-checks what it checked outside it: the account is still `active` and its
   verifier is still the one the password matched (a password changed or recovered in between answers the
-  uniform `401 invalid_credentials`, counted against the email backoff), and the device that created
+  uniform `401 invalid_credentials`, counted the same way), and the device that created
   the link and the device that approved it are both unrevoked (otherwise `404 link_unknown`). Then, in
   that transaction, the server creates the device (`how = linked`, `linkedFrom` = E's deviceId, name and
   platform from the claim, the `deviceSecret` hash) and its session, deletes the link row, and queues

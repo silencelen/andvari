@@ -1,20 +1,28 @@
 // node --test. The test rigs' own checks that no error goes unnoticed, each shown to find a fault a test made up, and
 // to find nothing in a clean run:
 // - testing/bgharness.ts counts the worker's replies whose error starts with a JavaScript error class (in every rig
-//   that drives a worker life), and the registrations that threw while it loaded (its load records);
+//   that drives a worker life), the registrations that threw while it loaded (its load records), and a throw of a
+//   worker listener where a rig calls it (runtime.onMessage and alarms.onAlarm, an alarm listener's rejected promise
+//   too, and the passkey rig's runtime.onConnect, runtime.onStartup and tabs.onRemoved calls);
 // - testing/popupkit.ts reads every error a drawn page's kit caught;
-// - testing/pkxrig.ts records a throw, or an unhandled rejection, while a content script loads.
+// - testing/pkxrig.ts records a throw, or an unhandled rejection, while a content script loads, and a throw in a
+//   content script's runtime.onMessage listener.
+// A throw from a timer is left to node's own runner, which fails the test whose code set the timer, or the file once
+// that test has ended; the "runner:" rows below pin that.
 // Each check fails a test through the rigs' one shared afterEach and after (testing/rigchecks.ts), which read it
 // through its take function. The first tests here read the take functions themselves, so the faults they make leave
 // nothing for afterEach. The last ones prove the hooks: they run a made-up test file (testing/rigfixtures) under
 // node --test in a child process, and read its exit code and its TAP output.
 import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { expectBootRecords, expectWorkerErrors, settle, signedInWorld, takeUnexpectedWorkerErrors, World } from "./testing/bgharness.ts";
+import { callWorkerListener, expectBootRecords, expectListenerThrows, expectWorkerErrors, settle, signedInWorld, takeUnexpectedWorkerErrors, World } from "./testing/bgharness.ts";
 import { drawPopup, lockedStatus, takeUnexpectedPageErrors, type Answer } from "./testing/popupkit.ts";
-import { noteLoadRejection, PageFrame, PkxRig, PkxWorld, takeLoadFaults } from "./testing/pkxrig.ts";
+import { noteLoadRejection, PageFrame, PkxRig, PkxWorld, takeListenerFaults, takeLoadFaults } from "./testing/pkxrig.ts";
+import { addRigCheck, gatherRigFindings } from "./testing/rigchecks.ts";
 
 type Listener = (msg: unknown, sender: unknown, sendResponse: (r: unknown) => void) => unknown;
 
@@ -96,7 +104,12 @@ function runFixture(which: string): Promise<Run> {
     });
   });
 }
-const CASES = ["worker-fault", "worker-clean", "worker-unhandled", "pkx-fault", "pkx-clean", "pkx-unhandled", "pkx-late", "popup-fault", "popup-clean", "popup-late", "two-faults"];
+const CASES = [
+  ...["worker-fault", "worker-clean", "worker-unhandled", "pkx-fault", "pkx-clean", "pkx-unhandled", "pkx-late", "popup-fault", "popup-clean", "popup-late", "two-faults"],
+  ...["throw-during", "throw-ended", "throw-last", "throw-gone", "throw-page", "throw-port", "popup-unhandled", "pkx-listener", "worker-listener"],
+  "worker-rejects",
+  "worker-unhandled-odd",
+];
 const runs = new Map(CASES.map((c) => [c, runFixture(c)]));
 /**
  * The closed run of [which]. One that had to be stopped (it did not end by itself in 120 s), or that a signal ended
@@ -112,8 +125,18 @@ const WORKER = "the worker answered or recorded an error the test did not expect
 const PAGE = "a page drawn in this test caught an error the test did not allow";
 const LOAD = "a content script failed while it loaded";
 const UNHANDLED = "unhandled promise rejection in the worker";
+const LISTENER = "a content script's runtime.onMessage listener threw";
 /** A rig's headline, then on its next line [line] whole, as a failed test's TAP shows them. */
 const toldUnder = (headline: string, line: string): RegExp => new RegExp(`${headline}:\\n\\s*${line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m");
+/** A rig's headline, then on its next lines [lines] whole, in that order and with nothing between them. */
+const toldAllUnder = (headline: string, lines: string[]): RegExp =>
+  new RegExp(`${headline}:${lines.map((l) => `\\n\\s*${l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).join("")}$`, "m");
+
+// A rig check made up here, whose take returns what is not text: the shared hooks must still tell it. Its take returns
+// nothing until the test below fills it, so every other test's hooks read it as clean.
+const MADE_UP = "a rig check made up by rigfaults.test.ts";
+const madeUpLines: unknown[] = [];
+addRigCheck({ headline: MADE_UP, take: () => madeUpLines.splice(0) as string[] });
 
 test("worker harness: a reply whose error is a JavaScript error is found, unless the test expects it by name and count", async () => {
   const w = await new World().start();
@@ -244,6 +267,13 @@ test("rigs: the next test may declare the same names again, since the shared aft
   await causeOneOfEach((p) => p.allowErrors("TypeError", 1, "the page is made to throw once while it loads"));
 });
 
+test("rigs: a take that returns what is not text is still told under its headline, and the findings never fail to join", async () => {
+  madeUpLines.push(Object.create(null), 7, "made-up plain line");
+  const odd = "a thrown value that cannot be shown as text ([object Object])";
+  assert.deepEqual(await gatherRigFindings(), [`${MADE_UP}:\n${odd}\n7\nmade-up plain line`]);
+  assert.deepEqual(await gatherRigFindings(), [], "the made-up take was read once");
+});
+
 test("worker harness: a clean run, signed in, stays clean", async () => {
   const { w } = await signedInWorld();
   await w.popup({ type: "status" });
@@ -334,6 +364,20 @@ test("popup kit: a throw while a page loads is found, unless the test allows tha
   }
 });
 
+test("popup kit: a page error that cannot be shown as text is still told, and the allowances still end with that read", async () => {
+  const p = await drawPopup(() => undefined, undefined, { source: "throw Object.create(null);" });
+  try {
+    p.allowErrors("RangeError", 1, "an allowance never met: it is told once, then it ends");
+    assert.deepEqual(takeUnexpectedPageErrors(), [
+      "a page the test wrote: a thrown value that cannot be shown as text ([object Object])",
+      "a page the test wrote: RangeError: 0 caught, 1 allowed",
+    ]);
+    assert.deepEqual(takeUnexpectedPageErrors(), [], "the allowance ended with that read, so the next test is not charged with it");
+  } finally {
+    p.dispose();
+  }
+});
+
 test("popup kit: a page that loads cleanly, and the real popup, leave nothing", async () => {
   const p = await drawPopup(() => undefined, undefined, { source: 'document.getElementById("made-up").textContent = "drawn";' });
   try {
@@ -420,6 +464,147 @@ test("passkey rig: the relay and the page script, loaded cleanly in either order
   }
 });
 
+test("worker harness: a worker listener that throws as it is called is found, unless the test expects it by event and count", async () => {
+  const w = await new World().start();
+  const listeners = w.life.onMessage.listeners as Listener[];
+  const alarms = w.life.onAlarm.listeners as ((alarm: unknown) => unknown)[];
+  const real = listeners.splice(0);
+  const realAlarms = alarms.splice(0);
+  const throwing = (): never => {
+    throw new TypeError("made-up onMessage throw");
+  };
+  try {
+    listeners.push(throwing);
+    await assert.rejects(w.popup({ type: "status" }), /made-up onMessage throw/, "the send still rejects as before");
+    assert.deepEqual(takeUnexpectedWorkerErrors(), ["worker listener throw in runtime.onMessage: 1 seen, 0 expected; the first: TypeError: made-up onMessage throw"]);
+    assert.deepEqual(takeUnexpectedWorkerErrors(), [], "the count starts again after a take");
+
+    // A listener that throws after another has answered: the send has settled, so the throw reached nobody.
+    listeners.splice(0, listeners.length, (_msg, _sender, sendResponse) => {
+      sendResponse({ ok: true });
+      return true;
+    }, throwing);
+    assert.deepEqual(await w.popup({ type: "status" }), { ok: true }, "the test sees an ordinary reply");
+    assert.deepEqual(takeUnexpectedWorkerErrors(), ["worker listener throw in runtime.onMessage: 1 seen, 0 expected; the first: TypeError: made-up onMessage throw"]);
+
+    listeners.splice(0, listeners.length, throwing);
+    expectListenerThrows("runtime.onMessage", 1, "the made-up listener throws once");
+    await assert.rejects(w.popup({ type: "status" }), /made-up onMessage throw/);
+    assert.deepEqual(takeUnexpectedWorkerErrors(), [], "expected by event and count: nothing differs");
+
+    alarms.push(() => {
+      throw new RangeError("made-up alarm throw");
+    });
+    await assert.rejects(w.alarm("made-up"), /made-up alarm throw/, "the alarm still rejects as before");
+    assert.deepEqual(takeUnexpectedWorkerErrors(), ["worker listener throw in alarms.onAlarm: 1 seen, 0 expected; the first: RangeError: made-up alarm throw"]);
+    expectListenerThrows("alarms.onAlarm", 2, "a count that is not met");
+    await assert.rejects(w.alarm("made-up"));
+    assert.deepEqual(takeUnexpectedWorkerErrors(), ["worker listener throw in alarms.onAlarm: 1 seen, 2 expected; the first: RangeError: made-up alarm throw"]);
+  } finally {
+    listeners.splice(0, listeners.length, ...real);
+    alarms.splice(0, alarms.length, ...realAlarms);
+  }
+  await w.alarm("autolock");
+  assert.deepEqual(takeUnexpectedWorkerErrors(), [], "the worker's own listeners, called, leave nothing");
+  assert.throws(() => expectListenerThrows("runtime.onMessage", 0, "no count"), /how many/);
+  assert.throws(() => expectListenerThrows("runtime.onMessage", 1, " "), /say why/);
+});
+
+test("passkey rig: a throw in a content script's runtime.onMessage listener is found, and the worker's send still rejects", async () => {
+  const f = frameAt(5);
+  const toTab = (PkxRig.prototype as unknown as { toTab: (tabId: number, msg: unknown) => Promise<unknown> }).toTab;
+  try {
+    f.loadContentScript("made-up.js", 'chrome.runtime.onMessage.addListener(() => { throw new RangeError("made-up listener throw"); });');
+    await assert.rejects(toTab.call({ frames: [f] }, 5, { type: "made-up" }), /made-up listener throw/);
+    assert.deepEqual(takeListenerFaults(), ["made-up.js: a throw in its runtime.onMessage listener: RangeError: made-up listener throw"]);
+    assert.deepEqual(takeListenerFaults(), [], "the record starts again after a take");
+    assert.deepEqual(takeLoadFaults(), [], "the script loaded cleanly: no load fault");
+  } finally {
+    f.close();
+  }
+});
+
+test("passkey rig: a worker runtime.onConnect listener that throws as a port opens is found, and the throw still reaches the caller", async () => {
+  await new PkxWorld().start();
+  const onConnect = (globalThis as unknown as { chrome: { runtime: { onConnect: { listeners: ((p: unknown) => void)[] } } } }).chrome.runtime.onConnect;
+  const connectPort = (PkxRig.prototype as unknown as { connectPort: (f: unknown, name: string) => unknown }).connectPort;
+  const real = onConnect.listeners.splice(0, onConnect.listeners.length, () => {
+    throw new TypeError("made-up onConnect throw");
+  });
+  try {
+    const frame = { ports: [] as unknown[], sender: () => ({ id: "harness" }) };
+    assert.throws(() => connectPort.call(undefined, frame, "made-up"), /made-up onConnect throw/, "the throw still reaches the caller");
+    assert.deepEqual(takeUnexpectedWorkerErrors(), ["worker listener throw in runtime.onConnect: 1 seen, 0 expected; the first: TypeError: made-up onConnect throw"]);
+  } finally {
+    onConnect.listeners.splice(0, onConnect.listeners.length, ...real);
+  }
+});
+
+type ChromeEvent = { listeners: (() => void)[] };
+const chromeEvents = (): { tabs: { onRemoved: ChromeEvent }; runtime: { onStartup: ChromeEvent } } =>
+  (globalThis as unknown as { chrome: { tabs: { onRemoved: ChromeEvent }; runtime: { onStartup: ChromeEvent } } }).chrome;
+
+test("passkey rig: a worker tabs.onRemoved listener that throws as the rig closes a tab is found, and the throw still reaches the caller", async () => {
+  await new PkxWorld().start();
+  const onRemoved = chromeEvents().tabs.onRemoved;
+  const leave = (PkxRig.prototype as unknown as { leave: (f: unknown) => Promise<void> }).leave;
+  const real = onRemoved.listeners.splice(0, onRemoved.listeners.length, () => {
+    throw new TypeError("made-up onRemoved throw");
+  });
+  try {
+    const frame = { calls: [], close: () => undefined, tabId: 9 };
+    await assert.rejects(leave.call({ world: { tabs: new Map() } }, frame), /made-up onRemoved throw/, "the throw still reaches the caller");
+    assert.deepEqual(takeUnexpectedWorkerErrors(), ["worker listener throw in tabs.onRemoved: 1 seen, 0 expected; the first: TypeError: made-up onRemoved throw"]);
+  } finally {
+    onRemoved.listeners.splice(0, onRemoved.listeners.length, ...real);
+  }
+});
+
+test("passkey rig: a worker runtime.onStartup listener that throws as the rig restarts the browser is found, and the throw still reaches the caller", async () => {
+  await new PkxWorld().start();
+  const onStartup = chromeEvents().runtime.onStartup;
+  const restart = (PkxRig.prototype as unknown as { restart: (o: unknown) => Promise<unknown> }).restart;
+  const real = onStartup.listeners.splice(0, onStartup.listeners.length, () => {
+    throw new TypeError("made-up onStartup throw");
+  });
+  try {
+    // A stand-in world whose start makes no worker life: the rig's restart reaches its onStartup calls at once.
+    const rig = { world: { session: new Map(), start: async () => undefined } };
+    await assert.rejects(restart.call(rig, { browserRestart: true }), /made-up onStartup throw/, "the throw still reaches the caller");
+    assert.deepEqual(takeUnexpectedWorkerErrors(), ["worker listener throw in runtime.onStartup: 1 seen, 0 expected; the first: TypeError: made-up onStartup throw"]);
+  } finally {
+    onStartup.listeners.splice(0, onStartup.listeners.length, ...real);
+  }
+});
+
+test("worker harness: an expectation of listener throws for an event no rig counts is refused", () => {
+  assert.throws(() => expectListenerThrows("runtime.onMesage", 1, "a misspelt event"), /^Error: runtime\.onMesage is not one of runtime\.onMessage, /);
+  assert.deepEqual(takeUnexpectedWorkerErrors(), [], "the refused expectation was not kept");
+});
+
+test("worker harness and passkey rig: a thrown value that cannot be shown as text is still recorded, and is what goes on to the caller", async () => {
+  const odd = Object.create(null) as object;
+  assert.throws(
+    () =>
+      callWorkerListener("alarms.onAlarm", () => {
+        throw odd;
+      }),
+    (e: unknown) => e === odd,
+    "the value thrown is what goes on",
+  );
+  const shown = "a thrown value that cannot be shown as text ([object Object])";
+  assert.deepEqual(takeUnexpectedWorkerErrors(), [`worker listener throw in alarms.onAlarm: 1 seen, 0 expected; the first: ${shown}`]);
+  const f = frameAt(6);
+  const toTab = (PkxRig.prototype as unknown as { toTab: (tabId: number, msg: unknown) => Promise<unknown> }).toTab;
+  try {
+    f.loadContentScript("made-up.js", "chrome.runtime.onMessage.addListener(() => { throw Object.create(null); });");
+    await assert.rejects(toTab.call({ frames: [f] }, 6, { type: "made-up" }), (e: unknown) => e !== null && typeof e === "object" && Object.getPrototypeOf(e) === null);
+    assert.deepEqual(takeListenerFaults(), [`made-up.js: a throw in its runtime.onMessage listener: ${shown}`]);
+  } finally {
+    f.close();
+  }
+});
+
 // ---- the shared hooks themselves, in a made-up test file run under node --test ----
 
 test("fixture runs: the flags that steer a test run are left out, with a value written after a space", () => {
@@ -484,6 +669,15 @@ test("shared hooks: a rejection left unhandled, landing a timer turn after the t
   assert.match(run.out, toldUnder(UNHANDLED, "TypeError: made-up rejection a turn later"), run.out);
 });
 
+test("shared hooks: rejections left unhandled whose stack is not text, or cannot be read, are each told in that test beside a plain one; the next test passes", async () => {
+  const run = await ran("worker-unhandled-odd");
+  assert.notEqual(run.code, 0, run.out);
+  assert.match(run.out, /^not ok 1 - a worker harness test that leaves rejections unhandled whose stack is not text or cannot be read$/m, run.out);
+  assert.match(run.out, /^ok 2 - the next test, clean$/m, run.out);
+  const told = ["Error: made-up rejection whose stack is not text", "Error: made-up rejection whose stack cannot be read", "made-up rejection beside them"];
+  assert.match(run.out, toldAllUnder(UNHANDLED, told), run.out);
+});
+
 test("shared hooks: a content script that leaves a rejection unhandled while it loads fails its test as a load fault; the next test passes", async () => {
   const run = await ran("pkx-unhandled");
   assert.notEqual(run.code, 0, run.out);
@@ -498,4 +692,104 @@ test("shared hooks: when the after hook throws, the passkey rig's page channels 
   assert.notEqual(run.code, 0, run.out);
   assert.match(run.out, /^ok 1 - a passkey rig test whose page leaves a channel open$/m, run.out);
   assert.match(run.out, toldUnder(LOAD, "made-up.js: a throw while it loaded: RangeError: made-up late fault"), run.out);
+});
+
+// ---- a throw nothing catches, from a timer: what node's own runner does with it (no rig listens for one) ----
+// The runs below prove the runner's own handling on the Node they were written on (Node 22). They read only what a
+// later Node is not expected to word differently: the run's exit code, which test or file failed, the failure type the
+// TAP gives a failed test, and the made-up throw's own words. If a later Node stops failing these runs, these tests
+// fail; a rig capture (uncaughtExceptionMonitor in rigchecks.ts) is the fix then.
+const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The TAP block under the failed test [name]: the indented lines after its "not ok" line (empty when it did not fail). */
+const failedBlock = (out: string, name: string): string => new RegExp(`^not ok \\d+ - ${escaped(name)}\\n((?:[ \\t].*\\n)*)`, "m").exec(out)?.[1] ?? "";
+/** The runner's own failure of the test [name] for a throw it tied to that test: in that test's own block, the failure
+ *  type is an uncaught exception and the error holds the throw's words [message]. */
+const failedByRunner = (out: string, name: string, message: string): boolean => {
+  const block = failedBlock(out, name);
+  return /^\s*failureType: *['"]?uncaughtException['"]?$/m.test(block) && block.includes(message);
+};
+/** True when the one failed line of the run is the file's own: no test failed. The runner names the file by its path,
+ *  as given or from its own working directory (this process's, which the child shares), with TAP's escapes ("\\" and
+ *  "\#"); the name, read back, must be the fixture's path itself, spaces in it included. */
+const onlyTheFileFailed = (out: string): boolean => {
+  const failed = [...out.matchAll(/^not ok \d+ - (.*)$/gm)];
+  return failed.length === 1 && resolve(failed[0][1].replace(/\\([\\#])/g, "$1")) === FIXTURE;
+};
+/** The line of the fixture that holds [words] (1-based, 0 when none): where the hook that throws them is registered. */
+const fixtureLineOf = (words: string): number => readFileSync(FIXTURE, "utf8").split("\n").findIndex((l) => l.includes(words)) + 1;
+/** True when one line of the run's TAP comments names the fixture at [line] and, on that same line, quotes the
+ *  throw's words [error]: the runner told that throw as coming from the hook registered at that line. */
+const toldFromFixtureLine = (out: string, line: number, error: string): boolean =>
+  line > 0 && new RegExp(`^# .*rigfixture\\.ts:${line}:\\d+\\b.*"${escaped(error)}"`, "m").test(out);
+
+test("runner: a timer that throws while its test still runs (the worker's, a page's, a port listener's) fails that test as an uncaught exception; the next test passes", async () => {
+  for (const [which, name, error, next] of [
+    ["throw-during", "a worker harness test whose timer throws while the test still waits", "made-up timer throw during the test", "the next test, clean"],
+    ["throw-page", "a page whose timer throws while the test still waits", "made-up page timer throw", "a page that loads cleanly"],
+    ["throw-port", "a content script's port listener that throws while the test still waits", "made-up port listener throw", "the next test, clean"],
+  ] as const) {
+    const run = await ran(which);
+    assert.notEqual(run.code, 0, run.out);
+    assert.match(run.out, new RegExp(`^not ok 1 - ${name}$`, "m"), run.out);
+    assert.match(run.out, new RegExp(`^ok 2 - ${next}$`, "m"), run.out);
+    assert.ok(failedByRunner(run.out, name, error), run.out);
+  }
+});
+
+test("runner: a timer throw that lands after its test's code ended, while the rigs' afterEach still settles, fails that test; the next test passes", async () => {
+  const run = await ran("throw-ended");
+  assert.notEqual(run.code, 0, run.out);
+  assert.match(run.out, /^not ok 1 - a worker harness test whose timer throws after its code ends$/m, run.out);
+  assert.match(run.out, /^ok 2 - the next test, clean$/m, run.out);
+  assert.ok(failedByRunner(run.out, "a worker harness test whose timer throws after its code ends", "made-up timer throw after the test code ended"), run.out);
+});
+
+test("runner: a timer throw that lands after the file's last test and its afterEach, or after every hook, fails the run, not a test; the runner tells the throw", async () => {
+  for (const [which, name, words] of [
+    ["throw-last", "a clean worker harness test", "made-up timer throw after the last test"],
+    ["throw-gone", "a clean worker harness test, in a file whose last after hook sets a timer that throws", "made-up timer throw after every hook"],
+  ] as const) {
+    const run = await ran(which);
+    assert.notEqual(run.code, 0, run.out);
+    assert.match(run.out, new RegExp(`^ok 1 - ${escaped(name)}$`, "m"), `the test itself passed:\n${run.out}`);
+    assert.ok(onlyTheFileFailed(run.out), `the file is what fails, and no test:\n${run.out}`);
+    // One line of the runner's: the fixture's hook, by the line it is registered at, and "TypeError: " then the words
+    // in quotes, as the runner tells a throw (the fixture's source line reads them otherwise).
+    const line = fixtureLineOf(`new TypeError("${words}")`);
+    assert.ok(toldFromFixtureLine(run.out, line, `TypeError: ${words}`), `the runner tells the throw, from the hook at line ${line}:\n${run.out}`);
+  }
+});
+
+test("shared hooks: a page that leaves a rejection unhandled fails its test in the popup kit's words; the next test passes", async () => {
+  const run = await ran("popup-unhandled");
+  assert.notEqual(run.code, 0, run.out);
+  assert.match(run.out, /^not ok 1 - a page that leaves a rejection unhandled$/m, run.out);
+  assert.match(run.out, /^ok 2 - a page that loads cleanly$/m, run.out);
+  assert.match(run.out, toldUnder(PAGE, "a page the test wrote: TypeError: made-up page rejection"), run.out);
+});
+
+test("shared hooks: a throw in a content script's runtime.onMessage listener fails its test, though the worker's send caught it; the next test passes", async () => {
+  const run = await ran("pkx-listener");
+  assert.notEqual(run.code, 0, run.out);
+  assert.match(run.out, /^not ok 1 - a content script whose runtime\.onMessage listener throws, the worker's send caught$/m, run.out);
+  assert.match(run.out, /^ok 2 - the next test, clean$/m, run.out);
+  assert.match(run.out, toldUnder(LISTENER, "made-up.js: a throw in its runtime.onMessage listener: RangeError: made-up listener throw"), run.out);
+});
+
+test("shared hooks: a worker listener that throws as it is called fails its test, though the test caught the rejection; the next test passes", async () => {
+  const run = await ran("worker-listener");
+  assert.notEqual(run.code, 0, run.out);
+  assert.match(run.out, /^not ok 1 - a worker runtime\.onMessage listener that throws, the send's rejection caught$/m, run.out);
+  assert.match(run.out, /^not ok 2 - a worker alarms\.onAlarm listener that throws, the alarm's rejection caught$/m, run.out);
+  assert.match(run.out, /^ok 3 - the next test, clean$/m, run.out);
+  assert.match(run.out, toldUnder(WORKER, "worker listener throw in runtime.onMessage: 1 seen, 0 expected; the first: TypeError: made-up onMessage throw"), run.out);
+  assert.match(run.out, toldUnder(WORKER, "worker listener throw in alarms.onAlarm: 1 seen, 0 expected; the first: TypeError: made-up alarm throw"), run.out);
+});
+
+test("shared hooks: a worker alarms.onAlarm listener whose promise rejects fails its test, though the test caught the alarm's rejection; the next test passes", async () => {
+  const run = await ran("worker-rejects");
+  assert.notEqual(run.code, 0, run.out);
+  assert.match(run.out, /^not ok 1 - a worker alarms\.onAlarm listener that rejects, the alarm's rejection caught$/m, run.out);
+  assert.match(run.out, /^ok 2 - the next test, clean$/m, run.out);
+  assert.match(run.out, toldUnder(WORKER, "worker listener throw in alarms.onAlarm: 1 seen, 0 expected; the first: TypeError: made-up alarm rejection"), run.out);
 });

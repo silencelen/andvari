@@ -17,8 +17,8 @@ import { register } from "node:module";
 import { createHook } from "node:async_hooks";
 import * as esbuild from "esbuild";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { Chain, connect, lifeSend, noteWorkerReply, reached, settle, World } from "./bgharness.ts";
-import { addRigCheck, addRigCleanup } from "./rigchecks.ts";
+import { callWorkerListener, Chain, connect, fireAlarm, lifeSend, noteWorkerReply, reached, settle, World } from "./bgharness.ts";
+import { addRigCheck, addRigCleanup, errorText } from "./rigchecks.ts";
 import { adItem, fromB64, open } from "../crypto.ts";
 import { b64Encode, b64Strict } from "../statement.ts";
 import { generateP256 } from "../passkey.ts";
@@ -111,7 +111,7 @@ const promiseWatch = createHook({
     if (type === "PROMISE" && loadingNow !== null) madeWhileLoading.set(resource, loadingNow);
   },
 });
-const faultText = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+const faultText = errorText; // never throws, so a record never replaces the fault it records
 /** The rig's "unhandledRejection" listener: records the rejection when its promise was made while a script loaded. */
 export function noteLoadRejection(reason, promise) {
   const script = madeWhileLoading.get(promise);
@@ -123,6 +123,22 @@ export function takeLoadFaults() {
   return loadFaults.splice(0);
 }
 addRigCheck({ headline: "a content script failed while it loaded", take: takeLoadFaults });
+
+// ---- No throw in a content script's runtime.onMessage listener goes unnoticed ----
+// The worker's chrome.tabs.sendMessage reaches a tab's content scripts through toTab (below). A listener there that
+// throws only rejects that send, and a worker that catches the rejection (as a sender may) leaves a test passing. So
+// each such throw is recorded, under the name of the script that was loading when the listener was added, and then
+// thrown on as before; each test fails on what was recorded, in the rigs' shared afterEach and after, unless it reads
+// it first through takeListenerFaults(). The shipped relay (passkey-relay.ts) adds no runtime.onMessage listener
+// today: this guards a content script that one day adds one.
+const listenerFaults = [];
+const listenerScript = new WeakMap(); // listener -> the name of the script that was loading when it was added
+/** Every throw of a content script's runtime.onMessage listener since the last take, as text; the record starts
+ *  again. */
+export function takeListenerFaults() {
+  return listenerFaults.splice(0);
+}
+addRigCheck({ headline: "a content script's runtime.onMessage listener threw", take: takeListenerFaults });
 
 /** Runs a bundled content script, named [script], with the free names in `names` bound to `values` (its world's
  *  globals), watched as above. */
@@ -207,7 +223,7 @@ export class PkxWorld extends World {
       send,
       popup: (msg) => send(msg, popupSender),
       alarm: async (name) => {
-        for (const l of life.onAlarm.listeners) await l({ name });
+        await fireAlarm(life, name);
         await settle();
       },
     };
@@ -422,6 +438,11 @@ export class PageFrame {
   contentChrome() {
     const frame = this;
     const onMessage = slot();
+    const add = onMessage.addListener;
+    onMessage.addListener = (f) => {
+      listenerScript.set(f, loadingNow ?? "a content script (added after its load)");
+      return add(f);
+    };
     this.csOnMessage = onMessage;
     return {
       runtime: {
@@ -560,10 +581,17 @@ export class PkxRig {
       for (const l of f.csOnMessage.listeners) {
         const answer = await new Promise((resolve) => {
           let done = false;
-          const keep = l(jsonCopy(msg), { id: "harness" }, (r) => {
-            done = true;
-            resolve(r);
-          });
+          let keep;
+          try {
+            keep = l(jsonCopy(msg), { id: "harness" }, (r) => {
+              done = true;
+              resolve(r);
+            });
+          } catch (e) {
+            // Recorded as a content-script fault (above), then thrown on: the send still rejects as before.
+            listenerFaults.push(`${listenerScript.get(l) ?? "a content script"}: a throw in its runtime.onMessage listener: ${faultText(e)}`);
+            throw e;
+          }
           if (keep !== true && !done) resolve(undefined);
         });
         if (answer !== undefined) return jsonCopy(answer);
@@ -604,7 +632,9 @@ export class PkxRig {
       workerPost(m);
     };
     frame.ports.push(near);
-    for (const l of globalThis.chrome.runtime.onConnect.listeners) l(far);
+    // Each worker listener call here, and in leave and restart (below), goes through callWorkerListener
+    // (bgharness.ts), which counts a throw and throws it on to the caller as before.
+    for (const l of globalThis.chrome.runtime.onConnect.listeners) callWorkerListener("runtime.onConnect", () => l(far));
     return near;
   }
   /**
@@ -625,7 +655,7 @@ export class PkxRig {
     for (const c of frame.calls) c.controller?.abort(new DOMException("The page went away", "AbortError"));
     frame.close();
     this.world.tabs.delete(frame.tabId);
-    for (const l of globalThis.chrome.tabs.onRemoved.listeners) l(frame.tabId, { windowId: 1, isWindowClosing: false });
+    for (const l of globalThis.chrome.tabs.onRemoved.listeners) callWorkerListener("tabs.onRemoved", () => l(frame.tabId, { windowId: 1, isWindowClosing: false }));
     await settle();
   }
   /** A new worker life over the same storage. `browserRestart`: storage.session is gone, as after a browser start.
@@ -636,7 +666,7 @@ export class PkxRig {
     let release = () => {};
     if (holdSession) this.world.sessionHold = new Promise((r) => (release = r));
     this.w = await this.world.start({ ping: !holdSession });
-    if (browserRestart) for (const l of globalThis.chrome.runtime.onStartup.listeners) l();
+    if (browserRestart) for (const l of globalThis.chrome.runtime.onStartup.listeners) callWorkerListener("runtime.onStartup", () => l());
     await seam.usePrompt(this, this.desk.handler);
     if (!holdSession) await settle();
     return () => {

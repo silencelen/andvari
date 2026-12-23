@@ -99,8 +99,7 @@ extension UITestCase {
         openInSafari(Fixture.siteOrigin + "/" + page, heading: heading)
         typeInPage(user, field: webField("Username"), heading: heading)
         typeInPage(word, field: safari.webViews.secureTextFields[wordField], heading: heading)
-        let keyboardDone = safari.buttons.matching(NSPredicate(format: "label == 'Done'")).firstMatch
-        if keyboardDone.exists { tapWhereItIs(keyboardDone, in: safari) }
+        closeKeyboardWithDone()
         safari.webViews.buttons[submit].firstMatch.tap()
         // A new login: "Save Password?" with a button per provider. A changed one: "Update Password?", which goes
         // to the provider that holds the login.

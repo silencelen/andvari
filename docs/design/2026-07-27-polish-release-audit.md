@@ -1,5 +1,7 @@
 # Polish-release audit — full-surface review at 0.20.0 / ext 0.19.0
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: CLOSED — every finding shipped, refuted, or deliberately deferred. See the closure ledger below.** Scope: everything shipped, reviewed
 from every angle (correctness, security drift, UX parity, copy, accessibility, failure experience,
 performance, test quality, code structure, docs, release hygiene). The next release is a **polish

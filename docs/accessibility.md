@@ -13,6 +13,10 @@ can change these answers.
 > on **desktop** they are as reachable — and as unreadable to Orca — as the rest of the Compose
 > tree. **Nothing here has been re-demonstrated for those views specifically**, which is the
 > point of this file: nothing is claimed that a protocol run did not show.
+>
+> **Since that check:** the desktop UI has been rebuilt (the `desktop/trust/` screens), and this
+> check covers none of it. `compose-multiplatform` is still 1.7.3, but nothing here has been
+> re-demonstrated for the rebuilt screens.
 
 > Scope: this is the honest, *evidence-first* support posture for assistive technology (screen
 > readers) across andvari's clients. It documents what was demonstrated, never what is hoped.
@@ -33,13 +37,16 @@ If you use a screen reader, **use the web vault.** It is the client we test for 
 |---|---|---|---|
 | **Web vault** (`web/`) | Browser DOM → platform a11y (NVDA/VoiceOver/Orca) | **Supported — the accessible path** | Carries the project's WCAG AA work. This is where a screen-reader user should go. |
 | **Android** (`app-android/`) | Android accessibility framework (TalkBack) | Framework-bridged | Compose for Android bridges semantics to TalkBack; not the subject of this desktop protocol. |
+| **iPhone / iPad** (`app-ios/`) | VoiceOver | Not measured here | The views carry VoiceOver labels, and the UI tests include an accessibility check (`app-ios/AndvariUITests/Support/AccessibilityAudit.swift`); not the subject of this desktop protocol. |
+| **Browser extension** (`extension/`) | — | Not measured here | Not covered by this file. |
 | **Desktop — Windows** (`.msi`) | Java Accessibility API → **Java Access Bridge** → NVDA/JAWS | **Conditional; runtime fix shipped, Phase-2 verify PENDING** | CMP bridges to the Java Accessibility API, which reaches Windows screen readers only through the Java Access Bridge. The bundled runtime now includes `jdk.accessibility` (see below) so the bridge *can* load; the user must still run `jabswitch /enable`. An attended NVDA pass (Phase 2) has **not** yet been run — do not claim "works" until it has. |
-| **Desktop — Linux** (`.deb`) | (Java Accessibility API → AT-SPI is **not documented as supported** by JetBrains at CMP 1.7.3) | **EXPECTED FAIL — not exposed** | The app's semantics exist in `Ui.kt` (the a11ydesk cut added contentDescriptions etc.), but CMP 1.7.3 does not bridge them onto the Linux AT-SPI bus. Orca is expected to hear nothing. **Not yet empirically confirmed on a GNOME box — see "Verification status" — but this is the documented posture and the honest default.** |
+| **Desktop — Linux** (`.deb`) | (Java Accessibility API → AT-SPI is **not documented as supported** by JetBrains at CMP 1.7.3) | **EXPECTED FAIL — not exposed** | The app's semantics (contentDescriptions etc.) now live in the `desktop/trust/` screens, but CMP 1.7.3 does not bridge them onto the Linux AT-SPI bus. Orca is expected to hear nothing. **Not yet empirically confirmed on a GNOME box — see "Verification status" — but this is the documented posture and the honest default.** |
 | **Desktop — macOS** | — | Not a target | No macOS build exists (`targetFormats(Msi, Deb)` only). |
 
 **Ctrl+L / menu bar (2026-07-15):** independent of the screen-reader bridge, the desktop app now
 has a native menu bar and a `Ctrl+L` panic-lock — the first *keyboard* path to lock (WCAG 2.1.1
-Keyboard), giving every toolbar icon a named, keyboard-traversable menu equivalent. This is a
+Keyboard). Of the toolbar icons, Import, Sync now and Lock have a named, keyboard-traversable menu
+equivalent; Sharing, Trash, Password health, Settings and Operator console do not. This is a
 keyboard-access win on every platform; it does **not** by itself make the Linux tree readable.
 
 ## The one in-our-hands remediation (shipped 2026-07-15): `jdk.accessibility`
@@ -105,11 +112,11 @@ assert) is **FAIL** — consistent with JetBrains not documenting Linux/AT-SPI s
 ### Phase 1 — attended Orca pass (Linux)
 
 Runs only if Phase 0 PASSes (else moot). GNOME + Orca, three scripted flows (unlock / vault list
-/ editor) with per-flow PASS / PARTIAL / SILENT. Note: desktop gained its first `liveRegion`s in the
-2026-07-27 polish pass (ErrorBar assertive; NoticeBar, the must-change-password banner and the
-CopyRow disclosure polite), so announcements now have a source — but whether Compose Multiplatform
-surfaces them through the platform bridge is exactly what this phase must establish. Record which
-layer failed. **Status: not run** (blocked on Phase 0).
+/ editor) with per-flow PASS / PARTIAL / SILENT. Note: desktop has `liveRegion`s (ErrorBar and the
+kit's wrong-entry lines assertive; NoticeBar polite; others on the operator screens, the vault
+items screen and the focus lines), so announcements now have a source — but whether Compose
+Multiplatform surfaces them through the platform bridge is exactly what this phase must
+establish. Record which layer failed. **Status: not run** (blocked on Phase 0).
 
 ### Phase 2 — Windows (NVDA)
 
