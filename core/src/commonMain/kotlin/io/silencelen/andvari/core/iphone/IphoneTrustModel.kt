@@ -191,6 +191,7 @@ class IphoneTrustModel(
         contained { letGoMove(cancel = false) }
         contained { letGoHistory() }
         // The editor's draft of files is closed in the content it was opened in, before that content is retired.
+        val editorStood = editorDraft != null
         letGoEditorDraft()
         itemFlow.value = null
         letGoSettingsCopySign()
@@ -259,6 +260,10 @@ class IphoneTrustModel(
         old?.retire()
         // A fault said about the last unlock's content is not about this one.
         if (now != null) wentWrongFlow.value = null
+        // An editor stood over the content that went, and this phone never opens its draft again on the content that
+        // follows: the engine hears that it was let go, so that a policy's removal of the copy or a followed move that
+        // closed it under the person says its work was not kept. Only where an editor really went; else nothing is asked.
+        if (editorStood) contained { api.editorLetGoAfterClose() }
     }
 
     private val contentStateFlow = MutableStateFlow<ContentState?>(null)
@@ -985,6 +990,50 @@ class IphoneTrustModel(
         return IphoneTwoStepRows.offered(account) && account.twoStep?.enrolment != null
     }
 
+    /** The [lockLeaves] at which the lock screen's paragraph that an editor's work was not kept was reported; null for none. */
+    private var editorNotKeptToldAt: Int? = null
+
+    /**
+     * The [lockLeaves] at which a lock screen with that paragraph was built while the app was away or in the background,
+     * so under the cover and unseen, and not reported yet; null for none. The return to the front reports it
+     * ([editorNotKeptBackInFront]).
+     */
+    private var editorNotKeptBuiltAway: Int? = null
+
+    /**
+     * The lock screen [locked] that says [io.silencelen.andvari.core.app.LockedScreen.editorNotKept] was built for show
+     * ([IphoneLockRows]): the engine hears once that it stood ([AppApi.editorNotKeptShown]), so the account's next content
+     * does not say it again. Once for each stretch of lock screens, as [lockLeaves] counts them; a fault is contained.
+     *
+     * Only while the app is in front. Away ([wentAway]) or in the background ([backgrounded]) the rows stand under the
+     * cover, so the person has not read the paragraph, and a process the system ends before the return must find the note
+     * still kept. There nothing is reported; the build is marked, and [returnedToForeground] reports it once. A note never
+     * reported is said again by the account's next content.
+     */
+    internal fun editorNotKeptDrawn(locked: io.silencelen.andvari.core.app.LockedScreen) {
+        if (closed || !locked.editorNotKept || editorNotKeptToldAt == lockLeaves) return
+        if (away || inBackground) {
+            editorNotKeptBuiltAway = lockLeaves
+            return
+        }
+        editorNotKeptBuiltAway = null
+        editorNotKeptToldAt = lockLeaves
+        contained { api.editorNotKeptShown() }
+    }
+
+    /**
+     * Back in front: a lock screen built with the paragraph while away is uncovered now, and is reported here, since its
+     * rows need not be built again at the return. Only where it was built in this same stretch of lock screens and the
+     * lock screen on show still draws the paragraph ([IphoneLockRows.notKeptDrawn]); otherwise nothing.
+     */
+    private fun editorNotKeptBackInFront() {
+        val built = editorNotKeptBuiltAway ?: return
+        editorNotKeptBuiltAway = null
+        if (built != lockLeaves) return
+        val s = snapshotOrNull() ?: return
+        IphoneLockRows.notKeptDrawn(s)?.let { editorNotKeptDrawn(it) }
+    }
+
     /**
      * The detail of the item on show, read now from the content this model hands; null where no item is on show. Where
      * that content is of another opening or no longer has the item, the item is let go of, with the earlier versions read
@@ -999,6 +1048,9 @@ class IphoneTrustModel(
             held.editor?.generated?.text = null
             try {
                 contained { letGoMove(cancel = true) }
+                // The item is no longer available here: the content the editor's draft was opened in hears it first, while
+                // the editor still stands, so that work not saved yet is said in that content's notice; then it goes.
+                held.editor?.number?.let { n -> editorDraft?.takeIf { it.number == n && it.content === shown }?.content?.editorItemGone() }
                 if (held.editor != null) letGoEditorDraft()
                 contained { letGoHistory() }
             } finally {
@@ -12121,6 +12173,8 @@ class IphoneTrustModel(
         // A vault open in front at the return counts as seen in front: no lock after it asks by itself.
         if (snapshotOrNull()?.phase == AppPhase.UNLOCKED) quickMayAskByItself = false
         contained { api.returnedToForeground() }
+        // The cover is gone: a lock screen's paragraph built under it is seen now, and reported once.
+        contained { editorNotKeptBackInFront() }
         kitContained { followItemOnShow(api.snapshot) }
         kitContained { beatDeviceLink(api.snapshot) }
         kitContained { beatLinks(api.snapshot) }

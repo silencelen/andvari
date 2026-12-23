@@ -49,8 +49,32 @@ class PolicyWipeMarks(private val state: DeviceState) {
         val held: Int = 0,
         /** Changes parked with those held copies: they stay with them, unsent, and are never in [notSent]. */
         val parked: Int = 0,
+        /**
+         * The removal closed an open editor that held typing not saved, or files added, so its notice never says nothing
+         * was lost. Set in the notice; and in the counted mark where the copy's deletion was refused, so the notice a
+         * later start or opening makes from that count says so too. Written as a ninth field only when set; a build that
+         * reads eight fields ignores it and reads the rest of the record as before.
+         */
+        val editorWent: Boolean = false,
+        /**
+         * Only in a notice, with [editorWent]: the app let go the editor the removal closed, so the notice says so on a
+         * line of its own. Written as a tenth field only when set (the ninth then written too, as 0 or 1); a build that
+         * reads eight or nine fields ignores it and reads the rest as before.
+         */
+        val editorDropped: Boolean = false,
     ) {
-        internal fun text(): String = "$notSent|$unsure|${if (cannotTell) 1 else 0}|$captures|${if (unopened) 1 else 0}|$moves|$held|$parked"
+        internal fun text(): String =
+            "$notSent|$unsure|${if (cannotTell) 1 else 0}|$captures|${if (unopened) 1 else 0}|$moves|$held|$parked" + when {
+                editorDropped -> "|${if (editorWent) 1 else 0}|1"
+                editorWent -> "|1"
+                else -> ""
+            }
+
+        /** The same count, with [editorWent] set. */
+        internal fun withEditorWent(): Count = Count(notSent, unsure, cannotTell, captures, unopened, moves, held, parked, editorWent = true, editorDropped = editorDropped)
+
+        /** The same count, with [editorDropped] set, and [editorWent] with it. */
+        internal fun withEditorDropped(): Count = Count(notSent, unsure, cannotTell, captures, unopened, moves, held, parked, editorWent = true, editorDropped = true)
 
         internal companion object {
             fun parse(parts: List<String>): Count? {
@@ -65,7 +89,11 @@ class PolicyWipeMarks(private val state: DeviceState) {
                 // A record written before the held fields kept no held copy and parked nothing.
                 val held = if (parts.size > 6) parts[6].toIntOrNull() ?: return null else 0
                 val parked = if (parts.size > 7) parts[7].toIntOrNull() ?: return null else 0
-                return Count(n, u, parts[2] == "1", c, unopened && parts[2] == "1", moves, held, parked)
+                // A record written before the editor's field, or without it set: no editor's work went.
+                val editorWent = parts.size > 8 && parts[8] == "1"
+                // A record written before the dropped editor's field, or without it set: no line says an editor was let go.
+                val editorDropped = parts.size > 9 && parts[9] == "1"
+                return Count(n, u, parts[2] == "1", c, unopened && parts[2] == "1", moves, held, parked, editorWent, editorDropped)
             }
         }
     }
@@ -107,6 +135,17 @@ class PolicyWipeMarks(private val state: DeviceState) {
     fun gone(origin: String, userId: String, count: Count) {
         val rest = notices().filterNot { it.origin == origin && it.userId == userId }
         setNotices(rest + Gone(origin, userId, count))
+    }
+
+    /**
+     * The app let go an editor the removal closed with work not saved yet: the notice that stands for [userId] at [origin]
+     * says so from now on ([Count.editorDropped]), after a restart too. False where none stands (dismissed, or none marked).
+     */
+    fun editorDropped(origin: String, userId: String): Boolean {
+        val all = notices()
+        val g = all.firstOrNull { it.origin == origin && it.userId == userId } ?: return false
+        setNotices(all.map { if (it === g) Gone(it.origin, it.userId, it.count.withEditorDropped()) else it })
+        return true
     }
 
     fun dismiss(origin: String, userId: String) {

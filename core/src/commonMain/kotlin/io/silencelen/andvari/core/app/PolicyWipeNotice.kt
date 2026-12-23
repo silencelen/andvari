@@ -42,6 +42,16 @@ class PolicyWipeNotice internal constructor(
      * Never in [notSent]. With no held copy, changes kept for vaults still served, each for an item deleted meanwhile.
      */
     val parked: Int = 0,
+    /**
+     * The removal closed an open editor that held typing not saved, or files added: every change saved had synced, but
+     * that work did not stay. Never said as "nothing was lost".
+     */
+    val editorWorkWent: Boolean = false,
+    /**
+     * The app let go an editor the removal closed with work not saved yet ([AppApi.editorLetGoAfterClose]): one more plain
+     * line, right after the first, says so ([CopyKey.EDITOR_NOT_KEPT]). The first line is then never "nothing was lost".
+     */
+    val editorDropped: Boolean = false,
 ) {
     /**
      * What the notice says, in order. Each line's values are {0} [notSent], {1} [serverName], {2} [unsure]; the moves'
@@ -67,6 +77,8 @@ class PolicyWipeNotice internal constructor(
                 // No held copy, but changes stay parked for vaults still served (each for an item deleted meanwhile):
                 // never "nothing was lost", since those did not sync.
                 parked > 0 -> CopyKey.POLICY_COPY_REMOVED_SYNCED_EXCEPT_PARKED
+                // An editor's work went with the copy: only every change saved had synced.
+                editorWorkWent || editorDropped -> CopyKey.POLICY_COPY_REMOVED_SAVED_SYNCED
                 else -> CopyKey.POLICY_COPY_REMOVED_NOTHING_LOST
             }
             val second = when {
@@ -96,7 +108,7 @@ class PolicyWipeNotice internal constructor(
                 else -> null
             }
             // The moves' line alone carries the fourth value.
-            return listOfNotNull(first, second).map { CopyLine.of(it, *v) } + listOfNotNull(moves).map { CopyLine.of(it, *v, unfinishedMoves.toString()) } +
+            return listOfNotNull(first, CopyKey.EDITOR_NOT_KEPT.takeIf { editorDropped }, second).map { CopyLine.of(it, *v) } + listOfNotNull(moves).map { CopyLine.of(it, *v, unfinishedMoves.toString()) } +
                 listOfNotNull(kept).map { CopyLine.of(it, held.toString()) } + listOfNotNull(unsent).map { CopyLine.of(it, parked.toString()) }
         }
 
@@ -104,7 +116,7 @@ class PolicyWipeNotice internal constructor(
         /** For the fake and the tests of the apps' screens. */
         fun of(
             origin: String, serverName: String, notSent: Int, unsure: Int, cannotTell: Boolean, unopened: Boolean = cannotTell, unfinishedMoves: Int = 0,
-            held: Int = 0, parked: Int = 0,
-        ) = PolicyWipeNotice(origin, serverName, notSent, unsure, cannotTell, unopened, unfinishedMoves, held, parked)
+            held: Int = 0, parked: Int = 0, editorWorkWent: Boolean = false, editorDropped: Boolean = false,
+        ) = PolicyWipeNotice(origin, serverName, notSent, unsure, cannotTell, unopened, unfinishedMoves, held, parked, editorWorkWent, editorDropped)
     }
 }

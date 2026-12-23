@@ -22,6 +22,12 @@ data class AttachmentDraftView(
     val added: List<AttachmentView>,
     val totalBytes: Long,
     val limits: AttachmentLimitsView,
+    /**
+     * Files added in this editor were not kept: a policy's removal of the copy or a followed move closed the content that
+     * held them while the app kept the editor. Draw [CopyKey.EDITOR_FILES_NOT_KEPT] right above the files. Off once the
+     * first Save was held with its own line ([CopyKey.EDITOR_FILES_NOT_KEPT_SAVE_HELD]).
+     */
+    val filesNotKept: Boolean = false,
 )
 
 /** A save with new files running: how many of its files went up, of how many. */

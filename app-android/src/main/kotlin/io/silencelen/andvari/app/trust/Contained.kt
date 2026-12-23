@@ -151,6 +151,8 @@ internal class GuardedContent(
         editorHoldsWork = unsaved
         unit { inner.editorUnsaved(unsaved) }
     }
+    override fun editorItemGone() = unit { inner.editorItemGone() }
+    override fun editorLinkOpened() = unit { inner.editorLinkOpened() }
     override suspend fun addAttachment(name: String, bytes: ByteArray): ActionResult = act { inner.addAttachment(name, bytes) }
     override fun removeAttachment(attachmentId: String) = unit { inner.removeAttachment(attachmentId) }
     override suspend fun readAttachment(itemId: String, attachmentId: String): AttachmentContent = try {

@@ -352,6 +352,52 @@ export const SWITCH_CONFIRM = "Switch anyway";
 export const FORGET_SERVER_READ_FIRST = "Read the line below first, then choose Forget anyway.";
 /** Approved wording: under those lines while the vault is open and its session live: how to save them first. */
 export const UNSAVED_SAVE_FIRST = "To keep them, choose Save on the page where each one was captured.";
+/** Approved wording (saving from the toolbar): UNSAVED_SAVE_FIRST where the engine cannot confirm that nothing on the page
+ *  covers andvari's buttons (no IntersectionObserver v2), after the same sign-out or lock line. */
+export const UNSAVED_SAVE_FIRST_TOOLBAR = "To keep a capture, go to the tab where it was captured and save it from andvari on the toolbar or in the Extensions menu (the puzzle piece).";
+/** Approved wording (saving from the toolbar): the page line for a new login where the engine cannot confirm that nothing
+ *  on the page covers andvari's buttons, so no Save press is built. */
+export const TOOLBAR_SAVE_LOGIN_LINE = "To save this login, click andvari on the toolbar or in the Extensions menu (the puzzle piece). This browser can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.";
+/** Approved wording (saving from the toolbar): the page line for a password change of a saved login, there. */
+export const TOOLBAR_UPDATE_LOGIN_LINE = "To update this password, click andvari on the toolbar or in the Extensions menu (the puzzle piece). This browser can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.";
+/** Approved wording (saving from the toolbar, the iOS form): TOOLBAR_SAVE_LOGIN_LINE on the Safari build. */
+export const TOOLBAR_SAVE_LOGIN_LINE_SAFARI = "To save this login, tap the menu button in Safari's address bar, then andvari. Safari can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.";
+/** Approved wording (saving from the toolbar, the iOS form): TOOLBAR_UPDATE_LOGIN_LINE on the Safari build. */
+export const TOOLBAR_UPDATE_LOGIN_LINE_SAFARI = "To update this password, tap the menu button in Safari's address bar, then andvari. Safari can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.";
+/** Approved wording (saving from the toolbar): the page line for a new card there (no line on Safari, which never
+ *  captures a card). */
+export const TOOLBAR_SAVE_CARD_LINE = "To save this card, click andvari on the toolbar or in the Extensions menu (the puzzle piece) before you leave or reload this page: once you do, andvari deletes it.";
+/** Approved wording (saving from the toolbar): the page line for a change to a saved card there. */
+export const TOOLBAR_UPDATE_CARD_LINE = "To update this card, click andvari on the toolbar or in the Extensions menu (the puzzle piece) before you leave or reload this page: once you do, the change isn't kept.";
+/** Approved wording (saving from the toolbar): the page line in place of TOOLBAR_SAVE_LOGIN_LINE or
+ *  TOOLBAR_UPDATE_LOGIN_LINE once the worker no longer holds the login, with only Not now. */
+export const TOOLBAR_LOGIN_NOT_KEPT_LINE = "andvari no longer has this login, so it wasn't saved. To save it, sign in on the site again and save it from andvari right away, or add it to your vault by hand.";
+/** Approved wording (saving from the toolbar): as above, for a card. */
+export const TOOLBAR_CARD_NOT_KEPT_LINE = "andvari no longer has this card, so it wasn't saved. To save it, add it to your vault by hand.";
+/** Approved wording (saving from the toolbar): the popup section's heading, above the offer of the active tab's
+ *  capture. */
+export const CAPTURED_ON_TAB = "Captured on this tab";
+/** Approved wording (saving from the toolbar): the popup section, a new login with a username, for the personal
+ *  vault; {0} the site's host, {1} the username, {2} always VAULT_ROW_PERSONAL. */
+export const POPUP_SAVE_LOGIN_OFFER_USER_IN = "Save this login for {0} ({1}) in “{2}”?";
+/** Approved wording (saving from the toolbar): as above, for a shared vault whose name reads; {2} the vault's name. */
+export const POPUP_SAVE_LOGIN_OFFER_USER_IN_SHARED = "Save this login for {0} ({1}) in the shared vault “{2}”?";
+/** Approved wording (saving from the toolbar): as above, for a shared vault whose name cannot be read here. */
+export const POPUP_SAVE_LOGIN_OFFER_USER_IN_SHARED_UNNAMED = "Save this login for {0} ({1}) in the shared vault you chose?";
+/** Approved wording (saving from the toolbar): the popup section, under a card's offer. A lock or a stop of the
+ *  background can end the stay sooner, so it says "at most". */
+export const POPUP_CARD_KEPT_UNTIL_LEAVE = "It's kept here at most until you leave or reload the page in this tab.";
+/** Approved wording (saving from the toolbar): the popup section in place of the offer, when the login captured on the
+ *  active tab is no longer held (gone before it was saved), with no press. Names no site and no username. */
+export const POPUP_LOGIN_NOT_KEPT = "andvari no longer has the login captured on this tab, so it wasn't saved. This can happen when the browser stops andvari while it's idle. To save it, sign in on the site again and save it from andvari right away, or add it to your vault by hand.";
+/** Approved wording (saving from the toolbar): as above, for a card. Names no card digits. */
+export const POPUP_CARD_NOT_KEPT = "andvari no longer has the card captured on this tab, so it wasn't saved. This can happen when the browser stops andvari while it's idle. To save it, add it to your vault by hand.";
+/** Approved wording (saving from the toolbar): the toolbar button's title while the capture badge shows (a screen
+ *  reader says it). No site and no count. */
+export const TOOLBAR_CAPTURE_TITLE = "andvari: a login or card captured on this tab is waiting to be saved";
+/** Approved wording (saving from the toolbar, the iOS form): TOOLBAR_CAPTURE_TITLE on the Safari build, only where
+ *  Safari shows the action's title. */
+export const TOOLBAR_CAPTURE_TITLE_SAFARI = "andvari: a login captured on this tab is waiting to be saved";
 /** Approved wording (the released extension's own words): the lock button (popup.html carries the same word until the page's words are filled at load). */
 export const LOCK = "Lock";
 /** Approved wording: the lock button after its first click, when captures would be lost. */

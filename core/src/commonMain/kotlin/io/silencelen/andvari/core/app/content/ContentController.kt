@@ -183,6 +183,12 @@ internal class ContentController(
      */
     private val unsaved: UnsavedAtLock = keeping?.unsaved ?: unsavedHolder ?: UnsavedAtLock()
 
+    /**
+     * The note of an editor a wipe, a lift or a move closed just before this content opened ([UnsavedAtLock.offerPending]):
+     * only this content's first attachment draft may take it, and only for the same item ([openAttachmentDraft]).
+     */
+    private var pendingOffer: PendingEditor? = unsaved.offerPending()
+
     /** Whether the account's plain record keeps the mark of an open editor ([markEditor]): only with the host's storage. */
     private val keepsEditorMark = keeping != null
 
@@ -385,6 +391,8 @@ internal class ContentController(
     private var notice: String? = null
     private var noticeKind: ContentNoticeKind? = null
     private var lockCut: List<LockCut> = emptyList()
+    /** With the LOCK notice, as [lockCut]: the editors a close other than a lock ended ([ContentState.editorEnds]). */
+    private var editorEnds: List<EditorEnd> = emptyList()
     private var noticeToken = 0L
 
     /** With the notice of a restore: how many of the files it named it left out ([ContentState.restoreFilesLeftOut]), and of which restore. */
@@ -428,11 +436,12 @@ internal class ContentController(
      * clear. So [build] takes nothing for it while a line is carried, and the report or dismiss that clears them
      * publishes, so it goes up at once; its parts are given back at a close when no report covered them ([giveBackUnseen]).
      */
-    private fun say(text: String, kind: ContentNoticeKind, cuts: List<LockCut> = emptyList(), lost: Boolean = false) {
+    private fun say(text: String, kind: ContentNoticeKind, cuts: List<LockCut> = emptyList(), lost: Boolean = false, ends: List<EditorEnd> = emptyList()) {
         val carry = if (kind == ContentNoticeKind.LOCK) emptyList<String>() else carriedLines.filter { it !in text }
         notice = if (carry.isEmpty()) text else (carry + text).joinToString(" ")
         noticeKind = kind
         lockCut = cuts
+        editorEnds = ends
         noticeToken = nextNoticeToken()
         restoreFilesLeftOut = 0
         restoreFilesLeftOutKind = null
@@ -692,7 +701,7 @@ internal class ContentController(
         val waiting = offerWaitingDue.values.toList()
         val text = (parts.map { it.text } + waiting.map { it.line }).filter { it.isNotEmpty() }.joinToString(" ")
         val old = noticeToken
-        say(text, ContentNoticeKind.LOCK, parts.flatMap { it.cuts } + waiting)
+        say(text, ContentNoticeKind.LOCK, parts.flatMap { it.cuts } + waiting, ends = parts.flatMap { it.endsSaid })
         // The carried parts are now said under the new token: only its report marks them, and a close gives them back.
         if (standing.isNotEmpty()) for (i in takenUnseen.indices) if (takenUnseen[i].first == old) takenUnseen[i] = noticeToken to takenUnseen[i].second
         if (taken != null) takenUnseen += noticeToken to taken
@@ -737,6 +746,7 @@ internal class ContentController(
             noticeKind = if (notice == null) null else noticeKind,
             lockCut = if (notice == null) emptyList() else lockCut,
             noticeToken = if (notice == null) null else noticeToken,
+            editorEnds = if (notice == null) emptyList() else editorEnds,
             trash = trashRead?.let(::trashViews),
             history = historyRead?.let { (id, versions) -> historyView(id, versions) },
             attachmentDraft = draft?.let(::draftView),
@@ -1026,10 +1036,25 @@ internal class ContentController(
 
     /**
      * One open of a kept form, by the form's own random id: the item, its revision then, and a keyed digest of each kept
-     * field's value as stored. Memory only: a save drops its own, [close] wipes every one. No digest leaves this content.
+     * field's value as stored. Memory only: a save drops its own, [close] wipes every one. No digest leaves this content,
+     * except as copies in the note of an editor a wipe or a move closed, for the next content ([KeptOpensCarried]).
      */
-    private class KeptOpen(val itemId: String, val rev: Long, val digests: Map<SecretField, ByteArray>) {
+    internal class KeptOpen(val itemId: String, val rev: Long, val digests: Map<SecretField, ByteArray>) {
         fun wipe() = digests.values.forEach { it.fill(0) }
+    }
+
+    /**
+     * The records of the kept forms' opens of one item, by their open ids, with the key of their digests: copies made as a
+     * wipe or a move closes this content ([editorPendingAtClose]), carried in the note of that editor ([PendingEditor]) to
+     * the content that opens next, which installs them under the same open ids at its build. In this process's memory
+     * only: never at rest, never logged, never sent. Whoever holds them last wipes them: that content's [close], or the
+     * holder of the note where the note is dropped, replaced or cleared first.
+     */
+    internal class KeptOpensCarried(val key: ByteArray, val opens: Map<String, KeptOpen>) {
+        fun wipe() {
+            key.fill(0)
+            opens.values.forEach { it.wipe() }
+        }
     }
 
     private val keptOpens = HashMap<String, KeptOpen>()
@@ -1037,9 +1062,32 @@ internal class ContentController(
     /**
      * The key of the kept opens' digests (HMAC-SHA-256): random, made at this unlock's first kept open, never stored or
      * sent, and wiped by [close] (a lock, a sign-out, a sign-in to another account). Never a plain hash: a card's code is
-     * a few digits.
+     * a few digits. A content that opens just after a wipe or a move takes the key the closed content carried with its
+     * records ([KeptOpensCarried]), so that the carried digests are judged with the key that made them.
      */
     private var keptKey: ByteArray? = null
+
+    init {
+        // The editor a wipe, a lift or a move closed just before this content opened may stay on screen with a kept form of
+        // its item: that form's opens come here with the note ([pendingOffer]), under the same open ids, at this build and
+        // not at the first attachment draft, since an editor may open none. Their revisions and digests are as at the open,
+        // so a kept value changed since is still refused ([keptChanged]). Taken out of the note: [close] wipes them here.
+        pendingOffer?.takeKept()?.let { carried ->
+            keptKey = carried.key
+            keptOpens.putAll(carried.opens)
+        }
+    }
+
+    /**
+     * Copies of the records of the kept forms' opens of [itemId], with a copy of the key of their digests, for the note
+     * of an editor a wipe or a move closes ([editorPendingAtClose]); null where none is held. The records here stay as
+     * they are, for [close] to wipe.
+     */
+    private fun keptOpensOf(itemId: String): KeptOpensCarried? {
+        val key = keptKey ?: return null
+        val opens = keptOpens.filterValues { it.itemId == itemId }.mapValues { (_, o) -> KeptOpen(o.itemId, o.rev, o.digests.mapValues { it.value.copyOf() }) }
+        return if (opens.isEmpty()) null else KeptOpensCarried(key.copyOf(), opens)
+    }
 
     /** How many opens of kept forms this content holds a record of. */
     internal val keptOpensHeld: Int get() = keptOpens.size
@@ -1304,6 +1352,8 @@ internal class ContentController(
         if (name.isNotBlank()) unsaved.save(name, itemId ?: draft?.takeIf { it.itemId == null }?.newItemId)
         // That Save is told alone: the entry the lock noted for the same editor goes ([editorAtLock]).
         if (name.isNotBlank()) editorNoted?.takeIf { it.first == itemId }?.let { unsaved.forget(it.second) }
+        // So is the note of another close for the same editor ([editorAtClose]).
+        if (name.isNotBlank()) endNoted?.takeIf { it.first == itemId }?.let { unsaved.forgetEnd(it.second) }
         return ActionResult.NotDone(null)
     }
 
@@ -1455,6 +1505,15 @@ internal class ContentController(
         // The offer's other refusals before anything is sent end not saved too.
         if (offer != null && (itemId == null || existing == null)) return ActionResult.Failed(ContentCopy.SOMETHING_WENT_WRONG).also { offer.ended(existing, LockCutKind.OFFER_NOT_SAVED) }
         if (existing == null) newHomeRefusal(vaultId)?.let { return it }
+        // An editor kept across a wipe or a move whose added files were not kept ([Draft.saveHeld]): its first Save is
+        // held once, with the line that says so; the next Save saves without those files. A hold, not a failure: nothing
+        // was done, and the line says why.
+        if (fromEditor) draft?.takeIf { it.itemId == itemId && it.saveHeld && !it.saving }?.let { held ->
+            held.saveHeld = false
+            held.filesNotKept = false
+            publish()
+            return ActionResult.NotDone(ContentCopy.editorFilesNotKeptSaveHeld())
+        }
         val key = itemId ?: newKey
         if (!saving.add(key)) return ActionResult.NotDone(null).also { offer?.ended(existing, LockCutKind.OFFER_NOT_SAVED) } // this save runs already
         val d = if (fromEditor) draft?.takeIf { it.itemId == itemId } else null
@@ -1463,6 +1522,11 @@ internal class ContentController(
         val openedBase = if (existing == null || d == null) null else listOfNotNull(d.openedRev, formRev).minOrNull()?.takeIf { it != existing.rev }
         // The record of a save with no new files, kept from the press until the save is queued ([keptRecord]).
         var earlyId: String? = null
+        // The engine answered this editor's save with a failure before its change was handed to the queue, and the record
+        // kept at the press was let go: nothing of the change stays on this device (nothing sent, waiting or refused). Set
+        // only there; a failed upload (its kept save stays), a lock's end, an offer's save and the policy's own try never
+        // set it.
+        var keptNothing = false
         try {
             val target = if (existing != null) vaultId ?: existing.vaultId else vaultId
             // The vault the item goes to, as its record and its files name it: a new item with none named goes to the
@@ -1567,7 +1631,8 @@ internal class ContentController(
             // An answer whose change the queue never took (refused before it was queued): its record goes here, and the
             // person who pressed Save is told. A lock cut above, or any
             // other end before an answer, leaves it kept.
-            if (!enqueuedHere) earlyId?.let(kept::forget)
+            // One that cannot be forgotten now stays, and the next unlock finishes it.
+            val earlyLeft = !enqueuedHere && earlyId?.let { !kept.forget(it) } == true
             // The copy closed for the policy's wipe while this save ran, with its change already in the copy's queue: the
             // policy's one try sends it, so it is not said as "not made" (it may or may not arrive; the notice tells). The
             // engine says whether it queued this save's change at all: one stopped before that is not made, also where
@@ -1596,7 +1661,8 @@ internal class ContentController(
                     }
                     ActionResult.Ok
                 }
-                is ItemResult.Failed -> writeFailed(r.why, ContentCopy.During.SAVE, target)
+                // Handed to the queue, the change was sent, waits or is kept refused; a record left is finished later.
+                is ItemResult.Failed -> writeFailed(r.why, ContentCopy.During.SAVE, target).also { keptNothing = !queuedHere && !earlyLeft }
             }
         } finally {
             // The server ended the session while this save ran, and closes this content only after the save answered. This
@@ -1605,11 +1671,22 @@ internal class ContentController(
             // which the close does not note, its editor is not noted a second time.
             if (d != null && !closed && host.serverEnded()) d.unsaved = false
             d?.saving = false
+            // The item went while this save ran ([editorItemGone]) and the app let that editor go: where the save failed and
+            // left nothing of the change on this device ([keptNothing], and no kept save of its files), its end is noted now
+            // as the item's going would have noted it, in the same write that clears the editor's mark. A save that took,
+            // a change kept refused and a kept save say nothing here: each is told by its own notice.
+            val goneUnkept = d != null && d.goneWhileSaving && keptNothing && d.keptId == null && !closed
+            d?.goneWhileSaving = false
+            if (goneUnkept && d != null) {
+                d.unsaved = false
+                runCatching { unsaved.editorEnd(CloseRoad.ITEM_GONE, null) }
+            }
             // A save that did not take leaves its editor open with the work still in it: the mark comes back.
             if (d != null && !closed && draft === d && d.unsaved) markEditor(true)
             upload = null
             saving.remove(key)
             earlyId?.let { earlyIds.remove(it) }
+            if (goneUnkept) publish()
         }
     }
 
@@ -2288,6 +2365,28 @@ internal class ContentController(
         /** The editor holds work not saved yet ([editorUnsaved]): a lock that closes it notes it ([editorAtLock]). */
         var unsaved = false
 
+        /**
+         * Files added in this editor before a wipe or a move were not kept ([PendingEditor.filesAdded]): its view says so
+         * ([AttachmentDraftView.filesNotKept]) until the Save it holds ([saveHeld]) says it instead.
+         */
+        var filesNotKept = false
+
+        /** The next Save of this editor is held once, with the line that its added files were not kept ([write]). */
+        var saveHeld = false
+
+        /**
+         * How many files the note this draft took counted as not kept ([PendingEditor.filesAdded]): while [saveHeld]
+         * stands, a later close that notes this editor as pending counts them again ([editorPendingAtClose]).
+         */
+        var heldFiles = 0
+
+        /**
+         * The item this editor showed went while this editor's own save ran ([editorItemGone]): the save's end tells it
+         * ([write]), as a note of [CloseRoad.ITEM_GONE] where that save failed and left nothing of the change on this
+         * device, and nothing where it took or left something (a change kept refused, a kept save, a change queued).
+         */
+        var goneWhileSaving = false
+
         fun rebind(crypto: CryptoProvider) {
             for (i in added.indices) {
                 val old = added[i]
@@ -2317,6 +2416,7 @@ internal class ContentController(
             added = d.added.map(::attachmentView),
             totalBytes = kept.sumOf { it.size } + d.added.sumOf { it.size },
             limits = limits(),
+            filesNotKept = d.filesNotKept,
         )
     }
 
@@ -2330,7 +2430,27 @@ internal class ContentController(
     override fun openAttachmentDraft(itemId: String?) {
         if (closed) return
         draft?.takeIf { !it.saving }?.let(::giveUp)
-        draft = Draft(itemId, itemId ?: freshId(crypto), itemId?.let { source.item(it)?.rev })
+        val d = Draft(itemId, itemId ?: freshId(crypto), itemId?.let { source.item(it)?.rev })
+        draft = d
+        // The same editor kept on screen across a close whose note is pending (a wipe, a move, a composition again for an
+        // update the server requires or its end, or one in memory once "Keep me signed in" is turned off): the stored files
+        // removed in it stay removed, and files added in it, which went with the closed content, are said above its files
+        // and hold its first Save once. Only this content's first draft, of the same item, is that editor: any other first
+        // draft, and every later one, leaves the note where it is, untaken.
+        val offer = pendingOffer
+        pendingOffer = null
+        offer?.takeIf { it.itemId == itemId && unsaved.takePending(it) }?.let { p ->
+            val stored = keptFiles(d).mapTo(HashSet()) { it.id }
+            // A content that holds no record of the item yet (a copy in memory composed again read-only, before any sync)
+            // keeps the removals as noted, so that the next close notes them again for the content that follows.
+            val absent = itemId != null && d.openedRev == null
+            d.removed += if (absent) p.removed else p.removed.filter { it in stored }
+            if (p.filesAdded > 0) {
+                d.filesNotKept = true
+                d.saveHeld = true
+                d.heldFiles = p.filesAdded
+            }
+        }
         // A new editor starts with no work in it.
         markEditor(false)
         publish()
@@ -2378,20 +2498,128 @@ internal class ContentController(
      * that note ([UnsavedAtLock.editor]), so after a lock only the lock's line is said. Never throws.
      */
     internal fun editorAtLock() {
-        val d = draft ?: return
-        if (closed || !d.unsaved || d.saving) return
+        editorAtClose(CloseRoad.LOCK)
+    }
+
+    /**
+     * A close on [road] ends this content now (the engine's close calls this before [close], while the content and its
+     * keys are alive): an open editor that holds work not saved yet is noted, with the same gates as [editorAtLock]: a
+     * draft, this content open, its mark set by [editorUnsaved] true, and no save of it running. [CloseRoad.LOCK] is
+     * [editorAtLock]'s note as it always was. Any other road is noted as an [EditorEnd] of that road, never as a lock's
+     * cut: an existing item's with the item's name as this content holds it (the lock's rule: never a name from the app),
+     * a new item's with none; the mark of an open editor goes in the same write. True when a note was made. Never throws.
+     */
+    internal fun editorAtClose(road: CloseRoad): Boolean {
+        val d = draft ?: return false
+        if (road == CloseRoad.WIPE || road == CloseRoad.MOVE || road == CloseRoad.UPDATE_REQUIRED || road == CloseRoad.KEEP_OFF) return editorPendingAtClose(road, d)
+        if (closed || !d.unsaved || d.saving) return false
         d.unsaved = false
         val itemId = d.itemId
-        val cut = if (itemId == null) {
-            unsaved.editor(LockCutKind.ADDING, "")
+        val name = itemId?.let { runCatching { source.item(it)?.doc?.name }.getOrNull().orEmpty() }
+        if (road == CloseRoad.LOCK) {
+            val cut = if (itemId == null) unsaved.editor(LockCutKind.ADDING, "") else unsaved.editor(LockCutKind.EDIT, name.orEmpty())
+            editorNoted = itemId to cut
         } else {
-            unsaved.editor(LockCutKind.EDIT, runCatching { source.item(itemId)?.doc?.name }.getOrNull().orEmpty())
+            endNoted = itemId to unsaved.editorEnd(road, name)
         }
-        editorNoted = itemId to cut
+        return true
+    }
+
+    /**
+     * A wipe, a move, a composition again for an update the server requires (or its end), or a composition again in
+     * memory once "Keep me signed in" is turned off closes this content, and the account's next content opens at once, so
+     * the app may keep the editor of [d] on screen: what it held is noted as pending ([PendingEditor], memory only) for
+     * the next content to take as the app opens the same editor's draft again ([openAttachmentDraft]). Noted when the
+     * editor held typing not saved ([editorUnsaved]), or files added or removed, or a kept form of its item was opened
+     * here ([keptOpensOf]), and no save of it runs. The records of those opens go with the note, as copies, so that the
+     * editor's kept form still saves on the next content. Files an earlier such close did not keep, whose held Save has
+     * not said so yet ([Draft.saveHeld]), count as added again, so the content that follows still says it and holds that
+     * Save. Files set aside for the editor's kept save count as added too where that save no longer stands
+     * ([keptSaveGone]): they went with it. True when it held typing or added files not set aside for a kept save that
+     * still stands: work that does not stay, so the wipe's notice never says nothing was lost.
+     */
+    private fun editorPendingAtClose(road: CloseRoad, d: Draft): Boolean {
+        if (closed || d.saving) return false
+        val typed = d.unsaved
+        val keptGone = d.keptFiles.isNotEmpty() && keptSaveGone(d.keptId)
+        val added = d.added.count { keptGone || it.id !in d.keptFiles } + if (d.saveHeld) d.heldFiles else 0
+        val carried = d.itemId?.let(::keptOpensOf)
+        if (!typed && added == 0 && d.removed.isEmpty() && carried == null) return false
+        d.unsaved = false
+        // The item's name as this content holds it (the lock's rule: never a name from the app), for a move's line where
+        // the app lets the editor go; in memory only, as the rest of the note.
+        val name = d.itemId?.let { runCatching { source.item(it)?.doc?.name }.getOrNull().orEmpty() }
+        unsaved.editorPending(PendingEditor(road, d.itemId, typed, added, d.removed.toList(), carried, name))
+        return typed || added > 0
+    }
+
+    /**
+     * The kept save [keptId] ([Draft.keptId]) is no longer among the kept saves read now: the account's kept saves went
+     * before this close (a stopped copy's end by its question drops them, their files with them, before the vault is
+     * composed again), so the files set aside for it went too. False where it stands, where none is named, and where the
+     * kept saves cannot be read now: a save that may still finish keeps its files. Never throws.
+     */
+    private fun keptSaveGone(keptId: String?): Boolean {
+        if (keptId == null) return false
+        val all = (runCatching { kept.load() }.getOrNull() as? KeptRead.Read)?.value ?: return false
+        return all.none { it.id == keptId }
     }
 
     /** The editor [editorAtLock] noted, by its item (null: a new item): a Save of it pressed as the lock came is told alone. */
     private var editorNoted: Pair<String?, LockCut>? = null
+
+    /** The editor [editorAtClose] noted on a road other than a lock, by its item (null: a new item), as [editorNoted]. */
+    private var endNoted: Pair<String?, EditorEnd>? = null
+
+    /**
+     * The item an open editor shows is no longer in this content (deleted or moved elsewhere, or its vault's copy no
+     * longer readable), and the app is about to let that editor go ([VaultContent.editorItemGone]): an editor that holds
+     * work not saved yet is noted as an [EditorEnd] of [CloseRoad.ITEM_GONE] with no name (the content no longer holds
+     * the item, and the app's form may not lend it one), said at once in this content's notice and told once its report
+     * comes ([noticeShown]). The gates of [editorAtLock]: a draft, this content open, and its mark set by [editorUnsaved]
+     * true. The mark of an open editor goes in the same write. While the editor's own save runs, nothing is noted here:
+     * the draft is marked ([Draft.goneWhileSaving]), and that save's end notes it only where the save failed and left
+     * nothing of the change on this device ([write]), since the app lets the editor go and no screen takes that save's
+     * answer; a change kept refused or a kept save is told by its own notice. Never throws.
+     */
+    override fun editorItemGone() {
+        val d = draft ?: return
+        if (closed || !d.unsaved) return
+        if (d.saving) {
+            d.goneWhileSaving = true
+            return
+        }
+        d.unsaved = false
+        runCatching { unsaved.editorEnd(CloseRoad.ITEM_GONE, null) }
+        publish()
+    }
+
+    /**
+     * A link from another app opened over an open editor, and the app is about to leave the editor for the link's page
+     * ([VaultContent.editorLinkOpened]): an editor that holds work not saved yet is noted as an [EditorEnd] of
+     * [CloseRoad.LINK], an existing item's with its name as this content holds it (the lock's rule), a new item's with
+     * none, said at once in this content's notice and told once its report comes. The gates of [editorItemGone].
+     */
+    override fun editorLinkOpened() {
+        val d = draft ?: return
+        if (closed || !d.unsaved || d.saving) return
+        d.unsaved = false
+        val name = d.itemId?.let { runCatching { source.item(it)?.doc?.name }.getOrNull().orEmpty() }
+        runCatching { unsaved.editorEnd(CloseRoad.LINK, name) }
+        publish()
+    }
+
+    /**
+     * Forget this server closes this content next (the engine calls this before the close, while the content is alive):
+     * true where an open editor held work not saved yet, with the gates of [editorAtLock]. Nothing is noted here: the
+     * forgetting clears the account's holder, and the first screen says it from the engine's memory.
+     */
+    internal fun editorAtForget(): Boolean {
+        val d = draft ?: return false
+        if (closed || !d.unsaved || d.saving) return false
+        d.unsaved = false
+        return true
+    }
 
     /**
      * The person closed an editor: a save of it that did not finish is given up (the editor is where it is tried
@@ -4027,6 +4255,7 @@ internal class ContentController(
         notice = null
         noticeKind = null
         lockCut = emptyList()
+        editorEnds = emptyList()
         // The notice ends: the carried lines ([carriedLines]) are cleared, and a later saying does not carry them.
         carriedLines.clear()
         keepUnshown()

@@ -252,6 +252,23 @@ export interface PendingSave {
   updatesPersonal?: boolean;
   /** A number that changes at each offer of this login: a press sends back the one its banner was drawn with. */
   offerSeq?: number;
+  /** In-page Save: the capturing page built no Save press (its engine has no IntersectionObserver v2), so the capture
+   *  waits for the toolbar popup's road. Kept with the capture in the sealed tab record, so that where there is a key
+   *  store the road outlives a stop of the worker. */
+  toolbarOnly?: boolean;
+}
+
+/** In-page Save: the popup's view of the active tab's held card capture, only what the card offer shows; a Save saves
+ *  the worker's held capture, never anything the popup sends. `brand` is the brand's label ("Visa"), "" for a brand
+ *  not known (the reader picks its own fallback, as for brandLabel); `vaultName` the vault it would be saved in, null
+ *  when that name cannot be read; `itemName` the saved card an update writes over, by the name the page's update offer
+ *  shows, null for a new card. */
+export interface PendingCardSaveView {
+  brand: string;
+  itemName: string | null;
+  last4: string;
+  vaultName: string | null;
+  update: boolean;
 }
 
 /** Unlock outcome code — set by background.ts's unlock mapper, rendered as canonical copy by the
@@ -484,6 +501,14 @@ export interface CopyWaits {
  */
 export type CopyToast = { state: "leftOut"; count: number } | { state: "waits"; inMemoryOnly: boolean } | { state: "savedOver"; count: number };
 
+/** In-page Save: the page built no Save press, because its engine cannot confirm that nothing on the page covers
+ *  andvari's buttons (no IntersectionObserver v2: Firefox desktop, Safari on iOS). The worker keeps the mark with the
+ *  capture (the sealed tab record) and shows the toolbar badge while it is held. False or absent where the engine is
+ *  supported. */
+export interface ToolbarOnlyMark {
+  toolbarOnly?: boolean;
+}
+
 export type Req =
   /** [takeLost]: the popup's own render, which says the captures a lock deleted unsaved (Res<"status">.capturesLost);
    *  that read takes them, so they are said once. Every other status read leaves them. */
@@ -648,25 +673,36 @@ export type Req =
    *  click/Enter, or the SW's own `fillItem` delivery — a popup fill is a user click this document
    *  cannot see, and the sites that auto-submit on fill are exactly the ones that would lose the
    *  banner without it. */
-  | { type: "capturedCredential"; username: string; password: string }
+  | { type: "capturedCredential"; username: string; password: string } & ToolbarOnlyMark
   /** Content (G2 [X2-A3]): a card form was submitted under a trusted gesture — the frame's OWN card
    *  inputs, Luhn-gated content-side, NEVER the CVV. The SW re-Luhns, discards any capture whose
    *  `sender.origin !== topOrigin(tabId)` ([X2-A2] same-origin gate — a cross-origin/PSP frame never
    *  drives a save), and offers a save/update against the tab's `pendingCardSave` slot. Carries the
-   *  PAN (the reverse of `reveal`); the answer is the MASKED PendingCardSave, never the number. */
-  | { type: "captureCard"; fields: CaptureCardFields }
+   *  PAN (the reverse of `reveal`); the answer is the MASKED PendingCardSave, never the number.
+   *  `toolbarOnly`: as capturedCredential's, but the worker keeps it with the card in its memory only, not in the
+   *  sealed tab record. */
+  | { type: "captureCard"; fields: CaptureCardFields; toolbarOnly?: boolean }
   /** Content: resolve the tab's pending card save (G2). Frame-gated like the login twin: only
    *  the frame captureCard recorded (or the popup) may save/dismiss — any other frame is
-   *  answered "nothing pending" ([X2-A2] resolve half). */
-  | { type: "resolvePendingCardSave"; action: "save" | "dismiss" }
+   *  answered "nothing pending" ([X2-A2] resolve half). The popup acts on the ACTIVE tab's card only
+   *  while that tab still shows the origin it was caught on. `seq`: the popup's Save or Not now sends back the seq of
+   *  the view it showed (pendingCardSaveView); a missing or other one saves nothing and keeps the capture.
+   *  `windowId`: the popup's own window, whose active tab it acts on. */
+  | { type: "resolvePendingCardSave"; action: "save" | "dismiss"; seq?: number; windowId?: number }
+  /** Popup ONLY: the active tab's held card capture, as the card offer shows it: its network name, last four digits, the
+   *  vault and whether it updates a saved card. Never the number, the CVC, the expiry or the holder's name.
+   *  Answered only while the tab still shows the origin the card was caught on; a page is refused. `windowId`: the
+   *  popup's own window (chrome.windows.getCurrent), whose active tab it reads; absent, the current window's. */
+  | { type: "pendingCardSaveView"; windowId?: number }
   /** Content (on load, TOP FRAME) / popup: is there a pending save to (re-)offer for this tab?
    *  The SW answers sub-frames `{pending:null}` — the metadata (host/username/vault-item names)
    *  belongs to the top frame that captured it. [K13]-adjacent: PASSIVE (fires on every load, so
    *  an auto-refreshing tab must not defer the idle autolock). */
-  | { type: "pendingSave" }
+  | { type: "pendingSave"; /** The popup's own window, whose active tab it reads; absent, the current window's. */ windowId?: number }
   /** Content/popup: resolve the tab's pending save. Resolvable ONLY by the frame that captured
-   *  it (or the popup) — the card entry's frame rule, mirrored. */
-  | { type: "resolvePendingSave"; action: "save" | "savePersonal" | "dismiss"; offerSeq?: number }
+   *  it (or the popup): the card entry's frame rule, mirrored. The popup's carries the offerSeq of the offer it
+   *  showed: a missing or other one saves nothing and keeps the capture. `windowId`: as pendingSave's. */
+  | { type: "resolvePendingSave"; action: "save" | "savePersonal" | "dismiss"; offerSeq?: number; windowId?: number }
   /** Content (unlock-prompt, design 2026-08-12): the banner's Save click answered `locked`, so
    *  the banner asks the SW to SUMMON the unlock screen via `chrome.action.openPopup()` instead
    *  of only naming it. EXACTLY this literal — no members ([A2]-adjacent: the SW reads only
@@ -959,9 +995,11 @@ export type Res<T extends Req["type"]> = T extends "status"
                        *  discarded (cross-origin frame, non-Luhn, dedupe, locked). */
                       { ok: boolean; pending?: PendingCardSave }
                   : T extends "resolvePendingCardSave"
-                    ? { ok: boolean; code?: SaveErrorCode; error?: string; /** `rejected`: the server's own reason for the refusal (its wire code), carried to the sentence. */ reason?: string; /** A refusal for space: whose space it is, by the vault ("yours": the personal vault or one this account owns). */ storageFull?: "yours" | "theirs"; /** Saved, and the other version's conflict copy landed without some files or waits unsent: the toast says so in place of its success words, with no name. */ copyToast?: CopyToast }
+                    ? { ok: boolean; code?: SaveErrorCode; error?: string; /** `rejected`: the server's own reason for the refusal (its wire code), carried to the sentence. */ reason?: string; /** A refusal for space: whose space it is, by the vault ("yours": the personal vault or one this account owns). */ storageFull?: "yours" | "theirs"; /** Saved, and the other version's conflict copy landed without some files or waits unsent: the toast says so in place of its success words, with no name. */ copyToast?: CopyToast; /** Popup only, a Save or Not now of a view no longer standing: nothing was saved and the capture is kept; the view standing now (or null), to show again. */ pending?: (PendingCardSaveView & { seq: number }) | null }
+                  : T extends "pendingCardSaveView"
+                    ? { pending: (PendingCardSaveView & { /** The held card capture's number: the popup's resolve sends it back. */ seq: number }) | null; /** Popup only: the tab's toolbar card capture was lost in a stop of the worker (said once). */ notKept?: "card" }
                   : T extends "pendingSave"
-                    ? { pending: PendingSave | null }
+                    ? { pending: PendingSave | null; /** Popup only: the tab's toolbar login capture was lost in a stop of the worker (said once). */ notKept?: "login" }
                     : T extends "resolvePendingSave"
                       ? {
                           ok: boolean;
@@ -1126,6 +1164,14 @@ export type TabMsg =
   | { type: "fillItem"; itemId: string }
   /** SW → content: (re-)offer the tab's pending save banner (e.g. after navigation). */
   | { type: "offerPendingSave"; pending: PendingSave }
+  /** SW to content (tabs.sendMessage to the tab, best effort): the capture of [kind] this tab's page could not offer as a
+   *  press is gone, lost in a stop of the worker before it was saved. Only a frame that drew the toolbar line acts on
+   *  it. It carries nothing else. */
+  | { type: "toolbarCaptureNotKept"; kind: "login" | "card" }
+  /** SW to content (tabs.sendMessage to the tab, best effort): the popup saved or dismissed this tab's capture of
+   *  [kind]. Only a frame whose toolbar line of that kind still waits acts on it, by closing that line. It carries
+   *  nothing else. */
+  | { type: "toolbarCaptureDone"; kind: "login" | "card" }
   /** SW → content frame 0 (unlock-prompt, 2026-08-12): the approved pending save the user
    *  clicked Save on while locked just LANDED on unlock — show the confirmation toast. Sent
    *  ONLY when a write actually happened (a 2a-suppress commits silently: toasting "saved"

@@ -19,11 +19,13 @@ import io.silencelen.andvari.core.client.pin.GateInput
 import io.silencelen.andvari.core.client.pin.GatePurpose
 import io.silencelen.andvari.core.client.pin.PasswordGate
 import io.silencelen.andvari.core.client.pin.TrustGateWording
+import io.silencelen.andvari.core.model.wire.WirePlatform
 import io.silencelen.andvari.core.trust.TrustGrammar
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -38,9 +40,10 @@ import kotlin.system.exitProcess
  * (app-ios/uitest/start-backend.sh). Every step is a command of andvari-cli, run in this process, so the accounts are
  * made and filled exactly as the command-line tool makes and fills them: through an enrol link, past the Trust Gate
  * with the card 0 hash setup printed, the recovery kit captured and confirmed, the items written by the item engine.
- * `seed`, `verify` and `sign-in` read a password only from a file. `vault`, `share` and `connect-link` take the test
- * account's password as the test site passes it (a fixture of a throwaway server, on loopback) and hand it to andvari-cli
- * through a file in their own owner-only work folder (`connect-link revoke` has no use for it); they never print it.
+ * `seed`, `verify` and `sign-in` read a password only from a file. `vault`, `share`, `connect-link`, `app-device` and
+ * `item` take the test account's password as the test site passes it (a fixture of a throwaway server, on loopback) and
+ * hand it to andvari-cli through a file in their own owner-only work folder (`connect-link revoke` has no use for it);
+ * they never print it.
  *
  *   seed <origin> <setup output> <email> <password file> <https site origin> <http site origin>
  *        [<throwaway email> <throwaway password file>]
@@ -68,9 +71,16 @@ import kotlin.system.exitProcess
  *   connect-link revoke <origin> <email> <password>
  *                     the connect link on record for the account revoked by the second account's own device, and the
  *                     record removed
+ *   app-device revoke <origin> <email> <password>
+ *                     sign in as another device of the account and revoke the account's signed-in iPhone devices, which
+ *                     are the app's, so that the server ends their sessions; only how many is printed. Only on a
+ *                     loopback server, as `connect-link make`
+ *   item delete <origin> <email> <password> <name>
+ *                     sign in as another device of the account and delete the one item named exactly that in its
+ *                     personal vault; with none, or more than one, nothing is deleted. Only on a loopback server
  *
- * `verify`, `sign-in`, `vault`, `share` and `connect-link` pass the Trust Gate with the card 0 hash in UITEST_CARD0. Nothing here
- * is a backdoor: the server is unmodified and every call is one the command-line tool makes.
+ * `verify`, `sign-in`, `vault`, `share`, `connect-link`, `app-device` and `item` pass the Trust Gate with the card 0 hash
+ * in UITEST_CARD0. Nothing here is a backdoor: the server is unmodified and every call is one the command-line tool makes.
  */
 fun main(args: Array<String>) {
     useOwnLogging()
@@ -82,7 +92,7 @@ fun main(args: Array<String>) {
         }
         "verify" -> if (args.size >= 5) verify(args[1], args[2], args[3], args.drop(4)) else usage()
         "sign-in" -> if (args.size == 4) signIn(args[1], args[2], args[3]) else usage()
-        "vault", "share", "connect-link" -> exitProcess(runControl(args.toList(), card0FromEnvironment()))
+        "vault", "share", "connect-link", "app-device", "item" -> exitProcess(runControl(args.toList(), card0FromEnvironment()))
         else -> usage()
     }
     // The HTTP client's threads are not daemons.
@@ -99,6 +109,8 @@ private class Stopped(val why: String) : Exception(why)
  *   share <origin> <email> <password> <vault name> <item name>
  *   connect-link make <origin> <email> <password> <link file>
  *   connect-link revoke <origin> <email> <password>
+ *   app-device revoke <origin> <email> <password>
+ *   item delete <origin> <email> <password> <name>
  *
  * Answers the exit code: 0 when the server holds the change, 1 when a step was refused (said why on standard error),
  * 2 for a wrong call. Each device is a home of its own in this run's work folder, so every one of them is a new device
@@ -112,18 +124,25 @@ fun runControl(args: List<String>, card0: String, beforeAccept: () -> Unit = {},
     val shareCall = args.size == 6 && args[0] == "share"
     val linkCall = args.size >= 2 && args[0] == "connect-link" &&
         ((args[1] == "make" && args.size == 6) || (args[1] == "revoke" && args.size == 5))
-    if (!(vaultCall || shareCall || linkCall) || args.any { it.isBlank() }) {
+    val deviceCall = args.size == 5 && args[0] == "app-device" && args[1] == "revoke"
+    val itemCall = args.size == 6 && args[0] == "item" && args[1] == "delete"
+    if (!(vaultCall || shareCall || linkCall || deviceCall || itemCall) || args.any { it.isBlank() }) {
         System.err.println(
             "usage: uitest-seed vault create|delete|restore <origin> <email> <password> <name> | " +
                 "share <origin> <email> <password> <vault name> <item name> | " +
-                "connect-link make <origin> <email> <password> <link file> | connect-link revoke <origin> <email> <password>",
+                "connect-link make <origin> <email> <password> <link file> | connect-link revoke <origin> <email> <password> | " +
+                "app-device revoke <origin> <email> <password> | item delete <origin> <email> <password> <name>",
         )
         return 2
     }
-    val (origin, email, given) = if (vaultCall || linkCall) Triple(args[2], args[3], args[4]) else Triple(args[1], args[2], args[3])
+    val (origin, email, given) = if (shareCall) Triple(args[1], args[2], args[3]) else Triple(args[2], args[3], args[4])
     return try {
         if (linkCall && args[1] == "revoke") {
             revokeConnectLink(origin, email, card0, state)
+        } else if (deviceCall) {
+            revokeOtherDevices(origin, email, given, card0)
+        } else if (itemCall) {
+            deleteItemByName(origin, email, given, card0, args[5])
         } else {
             inWorkDir { dir ->
                 // andvari-cli reads a password only from a file: this run's folder is its user's alone.
@@ -357,6 +376,65 @@ private fun revokeConnectLink(origin: String, email: String, card0: String, stat
     for (id in ids) step(linker + listOf("link", "revoke", id), "the connect link was not revoked")
     record.deleteRecursively()
     println("connect link revoked for $email")
+}
+
+/** The JSON boolean [key] of a row andvari-cli printed, or null. */
+private fun JsonObject.flag(key: String): Boolean? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+
+/** The options of a new device of [email]'s account at home in [dir], whose password file is this run's own. */
+private fun newDevice(dir: File, origin: String, email: String, given: String, card0: String): List<String> {
+    // andvari-cli reads a password only from a file: this run's folder is its user's alone.
+    val passFile = File(dir, "account-pass").also { it.writeText(given + "\n") }
+    return account(File(dir, "device"), origin, email, passFile.path, card0)
+}
+
+/**
+ * `app-device revoke`: the signed-in iPhone devices of the test account [email] (platform [WirePlatform.IOS]), which
+ * are the app's, revoked from a new device of the account (`andvari-cli account devices`, then `account revoke-device`
+ * for each), so that the server ends their sessions. Every other device stays signed in: the new device itself, and
+ * the command-line devices that earlier calls of this tool left behind, which can be many (each revocation proves the
+ * password again). A device that is not signed in is left as it is: the server's list keeps a revoked device, and
+ * andvari-cli's list tells it from a signed-out one in no field. Only on a loopback server ([onLoopback]); for any
+ * other origin nothing is sent. No device's id or name is printed, only how many were revoked. With no signed-in
+ * iPhone device it stops, for the call ended nothing.
+ */
+private fun revokeOtherDevices(origin: String, email: String, given: String, card0: String) {
+    if (!onLoopback(origin)) throw Stopped("devices are revoked only on a loopback server (127.0.0.1, ::1 or localhost), not at $origin: nothing was sent")
+    val revoked = inWorkDir { dir ->
+        val device = newDevice(dir, origin, email, given, card0)
+        val listed = rows(step(device + listOf("account", "devices", "--json"), "the devices of $email could not be read"), "the devices")
+        // This device is known by the server's own mark, and never revoked (andvari-cli refuses it as well).
+        if (listed.count { it.flag("current") == true } != 1) throw Stopped("the list of the devices of $email does not mark this device once: nothing was revoked")
+        val iphones = listed.filter { it.flag("current") == false && it.flag("live") == true && it.text("platform") == WirePlatform.IOS }
+            .map { it.text("deviceId") ?: throw Stopped("the list of the devices of $email holds a device with no id: nothing was revoked") }
+        if (iphones.isEmpty()) throw Stopped("no signed-in iPhone device of $email to revoke: nothing was revoked")
+        iphones.forEachIndexed { done, id ->
+            step(device + listOf("account", "revoke-device", id), "a device of $email was not revoked, after $done of ${iphones.size}")
+        }
+        iphones.size
+    }
+    println("revoked $revoked device" + if (revoked == 1) "" else "s")
+}
+
+/**
+ * `item delete <name>`: the one item named exactly [name] among the test account's own items (its personal vault),
+ * found and deleted from a new device of the account (`andvari-cli item list personal`, then `item delete`). With no
+ * item of that name, or more than one, nothing is deleted. Only on a loopback server ([onLoopback]); for any other
+ * origin nothing is sent.
+ */
+private fun deleteItemByName(origin: String, email: String, given: String, card0: String, name: String) {
+    if (!onLoopback(origin)) throw Stopped("an item is deleted only on a loopback server (127.0.0.1, ::1 or localhost), not at $origin: nothing was sent")
+    inWorkDir { dir ->
+        val device = newDevice(dir, origin, email, given, card0)
+        val ids = rows(step(device + listOf("item", "list", "personal", "--json"), "the items of $email could not be read"), "the items")
+            .filter { (it["doc"] as? JsonObject)?.text("name") == name }
+            .map { it.text("itemId") ?: throw Stopped("andvari-cli listed an item named $name with no id: nothing was deleted") }
+        if (ids.size != 1) {
+            throw Stopped(if (ids.isEmpty()) "no item named $name among the items of $email: nothing was deleted" else "$name names ${ids.size} items of $email: none was deleted")
+        }
+        step(device + listOf("item", "delete", "personal", ids[0]), "the item $name was not deleted")
+    }
+    println("item deleted: $name")
 }
 
 private fun usage(): Nothing {

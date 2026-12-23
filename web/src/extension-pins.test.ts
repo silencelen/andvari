@@ -1183,7 +1183,14 @@ describe("2026-07-27 polish-release audit pins (extension lane) — in-page a11y
     expect(offer.indexOf("announceLive(`andvari:")).toBeLessThan(offer.indexOf("announceLive(r.text)"));
     expect(offer.match(/if \(!e\.isTrusted\) return;/g), "both buttons stay isTrusted-gated").toHaveLength(2);
     // …and the exports are thin: no second copy of the shell may reappear.
-    expect(cu.match(/bannerShell\(\)/g), "bannerShell has exactly one caller").toHaveLength(2); // decl + call
+    // The toolbar line is the one other caller. It is shown where the browser cannot confirm that a press lands on a
+    // visible banner, and builds the shell with only its Not now (the ghost), never a press that saves.
+    expect(cu.match(/bannerShell\(\)/g), "bannerShell has exactly two callers: offerBanner and showToolbarLine").toHaveLength(3); // decl + 2 calls
+    expect(offer, "offerBanner calls bannerShell").toContain("bannerShell()");
+    const toolbarAt = cu.indexOf("export function showToolbarLine(");
+    const toolbarLine = cu.slice(toolbarAt, cu.indexOf("\n}", toolbarAt));
+    expect(toolbarLine, "showToolbarLine calls bannerShell").toContain("bannerShell()");
+    expect(toolbarLine, "showToolbarLine builds no primary press").not.toContain("primary");
     // (showLinkOffer left with the in-page search-all fill — security review 2026-10, root cause B.)
     for (const fn of ["export function showSaveBanner(", "export function showCardSaveBanner("]) {
       const at = cu.indexOf(fn);

@@ -3,6 +3,7 @@ package io.silencelen.andvari.core.app.engine
 import io.silencelen.andvari.core.app.AttachmentLimitsView
 import io.silencelen.andvari.core.app.AttachmentRules
 import io.silencelen.andvari.core.app.Subscription
+import io.silencelen.andvari.core.app.content.CloseRoad
 import io.silencelen.andvari.core.app.content.ContentHost
 import io.silencelen.andvari.core.app.content.EngineVaultContent
 import io.silencelen.andvari.core.app.content.VaultContent
@@ -678,6 +679,13 @@ internal class EngineVault private constructor(
     internal var beforeClosing: (() -> Unit)? = null
 
     /**
+     * The road on which [close] noted an open editor that held work not saved yet ([EngineVaultContent.editorAtClose]);
+     * null: none was noted. Read by the engine once the close returned, to tell the screen that follows the end.
+     */
+    internal var editorNotedAtClose: CloseRoad? = null
+        private set
+
+    /**
      * The content is closed, running work stops, the item engine's cache is closed (its file stays) and every vault key
      * the log engine holds in memory is wiped. No flush runs here: it would seal under keys about to go; the deferred
      * vault records are written at the next unlock and at every sync.
@@ -688,7 +696,7 @@ internal class EngineVault private constructor(
      * runs whatever a step before it threw; the keys are wiped last, and the first throw is thrown on once every step ran,
      * except that the first throw that is not an [Exception] takes the place of an [Exception] thrown before it.
      */
-    fun close(keepUses: Boolean = false) {
+    fun close(keepUses: Boolean = false, road: CloseRoad? = if (keepUses) CloseRoad.LOCK else null) {
         val taken = kotlinx.atomicfu.locks.synchronized(workLock) {
             if (closed) null else {
                 beforeClosing?.invoke()
@@ -716,9 +724,15 @@ internal class EngineVault private constructor(
         // next opening ([keepUsesAtLock]); nothing is sent for the lock. Any other end drops them with the opening.
         if (keepUses) step { keepUsesAtLock() }
         step { usageRecorder.clear() }
-        // A lock ([keepUses], set on the lock's road alone) notes an open editor that held work not saved yet, for the
-        // next unlock to say; a sign-out, another account, a wipe, a moved vault or a close says nothing of it.
-        if (keepUses) step { content.editorAtLock() }
+        // The road this close is taken on ([road]) notes an open editor that held work not saved yet, while the content
+        // and its keys are alive: a lock (the lock's road alone sets [keepUses], and with it [CloseRoad.LOCK]) for the next
+        // unlock to say, as it always did, and the server's end of the sign-in ([CloseRoad.SERVER_END]) for the screen
+        // that follows it, or else the account's next content; a policy's wipe ([CloseRoad.WIPE]), a followed move
+        // ([CloseRoad.MOVE]), a composition again for an update the server requires or its end
+        // ([CloseRoad.UPDATE_REQUIRED]) and a composition again in memory once "Keep me signed in" is turned off
+        // ([CloseRoad.KEEP_OFF]) for the next content, as pending, while the app may keep the editor. A close with no road
+        // (a sign-out, another account, the app's own close) says nothing of it.
+        road?.let { r -> step { if (content.editorAtClose(r)) editorNotedAtClose = r } }
         // What the opening took to say and the app never reported shown is said by the next one.
         step { content.giveBackUnseen() }
         step { content.close() }

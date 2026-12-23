@@ -169,6 +169,12 @@ class TrustModel(
             leaveAskedFlow.value = null
             linkHeld = false
         }
+        // The account stays open with no content (the shared code closed the vault for a removal of its copy or a move,
+        // and could not compose it again): the vault's screens drop an open editor with the content, as there is none to
+        // open its draft again on. The shared code hears that it was let go, so that the close says the work it held was
+        // not kept; it says nothing where no such close noted an editor. A lock or a sign-out leaves the open phase and
+        // never asks here, nor does a vault composed again, where the editor stays and opens its draft on the new content.
+        if (old != null && now == null && s.phase == AppPhase.UNLOCKED) contained { api.editorLetGoAfterClose() }
     }
 
     // ---- the content's notice on show ----
@@ -201,6 +207,41 @@ class TrustModel(
     /** One place that drew the notice [token] does not any more ([noticeDrawn]); with none left, its showing ends. */
     fun noticeNotDrawn(token: Long) = contained {
         if (drawnNoticeToken == token && --drawnNoticeBy <= 0) endNoticeShowing()
+    }
+
+    // ---- the lock screen's paragraph of an editor's work the session's end did not keep ----
+
+    /** The lock screen draws that paragraph now ([editorNotKeptDrawn] until [editorNotKeptNotDrawn]). */
+    private var editorNotKeptOnShow = false
+
+    /** The paragraph on show now was reported shown ([AppApi.editorNotKeptShown]): once per showing. */
+    private var editorNotKeptTold = false
+
+    /**
+     * The lock screen draws [io.silencelen.andvari.core.app.LockedScreen.editorNotKept]'s paragraph with its window in
+     * front: the shared code hears once that it stood ([AppApi.editorNotKeptShown]), so the account's next content does
+     * not say it again. With the app away (behind the system's print screen, or in the background) nothing is reported:
+     * the person has not read it, and a note never reported is said by the account's next content. The return to the
+     * front reports it then ([returnedToForeground]), if the lock screen still draws it.
+     */
+    fun editorNotKeptDrawn() = contained {
+        editorNotKeptOnShow = true
+        if (!away) reportEditorNotKept()
+    }
+
+    /** The screen that drew the paragraph was left: the showing ends, and a later one is reported again. */
+    fun editorNotKeptNotDrawn() = contained {
+        editorNotKeptOnShow = false
+        editorNotKeptTold = false
+    }
+
+    /** The paragraph on show, not reported yet in this showing, while the lock screen still says it: reported once. */
+    private fun reportEditorNotKept() {
+        if (!editorNotKeptOnShow || editorNotKeptTold) return
+        val s = api.snapshot
+        if (s.phase != AppPhase.LOCKED || s.locked?.editorNotKept != true) return
+        editorNotKeptTold = true
+        api.editorNotKeptShown()
     }
 
     private fun endNoticeShowing() {
@@ -569,15 +610,19 @@ class TrustModel(
      * at a jump of the server's counter) it is that check that is confirmed; otherwise the plain forgetting goes out.
      * The person's end is marked only as the call goes out. An answer that says the check no longer holds forgets
      * nothing, and [notConfirmed] is called so that the question shows what holds now.
+     * The card that offers it is drawn above an open item editor too: where that editor holds work not saved, its own
+     * leave question comes first ([leaveEditorFirst]). Leave forgets; Keep editing forgets nothing and marks no end.
      */
     internal fun forgetServerRoad(instance: io.silencelen.andvari.core.app.InstanceSnapshot, check: io.silencelen.andvari.core.app.ForgetServerCheck?, notConfirmed: () -> Unit) {
-        val confirmed = check?.takeIf { it.needsConfirmation }
-        personEnds()
-        runSaying({ if (confirmed != null) this.instance.forgetServerConfirmed(confirmed) else this.instance.forgetServer(instance) }, { r ->
-            if (SignOutAsk.notConfirmed(r)) null else wordsFor(r)
-        }) { r ->
-            personEnded(r)
-            if (r == io.silencelen.andvari.core.app.PlainResult.STALE || SignOutAsk.notConfirmed(r)) notConfirmed()
+        leaveEditorFirst {
+            val confirmed = check?.takeIf { it.needsConfirmation }
+            personEnds()
+            runSaying({ if (confirmed != null) this.instance.forgetServerConfirmed(confirmed) else this.instance.forgetServer(instance) }, { r ->
+                if (SignOutAsk.notConfirmed(r)) null else wordsFor(r)
+            }) { r ->
+                personEnded(r)
+                if (r == io.silencelen.andvari.core.app.PlainResult.STALE || SignOutAsk.notConfirmed(r)) notConfirmed()
+            }
         }
     }
 
@@ -960,6 +1005,8 @@ class TrustModel(
         kitKeptAway = false
         // A notice still drawn counts again from zero.
         if (drawnNoticeToken != null) drawnNoticeSinceMs = monotonicMs()
+        // The lock screen's paragraph of an editor's work not kept, drawn while the app was away: read now.
+        contained { reportEditorNotKept() }
         contained { api.returnedToForeground() }
         contained { refreshKeepScreenOn(api.snapshot) }
     }
@@ -1049,8 +1096,10 @@ class TrustModel(
         val road = leaveAskedFlow.value ?: return
         leaveAskedFlow.value = null
         linkHeld = false
-        // The editor ended: it holds no work any more, whatever it last told the content.
-        (contentFlow.value as? GuardedContent)?.editorHoldsWork = false
+        // The editor ended: it holds no work any more, whatever it last told the content. The content hears it now, before
+        // the road runs, as the editor's own Leave tells it: a close the road brings finds no editor holding work, and says
+        // nothing after the person's own Leave.
+        (contentFlow.value as? GuardedContent)?.editorUnsaved(false)
         road()
     }
 
@@ -1324,6 +1373,16 @@ class TrustModel(
         scope.launchOvertakable(onLock = { linkRunning = false }) {
             val r = api.openAppLink(url)
             linkRunning = false
+            // The link's page replaces the vault's screens, and with them an editor typed into while the link's call ran
+            // (one that held work as the link came asked first, and its Leave told the content it held none). The content
+            // hears it here, before the page is drawn and the editor's close gives its draft up, so that its notice says
+            // the work was not kept. Only a link from another app comes this way, never a link scanned or pasted.
+            // Not in onSnapshot: that runs from the screen's effect for the new snapshot, and the editor's own dispose
+            // (as the link's page replaces it) clears its unsaved mark and gives its draft up before that effect runs. The
+            // shared code publishes the opened link and returns with no wait in between, so this runs before any drawing.
+            if (r == InviteResult.DONE && api.snapshot.account?.opened != null && editorHoldsWork()) {
+                (contentFlow.value as? GuardedContent)?.editorLinkOpened()
+            }
             // STALE: the app could not take it after all (a kit came up meanwhile); keep it for the next chance.
             if (r != InviteResult.STALE) {
                 pendingLink = null

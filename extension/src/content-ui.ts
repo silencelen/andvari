@@ -15,12 +15,13 @@
  * drawn as SVG geometry (sigilSpan), never a runic codepoint that tofus on font-poor hosts.
  */
 import type { MatchItem, PendingCardSave, PendingSave } from "./messages";
-import { saveOfferCopy, slotParts, type OfferPart } from "./saveoffer";
+import { saveOfferCopy, sharedLoginNotice, slotParts, type OfferPart } from "./saveoffer";
 import { addressNodes } from "./trustgate";
 import * as T from "./copy";
 import { runeSvg } from "./brand";
 import { fillApproved } from "./errors";
 import { createVisibilityGuard, type ActivationVerdict, type IoCtorLike, type VisibilityGuard } from "./visibilityguard";
+import { BUILD_TARGET } from "./buildtarget";
 
 const UI_CSS = `
 :host { all: initial; }
@@ -176,6 +177,7 @@ button.ghost:disabled { opacity: .5; cursor: default; }
 .result { display: block; margin-top: 11px; font-size: 12.5px; }
 .result.ok { color: var(--anv-ok); }
 .result.err { color: var(--anv-danger); }
+.banner .msg.err { color: var(--anv-danger); }
 
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
@@ -305,6 +307,13 @@ function guard(): VisibilityGuard {
     () => Date.now(),
   );
   return visGuard;
+}
+
+/** Whether this engine can confirm that a surface is visible when it is pressed (IntersectionObserver v2). Where it
+ *  cannot, the guard refuses every press of the banner's Save, Update or OK, of the chip and of the fill menu's rows,
+ *  so the page builds none of them and says to save from the toolbar instead (showToolbarLine). */
+export function inPageActivationSupported(): boolean {
+  return guard().supported;
 }
 
 /** One refusal toast per burst — a pointer pick is a mousedown AND a click, both refused. */
@@ -994,6 +1003,105 @@ export function showCardSaveBanner(
     run: onSave,
     onDismiss,
   });
+}
+
+/** What a toolbar line says: a capture waiting to be saved from the toolbar (a new login, a changed password, a new
+ *  card, a changed card), the shared-vault notice, or, once the worker no longer holds a waiting capture, that it
+ *  was not kept. */
+export type ToolbarLineKind =
+  | "login-save"
+  | "login-update"
+  | "card-save"
+  | "card-update"
+  | "shared-notice"
+  | "login-not-kept"
+  | "card-not-kept";
+
+/** The toolbar line on show: the banner element it is drawn in, the kind of capture it is about, and whether it waits on
+ *  that capture to be saved from the toolbar (the shared-vault notice does not: nothing is saved from it). Any later
+ *  banner replaces that element (one banner at a time) and a close clears bannerEl, so the line is on show only while
+ *  `bar` is still bannerEl. */
+let toolbarLine: { bar: HTMLElement; capture: "login" | "card"; waits: boolean } | null = null;
+
+/** A toolbar line's words, as parts. The shared-vault notice names its vault as saveOfferCopy gives it (a highlighted
+ *  run), or says the unnamed form. The Safari build says the iOS form of the login lines; it never captures a card. */
+function toolbarLineParts(kind: ToolbarLineKind, pending: PendingSave | undefined): OfferPart[] {
+  const safari = BUILD_TARGET === "safari";
+  const plain = (text: string): OfferPart[] => [{ text, hl: false }];
+  switch (kind) {
+    case "login-save":
+      return plain(safari ? T.TOOLBAR_SAVE_LOGIN_LINE_SAFARI : T.TOOLBAR_SAVE_LOGIN_LINE);
+    case "login-update":
+      return plain(safari ? T.TOOLBAR_UPDATE_LOGIN_LINE_SAFARI : T.TOOLBAR_UPDATE_LOGIN_LINE);
+    case "card-save":
+      return plain(T.TOOLBAR_SAVE_CARD_LINE);
+    case "card-update":
+      return plain(T.TOOLBAR_UPDATE_CARD_LINE);
+    case "shared-notice":
+      return pending !== undefined && sharedLoginNotice(pending) ? saveOfferCopy(pending).parts : slotParts(T.SHARED_LOGIN_NOTICE_UNNAMED);
+    case "login-not-kept":
+      return plain(T.TOOLBAR_LOGIN_NOT_KEPT_LINE);
+    case "card-not-kept":
+      return plain(T.TOOLBAR_CARD_NOT_KEPT_LINE);
+  }
+}
+
+/**
+ * The banner where this engine cannot confirm that a press lands on a visible banner (inPageActivationSupported is
+ * false): the guard would refuse every press of Save, Update or OK, so none is built. The same banner shell holds the
+ * line that says to save from the toolbar, and only the ghost Not now, ungated as the offer's ghost is: the way out is
+ * always safe, and nothing here writes. As the offer banner: spoken once through the live region, Escape is Not now,
+ * the page's focus is never taken, and an unanswered line closes after the same idle time without declining.
+ *
+ * A not-kept kind replaces a waiting line of the same capture kind (login or card), in the danger color, once the
+ * worker says it no longer holds that capture. Where no such line is on show, nothing is drawn. Its Not now runs
+ * [onDismiss], which for that line only closes it.
+ */
+export function showToolbarLine(kind: ToolbarLineKind, onDismiss: () => void, pending?: PendingSave): void {
+  const notKept = kind === "login-not-kept" || kind === "card-not-kept";
+  const capture: "login" | "card" = kind.startsWith("card") ? "card" : "login";
+  if (notKept && (toolbarLine === null || toolbarLine.bar !== bannerEl || toolbarLine.capture !== capture || !toolbarLine.waits)) return;
+  // A keyboard user on the line being replaced keeps a place on the banner that replaces it, not <body>.
+  const refocus = bannerEl !== null && shadow !== null && bannerEl.contains(shadow.activeElement);
+  const { bar, body } = bannerShell();
+  // The shared-vault notice is kept too, as not waiting: the worker's word that the login is done closes it as well.
+  toolbarLine = notKept ? null : { bar, capture, waits: kind !== "shared-notice" };
+  const msg = document.createElement("div");
+  msg.className = notKept ? "msg err" : "msg";
+  appendParts(msg, toolbarLineParts(kind, pending));
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  const ghost = document.createElement("button");
+  ghost.className = "ghost";
+  ghost.textContent = T.NOT_NOW;
+  actions.append(ghost);
+  body.append(msg, actions);
+  if (refocus) bar.focus();
+  announceLive(`andvari: ${msg.textContent ?? ""}`);
+
+  const idle = window.setTimeout(() => closeBanner(bar), 30_000);
+  const decline = (): void => {
+    window.clearTimeout(idle);
+    closeBanner(bar);
+    onDismiss();
+  };
+  bannerDecline = decline;
+  ghost.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    decline();
+  });
+}
+
+/** The worker's word that the capture of [kind] was saved or declined from the popup: the toolbar line about it closes,
+ *  as its idle close does, saying nothing and declining nothing. That is a waiting line of [kind], or for a login the
+ *  shared-vault notice, whose Not now is then never sent for a login the popup already answered. An offer banner and a
+ *  not-kept line are never kept as the line on show (toolbarLine is null for them, or its bar is no longer bannerEl
+ *  once another banner replaced it), so nothing else closes. */
+export function closeToolbarLine(kind: "login" | "card"): void {
+  if (toolbarLine === null || toolbarLine.capture !== kind || toolbarLine.bar !== bannerEl) return;
+  const { bar } = toolbarLine;
+  toolbarLine = null;
+  closeBanner(bar);
 }
 
 /** A toast of one line: plain text, or parts whose slots are drawn as the banner draws them (appendParts). */

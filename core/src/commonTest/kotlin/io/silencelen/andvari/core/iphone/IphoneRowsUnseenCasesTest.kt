@@ -161,9 +161,9 @@ class IphoneRowsUnseenCasesTest {
 
             b.lockWith(screen, b.wiped(KeptWayOut.SIGN_OUT_KEPT_ACCOUNT, mark))
             assertTrue(IphoneEntryRows.signOutWayOutStands(b.snapshot()), "the bed: the way out stands")
-            val standing = b.row<IphoneRow.Line>("lock.end")
+            val standing = b.row<IphoneRow.Notice>("lock.end")
             assertEquals(besideText, standing.text.shown(), "the beside line where the way out stands")
-            assertEquals(IphoneLineLook.ERROR, standing.look)
+            assertEquals(IphoneTone.PLAIN, standing.tone)
 
             for ((what, notice) in listOf(
                 "no notice" to null,
@@ -172,7 +172,7 @@ class IphoneRowsUnseenCasesTest {
                 "no kept account named" to b.wiped(KeptWayOut.SIGN_OUT_KEPT_ACCOUNT, null),
             )) {
                 b.lockWith(screen, notice)
-                assertEquals(plainText, b.row<IphoneRow.Line>("lock.end").text.shown(), "the plain end line with $what")
+                assertEquals(plainText, b.row<IphoneRow.Notice>("lock.end").text.shown(), "the plain end line with $what")
             }
         }
         b.crashes.none()

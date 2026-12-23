@@ -283,7 +283,8 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
         EntryScreen.FirstRun(publicSignup, app.takesSetupLinks, operatorHelpWaiting = app.assisted.keptOrigins().isNotEmpty(),
             offersPublicInstance = app.engine.baked != null, notice = notice, accountDeleted = accountDeleted,
             deletionOutcomeUnknown = deletionUnknown, heldAsOperator = app.heldAsOperator(), lateRecovery = lateRecovery,
-            sessionNotConfirmed = sessionNotConfirmed)
+            sessionNotConfirmed = sessionNotConfirmed,
+            editorNotKeptAtForget = if (editorNotKeptAtForget) io.silencelen.andvari.core.app.CopyKey.FORGOT_SERVER_EDITOR_NOT_KEPT.english else null)
 
     /** What a recovery the person left came to, said on the first screen until dismissed (it outlives a [reset]). */
     private var lateRecovery: io.silencelen.andvari.core.app.LateRecoveryNotice? = null
@@ -324,17 +325,25 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
         notice: FirstRunNotice?, deleted: io.silencelen.andvari.core.app.AccountDeletedNotice? = null,
         unknown: io.silencelen.andvari.core.app.DeletionOutcomeUnknownNotice? = null,
         notConfirmed: Boolean = false,
+        editorNotKept: Boolean = false,
     ) {
         drop()
         this.notice = notice
         this.accountDeleted = deleted
         this.deletionUnknown = unknown
         this.sessionNotConfirmed = notConfirmed
+        this.editorNotKeptAtForget = editorNotKept
         screen = firstRun()
     }
 
     /** [EntryScreen.FirstRun.sessionNotConfirmed], said once until the dismiss. */
     private var sessionNotConfirmed = false
+
+    /** [EntryScreen.FirstRun.editorNotKeptAtForget], said until the dismiss. */
+    private var editorNotKeptAtForget = false
+
+    /** Whether the first screen still holds [editorNotKeptAtForget], for a [reset] that carries it, as [afterKitWiped] does. */
+    internal fun editorNotKeptHeld(): Boolean = editorNotKeptAtForget
 
     /** Wipe what the journey's flows hold, and forget the journey. */
     fun drop() {
@@ -368,7 +377,7 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
     fun afterKitWiped() {
         // The first screen keeps its mark of a kept session not confirmed (until it is dismissed), so that line and the
         // notice of the wiped kit stand side by side.
-        if (screen == null) reset(null, notConfirmed = sessionNotConfirmed)
+        if (screen == null) reset(null, notConfirmed = sessionNotConfirmed, editorNotKept = editorNotKeptAtForget)
     }
 
     /** The vault opened, or a kit took the journey over: the screens before it are gone. */
@@ -910,12 +919,13 @@ internal class EngineEntry(private val app: EngineAppApi) : EntryApi {
     }
 
     override fun dismissNotice(screen: EntryScreen.FirstRun) {
-        if (!on(screen) || (notice == null && accountDeleted == null && deletionUnknown == null && lateRecovery == null && !sessionNotConfirmed)) return
+        if (!on(screen) || (notice == null && accountDeleted == null && deletionUnknown == null && lateRecovery == null && !sessionNotConfirmed && !editorNotKeptAtForget)) return
         notice = null
         accountDeleted = null
         deletionUnknown = null
         lateRecovery = null
         sessionNotConfirmed = false
+        editorNotKeptAtForget = false
         swap(firstRun())
     }
 

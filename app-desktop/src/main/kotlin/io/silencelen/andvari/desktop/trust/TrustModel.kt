@@ -236,6 +236,8 @@ class TrustModel(
             away = false
             // A notice still drawn counts again from zero.
             if (drawnNoticeToken != null) drawnNoticeSinceMs = monotonicMs()
+            // The lock card's paragraph of an editor's lost work, drawn while away, is on show now.
+            reportEditorNotKept()
         }
         returnedToForeground()
     }
@@ -275,6 +277,39 @@ class TrustModel(
     /** One place that drew the notice [token] does not any more ([noticeDrawn]); with none left, its showing ends. */
     fun noticeNotDrawn(token: Long) = quietly {
         if (drawnNoticeToken == token && --drawnNoticeBy <= 0) endNoticeShowing()
+    }
+
+    // ---- the lock card's paragraph that an editor's changes were not kept ----
+
+    /** The lock card draws that paragraph now ([editorNotKeptDrawn] until [editorNotKeptNotDrawn]). */
+    private var editorNotKeptOnShow = false
+
+    /** This showing of the paragraph was reported to the shared code; the next showing starts unreported. */
+    private var editorNotKeptTold = false
+
+    /**
+     * The lock card draws [io.silencelen.andvari.core.app.LockedScreen.editorNotKept]'s paragraph: the shared code hears
+     * once that it stood ([io.silencelen.andvari.core.app.AppApi.editorNotKeptShown]), so the account's next content does
+     * not say it again. Only while the window is on show: drawn while it is minimized or hidden ([wentAway]), nobody read
+     * it, and it is reported when the window comes back ([cameBack]) if it still stands. Never reported, the account's
+     * next content says it. A frame drawn again tells nothing new.
+     */
+    fun editorNotKeptDrawn() {
+        editorNotKeptOnShow = true
+        reportEditorNotKept()
+    }
+
+    /** The lock card no longer draws that paragraph (the lock screen was left): a later showing is a new one. */
+    fun editorNotKeptNotDrawn() {
+        editorNotKeptOnShow = false
+        editorNotKeptTold = false
+    }
+
+    private fun reportEditorNotKept() {
+        if (!editorNotKeptOnShow || editorNotKeptTold || away) return
+        if (!readOr(false) { api.snapshot.locked?.editorNotKept == true }) return
+        editorNotKeptTold = true
+        quietly { api.editorNotKeptShown() }
     }
 
     private fun endNoticeShowing() {

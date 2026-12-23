@@ -114,12 +114,19 @@ internal object IphoneEntryRows {
      */
     private fun firstRunNotices(form: IphoneForm, s: AppSnapshot, screen: EntryScreen.FirstRun, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
+        // The work an editor held as the person chose Forget this server (memory only, names nothing): the second paragraph
+        // of the first plain notice that says why the app is here, under its one Dismiss; with none, a plain notice of its
+        // own, first, with the same Dismiss.
+        var forgot = screen.editorNotKeptAtForget
+        fun close(id: String) = form.press("$id.dismiss", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.dismissNotice(screen)
+            run.done()
+        }
         fun add(id: String, text: IphoneText, tone: IphoneTone) {
-            val close = form.press("$id.dismiss", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
-                actions.dismissNotice(screen)
-                run.done()
-            }
-            rows += IphoneRow.Notice(id, text, tone, true, close, null)
+            val joined = forgot?.takeIf { tone == IphoneTone.PLAIN }
+            if (joined != null) forgot = null
+            val words = if (joined == null) text else IphoneText.Plain(text.shown() + "\n\n" + joined)
+            rows += IphoneRow.Notice(id, words, tone, true, close(id), null)
         }
         screen.notice?.let { add("firstRun.notice", noticeLine(it), IphoneTone.PLAIN) }
         val notConfirmed = (if (signOutWayOutStands(s)) screen.sessionNotConfirmedBesideSignOut else null)
@@ -152,6 +159,8 @@ internal object IphoneEntryRows {
             // The engine's offer to forget that account on this phone, directly under its notice.
             rows += IphoneAskRows.forgetUnknown("firstRun.deletionForget", enabled, form, actions)
         }
+        // No plain notice took it: it stands alone, first, as the one notice that says why the app is here.
+        forgot?.let { rows.add(0, IphoneRow.Notice("firstRun.editorNotKept", IphoneText.Plain(it), IphoneTone.PLAIN, true, close("firstRun.editorNotKept"), null)) }
         return rows
     }
 

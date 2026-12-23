@@ -55,10 +55,21 @@ test("the doc comment directly above each of those lines marks it as approved wo
   }
 });
 
-test("every slot of those lines is filled by the one value its caller gives", () => {
+/** The lines whose caller gives more than one value, and how many: the popup's offer names the site, the username and the
+ *  vault. Every other line is filled by one value. */
+const SLOT_COUNT: Record<string, number> = {
+  POPUP_SAVE_LOGIN_OFFER_USER_IN: 3,
+  POPUP_SAVE_LOGIN_OFFER_USER_IN_SHARED: 3,
+  POPUP_SAVE_LOGIN_OFFER_USER_IN_SHARED_UNNAMED: 2,
+};
+
+test("every slot of those lines is filled by the values its caller gives", () => {
   for (const [key] of fixture) {
     const file = declaredIn(key)[0]!;
-    const filled = fillApproved(FILES[file as keyof typeof FILES][key] as string, "value-a");
+    const template = FILES[file as keyof typeof FILES][key] as string;
+    const count = SLOT_COUNT[key] ?? 1;
+    if (key in SLOT_COUNT) assert.equal(new Set(template.match(/\{\d+\}/g) ?? []).size, count, `${key}: its slots`);
+    const filled = fillApproved(template, ...Array.from({ length: count }, (_, i) => `value-${i}`));
     assert.doesNotMatch(filled, /\{\d+\}/, key);
   }
 });

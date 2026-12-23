@@ -80,6 +80,9 @@ internal fun LockScreen(model: TrustModel, s: AppSnapshot, locked: LockedScreen)
         lockEndLine(locked, signOutWayOutStands(s))?.let { EndLine(it) }
         // The session's end is the most specific notice: the policy's keys line is not drawn beside it.
         val ownLines = lockOwnLinesStand(locked)
+        // The end came while an item's editor held work not saved, and that work was not kept: its own paragraph under
+        // the end's line, whichever end line is drawn (the policy's keys line is not drawn here), above the ask's lock.
+        if (locked.editorNotKept && !ownLines) EditorNotKeptBesideEndLine(model)
         // Under a server policy that forbids keeping data here, this phone keeps no key that opens the account: every
         // unlock asks the server, and the shared code's line says so while it holds.
         if (ownLines) lockKeysAtServerLine(locked)?.let { Say(it) }
@@ -164,6 +167,40 @@ internal fun AskNoticeBesideEndLine(text: UiText) {
 }
 
 /**
+ * The paragraph that the session's end came while an item's editor held work not saved, and that work was not kept
+ * ([LockedScreen.editorNotKept]): directly under the end's line ([EndLine]), after the usual gap between two lines,
+ * start-aligned across the column like it, in the plain color (what was lost is read, not a quiet state). While it
+ * stands with the window in front, the model reports it shown once for this showing ([EditorNotKeptOnShow]).
+ */
+@Composable
+internal fun EditorNotKeptBesideEndLine(model: TrustModel) {
+    Gap(8)
+    Say(UiText.of(CopyKey.EDITOR_NOT_KEPT), Modifier.fillMaxWidth(), MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Start), MaterialTheme.colorScheme.onSurface)
+    EditorNotKeptOnShow(model)
+}
+
+/**
+ * The lock screen's paragraph of an editor's work not kept is drawn here: the model is told each time this window comes
+ * to the front (resumed) while it is drawn ([TrustModel.editorNotKeptDrawn]), and once the screen that draws it is left
+ * ([TrustModel.editorNotKeptNotDrawn]). The model reports it shown once per showing, and only with the app in front.
+ */
+@Composable
+private fun EditorNotKeptOnShow(model: TrustModel) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(model, owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) model.editorNotKeptDrawn()
+        }
+        // A window already in front hears its ON_RESUME as the observer is added.
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            model.editorNotKeptNotDrawn()
+        }
+    }
+}
+
+/**
  * A line that says the session ended: on the lock screen ([lockEndLine]) and above the copy that end leaves open to read
  * ([stoppedLine]). It is a state, not the answer to anything the person did, so it is drawn in the quiet colour, and
  * start-aligned across the column, like the lock screen's title and the list it stands over.
@@ -244,8 +281,16 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
     // a set-up the engine brings back after the unlock opens Settings too.
     val firstPage = LocalFirstPage.current
     var page by rememberSaveable(account.accountId) { mutableStateOf(firstPage ?: landingPage(account)) }
+    // Settings opened by a set-up that came to its confirm step, like Settings or Sharing opened from the vault's top bar,
+    // leaves the vault page and with it an open item editor: one that holds work not saved asks its own leave question
+    // first ([TrustModel.leaveEditorFirst]). Leave opens Settings; Keep editing drops the move, and it does not come back
+    // on its own later (the effect runs again only for a new set-up). The set-up's answer comes from the server, not from
+    // a press, so it can land while the question already stands for another road (a forget, a link): that road stays the
+    // one held, and the page stays where it is. The move not made loses nothing: Settings is one press away.
     val enrolment = account.twoStep?.enrolment
-    LaunchedEffect(enrolment) { if (enrolment != null) page = SignedInPage.SETTINGS }
+    LaunchedEffect(enrolment) {
+        if (enrolment != null && model.leaveAsked.value == null) model.leaveEditorFirst { page = SignedInPage.SETTINGS }
+    }
     // A comparison of codes is a screen of its own over whichever page opened it (the prompt that a contact's key
     // changed stands on every page; People opens it too), so the person who chose to compare sees the codes at once.
     // Back closes it and returns to that page, which is remembered above.
@@ -263,7 +308,7 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
             liveUpdatesLine(account)?.let { Quiet(it) }
             // A vault read-only on this device while its deletion by "Move everything" waits: the line above the items too.
             for (line in readOnlyVaultLines(account)) Quiet(line)
-        }) { page = it }
+        }) { next -> model.leaveEditorFirst { page = next } }
         SignedInPage.SHARING -> PageScaffold(UiText.ph(Placeholder.SHARING), onBack = { page = SignedInPage.VAULT }) {
             header()
             // Sharing: a card for each shared vault, holding its settings and its members; Create as a card of its

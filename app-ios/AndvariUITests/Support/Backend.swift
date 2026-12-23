@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 
 /// The job's test site doubles as a remote control for what other devices and other people do
-/// (app-ios/uitest/serve-site.py, tools/uitest-seed `vault`, `share` and `connect-link`): the app then learns of it at
-/// its next sync, or is handed the link.
+/// (app-ios/uitest/serve-site.py, tools/uitest-seed `vault`, `share`, `connect-link`, `app-device` and `item`): the
+/// app then learns of it from the server's push or at its next sync, or is handed the link.
 enum OtherDevice {
     /// Create, delete or restore the shared vault named [name] from another device of the account. The error text when
     /// it failed, nil when it worked.
@@ -33,6 +33,18 @@ enum OtherDevice {
     /// worked.
     static func revokeConnectLink() -> String? {
         control("connect-link-revoke", [:])
+    }
+
+    /// Have another device of the account revoke the account's signed-in iPhone devices, the app's among them. The
+    /// error text when it failed (no such device, or a revocation failed), nil when it worked.
+    static func revokeAppDevice() -> String? {
+        control("app-device-revoke", [:])
+    }
+
+    /// Delete the one item named exactly [name] in the account's personal vault, from another device of the account.
+    /// The error text when it failed (no item of that name, or more than one), nil when it worked.
+    static func deleteItem(named name: String) -> String? {
+        control("item-delete", ["name": name])
     }
 
     private static func control(_ action: String, _ query: [String: String]) -> String? {

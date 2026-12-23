@@ -193,6 +193,12 @@ object ContentCopy {
      */
     fun editorLostAtRest(): String = fillNames(CopyKey.EDITOR_LOST_AT_REST)
 
+    /** NEW: right above the files of an editor kept across a wipe or a move, whose added files were not kept. Names nothing. */
+    fun editorFilesNotKept(): String = fillNames(CopyKey.EDITOR_FILES_NOT_KEPT)
+
+    /** NEW: that editor's first Save, held once, in place of [editorFilesNotKept]. Names nothing. */
+    fun editorFilesNotKeptSaveHeld(): String = fillNames(CopyKey.EDITOR_FILES_NOT_KEPT_SAVE_HELD)
+
     /**
      * An import cut short with nothing of it kept to send: [saved] items are on the server and [notSaved] are not, and
      * those are not sent later. [why] the refusal's own sentence when the import cannot simply be tried again (it comes
@@ -342,7 +348,7 @@ object ContentCopy {
             // The waiting line is never told from the record at rest: it never lies there.
             LockCutKind.OFFER_WAITING -> Unit
         }
-        fun q(s: String) = if (s.isBlank()) Slot("an item with no name", named = false) else Slot(s, named = true)
+        fun q(s: String) = itemSlot(s)
         fun v(s: String) = if (s.isBlank()) Slot("a vault", named = false) else Slot(s, named = true)
         fun f(s: String) = if (s.isBlank()) Slot("a file with no name", named = false) else Slot(s, named = true)
         return when (c.kind) {
@@ -367,6 +373,52 @@ object ContentCopy {
             LockCutKind.OFFER_SAVED, LockCutKind.OFFER_NOT_SAVED, LockCutKind.OFFER_UNKNOWN -> offerEnd(c.kind, c.name)
             // Not an end: the offer's save was sent and its answer was lost; said once while the vault stays open.
             LockCutKind.OFFER_WAITING -> offerWaiting(c.name)
+        }
+    }
+
+    /** An item's name as a line says it ([lockCut], [editorEnd]): where it is blank, "an item with no name", unquoted. */
+    private fun itemSlot(s: String) = if (s.isBlank()) Slot("an item with no name", named = false) else Slot(s, named = true)
+
+    /**
+     * An editor a close other than a lock ended with work not saved yet, one sentence ([EditorEnd.line]), as [lockCut]
+     * says the lock's editors: an existing item's by its name ("an item with no name" where it has none), a new item's
+     * by the count of new items, and one told from the record at rest alone ([EditorEnd.atRest]) by its count, with no
+     * name. A lock says "" (its editors are its cuts); a wipe's end says the removal's own line ([CopyKey.EDITOR_NOT_KEPT])
+     * in the process that noted it, and its own nameless form by its count when told from the record at rest
+     * ([CopyKey.EDITOR_NOT_KEPT_AT_REST_ONE], [CopyKey.EDITOR_NOT_KEPT_AT_REST]); an item gone is always nameless.
+     */
+    fun editorEnd(e: EditorEnd): String {
+        val n = maxOf(e.count, 1)
+        val name = e.name
+        return when (e.road) {
+            CloseRoad.SERVER_END -> when {
+                e.atRest -> counted(n, CopyKey.SIGNED_OUT_EDIT_AT_REST_ONE, CopyKey.SIGNED_OUT_EDIT_AT_REST)
+                name == null -> counted(n, CopyKey.SIGNED_OUT_NEW_ITEM, CopyKey.SIGNED_OUT_NEW_ITEMS)
+                else -> fillNames(CopyKey.SIGNED_OUT_EDIT, itemSlot(name))
+            }
+            // A lock's editors are its cuts ([lockCut]), never an end.
+            CloseRoad.LOCK -> ""
+            // An editor let go after a removal with no notice of its own to join (one the policy lifted): nameless. Its
+            // own form at rest only after a process start; in the process that noted it, the removal's own line.
+            // An editor let go after the vault was composed again for an update the server requires, or once that ended:
+            // nameless, in the same words. So is one let go after the vault was composed again in memory once "Keep me
+            // signed in" was turned off.
+            CloseRoad.WIPE, CloseRoad.UPDATE_REQUIRED, CloseRoad.KEEP_OFF ->
+                if (e.atRest) counted(n, CopyKey.EDITOR_NOT_KEPT_AT_REST_ONE, CopyKey.EDITOR_NOT_KEPT_AT_REST) else fillNames(CopyKey.EDITOR_NOT_KEPT)
+            // Said at the new address. A new item's line has no count form: one move closes one editor.
+            CloseRoad.MOVE -> when {
+                e.atRest -> counted(n, CopyKey.SERVER_MOVED_EDIT_AT_REST_ONE, CopyKey.SERVER_MOVED_EDIT_AT_REST)
+                name == null -> fillNames(CopyKey.SERVER_MOVED_NEW_ITEM)
+                else -> fillNames(CopyKey.SERVER_MOVED_EDIT, itemSlot(name))
+            }
+            CloseRoad.LINK -> when {
+                e.atRest -> counted(n, CopyKey.LINK_OPENED_EDIT_AT_REST_ONE, CopyKey.LINK_OPENED_EDIT_AT_REST)
+                name == null -> fillNames(CopyKey.LINK_OPENED_NEW_ITEM)
+                else -> fillNames(CopyKey.LINK_OPENED_EDIT, itemSlot(name))
+            }
+            // Always nameless: the content no longer holds the item.
+            CloseRoad.ITEM_GONE ->
+                if (e.atRest) counted(n, CopyKey.ITEM_GONE_EDITOR_AT_REST_ONE, CopyKey.ITEM_GONE_EDITOR_AT_REST) else fillNames(CopyKey.ITEM_GONE_EDITOR_NOT_KEPT)
         }
     }
 

@@ -3,7 +3,9 @@
  * been told how many. What the extension holds of that kind is what it captured on pages and has not saved to the vault
  * (Res<"status">.unsavedCaptures): it keeps no queue of changes, since everything else it changes is sent at once or
  * refused. A sign-out deletes those captures, and so does a lock of an open vault (a page's password is not kept past
- * a lock). The popup's Sign out and Lock say how many on their first click and act on the second.
+ * a lock). The Safari build's lock is the app's: it closes the app's vault and keeps the captures, which wait in the
+ * extension until they are saved through the app, so the popup's lock arm counts none of them there. The popup's Sign
+ * out and Lock say how many on their first click and act on the second.
  */
 import * as T from "./copy.ts";
 import { fillApproved } from "./errors.ts";
@@ -11,13 +13,19 @@ import { fillApproved } from "./errors.ts";
 export type UnsavedAct = "signout" | "lock";
 
 /**
- * The line for [count] unsaved captures before [act], with how to save them first when [canSave] (the vault is open and
- * its session live); null when there are none.
+ * Where a capture is saved from: the page's own Save press, or the toolbar's popup where the popup's engine cannot
+ * confirm that nothing covers an in-page press (it has no IntersectionObserver v2), so the page builds none.
  */
-export function unsavedCapturesLine(act: UnsavedAct, count: number, canSave: boolean): string | null {
+export type SaveRoad = "page" | "toolbar";
+
+/**
+ * The line for [count] unsaved captures before [act], with how to save them first when [canSave] (the vault is open and
+ * its session live), by the [road] a capture is saved from; null when there are none.
+ */
+export function unsavedCapturesLine(act: UnsavedAct, count: number, canSave: boolean, road: SaveRoad = "page"): string | null {
   if (count <= 0) return null;
   const line = act === "signout" ? (count === 1 ? T.SIGN_OUT_UNSAVED_ONE : fillApproved(T.SIGN_OUT_UNSAVED_MANY, String(count))) : count === 1 ? T.LOCK_UNSAVED_ONE : fillApproved(T.LOCK_UNSAVED_MANY, String(count));
-  return canSave ? `${line} ${T.UNSAVED_SAVE_FIRST}` : line;
+  return canSave ? `${line} ${road === "toolbar" ? T.UNSAVED_SAVE_FIRST_TOOLBAR : T.UNSAVED_SAVE_FIRST}` : line;
 }
 
 /**

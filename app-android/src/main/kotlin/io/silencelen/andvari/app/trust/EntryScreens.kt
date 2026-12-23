@@ -115,6 +115,16 @@ internal fun appDeletionLine(copyKept: Boolean): Placeholder =
     if (copyKept) Placeholder.DELETION_CANNOT_TELL else Placeholder.DELETION_CANNOT_TELL_NO_COPY
 
 /**
+ * A first screen notice's second paragraph: 8 dp under the first, said in the same plain way, so the two read as one
+ * notice under its one Dismiss.
+ */
+@Composable
+internal fun NoticeSecondParagraph(text: UiText) {
+    Gap(8)
+    Say(text)
+}
+
+/**
  * §12.1: three buttons of equal size and style, none preselected or focused, then "Already have an account? Sign in"
  * as text. The public-instance button is shown only when this build bakes one ([EntryScreen.FirstRun.offersPublicInstance]).
  */
@@ -123,6 +133,11 @@ internal fun FirstRunScreen(model: TrustModel, s: AppSnapshot, screen: EntryScre
     AuthColumn(verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Sigil()
         Gap(24)
+        // Forget this server chosen while an item's editor held work not saved: that work was not kept. Beside the
+        // screen's notice (or the unconfirmed session's line) it is that notice's second paragraph, under its one
+        // Dismiss; alone it is the notice, in the same place. Dismiss takes it away with the rest.
+        val notKeptAtForget = screen.editorNotKeptAtForget?.let { UiText.of(CopyKey.FORGOT_SERVER_EDITOR_NOT_KEPT) }
+        val notConfirmedLine = sessionNotConfirmedLine(screen, signOutWayOutStands(s))
         screen.notice?.let { notice ->
             Say(
                 when (notice) {
@@ -132,12 +147,23 @@ internal fun FirstRunScreen(model: TrustModel, s: AppSnapshot, screen: EntryScre
                     FirstRunNotice.SIGN_OUT_NOT_CONFIRMED -> UiText.ph(Placeholder.NOTICE_SIGN_OUT_NOT_CONFIRMED)
                 },
             )
+            notKeptAtForget?.let { NoticeSecondParagraph(it) }
+            Quieter(UiText.ph(Placeholder.DISMISS)) { model.act { entry.dismissNotice(screen) } }
+            Gap()
+        }
+        if (notKeptAtForget != null && screen.notice == null && notConfirmedLine == null) {
+            Say(notKeptAtForget)
             Quieter(UiText.ph(Placeholder.DISMISS)) { model.act { entry.dismissNotice(screen) } }
             Gap()
         }
         // After "Sign in again" from a session this phone could not confirm with its server: that end, as the shared code
         // says it (the notice above is empty then), never "signed out by its server".
-        sessionNotConfirmedLine(screen, signOutWayOutStands(s))?.let { line ->
+        if (notConfirmedLine != null && notKeptAtForget != null && screen.notice == null) {
+            Say(notConfirmedLine)
+            NoticeSecondParagraph(notKeptAtForget)
+            Quieter(UiText.ph(Placeholder.DISMISS)) { model.act { entry.dismissNotice(screen) } }
+            Gap()
+        } else sessionNotConfirmedLine(screen, signOutWayOutStands(s))?.let { line ->
             Say(line)
             Quieter(UiText.ph(Placeholder.DISMISS)) { model.act { entry.dismissNotice(screen) } }
             Gap()

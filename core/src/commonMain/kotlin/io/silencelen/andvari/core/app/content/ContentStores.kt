@@ -243,6 +243,60 @@ class ContentStores(
     }
 
     /**
+     * The screen that followed a close on [road] said its note of an editor's work not saved, for [userId] at [origin]:
+     * the note goes from the account's holder, here and at rest ([UnsavedAtLock.endsShown]). True when one went.
+     */
+    internal fun editorEndsShown(origin: String, userId: String, road: CloseRoad): Boolean = synchronized(restoreLock) {
+        unsavedOf(ItemCacheNames.keptPrefix(crypto, origin, userId)).endsShown(road)
+    }
+
+    /** Whether the holder of [userId] at [origin] holds a note of an editor ended on [road], not yet taken to be said. */
+    internal fun holdsEditorEnd(origin: String, userId: String, road: CloseRoad): Boolean = synchronized(restoreLock) {
+        val prefix = ItemCacheNames.keptPrefix(crypto, origin, userId)
+        (unsaved[prefix] ?: UnsavedAtLock(unsavedRecord(prefix))).holdsEnd(road)
+    }
+
+    /**
+     * The note of an editor a close with a pending note closed ([CloseRoad.WIPE], [CloseRoad.MOVE],
+     * [CloseRoad.UPDATE_REQUIRED], [CloseRoad.KEEP_OFF]) that no content of [userId] at [origin] took yet
+     * ([UnsavedAtLock.pendingEditor]): the app let that editor go. In memory only; null: none.
+     */
+    internal fun pendingEditor(origin: String, userId: String): PendingEditor? = synchronized(restoreLock) {
+        unsaved[ItemCacheNames.keptPrefix(crypto, origin, userId)]?.pendingEditor()
+    }
+
+    /**
+     * A followed move from [from] to [to]: the note of an editor its close made ([PendingEditor], memory only) goes to the
+     * holder of [userId] at [to], whether or not the account's records were carried ([carry]), so the content that opens
+     * there may take it. Nothing else of the holder at [from] moves here. Call it with the content closed.
+     */
+    internal fun movePending(from: String, to: String, userId: String) {
+        val old = ItemCacheNames.keptPrefix(crypto, from, userId)
+        val new = ItemCacheNames.keptPrefix(crypto, to, userId)
+        if (old == new) return
+        synchronized(restoreLock) {
+            unsaved[old]?.takeIf { it.pendingEditor() != null }?.let { unsavedOf(new).joinPending(it) }
+        }
+    }
+
+    /**
+     * The note of an editor a wipe or a move closed that no content of [userId] at [origin] took, taken here
+     * ([UnsavedAtLock.letGoPending]): the app let that editor go. In memory only; null: none.
+     */
+    internal fun letGoPending(origin: String, userId: String): PendingEditor? = synchronized(restoreLock) {
+        unsaved[ItemCacheNames.keptPrefix(crypto, origin, userId)]?.letGoPending()
+    }
+
+    /**
+     * An editor ended on [road] with work not saved yet, noted as an [EditorEnd] with [name] (null: a new item, or a line
+     * that names nothing) in the holder of [userId] at [origin], for that account's content to say: after a move, the new
+     * address's holder, whatever the carry did with the old one.
+     */
+    internal fun editorEndAt(origin: String, userId: String, road: CloseRoad, name: String?) {
+        synchronized(restoreLock) { unsavedOf(ItemCacheNames.keptPrefix(crypto, origin, userId)).editorEnd(road, name) }
+    }
+
+    /**
      * The stores for [account] at [origin] under the policy as last read ([offlineCacheAllowed]; never read counts as
      * false). Where the policy allows a copy and [carry] (not for a copy that stopped), the records this process holds
      * for the account are carried to rest first ([toRest]), and once all of them lie there the opening is the records'
@@ -692,6 +746,7 @@ class ContentStores(
                 val mark = moving.takeUnshownMark()
                 if (mark > 0) there.markUnshown(there.takeUnshownMark() + mark)
                 there.joinEditor(moving.editorMarks())
+                there.joinPending(moving)
                 moving.clear()
             }
         }

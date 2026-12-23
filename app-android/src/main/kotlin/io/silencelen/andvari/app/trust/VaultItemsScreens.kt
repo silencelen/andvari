@@ -358,13 +358,16 @@ internal fun subPageTitle(page: VaultSubPage): UiText = UiText.ph(
 )
 
 /**
- * What [VaultNotice] says: the content's notice; for what a lock cut short (kind LOCK), each thing on its own line, in
- * the shared code's sentence with its name and counts ([ContentState.lockCut]); empty with no notice.
+ * What [VaultNotice] says: the content's notice; with kind LOCK, each thing a lock cut short on its own line, in the
+ * shared code's sentence with its name and counts ([ContentState.lockCut]), then each editor a close other than a lock
+ * ended with work not saved yet on its own line, in the shared code's sentence ([ContentState.editorEnds]; an end with no
+ * line yet says none), as the notice says them; a LOCK notice with no such line is the notice; empty with no notice.
  */
 internal fun noticeLines(state: ContentState): List<UiText> {
     val notice = state.notice ?: return emptyList()
-    if (state.noticeKind == io.silencelen.andvari.core.app.content.ContentNoticeKind.LOCK && state.lockCut.isNotEmpty()) {
-        return state.lockCut.map { UiText.Plain(it.line) }
+    if (state.noticeKind == io.silencelen.andvari.core.app.content.ContentNoticeKind.LOCK) {
+        val lines = state.lockCut.map { it.line } + state.editorEnds.map { it.line }.filter { it.isNotEmpty() }
+        if (lines.isNotEmpty()) return lines.map { UiText.Plain(it) }
     }
     return listOf(UiText.Plain(notice))
 }
@@ -670,9 +673,13 @@ private fun AttachmentsOnDetail(c: VaultContent, d: ItemDetail) {
  * The open editor's files ([ContentState.attachmentDraft]): the kept and the added, each removable, and Add, which reads
  * a file the person picks and hands it to the content (it encrypts and zeroes the bytes). The draft is opened and closed
  * with the editor's own draft ([VaultItemsSection]), not here: vault health drawn over the editor leaves it open.
+ *
+ * Files added in this editor that a content closed under it took with it ([AttachmentDraftView.filesNotKept]: a policy's
+ * removal of the copy, a move, an update the server requires) are said right above the files, in the editor's own ink:
+ * nothing the person did failed. [saveSaysIt]: Save's held answer says it now, above Save, and it is not said twice.
  */
 @Composable
-private fun AttachmentsInEditor(c: VaultContent, state: ContentState, key: String) {
+private fun AttachmentsInEditor(c: VaultContent, state: ContentState, key: String, saveSaysIt: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var answer by remember(c, key) { mutableStateOf<String?>(null) }
@@ -695,6 +702,12 @@ private fun AttachmentsInEditor(c: VaultContent, state: ContentState, key: Strin
     val draft = state.attachmentDraft ?: return
     Say(Placeholder.ATTACHMENTS, style = MaterialTheme.typography.labelMedium)
     answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+    if (draft.filesNotKept && !saveSaysIt) {
+        Say(
+            UiText.Plain(ContentCopy.editorFilesNotKept()), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurface,
+        )
+    }
     (draft.kept + draft.added).forEach { a ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(a.name + "  ·  " + sizeText(a.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -1274,7 +1287,10 @@ private fun ItemEditor(
     CompositionLocalProvider(LocalKeptField provides keptDraw(SecretField.NOTES) { notes = it }) {
         LinesField(UiText.ph(Placeholder.ITEM_NOTES), notes) { notes = it; kept.remove(SecretField.NOTES) }
     }
-    AttachmentsInEditor(c, state, key)
+    // A first Save held once because the files added here were not kept: its answer, above Save, is the same news the line
+    // above the files gave, so that line stands in one place at a time.
+    val saveHeld = answer == ContentCopy.editorFilesNotKeptSaveHeld()
+    AttachmentsInEditor(c, state, key, saveSaysIt = saveHeld)
     // The content hears whether this editor holds work not saved (never what), after the draft above opened it, so that a
     // lock that closes the editor is said at the next unlock.
     DisposableEffect(c, key, unsaved) {
@@ -1282,7 +1298,12 @@ private fun ItemEditor(
         onDispose {}
     }
     Spacer(Modifier.height(16.dp))
-    answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+    // The held Save is no failure (the next press saves): said in the editor's own ink and heard once as it appears. Every
+    // other answer keeps the error color.
+    answer?.let {
+        if (saveHeld) Say(UiText.Plain(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurface)
+        else Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error)
+    }
     Main(UiText.ph(Placeholder.ITEM_SAVE), enabled = canSave(state) && !state.busy && name.isNotBlank(), busy = state.busy) {
         val fav = d?.favorite ?: false
         // The vault chosen, or (where none could be offered when the editor opened) the content's own default now.

@@ -37,6 +37,7 @@ BOM=$'\357\273\277'    # U+FEFF
 SHY=$'\302\255'        # U+00AD soft hyphen
 EACUTE=$'\303\251'     # U+00E9, ordinary non-ASCII
 ARROW=$'\342\206\222'  # U+2192, ordinary non-ASCII
+LONG_S=$'\305\277'     # U+017F, a long s, which matches "s" when case is ignored outside ASCII
 SEC_ADDR="report${at}vendor-security.test"
 
 # ---- the base repository -----------------------------------------------------------------------------------------
@@ -220,6 +221,51 @@ Co-authored-by: Other <$OTHER>"
 expect 1 "Co-authored-by: any other address fails" "HIT email commit" "$OTHER"
 commit_as "$DEV" "$COMMITTER" "Fix the parser, says $DEV"
 expect 1 "the author's address outside a trailer still fails" "HIT email commit"
+
+echo "--- trailers: the commit's own App noreply address is not an at-mention there, and only there"
+# A GitHub App signs off with its noreply address, which has an @ right after "[bot]"; the at-mention pattern alone
+# reads that @ as a mention. It is exempt only as <address> on a trailer line, only when it is the commit's own
+# author or committer address, and only in the App's noreply form: an own address of any other form still hits.
+APP_NAME="andvari-contrib[bot]" APP="369678784+andvari-contrib[bot]${at}users.noreply.github.com"
+APP_SIGNOFF="Signed-off-by: $APP_NAME <$APP>"
+OTHER_BOT="1234567+other-app[bot]${at}users.noreply.github.com" LOGIN="${at}made-up-login"
+# commit_by_app <message>: an empty commit whose author and committer are the App, by name and by address.
+commit_by_app() {
+  reset_to_base
+  GIT_AUTHOR_NAME="$APP_NAME" GIT_COMMITTER_NAME="$APP_NAME" GIT_AUTHOR_EMAIL="$APP" GIT_COMMITTER_EMAIL="$APP" \
+    git -C "$R" commit -q --allow-empty -m "$1"
+  HEAD_SHA=$(git -C "$R" rev-parse HEAD)
+}
+commit_by_app "Fix the parser
+
+$APP_SIGNOFF $LOGIN"
+expect 1 "the App's own sign-off is not a mention, but a bare @login beside it is" "message line 3 ${LOGIN:0:4}***" "${at}use***"
+commit_by_app "Fix the parser
+
+$APP_SIGNOFF
+Co-authored-by: other-app[bot] <$OTHER_BOT>"
+expect 1 "another bot's noreply address in a trailer is still a mention" "message line 4 ${at}use***"
+commit_by_app "Fix the parser
+
+Opened by $APP for the release.
+
+$APP_SIGNOFF"
+expect 1 "the commit's own address in a body line is still a mention" "message line 3 ${at}use***"
+msg_case 1 "the App's sign-off on someone else's commit is still a mention" "Fix the parser
+
+$APP_SIGNOFF" "message line 3 ${at}use***"
+commit_as "$LOGIN" "$LOGIN" "Fix the parser
+
+Signed-off-by: Someone <$LOGIN>"
+expect 1 "an own address not in the App's noreply form is still a mention on its own sign-off" "message line 3 ${LOGIN:0:4}***"
+commit_by_app "Fix the parser
+
+Signed-off-by: $APP_NAME <369678784+Andvari-Contrib[bot]${at}Users.Noreply.GitHub.com>"
+expect 0 "the App's own address in another letter case on its own sign-off passes"
+commit_by_app "Fix the parser
+
+Signed-off-by: $APP_NAME <369678784+andvari-contrib[bot]${at}u${LONG_S}ers.noreply.github.com>"
+expect 1 "a look-alike letter in the App's address on its own sign-off is still a mention" "message line 3 ${at}u***"
 
 echo "--- the pull request's title and body (message rules, from files)"
 reset_to_base

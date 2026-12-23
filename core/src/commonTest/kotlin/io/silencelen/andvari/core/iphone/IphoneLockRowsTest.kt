@@ -178,7 +178,7 @@ class IphoneLockRowsTest {
         val ended = LockBed()
         ended.lockWith(ended.other(signedOut = true))
         val el = ended.list()
-        val end = ended.row<IphoneRow.Line>(LockBed.END, el)
+        val end = ended.row<IphoneRow.Notice>(LockBed.END, el)
         assertSame(IphonePlaceholder.SIGNED_OUT_BY_SERVER, placeholderOf(end.text, "the end line"))
         val again = ended.row<IphoneRow.Press>(LockBed.SIGN_IN_AGAIN, el)
         assertSame(IphonePlaceholder.SIGN_IN_AGAIN, placeholderOf(again.label, "the sign-in-again label"))

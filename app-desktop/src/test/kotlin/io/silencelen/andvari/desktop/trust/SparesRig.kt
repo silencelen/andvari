@@ -226,7 +226,7 @@ internal object SparesRig {
         val controller = content.javaClass.getDeclaredField("controller").apply { isAccessible = true }.get(content)
         val say = controller.javaClass.declaredMethods.single { it.name == "say" }.apply { isAccessible = true }
         val kind = assertNotNull(say.parameterTypes[1].enumConstants, "bed: the lines' kinds").first { (it as Enum<*>).name == "RECORDS" }
-        say.invoke(controller, LOSS_LINE, kind, emptyList<Any>(), true)
+        say.invoke(controller, LOSS_LINE, kind, emptyList<Any>(), true, emptyList<Any>())
         m.onSnapshot(api.snapshot)
     }
 

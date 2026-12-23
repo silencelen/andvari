@@ -1,5 +1,6 @@
 package io.silencelen.andvari.core.iphone
 
+import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.InstanceCardState
@@ -33,14 +34,31 @@ internal object IphoneLockRows {
         return form.list(key, false, false, false) { frame(lockRows(form, model, now, actions, read)) }
     }
 
+    /**
+     * The lock screen of [s] where its rows draw the paragraph that an editor's work was not kept under the end line
+     * ([lockRows]); null where they do not. The model reports the paragraph from here at the return to the front.
+     */
+    internal fun notKeptDrawn(s: AppSnapshot): LockedScreen? {
+        val locked = s.locked ?: return null
+        if (s.phase != AppPhase.LOCKED || !locked.editorNotKept) return null
+        return locked.takeIf { endLine(it, IphoneEntryRows.signOutWayOutStands(s)) != null }
+    }
+
     private fun lockRows(form: IphoneForm, model: IphoneTrustModel, now: () -> AppSnapshot, actions: IphoneActions, read: LockedScreen?): List<IphoneRow> {
         val s = now()
         val locked = s.locked ?: return emptyList()
         val enabled = !s.busy && locked === read
         val rows = ArrayList<IphoneRow>()
         // The screen's notices first, in their order, as a notice is read first: the line of the session's end, then the
-        // deletion's line with the offer to forget an account whose deletion's outcome is unknown under it.
-        endLine(locked, IphoneEntryRows.signOutWayOutStands(s))?.let { rows += IphoneRow.Line("lock.end", it, IphoneLineLook.ERROR) }
+        // deletion's line with the offer to forget an account whose deletion's outcome is unknown under it. The end is a
+        // state, so its notice is plain and announced; where the end came while an editor held work not saved, a second
+        // paragraph under the end line, whichever is drawn, says that work was not kept, and the engine hears once that it
+        // stood, only while the app is in front ([IphoneTrustModel.editorNotKeptDrawn]).
+        endLine(locked, IphoneEntryRows.signOutWayOutStands(s))?.let { end ->
+            val words = if (locked.editorNotKept) IphoneText.Plain(end.shown() + "\n\n" + IphoneText.of(CopyKey.EDITOR_NOT_KEPT).shown()) else end
+            rows += IphoneRow.Notice("lock.end", words, IphoneTone.PLAIN, true, null, null)
+            if (locked.editorNotKept) model.editorNotKeptDrawn(locked)
+        }
         IphoneSentences.deletionCannotTell(s, model.deletionCannotTell(s), model.deletionCopyKept(s))?.let {
             rows += IphoneRow.Line("lock.deletion", it, IphoneLineLook.ERROR)
         }

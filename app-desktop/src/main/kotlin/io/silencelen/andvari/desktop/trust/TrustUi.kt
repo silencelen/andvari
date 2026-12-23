@@ -274,19 +274,24 @@ internal fun KitIdleWarningLine(text: UiText) {
 }
 
 /**
- * A line that comes up on its own as a screen opens and must be heard once (the lock screen's line after five wrong
- * answers). Compose for desktop hands no live region to the platform's accessibility, so, as the kit's idle line, the
- * line takes the keyboard's focus when it appears (which the toolkit reports to assistive technology), with the focus
- * mark, where the window has the focus. Once for each appearance: a redraw does not take it again, and Tab goes on from
- * it. It is marked polite as well, for a toolkit that hands live regions on. Only for a line that appears while nothing
- * is being typed: it would take the keys from a field.
+ * A line that comes up on its own and must be heard once (the lock screen's line after five wrong answers, as the
+ * screen opens; the item editor's line that its added files were not kept). Compose for desktop hands no live region
+ * to the platform's accessibility, so, as the kit's idle line does, the line takes the keyboard's focus as it appears
+ * (which the toolkit reports to assistive technology), with the focus mark, where the window has the focus. Once for
+ * each appearance: a redraw does not take it again, and Tab goes on from it. It is marked polite as well, for a toolkit
+ * that hands live regions on. Only for a line that appears while nothing is being typed, or on a screen whose
+ * [HeardLines] says when something is: it would take the keys from a field.
  *
  * Where the screen keeps its [HeardLines], the line takes the focus only the first time its words come up in one
  * appearance, so moving between two places of the screen while it stands (the lock screen's own column and the
- * session's end card) does not take the focus again; and never while the screen's password field holds the focus with
- * something typed in it. Only where the line itself held the focus as it moved does the moved line take it again: the
- * drawing that leaves drops the focus, and nothing else would hold it. That holds whether or not the window has the
- * focus: a window in the background keeps its own focus for when the person comes back, and the line had it there.
+ * session's end card) does not take the focus again; and never while the person is typing ([HeardLines.typing]: the
+ * lock screen's password field holds the focus with something typed in it, or one of the item editor's fields holds
+ * the focus). Where the screen says the focus is outside the part of the screen the line belongs to
+ * ([HeardLines.outside]), the line does not take it as it comes: the item editor's line takes it only while the editor
+ * itself holds it, so never from the toolbar, the list or its search box, or a notice, nor where nothing holds
+ * it. Only where the line itself held the focus as it moved does the moved line take it again: the drawing that leaves
+ * drops the focus, and nothing else would hold it. That holds whether or not the window has the focus: a window in the
+ * background keeps its own focus for when the person comes back, and the line had it there.
  */
 @Composable
 internal fun Modifier.heardOnce(text: UiText): Modifier {
@@ -301,7 +306,7 @@ internal fun Modifier.heardOnce(text: UiText): Modifier {
         val first = heard?.words != words
         heard?.words = words
         // The first take waits for the window's focus; a focus the line already held is kept whatever the window's.
-        if (((first && windowFocused) || held) && heard?.typing?.invoke() != true) requester.requestFocus()
+        if (((first && windowFocused && heard?.outside?.invoke() != true) || held) && heard?.typing?.invoke() != true) requester.requestFocus()
     }
     return then(mark).then(FOCUS_LINE_ROOM).onFocusChanged { heard?.held = it.isFocused }.focusRequester(requester).focusable()
         .semantics { liveRegion = LiveRegionMode.Polite }
@@ -311,7 +316,7 @@ internal fun Modifier.heardOnce(text: UiText): Modifier {
  * A line that says what one answer was, heard once for that answer ([answer]: the answer itself, a new one each time).
  * As [heardOnce], the line takes the keyboard's focus when the answer comes, with the focus mark, where the window has
  * the focus; a redraw of the same answer does not take it again, and the same words for a new answer (a second wrong
- * password) are heard again. Never while the screen's field holds the focus with something typed in it ([HeardLines]).
+ * password) are heard again. Never while the person is typing in one of the screen's fields ([HeardLines.typing]).
  * The line is no control: nothing can be pressed on it, and Enter and Space there do nothing. Where the screen names
  * the field the answer came from ([HeardLines.retry], the lock screen's password field), the first printable key typed
  * while the line holds the focus goes back to that field ([RetryField]); anywhere else a key typed there goes nowhere.
@@ -367,12 +372,16 @@ internal val LocalHeardAnswer = staticCompositionLocalOf<Any?> { null }
 /**
  * What one screen knows for its lines heard once ([heardOnce]): the words of the line that has already come up in its
  * current appearance (the screen clears them when no such line stands), whether a drawing of the line holds the focus,
- * and whether the screen's password field holds the focus with something typed in it. The words are a plain field,
+ * and whether the person is typing ([typing]): on the lock screen, its password field holds the focus with something
+ * typed in it; in the item editor, one of its fields holds the focus ([FieldsFocus]). The words are a plain field,
  * written by the line's effect and cleared after a composition; [held] follows the line's own focus changes; [typing]
  * reads the field's state at the moment the line's effect runs, as a part of the screen that is not recomposed by a key
  * may hold that state. [retry] is the screen's password field, which a wrong answer's line hands a typed key back to.
+ * [outside] says whether the focus is outside the part of the screen the lines belong to; if it is, a line heard once
+ * does not take it as it comes. For the item editor, that is whenever the editor itself does not hold the focus
+ * ([FocusWithin]); elsewhere it is always false. A line heard for one answer ([heardForAnswer]) does not read it.
  */
-internal class HeardLines(val typing: () -> Boolean) {
+internal class HeardLines(val outside: () -> Boolean = { false }, val typing: () -> Boolean) {
     var words: String? = null
     var held = false
     val retry = RetryField()
@@ -380,6 +389,36 @@ internal class HeardLines(val typing: () -> Boolean) {
 
 /** The [HeardLines] of the screen on show; null where a screen keeps none. */
 internal val LocalHeardLines = staticCompositionLocalOf<HeardLines?> { null }
+
+/**
+ * Which of a screen's text fields hold the keyboard's focus, for a [HeardLines.typing] that covers every field there:
+ * each [Field] and [SecretField] drawn where the screen keeps one ([LocalFieldsFocus]) is in [focused] while the field
+ * itself holds the focus (not its eye), and leaves it when it loses the focus or is no longer drawn.
+ */
+internal class FieldsFocus {
+    val focused = HashSet<Any>()
+}
+
+/** The [FieldsFocus] of the screen on show; null where a screen keeps none. */
+internal val LocalFieldsFocus = staticCompositionLocalOf<FieldsFocus?> { null }
+
+/**
+ * Whether the keyboard's focus is held within the item editor, as the focus changes on the column that holds the editor
+ * report it ([HeardLines.outside]). A plain field, read at the moment a line's effect runs, as [HeardLines.typing]
+ * reads the fields.
+ */
+internal class FocusWithin {
+    var held = false
+}
+
+/** On a field's box: where the screen keeps a [FieldsFocus], records there whether the field holds the focus. */
+@Composable
+private fun fieldFocus(): Modifier {
+    val fields = LocalFieldsFocus.current ?: return Modifier
+    val field = remember { Any() }
+    androidx.compose.runtime.DisposableEffect(fields) { onDispose { fields.focused.remove(field) } }
+    return Modifier.onFocusChanged { if (it.isFocused) fields.focused.add(field) else fields.focused.remove(field) }
+}
 
 /** A menu's entry, with the focus mark every control of the path has ([words] name it in the focus walk). */
 @Composable
@@ -667,8 +706,10 @@ internal fun Field(
     val enter = onEnter?.let { guarded(onClick = it) }
     // Held kept in an editor: the fixed stand-in, heard as unchanged, and a Show that asks before it fills.
     val kept = LocalKeptField.current?.takeIf { it.kept }
+    // In the item editor, whether this field holds the focus: a line heard once does not take it from here ([FieldsFocus]).
+    val focus = fieldFocus()
     OutlinedTextField(
-        value, guardedChange(onChange = onChange), modifier.fillMaxWidth().padding(vertical = 4.dp).then(labelRoom(label)).submitOnEnter(if (lines > 1) null else enter).tabMovesFocus(lines > 1).keptName(kept, label),
+        value, guardedChange(onChange = onChange), modifier.fillMaxWidth().padding(vertical = 4.dp).then(labelRoom(label)).submitOnEnter(if (lines > 1) null else enter).tabMovesFocus(lines > 1).keptName(kept, label).then(focus),
         label = { FieldLabel(label) }, singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else maxOf(lines, maxLines),
         textStyle = if (mono) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyMedium,
         visualTransformation = if (kept != null) KeptMask else VisualTransformation.None,
@@ -1051,8 +1092,10 @@ internal fun SecretField(
     val described = if (said.isNotEmpty()) Modifier.semantics { this[SemanticsProperties.ContentDescription] = said } else Modifier
     // Held kept in an editor: the fixed stand-in, heard as unchanged; its Show asks and shows what a yes fills in.
     val kept = LocalKeptField.current?.takeIf { it.kept }
+    // In the item editor, whether this field holds the focus: a line heard once does not take it from here ([FieldsFocus]).
+    val focus = fieldFocus()
     OutlinedTextField(
-        value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp).then(labelRoom(label)).submitOnEnter(enter).then(described).keptName(kept, label),
+        value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp).then(labelRoom(label)).submitOnEnter(enter).then(described).keptName(kept, label).then(focus),
         label = { FieldLabel(label) }, singleLine = true,
         visualTransformation = if (kept != null) KeptMask else if (show) VisualTransformation.None else PasswordVisualTransformation(),
         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),

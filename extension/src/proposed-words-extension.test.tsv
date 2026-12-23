@@ -17,3 +17,21 @@ SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_ONE	andvari couldn't confirm this browser's
 SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_MANY	andvari couldn't confirm this browser's session with your server in time. It didn't try again, so none of your other sessions was ended. You're reading the copy in this browser: nothing is sent, and nothing can be changed. {0} logins or cards caught on pages aren't saved yet. Signing in again starts with a lock, and a lock deletes them: keep what you need from them first.
 SESSION_NOT_CONFIRMED_NOTICE_UNSAVED_UNKNOWN	andvari couldn't confirm this browser's session with your server in time. It didn't try again, so none of your other sessions was ended. You're reading the copy in this browser: nothing is sent, and nothing can be changed. Some logins or cards caught on pages aren't saved yet. Signing in again starts with a lock, and a lock deletes them: keep what you need from them first.
 QUICK_UNLOCK_NOT_CONFIRMED	andvari couldn't confirm this browser's session with your server in time, so it sent nothing. Sign in with your master password: that also ends the session that couldn't be confirmed. Quick unlock is off until you do.
+TOOLBAR_SAVE_LOGIN_LINE	To save this login, click andvari on the toolbar or in the Extensions menu (the puzzle piece). This browser can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.
+TOOLBAR_UPDATE_LOGIN_LINE	To update this password, click andvari on the toolbar or in the Extensions menu (the puzzle piece). This browser can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.
+TOOLBAR_SAVE_CARD_LINE	To save this card, click andvari on the toolbar or in the Extensions menu (the puzzle piece) before you leave or reload this page: once you do, andvari deletes it.
+TOOLBAR_UPDATE_CARD_LINE	To update this card, click andvari on the toolbar or in the Extensions menu (the puzzle piece) before you leave or reload this page: once you do, the change isn't kept.
+CAPTURED_ON_TAB	Captured on this tab
+POPUP_SAVE_LOGIN_OFFER_USER_IN	Save this login for {0} ({1}) in “{2}”?
+POPUP_SAVE_LOGIN_OFFER_USER_IN_SHARED	Save this login for {0} ({1}) in the shared vault “{2}”?
+POPUP_SAVE_LOGIN_OFFER_USER_IN_SHARED_UNNAMED	Save this login for {0} ({1}) in the shared vault you chose?
+POPUP_CARD_KEPT_UNTIL_LEAVE	It's kept here at most until you leave or reload the page in this tab.
+UNSAVED_SAVE_FIRST_TOOLBAR	To keep a capture, go to the tab where it was captured and save it from andvari on the toolbar or in the Extensions menu (the puzzle piece).
+TOOLBAR_CAPTURE_TITLE	andvari: a login or card captured on this tab is waiting to be saved
+POPUP_LOGIN_NOT_KEPT	andvari no longer has the login captured on this tab, so it wasn't saved. This can happen when the browser stops andvari while it's idle. To save it, sign in on the site again and save it from andvari right away, or add it to your vault by hand.
+POPUP_CARD_NOT_KEPT	andvari no longer has the card captured on this tab, so it wasn't saved. This can happen when the browser stops andvari while it's idle. To save it, add it to your vault by hand.
+TOOLBAR_LOGIN_NOT_KEPT_LINE	andvari no longer has this login, so it wasn't saved. To save it, sign in on the site again and save it from andvari right away, or add it to your vault by hand.
+TOOLBAR_CARD_NOT_KEPT_LINE	andvari no longer has this card, so it wasn't saved. To save it, add it to your vault by hand.
+TOOLBAR_SAVE_LOGIN_LINE_SAFARI	To save this login, tap the menu button in Safari's address bar, then andvari. Safari can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.
+TOOLBAR_UPDATE_LOGIN_LINE_SAFARI	To update this password, tap the menu button in Safari's address bar, then andvari. Safari can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.
+TOOLBAR_CAPTURE_TITLE_SAFARI	andvari: a login captured on this tab is waiting to be saved

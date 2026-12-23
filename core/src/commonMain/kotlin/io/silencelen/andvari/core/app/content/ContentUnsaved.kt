@@ -120,6 +120,143 @@ enum class LockCutKind {
 }
 
 /**
+ * The road a vault's close is taken on ([io.silencelen.andvari.core.app.engine.EngineVault.close]): what a note of an
+ * editor that held work not saved yet ([VaultContent.editorUnsaved]) says ended it. More roads may follow; a record at
+ * rest that names one this build does not know is read without it ([UnsavedAtLock.decode]).
+ */
+enum class CloseRoad {
+    /** A lock. Its note is a [LockCut] of [LockCutKind.EDIT] or [LockCutKind.ADDING], said as it always was. */
+    LOCK,
+
+    /**
+     * The server ended this device's sign-in (signed out elsewhere, this device removed, a refused refresh, a session
+     * this device could not confirm). Its note is an [EditorEnd], never a [LockCut]: no line of a lock is said for it.
+     */
+    SERVER_END,
+
+    /**
+     * The server's policy forbids a copy of the vault on devices, and the copy was removed: the vault closed and the
+     * account's next content opened at once. Its note is a [PendingEditor], since the app may keep the editor. The same
+     * road, with no notice marked, closes the vault for a removal the policy then lifted, before it is composed again.
+     * There, where no removal notice stands, an editor the app let go holding typing or added files is an [EditorEnd] of
+     * this road, kept at rest by its count as the other roads' are, in the same write that clears the editor's mark.
+     */
+    WIPE,
+
+    /**
+     * The session followed the server to its new address: the vault closed and opened again there. Its note is a
+     * [PendingEditor], as [WIPE]'s.
+     */
+    MOVE,
+
+    /**
+     * The server's word that this build must be updated began or ended: the open vault closed and was composed again at
+     * once over the account's copy, read-only while that word stands, at rest or in memory alike. Its note is a
+     * [PendingEditor], as [WIPE]'s, since the app may keep the editor; the editor's draft on that content is noted again at
+     * the next such close, so what was not kept is still said on the content that follows. An editor the app let go
+     * holding typing or added files is an [EditorEnd] of this road with no name, said in [WIPE]'s words, and kept at rest
+     * by its count as the other roads' are.
+     */
+    UPDATE_REQUIRED,
+
+    /**
+     * "Keep me signed in" turned off while the vault was open over its copy at rest: the open vault closed and was
+     * composed again at once in memory, whether the platform's consent was withdrawn or a stopped copy's question was
+     * answered before the switch went off. A computer asks about that switch over every screen, an open editor's too.
+     * Its note is a [PendingEditor], as [WIPE]'s, since the app may keep the editor. An editor the app let go holding
+     * typing or added files is an [EditorEnd] of this road with no name, said in [WIPE]'s words, and kept at rest by its
+     * count as the other roads' are.
+     */
+    KEEP_OFF,
+
+    /**
+     * Not a close: the vault stays open. The item an open editor showed is no longer available here (deleted or moved
+     * elsewhere, or its vault's copy no longer readable), and the app lets that editor go ([VaultContent.editorItemGone]).
+     * Its note is an [EditorEnd] with no name, said at once in the same content's notice.
+     */
+    ITEM_GONE,
+
+    /**
+     * Not a close: the vault stays open. A link from another app opened over an open editor, and the app left the editor
+     * for the link's page ([VaultContent.editorLinkOpened]). Its note is an [EditorEnd], named as a lock's is, said at once
+     * in the same content's notice.
+     */
+    LINK,
+}
+
+/**
+ * An editor open at a close on [road] ([CloseRoad.WIPE], [CloseRoad.MOVE], [CloseRoad.UPDATE_REQUIRED], [CloseRoad.KEEP_OFF]) after which the
+ * account's next content opens at once: the app may keep that editor on screen with what was typed in it, while the files
+ * added in it went with the closed content. Noted with the editor's item ([itemId]; null for a new item), whether it held
+ * typing not saved ([typed]), how many files had been added to it and not set aside for a kept save ([filesAdded]; files
+ * an earlier such close did not keep count too while the Save they hold has not said so), and which stored files had
+ * been removed in it ([removed]). In this process's memory only, never in the record at rest, since it holds ids. The
+ * next content takes it when the app opens the draft of the same item again ([UnsavedAtLock.takePending]). It also
+ * carries the records of the kept forms' opens of that item ([kept]), which the next content takes at its build.
+ */
+internal class PendingEditor(
+    val road: CloseRoad,
+    val itemId: String?,
+    val typed: Boolean,
+    val filesAdded: Int,
+    val removed: List<String>,
+    kept: ContentController.KeptOpensCarried? = null,
+    /**
+     * The item's name as the closed content held it, cut to nothing else (never a name typed into the editor; "" for an
+     * item with none; null for a new item): a move's line names it when the app lets the editor go. Memory only.
+     */
+    val name: String? = null,
+) {
+    private val keptLock = SynchronizedObject()
+
+    /** The records of the kept forms' opens of [itemId] the closed content held, with the key of their digests. */
+    private var kept: ContentController.KeptOpensCarried? = kept
+
+    /** The carried records, handed over once: to the content that takes the offer, at its build. Null after, or none. */
+    internal fun takeKept(): ContentController.KeptOpensCarried? = synchronized(keptLock) { kept.also { kept = null } }
+
+    /** The carried records no content took are wiped: the note is dropped, replaced or cleared. */
+    internal fun wipeKept() = synchronized(keptLock) {
+        kept?.wipe()
+        kept = null
+    }
+
+    /** Whether this note still carries records of kept opens no content took. */
+    internal val carriesKept: Boolean get() = synchronized(keptLock) { kept != null }
+
+    /**
+     * Offered already to the content that opened after the close ([UnsavedAtLock.offerPending]): no later content may
+     * take it. It stays in its holder, untaken, for the road that knows the editor went.
+     */
+    internal var offered = false
+}
+
+/**
+ * An editor that held work not saved yet ([VaultContent.editorUnsaved]) when a close other than a lock ([road]) ended
+ * it: the work was not kept. Said by the next content of the account ([ContentState.editorEnds], with the notice of kind
+ * [ContentNoticeKind.LOCK] and its token) unless the screen that followed the end said it first. Only the road, a count
+ * and the item's name are noted; never a value, a password or a file, and never the name at rest.
+ */
+class EditorEnd internal constructor(
+    val road: CloseRoad,
+    /**
+     * The item's name as this device's content held it at the close, cut to a line (never a name typed into the editor;
+     * "" for an item with none). Null for a new item's editor, never saved, and for one told from the record at rest.
+     */
+    val name: String?,
+    /** How many editors this stands for: 1 when noted in this process; from the record at rest, the count kept there. */
+    val count: Int = 1,
+    /**
+     * True for one told from the record at rest alone: an earlier run of the app noted it and kept its road and count,
+     * never its name, nor whether the editor was of an item or a new one; [name] is null.
+     */
+    val atRest: Boolean = false,
+) {
+    /** The sentence for this one ([ContentState.notice] joins them, after the lock's lines): "" on a road with none. */
+    val line: String get() = ContentCopy.editorEnd(this)
+}
+
+/**
  * One thing a lock cut short, as the next unlock's content says it ([ContentState.lockCut], with
  * [ContentNoticeKind.LOCK]). Names are labels (an item's name cut to a line, a file's safe name, a vault's name as this
  * device knows it), never a secret.
@@ -219,6 +356,21 @@ class UnsavedAtLock internal constructor(
      */
     private var restEditor = 0
 
+    /**
+     * Editors a close other than a lock ended with work not saved yet ([editorEnd]), each with its road and name; ones read
+     * from [rest] stand one per road with their count and no name. Kept in [rest] as the key `ends`, roads and counts only.
+     * They go when told ([taken], then [shown]), when the screen that followed the end said them ([endsShown]), and with
+     * [dropEditors] and [clear]. Declared before [load] runs.
+     */
+    private val ends = ArrayList<EditorEnd>()
+
+    /**
+     * The editor a wipe or a move closed ([editorPending]), until the next content takes it as the app opens that
+     * editor's draft again ([takePending]). Memory only: never in [rest]. It goes with [dropEditors] and [clear]. One no
+     * content takes (the app let the editor go) stays here for [pendingEditor] to read.
+     */
+    private var pending: PendingEditor? = null
+
     init {
         synchronized(lock) { load() }
     }
@@ -255,7 +407,7 @@ class UnsavedAtLock internal constructor(
      * until it is reported shown ([shown]) or given back ([giveBack]).
      */
     internal fun taken(): Taken? = synchronized(lock) {
-        if (names.isEmpty() && restSaves == 0 && importLost == 0 && cuts.isEmpty()) return@synchronized null
+        if (names.isEmpty() && restSaves == 0 && importLost == 0 && cuts.isEmpty() && ends.isEmpty()) return@synchronized null
         val all = ArrayList<LockCut>()
         names.values.forEach { all += LockCut(LockCutKind.SAVE, it, "", 0, 0) }
         if (restSaves > 0) all += LockCut(LockCutKind.SAVE, "", "", 0, restSaves, named = false)
@@ -267,15 +419,103 @@ class UnsavedAtLock internal constructor(
             if (restSaves > 0) ContentCopy.unsavedAtRest(restSaves) else "",
             ContentCopy.unsavedAtLock(emptyList(), importKept, importLost),
         )
-        val said = saves.filter { it.isNotEmpty() } + told.map { it.line }
-        val t = Taken(said.joinToString(" "), all, LinkedHashMap(names), importKept, importLost, cuts.toList(), restSaves)
+        // The ends of editors are said after the lock's lines, one line each: neither list keeps when it was noted
+        // beside the other, so the lock's come first.
+        val toldEnds = countedEnds(ends)
+        val said = saves.filter { it.isNotEmpty() } + told.map { it.line } + toldEnds.map { it.line }.filter { it.isNotEmpty() }
+        val t = Taken(said.joinToString(" "), all, LinkedHashMap(names), importKept, importLost, cuts.toList(), restSaves, ends.toList(), toldEnds)
         names.clear()
         importKept = 0
         importLost = 0
         cuts.clear()
         restSaves = 0
+        ends.clear()
         out += t
         t
+    }
+
+    /**
+     * An editor that a close on [road] (never [CloseRoad.LOCK], whose note is [editor]) ended with work not saved yet:
+     * an existing item's with its [name] as the content holds it, a new item's with none (null). The entry itself is
+     * handed back, so that a Save pressed as the end came can take it back ([forgetEnd]). As [editor]: this process's mark
+     * of an open editor goes in the same write, so the record at rest never tells that editor twice.
+     */
+    internal fun editorEnd(road: CloseRoad, name: String?): EditorEnd = synchronized(lock) {
+        EditorEnd(road, name?.let { ItemText.label(it) }).also {
+            ends += it
+            editorMark = 0
+            persist()
+        }
+    }
+
+    /** The entry [end] ([editorEnd]) goes, here and at rest, unless it was taken to be said already. */
+    internal fun forgetEnd(end: EditorEnd) = synchronized(lock) {
+        if (ends.removeAll { it === end }) persist()
+    }
+
+    /**
+     * The screen that followed the end said the ends of [road] this holder holds: they go, here and at rest, and no
+     * content says them again. What a content took and holds unreported stays with it. True when any went.
+     */
+    internal fun endsShown(road: CloseRoad): Boolean = synchronized(lock) {
+        ends.removeAll { it.road == road }.also { if (it) persist() }
+    }
+
+    /** True when this holder holds an end of [road] not yet taken to be said. */
+    internal fun holdsEnd(road: CloseRoad): Boolean = synchronized(lock) { ends.any { it.road == road } }
+
+    /**
+     * The editor a wipe or a move closed, noted in memory only ([PendingEditor]), in place of any earlier note: the records
+     * of kept opens that one still carries are wiped.
+     */
+    internal fun editorPending(note: PendingEditor) = synchronized(lock) {
+        pending?.takeIf { it !== note }?.wipeKept()
+        pending = note
+    }
+
+    /**
+     * The note of the editor a wipe or a move closed, offered once: to the content that opens first after that close,
+     * whose first attachment draft alone may take it ([takePending]). Null where none is held or it was offered already.
+     */
+    internal fun offerPending(): PendingEditor? = synchronized(lock) {
+        // A note offered already to an earlier content, which neither took it nor let it go, is stale: the editor it was
+        // of is gone from the screen or became another. It goes now, so no later let-go ever says it late; any records of
+        // kept opens it still carries are wiped with it.
+        if (pending?.offered == true) {
+            pending?.wipeKept()
+            pending = null
+        }
+        pending?.also { it.offered = true }
+    }
+
+    /**
+     * [note], offered to the content that opens the draft of the same item again as its first draft, is taken: true
+     * where it is still the note held here.
+     */
+    internal fun takePending(note: PendingEditor): Boolean = synchronized(lock) {
+        (pending === note).also { if (it) pending = null }
+    }
+
+    /**
+     * The note of an editor a wipe or a move closed that no content took ([takePending]): the app let that editor go
+     * rather than open it again. Read only here: saying it is left to the road that knows the editor went.
+     */
+    internal fun pendingEditor(): PendingEditor? = synchronized(lock) { pending }
+
+    /**
+     * The note of the editor a wipe or a move closed that no content took ([takePending]), taken here: the app let that
+     * editor go ([io.silencelen.andvari.core.app.AppApi.editorLetGoAfterClose]). Null where none is held. Any records of
+     * kept opens no content took are wiped here: the editor that could use them is gone.
+     */
+    internal fun letGoPending(): PendingEditor? = synchronized(lock) { pending.also { it?.wipeKept(); pending = null } }
+
+    /** The note [from] holds of an editor a wipe or a move closed comes here, at a move that keeps this holder. */
+    internal fun joinPending(from: UnsavedAtLock) {
+        val note = synchronized(from.lock) { from.pending.also { from.pending = null } } ?: return
+        synchronized(lock) {
+            pending?.takeIf { it !== note }?.wipeKept()
+            pending = note
+        }
     }
 
     /**
@@ -304,11 +544,16 @@ class UnsavedAtLock internal constructor(
      * offer's saves ([LockCutKind.OFFER_SAVED], [LockCutKind.OFFER_NOT_SAVED], [LockCutKind.OFFER_UNKNOWN]) go, here
      * and at rest, since the person ended that session themselves. Everything else this holder holds stays, as before.
      * What a notice took and no report marked was given back by the vault's close before the sign-out, so it is among them.
-     * The marks of an open editor ([editorMark], [restEditor]) go too.
+     * The marks of an open editor ([editorMark], [restEditor]) go too, and so do the editors any other close ended
+     * ([ends]).
      */
     internal fun dropEditors() = synchronized(lock) {
         val editors = cuts.removeAll { it.kind == LockCutKind.EDIT || it.kind == LockCutKind.ADDING || it.kind in OFFER_ENDS }
-        if (dropEditorMarks() || editors) persist()
+        val ended = ends.isNotEmpty()
+        ends.clear()
+        pending?.wipeKept()
+        pending = null
+        if (dropEditorMarks() || editors || ended) persist()
     }
 
     /** Both marks of an open editor cleared in memory; true when either was set. The caller writes [rest]. */
@@ -335,6 +580,20 @@ class UnsavedAtLock internal constructor(
     }
 
     /**
+     * [ends] as they are said, as [counted] says the lock's editors: the editors of new items of one road are one entry
+     * with their count, and so are the ones told from the record at rest of one road, each where its first stood. An
+     * edit with its item's name stays one entry of its own. What is kept and given back is [ends] as noted.
+     */
+    private fun countedEnds(ends: List<EditorEnd>): List<EditorEnd> {
+        val out = ArrayList<EditorEnd>()
+        for (e in ends) {
+            val i = if (e.name == null) out.indexOfFirst { it.road == e.road && it.name == null && it.atRest == e.atRest } else -1
+            if (i < 0) out += e else out[i] = EditorEnd(e.road, null, out[i].count + e.count, e.atRest)
+        }
+        return out
+    }
+
+    /**
      * [t], taken by an opening that closed before the person was shown it, waits again for the next opening, with
      * nothing counted twice: a save of an item noted again since is one change, under its newer label.
      */
@@ -345,6 +604,7 @@ class UnsavedAtLock internal constructor(
         importLost += t.importLost
         restSaves += t.restSaves
         cuts.addAll(0, t.rawCuts)
+        ends.addAll(0, t.ends)
         persist()
     }
 
@@ -365,6 +625,9 @@ class UnsavedAtLock internal constructor(
         importLost = 0
         cuts.clear()
         restSaves = 0
+        ends.clear()
+        pending?.wipeKept()
+        pending = null
         out.clear()
         notices.clear()
         lines.clear()
@@ -516,7 +779,7 @@ class UnsavedAtLock internal constructor(
 
     /** True when this holder has anything to tell or anything told and not yet reported. Neither mark counts. */
     internal fun holdsAny(): Boolean = synchronized(lock) {
-        names.isNotEmpty() || restSaves > 0 || importKept > 0 || importLost > 0 || cuts.isNotEmpty() || out.isNotEmpty()
+        names.isNotEmpty() || restSaves > 0 || importKept > 0 || importLost > 0 || cuts.isNotEmpty() || ends.isNotEmpty() || out.isNotEmpty()
     }
 
     /**
@@ -540,6 +803,7 @@ class UnsavedAtLock internal constructor(
         held.cuts.forEach { (kind, done, total) -> if (kind != LockCutKind.OFFER_WAITING) cuts += LockCut(kind, "", "", done, total, named = false) }
         unshown = held.unshown
         restEditor = if (held.editorOpen > 0) 1 else 0
+        held.ends.forEach { (road, n) -> if (n > 0) ends += EditorEnd(road, null, n, atRest = true) }
     }
 
     /**
@@ -559,11 +823,12 @@ class UnsavedAtLock internal constructor(
         val lost = importLost + out.sumOf { it.importLost }
         val all = out.flatMap { it.rawCuts } + cuts
         val editor = if (editorMark > 0 || restEditor > 0) 1 else 0
-        if (saves == 0 && kept == 0 && lost == 0 && all.isEmpty() && unshown == 0 && editor == 0) {
+        val ended = (out.flatMap { it.ends } + ends).groupBy { it.road }.map { (road, e) -> road to e.sumOf { it.count } }.filter { it.second > 0 }
+        if (saves == 0 && kept == 0 && lost == 0 && all.isEmpty() && unshown == 0 && editor == 0 && ended.isEmpty()) {
             runCatching { store.delete() }
             return
         }
-        runCatching { store.write(encode(AtRest(saves, kept, lost, all.map { Triple(it.kind, it.done, it.total) }, unshown, editor))) }
+        runCatching { store.write(encode(AtRest(saves, kept, lost, all.map { Triple(it.kind, it.done, it.total) }, unshown, editor, ended))) }
     }
 
     /** [text] and [cuts] are what is said; the rest is what [giveBack] puts back as it was. */
@@ -576,11 +841,16 @@ class UnsavedAtLock internal constructor(
         val rawCuts: List<LockCut>,
         /** Saves of an earlier run, told by their number alone. */
         val restSaves: Int = 0,
+        /** The editors a close other than a lock ended ([editorEnd]), as noted: given back as they are. */
+        val ends: List<EditorEnd> = emptyList(),
+        /** [ends] as they are said ([countedEnds]), each with its line in [text]. */
+        val endsSaid: List<EditorEnd> = ends,
     )
 
     /**
      * The record at rest: kinds and numbers only. [unshown]: the mark of unshown lines, a count with nothing else.
-     * [editorOpen]: the mark of an open editor holding work not saved, 1 or 0, with nothing else.
+     * [editorOpen]: the mark of an open editor holding work not saved, 1 or 0, with nothing else. [ends]: for each road
+     * other than a lock, how many editors it ended with work not saved yet, with nothing else.
      */
     internal class AtRest(
         val saves: Int,
@@ -589,6 +859,7 @@ class UnsavedAtLock internal constructor(
         val cuts: List<Triple<LockCutKind, Int, Int>>,
         val unshown: Int = 0,
         val editorOpen: Int = 0,
+        val ends: List<Pair<CloseRoad, Int>> = emptyList(),
     )
 
     internal companion object {
@@ -597,8 +868,10 @@ class UnsavedAtLock internal constructor(
 
         /**
          * `{"saves":n,"importKept":n,"importLost":n,"cuts":[["KIND",done,total],…]}`, with `,"unshown":n` only when the
-         * mark of unshown lines is above 0, and after it `,"editorOpen":n` only when the mark of an open editor is above 0:
-         * a record with neither mark is written byte for byte as before them.
+         * mark of unshown lines is above 0, after it `,"editorOpen":n` only when the mark of an open editor is above 0, and
+         * last `,"ends":[["ROAD",n],…]` only when a close other than a lock ended an editor holding work (each road once,
+         * its count above 0): a record with none of them is written byte for byte as before them. A build that reads no
+         * `ends` reads the rest as before and never says these editors as a lock's.
          */
         fun encode(r: AtRest): ByteArray = JsonObject(
             buildMap<String, JsonElement> {
@@ -608,12 +881,16 @@ class UnsavedAtLock internal constructor(
                 put("cuts", JsonArray(r.cuts.map { (k, d, t) -> JsonArray(listOf(JsonPrimitive(k.name), JsonPrimitive(d), JsonPrimitive(t))) }))
                 if (r.unshown > 0) put("unshown", JsonPrimitive(r.unshown))
                 if (r.editorOpen > 0) put("editorOpen", JsonPrimitive(r.editorOpen))
+                val ends = r.ends.filter { it.second > 0 && it.first != CloseRoad.LOCK }
+                if (ends.isNotEmpty()) put("ends", JsonArray(ends.map { (road, n) -> JsonArray(listOf(JsonPrimitive(road.name), JsonPrimitive(n))) }))
             },
         ).toString().encodeToByteArray()
 
         /**
          * [bytes] as a record, or null where anything in it is not as [encode] writes it. Each mark is optional: absent is
-         * 0; present, it is a number of at least 0, never a string.
+         * 0; present, it is a number of at least 0, never a string. `ends` is optional too and never makes the record
+         * unreadable: an entry that is not a road this build knows with a count of at least 1 is skipped (a later build's
+         * road among them), and an `ends` that is not a list is read as none.
          */
         fun decode(bytes: ByteArray): AtRest? = runCatching {
             val o = Json.parseToJsonElement(bytes.decodeToString()) as JsonObject
@@ -626,7 +903,7 @@ class UnsavedAtLock internal constructor(
             }
             val unshown = if (o.containsKey("unshown")) count(o["unshown"]) else 0
             val editorOpen = if (o.containsKey("editorOpen")) count(o["editorOpen"]) else 0
-            AtRest(count(o["saves"]), count(o["importKept"]), count(o["importLost"]), cuts, unshown, editorOpen)
+            AtRest(count(o["saves"]), count(o["importKept"]), count(o["importLost"]), cuts, unshown, editorOpen, endsOf(o["ends"]))
         }.getOrNull()
 
         /**
@@ -637,7 +914,23 @@ class UnsavedAtLock internal constructor(
         fun markAtRestDropped(store: FillSnapshotStore?) {
             val held = runCatching { store?.read()?.let { decode(it) } }.getOrNull() ?: return
             if (held.unshown == 0) return
-            runCatching { store?.write(encode(AtRest(held.saves, held.importKept, held.importLost, held.cuts, 0, held.editorOpen))) }
+            runCatching { store?.write(encode(AtRest(held.saves, held.importKept, held.importLost, held.cuts, 0, held.editorOpen, held.ends))) }
+        }
+
+        /** The `ends` of a record ([decode]): only the entries this build knows, each road once; nothing throws. */
+        private fun endsOf(e: JsonElement?): List<Pair<CloseRoad, Int>> {
+            val list = e as? JsonArray ?: return emptyList()
+            val known = LinkedHashMap<CloseRoad, Int>()
+            for (entry in list) {
+                val a = entry as? JsonArray ?: continue
+                if (a.size != 2) continue
+                val name = (a[0] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
+                val road = CloseRoad.entries.firstOrNull { it.name == name }?.takeIf { it != CloseRoad.LOCK } ?: continue
+                val n = (a[1] as? JsonPrimitive)?.takeIf { !it.isString }?.let { runCatching { it.int }.getOrNull() } ?: continue
+                if (n < 1) continue
+                known[road] = (known[road] ?: 0).let { if (it > Int.MAX_VALUE - n) Int.MAX_VALUE else it + n }
+            }
+            return known.map { it.key to it.value }
         }
     }
 }

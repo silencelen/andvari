@@ -220,6 +220,26 @@ interface AppApi {
      */
     fun signInAgain(screen: LockedScreen)
 
+    /**
+     * The lock screen that says [LockedScreen.editorNotKept] stood on the screen: what it said is told, and the account's
+     * next content does not say it again ([io.silencelen.andvari.core.app.content.ContentState.editorEnds]). Call it once
+     * the line was shown; a second call, or one on any other screen, does nothing. Additive.
+     */
+    fun editorNotKeptShown()
+
+    /**
+     * The app let go an editor that a policy's removal of the copy, or a followed move, closed under it: it did not open
+     * that editor's draft again on the content that followed. The iPhone never opens it again, and calls this whenever an
+     * editor stood; Android opens it again on a content composed in its place, and calls this only where no content
+     * followed, as its screens drop the editor then; the desktop always opens it again. An editor that held typing not
+     * saved, or files added, is said once: the removal's notice gets one more
+     * line ([PolicyWipeNotice.editorDropped], [CopyKey.EDITOR_NOT_KEPT]), or, with no removal notice standing, the
+     * content's notice says that line; a move's is said in the content's notice at the new address
+     * ([io.silencelen.andvari.core.app.content.ContentState.editorEnds], [CopyKey.SERVER_MOVED_EDIT]). Call it once, right
+     * after the editor was dropped; with no such editor it does nothing. Additive.
+     */
+    fun editorLetGoAfterClose()
+
     /** The person dismissed [AppSnapshot.kitWiped] ([notice], the one on show): it is not said again. Additive. */
     fun dismissKitWiped(notice: KitWipedNotice)
 
@@ -719,6 +739,14 @@ class LockedScreen internal constructor(
      * Where the session has ended too, [endLine] says that end.
      */
     val keysAtServerLine: CopyLine? = null,
+    /**
+     * With [signedOutByServer]: the end of the sign-in came while an item's editor (or a new item's) held work not saved
+     * yet, and that work was not kept. Names nothing. Say it beside the end's line, whichever it is, until the person
+     * leaves this screen, and report it shown once it stood ([AppApi.editorNotKeptShown]); not reported, the account's
+     * next content says it ([io.silencelen.andvari.core.app.content.ContentState.editorEnds]). A "Sign out" pressed here
+     * takes it away with the account's other notes of editors. Additive.
+     */
+    val editorNotKept: Boolean = false,
 ) {
     /**
      * The line for the session's end, drawn in place of the app's own "signed out by its server" where it is not null:

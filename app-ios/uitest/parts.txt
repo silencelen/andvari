@@ -16,9 +16,11 @@
 3 N2QuickUnlockTests
 1 N2SettingsEditorTests
 3 N3HealthAndDeletionTests
+1 N4ItemGoneUnderEditorTests
 3 N4ItemLifeTests
 2 N4LinkOverEditorTests
 0 N4NoticeOverEditorTests
+1 N4ServerEndOverEditorTests
 2 N5VaultFeatureTests
 3 N6OtherSideTests
 2 N7FillingTests

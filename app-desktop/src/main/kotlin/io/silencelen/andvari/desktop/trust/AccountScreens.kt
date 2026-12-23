@@ -60,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -199,8 +200,23 @@ internal fun SignedOutByServerCard(model: TrustModel, s: AppSnapshot, offerSignO
         // stands in: centred on the lock card, start-aligned above the open vault's list.
         val align = if (offerSignOut) TextAlign.Start else TextAlign.Center
         Say(serverEndText(s), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium.copy(textAlign = align), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // On the lock card, the end came while an item's editor held changes not saved, and they were not kept (the
+        // shared code's flag): a paragraph of its own 8 dp under the end's line, whichever line that is, aligned like it,
+        // in the plain color, as it must be read and the end's line is quiet. Drawn, the model reports it shown once.
+        if (!offerSignOut && s.locked?.editorNotKept == true) {
+            Gap(8)
+            Say(CopyKey.EDITOR_NOT_KEPT, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium.copy(textAlign = align), color = MaterialTheme.colorScheme.onSurface)
+            // The line after five wrong answers, where it stands, comes next: the lost work belongs to the end, and that
+            // line is a fact of its own. Its words stand 8 dp under this paragraph: 4 here and the 4 of its own focus room.
+            if (askNoticeLine(s.askNotice) != null) Gap(4)
+            DisposableEffect(model) {
+                model.editorNotKeptDrawn()
+                onDispose { model.editorNotKeptNotDrawn() }
+            }
+        }
         // On the lock card, someone tried the master password five times: a security notice is never hidden behind the
-        // session's end, so it stands directly under the end's line, aligned like it, in the plain colour.
+        // session's end, so it stands right under the end's line (under the paragraph above, when that stands), aligned
+        // like it, in the plain color.
         if (!offerSignOut) askNoticeLine(s.askNotice)?.let {
             Say(it, Modifier.fillMaxWidth().heardOnce(it), style = MaterialTheme.typography.bodyMedium.copy(textAlign = align), color = MaterialTheme.colorScheme.onSurface)
         }

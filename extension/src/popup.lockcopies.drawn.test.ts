@@ -11,6 +11,12 @@ import { drawPopup, lockedStatus, textOf, type Answer } from "./testing/popupkit
 
 const fire = (e: Record<string, unknown>, type: string, props: Record<string, unknown> = {}) => (e.fire as (t: string, p: Record<string, unknown>) => Promise<unknown>)(type, props);
 
+/** These lines are the page road's, so the popup is drawn in an engine with IntersectionObserver v2, as Chrome has it: the
+ *  global is set first, and popup.ts is evaluated only after (a deferred import). */
+const CHROME_ENGINE = {
+  source: `(globalThis as unknown as { IntersectionObserver: unknown }).IntersectionObserver = class { trackVisibility: boolean; constructor(_cb: unknown, o?: { trackVisibility?: boolean }) { this.trackVisibility = o?.trackVisibility === true; } observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } };\nvoid import("../popup.ts");\n`,
+};
+
 function openWorker(captures: number, sealed: number, memoryOnly: number): Answer {
   const copiesWaiting = [...Array.from({ length: sealed }, () => ({ kind: "save", itemName: "shop", inMemoryOnly: false })), ...Array.from({ length: memoryOnly }, () => ({ kind: "save", itemName: "bank", inMemoryOnly: true }))];
   return (msg) => {
@@ -42,7 +48,7 @@ test("the lock confirm's held-copies lines, byte for byte: one copy, several, no
 
 for (const [captures, sealed, memoryOnly] of [[0, 1, 0], [0, 3, 0], [0, 0, 1], [0, 1, 2], [2, 1, 1], [1, 2, 0], [0, 0, 0]] as const) {
   test(`the lock's first click: ${captures} captures, ${sealed} sealed copies, ${memoryOnly} held in memory only`, async () => {
-    const p = await drawPopup(openWorker(captures, sealed, memoryOnly));
+    const p = await drawPopup(openWorker(captures, sealed, memoryOnly), "../popup.ts", CHROME_ENGINE);
     try {
       await p.settle(200);
       assert.deepEqual(p.errors, []);

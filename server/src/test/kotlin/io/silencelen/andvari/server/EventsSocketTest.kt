@@ -18,6 +18,7 @@ import io.silencelen.andvari.core.model.wire.TokenPair
 import io.silencelen.andvari.core.model.wire.WireJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -40,17 +41,24 @@ class EventsSocketTest {
 
     /**
      * The close code this client records for the socket at [path]: the code of the server's close frame, or 1006 when the
-     * channel ends without one.
+     * channel ends without one. With [pongFirst], it first sends `ping` and waits for the server's `pong`, which the
+     * handler sends only after it has taken the ticket. Without it, nothing but the close may arrive.
      */
-    private suspend fun ApplicationTestBuilder.closeCodeOf(path: String, bearer: String? = null, send: Frame? = null): Short? {
+    private suspend fun ApplicationTestBuilder.closeCodeOf(path: String, bearer: String? = null, send: Frame? = null, pongFirst: Boolean = false): Short? {
         val ws = createClient { install(WebSockets) }
         try {
             val session = ws.webSocketSession(path) { bearer?.let { header("Authorization", "Bearer $it") } }
+            if (pongFirst) {
+                session.outgoing.send(Frame.Text("ping"))
+                assertEquals("pong", (session.incoming.receive() as Frame.Text).readText())
+            }
             send?.let { session.outgoing.send(it) }
-            // The one wait is for the close itself. A close frame never arrives on `incoming` (the session answers it and
+            // The last wait is for the close. A close frame never arrives on `incoming` (the session answers it and
             // records it in `closeReason`), and the socket's own teardown is not what is asserted, so neither is waited for.
             // No wall-clock bound of its own: a server that never closes is caught by the test framework's own limit.
-            return session.closeReason.await()?.code
+            val code = session.closeReason.await()?.code
+            if (!pongFirst) assertNull(session.incoming.tryReceive().getOrNull(), "a refused socket receives nothing but its close")
+            return code
         } finally {
             ws.close()
         }
@@ -66,12 +74,14 @@ class EventsSocketTest {
         assertEquals(1008.toShort(), closeCodeOf("/api/v1/events?ticket=$restricted"), "an access token is not a ticket")
         assertEquals(1008.toShort(), closeCodeOf("/api/v1/events", bearer = restricted), "a restricted session gets no socket")
         assertEquals(1008.toShort(), closeCodeOf("/api/v1/events"))
-        // An enrolled account's ticket works once; a frame over 4 KiB closes it with 1009.
+        // An enrolled account's ticket works once, and a frame over 4 KiB closes its socket with 1009. That close can
+        // reach the client before the handler has taken the ticket, and the next socket could then still use it. So this
+        // one waits for its `pong` first.
         val ok = TestKit.seedAccount(s, "ok@example.com")
         s.db.tx { it.exec("UPDATE users SET totpSecret='JBSWY3DPEHPK3PXP' WHERE userId=?", ok.userId) }
         val tok = TestKit.session(s, ok)
         val t = ticket(client, tok)
-        assertEquals(1009.toShort(), closeCodeOf("/api/v1/events?ticket=$t", send = Frame.Text("x".repeat(WS_MAX_FRAME_BYTES.toInt() + 1))))
+        assertEquals(1009.toShort(), closeCodeOf("/api/v1/events?ticket=$t", send = Frame.Text("x".repeat(WS_MAX_FRAME_BYTES.toInt() + 1)), pongFirst = true))
         assertEquals(1008.toShort(), closeCodeOf("/api/v1/events?ticket=$t"), "a ticket is single-use")
     }
 

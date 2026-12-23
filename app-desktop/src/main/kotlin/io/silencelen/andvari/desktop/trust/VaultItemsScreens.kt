@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -215,6 +216,14 @@ internal fun VaultItemsSection(model: TrustModel, endLineStands: Boolean = false
     val paneList = rememberLazyListState()
     // Each Esc pressed in a wide window's editor; the editor asks its leave question for one pressed while it is open.
     var escapes by remember(unlocks) { mutableStateOf(0) }
+    // The editor's three focus records ([EditorHeardLines]) are kept here, above the two places the column below is
+    // drawn: a window resized across the two-pane width draws the editor again in the other place, and a line that held
+    // the keyboard's focus takes it again there ([heardOnce]).
+    val editorFields = remember(e) { FieldsFocus() }
+    // Not renewed with [e]: it follows the focus changes of the column around the editor, and that column reports none
+    // when only the editor's [Editing] is renewed and the column stays.
+    val editorFocus = remember { FocusWithin() }
+    val editorLines = remember(e) { HeardLines(outside = { !editorFocus.held }) { editorFields.focused.isNotEmpty() } }
     // Every view but the list is a column that scrolls under the toolbar, with what needs the person at its top. The
     // same column is drawn in place of the list and, in a wide window, in the item pane beside it.
     val opened: @Composable () -> Unit = { WritesHeldColumn(writesHeld, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -268,7 +277,7 @@ internal fun VaultItemsSection(model: TrustModel, endLineStands: Boolean = false
             exporting != null -> ExportPanel(model, c, exporting)
             trash != null -> TrashView(model, c, state, trash)
             history != null -> HistoryView(model, c, state, history)
-            e != null -> ItemEditor(model, c, state, e, e.itemId?.let { id -> guardedRead(null, null) { c.itemDetail(id) } }, escapes) { editing = null }
+            e != null -> EditorHeardLines(editorLines, editorFields, editorFocus) { ItemEditor(model, c, state, e, e.itemId?.let { id -> guardedRead(null, null) { c.itemDetail(id) } }, escapes) { editing = null } }
             // Edit opens the item's editor as it is stored; never while the offer's save runs. The item's page beside the
             // list needs no Back: the list is in view.
             detail != null -> ItemDetailView(model, c, state, detail, editOffered = !offerSaving, backOffered = !twoPanes, onEdit = {
@@ -966,12 +975,28 @@ private fun AttachmentsOnDetail(model: TrustModel, c: VaultContent, d: ItemDetai
  * here: vault health drawn over the editor leaves it open.
  */
 @Composable
-private fun AttachmentsInEditor(model: TrustModel, c: VaultContent, state: ContentState, key: String) {
+private fun AttachmentsInEditor(model: TrustModel, c: VaultContent, state: ContentState, key: String, saveSaysIt: Boolean = false) {
     val scope = rememberWorkScope()
     var answer by remember(c, key) { mutableStateOf<String?>(null) }
     val draft = state.attachmentDraft ?: return
     Say(Placeholder.ATTACHMENTS, style = MaterialTheme.typography.labelMedium)
     answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+    // Files added in this editor went with the content that a removal of this computer's copy, or a followed move,
+    // closed while the editor stayed on screen. Said right above the files, in plain ink with no Close: nothing the
+    // person did failed, and it stays true of this draft. It takes the keyboard's focus once as it comes up
+    // ([heardOnce], with the editor's [HeardLines]), where the window has the focus and the editor itself holds it, and
+    // not again on a redraw, with one exception: if it held the focus when a resized window drew the editor again in
+    // the other place, it takes it again there. It is marked polite as well. Where one of the editor's fields holds the
+    // focus, anything outside the editor (the toolbar, the list and its search box, a notice), or nothing, the line
+    // leaves the focus as it is, apart from that resize; the held Save's line says the same fact above Save once Save
+    // is pressed. It goes when Save's held answer says it, and is not drawn while that answer stands above Save
+    // ([saveSaysIt]): the answer outlives a content composed again, so a later close can mark the files again while it
+    // still stands, and the fact is said in one place at a time.
+    val filesLine = draft.filesNotKept && !saveSaysIt
+    // While the line does not stand, its words are forgotten, so that it takes the focus again when it next comes up.
+    val heard = LocalHeardLines.current
+    androidx.compose.runtime.SideEffect { if (!filesLine) heard?.words = null }
+    if (filesLine) Say(UiText.Plain(ContentCopy.editorFilesNotKept()), Modifier.heardOnce(UiText.Plain(ContentCopy.editorFilesNotKept())))
     (draft.kept + draft.added).forEach { a ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(AttachmentRules.safeFileName(a.name) + "  ·  " + sizeText(a.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -1614,6 +1639,24 @@ internal fun OneTimeCodeRow(c: VaultContent, itemId: String, ask: AskAgainApi?, 
 }
 
 /**
+ * The item editor's lines that take the keyboard's focus ([heardOnce], [heardForAnswer]), as [heard], with the editor's
+ * [fields] and the focus [within] it, all kept by [VaultItemsSection]: [heard] and [fields] for one editor, and
+ * [within] across editors. They never take the keyboard's focus while one of the editor's fields holds it
+ * ([FieldsFocus]), so never the keys of a person typing there. The line that comes up by itself ([heardOnce]) takes it
+ * only while the editor itself holds it ([HeardLines.outside]): never from the toolbar, the list or its search box, or
+ * a notice. Where nothing holds the focus it does not take it either, except where a resized window has just drawn the
+ * editor again in the other place and the line held the focus as it moved; once Save is pressed, the refused Save hands
+ * the focus to its held line, which says the same fact. The held Save's line ([heardForAnswer]) answers the person's
+ * own press of Save, so it does take the focus from outside the editor, the search box included.
+ */
+@Composable
+private fun EditorHeardLines(heard: HeardLines, fields: FieldsFocus, within: FocusWithin, editor: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalHeardLines provides heard, LocalFieldsFocus provides fields) {
+        Column(Modifier.fillMaxWidth().onFocusChanged { within.held = it.hasFocus }) { editor() }
+    }
+}
+
+/**
  * Adds or edits a login, a card or a note. An edit is bound to the vault the editor opened on (the content refuses an
  * item that changed vaults meanwhile); a new item goes to the vault picked here, the personal vault first.
  */
@@ -1695,6 +1738,8 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
         ?: choices.firstOrNull { it.personal }?.vaultId ?: choices.firstOrNull()?.vaultId
     // What a Save pressed here answered; the offer's own failure is said at the top instead ([OfferFailedLine]).
     var answer by remember(key) { mutableStateOf<String?>(null) }
+    // A new one for each press that got an answer: a Save held again is heard again, in the same words ([heardForAnswer]).
+    var pressed by remember(key) { mutableStateOf(Any()) }
     // The editor holds work not saved while what is typed differs from the item as it opened, or a file was added or
     // removed (the vault picked for a new item is not work).
     val storedFiles = d?.attachments?.size ?: 0
@@ -1781,7 +1826,8 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
     CompositionLocalProvider(LocalKeptField provides keptDraw(SecretField.NOTES) { notes = it }) {
         Field(UiText.ph(Placeholder.ITEM_NOTES), notes, lines = NOTES_LINES) { notes = it; kept.remove(SecretField.NOTES) }
     }
-    AttachmentsInEditor(model, c, state, key)
+    // While Save's held answer stands, it says that the files were not kept: the line above the files is not drawn too.
+    AttachmentsInEditor(model, c, state, key, saveSaysIt = answer == ContentCopy.editorFilesNotKeptSaveHeld())
     // The content hears whether this editor holds work not saved (never what), after the draft above opened it, so that a
     // lock that closes the editor is said at the next unlock.
     DisposableEffect(c, key, unsaved) {
@@ -1802,7 +1848,15 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
     // Leaving composition by any road (a lock, the layout drawn again) clears the model's yes and drops a held road: no
     // road waits on a question no editor is drawn to ask.
     DisposableEffect(Unit) { onDispose { model.editorUnsaved(false); model.keepEditing() } }
-    answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+    // The first Save of an editor whose added files were not kept is held once, on purpose, with the line that says so:
+    // nothing failed, so it is drawn in plain ink. It is heard for each hold ([heardForAnswer], with the held press as its
+    // answer): as it shows, right above Save, it takes the keyboard's focus (from Save, where Save was pressed from the
+    // keyboard), where the window has the focus and none of the editor's fields holds it, and Tab goes on from it to
+    // Save; not again on a redraw. It is marked polite as well. Every other answer stays red.
+    answer?.let {
+        if (it == ContentCopy.editorFilesNotKeptSaveHeld()) Say(UiText.Plain(it), Modifier.heardForAnswer(UiText.Plain(it), pressed))
+        else Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error)
+    }
     Main(UiText.ph(Placeholder.ITEM_SAVE), enabled = canSave(state) && !state.busy && name.isNotBlank(), busy = state.busy) {
         val fav = draft.favorite
         scope.launch(vaultNamed(state, vaultId)) {
@@ -1816,7 +1870,10 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
             // elsewhere, whatever the editor holds ([Editing.offerLanded]).
             val r = if (e.itemId != null && e.offerLanded) ActionResult.Failed(ContentCopy.forRefusal("item_changed", 409, ContentCopy.During.SAVE))
                 else saveTyped(c, e.itemId, typed, draft.form, kept, vaultId)
-            if (r is ActionResult.Ok) onDone() else answer = sentence(r)
+            if (r is ActionResult.Ok) onDone() else {
+                answer = sentence(r)
+                pressed = Any()
+            }
         }
     }
 }

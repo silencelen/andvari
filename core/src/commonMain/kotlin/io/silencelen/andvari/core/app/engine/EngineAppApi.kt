@@ -632,11 +632,16 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * caller runs its own steps after the end, then throws it on once. A throw of the copy's deletion after a close that
      * threw is added to the close's throw; after a close that threw nothing it is thrown as before.
      */
-    internal fun endVaultCaught(deleteFor: io.silencelen.andvari.core.client.session.KeptSession?, road: CopyRoad? = null, keepUses: Boolean = false): Throwable? {
+    internal fun endVaultCaught(
+        deleteFor: io.silencelen.andvari.core.client.session.KeptSession?,
+        road: CopyRoad? = null,
+        keepUses: Boolean = false,
+        closeFor: io.silencelen.andvari.core.app.content.CloseRoad? = null,
+    ): Throwable? {
         // The session ends here: the ask's grace with it, and an action waiting on its ask is dropped for good.
         ask.ended()
         val closing = vault?.takeIf { !it.closed && it.keptAtRest }?.let { StopKnown(it.origin, it.userId, it.items.stoppedAtJump) }
-        val fault = closeCaught(vault, keepUses)
+        val fault = closeCaught(vault, keepUses, closeFor)
         // Every end of a session closes the vault here: a vault opened for filling without its kit is no longer open.
         openedWithoutKit = false
         if (deleteFor != null && road != null) {
@@ -664,13 +669,14 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * open in memory, its keys held, while the app shows itself locked. The process takes the keys with it. Every
      * [Exception], a cancellation among them, is answered as before.
      */
-    private fun closeCaught(v: EngineVault?, keepUses: Boolean = false): Throwable? {
+    private fun closeCaught(v: EngineVault?, keepUses: Boolean = false, closeFor: io.silencelen.andvari.core.app.content.CloseRoad? = null): Throwable? {
         if (v == null) {
             vault = null
             return null
         }
         val fault = try {
-            v.close(keepUses)
+            // [closeFor] names a road other than the lock's (whose road [keepUses] gives): the lock's close is as it was.
+            if (closeFor == null) v.close(keepUses) else v.close(keepUses, closeFor)
             null
         } catch (t: Throwable) {
             if (t !is Exception) endProcess()
@@ -1289,9 +1295,69 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
 
     /**
      * The vault over a copy about to be wiped closes (as at a lock, nothing kept for later), answering what its close
-     * threw (null: nothing): the caller runs the wipe's own steps first, then throws it on.
+     * threw (null: nothing): the caller runs the wipe's own steps first, then throws it on. [road]: the road on which the
+     * close notes an open editor ([EngineVault.close]); the wipe itself passes [CloseRoad.WIPE].
      */
-    internal fun closeVaultForWipe(): Throwable? = closeCaught(vault)
+    internal fun closeVaultForWipe(road: io.silencelen.andvari.core.app.content.CloseRoad? = null): Throwable? = closeCaught(vault, closeFor = road)
+
+    /**
+     * [AppApi.editorLetGoAfterClose]: the untaken note of the editor a wipe or a move closed is let go for the signed-in
+     * account ([editorLetGoAt]); the content that stands and the snapshot say it at once.
+     */
+    override fun editorLetGoAfterClose() {
+        val s = keeper.session ?: return
+        if (!editorLetGoAt(s.origin, s.userId)) return
+        vault?.takeIf { !it.closed }?.content?.republish()
+        publish()
+    }
+
+    /**
+     * The note of an editor a wipe or a move closed ([io.silencelen.andvari.core.app.content.PendingEditor]) that no
+     * content of [userId] at [origin] took is let go: the editor is gone from the screen. Said only where it held typing
+     * not saved or files added, as the removal's notice counts it. A wipe's goes into that removal's notice as one more
+     * line ([EnginePolicyWipe.editorDropped]), or, where none stands (a removal the policy lifted), into the account's
+     * content; a move's is an end of [io.silencelen.andvari.core.app.content.CloseRoad.MOVE] in the holder at [origin],
+     * the new address, named as the closed content held the item. One closed for an update the server requires, or its
+     * end, is an end of [io.silencelen.andvari.core.app.content.CloseRoad.UPDATE_REQUIRED] in the account's content,
+     * nameless as a wipe's; one closed once "Keep me signed in" was turned off, an end of
+     * [io.silencelen.andvari.core.app.content.CloseRoad.KEEP_OFF], the same way. True when a line was noted.
+     */
+    private fun editorLetGoAt(origin: String, userId: String): Boolean {
+        val note = stores.letGoPending(origin, userId) ?: return false
+        if (!note.typed && note.filesAdded == 0) return false
+        val wipe = note.road == io.silencelen.andvari.core.app.content.CloseRoad.WIPE
+        if (wipe && policyWipe.editorDropped(origin, userId)) return true
+        val named = note.road == io.silencelen.andvari.core.app.content.CloseRoad.MOVE
+        stores.editorEndAt(origin, userId, note.road, if (named) note.name else null)
+        return true
+    }
+
+    /**
+     * An open editor held work not saved yet as the person's Forget this server closed the vault ([editorAtForget]): in
+     * this process's memory only, with no account and nothing at rest. The first screen that follows says it
+     * ([io.silencelen.andvari.core.app.EntryScreen.FirstRun.editorNotKeptAtForget]); taken there ([sessionGoneCaught]).
+     */
+    private var editorGoneAtForget = false
+
+    /**
+     * Forget this server closes the vault next: an open editor is noted, gated as a lock's ([editorGoneAtForget]). The
+     * server's end may have closed the vault just before, under the person's Forget: the editor that end noted for its
+     * lock screen ([editorNotKept]), not yet reported said there, is the editor the forgetting drops too, for the
+     * forgetting clears the account's note with its server.
+     */
+    internal fun editorAtForget() {
+        val open = runCatching { vault?.takeIf { !it.closed }?.content?.editorAtForget() == true }.getOrDefault(false)
+        editorGoneAtForget = open || serverEndNotedEditorUnsaid()
+    }
+
+    /** The server's end noted an open editor for the lock screen on show ([editorNotKept]), and no screen said it yet. */
+    private fun serverEndNotedEditorUnsaid(): Boolean {
+        if (phase != AppPhase.LOCKED || !editorNotKept) return false
+        val kept = keeper.session ?: return false
+        return runCatching {
+            stores.holdsEditorEnd(kept.origin, kept.userId, io.silencelen.andvari.core.app.content.CloseRoad.SERVER_END)
+        }.getOrDefault(false)
+    }
 
     /**
      * After the policy's wipe, while the account is open: composed again, in memory, from the server. [besideCopy]: the
@@ -1594,11 +1660,15 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val old = lastKept
         // What waits in an open copy held in memory goes with the move: taken before the close, as a composition again takes it.
         val taken = runCatching { waitingToCarry(from) }
-        // The move completes whatever the vault's close (or the taking) threw, then throws it on.
-        val fault = closeCaught(vault)
+        // The move completes whatever the vault's close (or the taking) threw, then throws it on. The close notes an open
+        // editor on the move's road ([CloseRoad.MOVE]): the app may keep it, and the note goes with the account's records.
+        val fault = closeCaught(vault, closeFor = io.silencelen.andvari.core.app.content.CloseRoad.MOVE)
         afterClose({ firstOf(fault, taken.exceptionOrNull()) }) {
             keeper.session?.let { s -> if (old != null && old.origin == from) carryData(from, s.origin, old.userId) }
             keeper.session?.let { carryName(from, it.origin, it.userId) }
+            // The note of an editor the close made (memory only) goes to the new address even where the records were not
+            // carried here, so the content that opens there may take it.
+            keeper.session?.let { s -> stores.movePending(from, s.origin, s.userId) }
             lastKept = keeper.session
             // The taken queue is kept as a lock keeps it, and the opening at the new address takes it from there: an opening
             // that fails or does not compose leaves it for the next one, and a copy at rest opened there gets it too. What
@@ -1676,12 +1746,19 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val taken = runCatching { waitingToCarry(from) }
         // The held move completes whatever the vault's close (or the taking) threw (the keeper's lock and the locked phase
         // among it), then throws it on.
-        val fault = closeCaught(vault)
+        // The close notes an open editor on the move's road ([CloseRoad.MOVE]); the app locks, so it is let go below.
+        val fault = closeCaught(vault, closeFor = io.silencelen.andvari.core.app.content.CloseRoad.MOVE)
         afterClose({ firstOf(fault, taken.exceptionOrNull()) }) {
             keeper.session?.let { s -> if (old != null && old.origin == from) carryData(from, s.origin, old.userId) }
             keeper.session?.let { carryName(from, it.origin, it.userId) }
             lastKept = keeper.session
             carryWaiting(from, taken.getOrNull())
+            // The note of the editor the close made goes to the new address's holder and is let go there at once, as the
+            // move's end: the app locks, so that editor is always dropped, and the opening there after the finish says it.
+            keeper.session?.let { s ->
+                stores.movePending(from, s.origin, s.userId)
+                editorLetGoAt(s.origin, s.userId)
+            }
             if (phase == AppPhase.UNLOCKED) {
                 kitPart.drop()
                 keeper.lock()
@@ -1744,6 +1821,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // A snapshot built before a lock is never set after it: the lock generation is read before the build.
         val generation = kotlinx.atomicfu.locks.synchronized(stampLock) { lockGeneration }
         if (this::keeper.isInitialized) keeper.session?.let { lastKept = it }
+        // The person left the lock screen (an unlock, "Sign in again", a sign-out), or it never came: the editor's line
+        // of the server's end goes from it. Not reported shown, the account's next content says it.
+        if (phase != AppPhase.LOCKED) editorNotKept = false
         val s = AppSnapshot(
             phase = phase,
             entry = if (phase == AppPhase.ENTRY) entryPart.shown else null,
@@ -2123,13 +2203,34 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // The keeper's own word for an end this device made because it could not confirm the session in time.
         val notConfirmed = byServer && kept.endedUnconfirmed
         val mark = keptMark()
+        val notKept = byServer && editorNotKept
         if (shown != null && shown.prompt.email == email && sameLabel(shown.prompt.instance, label) && shown.quickUnlock == quickNow &&
             shown.signedOutByServer == byServer && shown.previousPasswordOpensCopy == previous && shown.deletionOutcomeUnknown == deletionUnknown &&
             shown.sessionNotConfirmed == notConfirmed && shown.prompt.keptMark == mark &&
-            (shown.keysAtServerLine != null) == atServer
+            (shown.keysAtServerLine != null) == atServer && shown.editorNotKept == notKept
         ) return shown
         val line = if (atServer) io.silencelen.andvari.core.app.CopyLine.of(io.silencelen.andvari.core.app.CopyKey.UNLOCK_KEYS_AT_SERVER) else null
-        return LockedScreen(MasterPasswordPrompt(email, label, mark), quickNow, byServer, previous, deletionUnknown, notConfirmed, line).also { lockedShown = it }
+        return LockedScreen(MasterPasswordPrompt(email, label, mark), quickNow, byServer, previous, deletionUnknown, notConfirmed, line, notKept).also { lockedShown = it }
+    }
+
+    /**
+     * The server's end of the sign-in noted an open editor's work not saved ([sessionEnded]): the lock screen that follows
+     * says so ([LockedScreen.editorNotKept]) until the person leaves it. Main thread only; process memory only (the
+     * account's holder keeps the note itself until a screen reports it said). Cleared by every snapshot built with the lock
+     * screen not on show ([publish]).
+     */
+    private var editorNotKept = false
+
+    /**
+     * [AppApi.editorNotKeptShown]: on the lock screen that says [LockedScreen.editorNotKept], the account's note of that
+     * end is told and goes, here and at rest, so the next content never says it again. The flag stays on the screen until
+     * the person leaves it. Anywhere else nothing happens.
+     */
+    override fun editorNotKeptShown() {
+        if (!onMainOrSaid("editorNotKeptShown")) return onMainAgain { editorNotKeptShown() }
+        if (phase != AppPhase.LOCKED || !editorNotKept) return
+        val kept = keeper.session ?: return
+        stores.editorEndsShown(kept.origin, kept.userId, io.silencelen.andvari.core.app.content.CloseRoad.SERVER_END)
     }
 
     /**
@@ -2339,14 +2440,25 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
      * [haltForUpdate]. What its cache holds to send (the queue, the denied changes awaiting their fate, the held vaults)
      * is carried into the new cache when that one is in memory; a cache file keeps it by itself. A file the new
      * composition may not keep is deleted only after the carry. Where not [carries] (a stop's end by "Keep me signed in"
-     * turned off), nothing is carried: it goes with the copy.
+     * turned off), nothing is carried: it goes with the copy. [closeFor]: the road on which the old vault's close notes an
+     * open editor ([EngineVault.close]), as pending for the content composed next: an update the server requires, or its
+     * end, passes [io.silencelen.andvari.core.app.content.CloseRoad.UPDATE_REQUIRED]; "Keep me signed in" turned off
+     * ([atRestConsentChanged], [keepOffEnd]) passes [io.silencelen.andvari.core.app.content.CloseRoad.KEEP_OFF], since a
+     * computer asks about that switch over every screen, an open editor's too, and keeps that editor on screen. A call
+     * with none notes nothing of the editor.
      */
-    private fun recompose(v: EngineVault, haltForUpdate: Boolean, inMemory: Boolean = false, carries: Boolean = true) {
+    private fun recompose(
+        v: EngineVault,
+        haltForUpdate: Boolean,
+        inMemory: Boolean = false,
+        carries: Boolean = true,
+        closeFor: io.silencelen.andvari.core.app.content.CloseRoad? = null,
+    ) {
         val carry = if (carries) v.queued() else null
         val closing = if (v.keptAtRest) StopKnown(v.origin, v.userId, v.items.stoppedAtJump) else null
         // The new composition completes whatever the old vault's close threw, then throws it on; an old vault that does not
         // count as closed stays held, and nothing is composed over it.
-        val fault = closeCaught(v)
+        val fault = closeCaught(v, closeFor = closeFor)
         if (!v.closed && fault != null) throw fault
         afterClose({ fault }) {
             closingAtRest = closing
@@ -2389,7 +2501,8 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val v = vault ?: return
         if (v.closed || v.signedOutByServer || phase != AppPhase.UNLOCKED) return
         val stands = v.origin in keeper.updateRequired.value
-        if (stands != v.haltedForUpdate) recompose(v, stands)
+        // The close notes an open editor on this road, as pending: the app may keep it on the content composed next.
+        if (stands != v.haltedForUpdate) recompose(v, stands, closeFor = io.silencelen.andvari.core.app.content.CloseRoad.UPDATE_REQUIRED)
     }
 
     /**
@@ -2418,7 +2531,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         // A stopped copy goes only after its question was answered ([DesktopAppApi.keepOffConfirmed]): without it, the
         // vault stays open over the copy as it is (composed in memory, the copy could not go and would no longer be seen).
         if (v.items.stoppedAtJump) return
-        recompose(v, v.haltedForUpdate)
+        // The close notes an open editor on this road, as pending: a computer asks about the switch over an open editor,
+        // and keeps it on the content composed next.
+        recompose(v, v.haltedForUpdate, closeFor = io.silencelen.andvari.core.app.content.CloseRoad.KEEP_OFF)
         // The copy is named as carried only when a vault was composed over it again: a kept policy that cannot be read
         // leaves the copy closed with nothing of it carried ([openVaultAfterClose]), and then it stays where it lies.
         val now = vault
@@ -2449,7 +2564,10 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
         val v = vault?.takeIf { !it.closed && it.origin == check.origin && it.userId == check.userId && it.keptAtRest }
         // What waits outside the copy goes first, as at a sign-out: nothing of it is read by the composition below.
         policyWipe.lock.now { dropKeptRecords(check.origin, check.userId, road, linesStay = true) }
-        if (v != null && phase == AppPhase.UNLOCKED) recompose(v, v.haltedForUpdate, inMemory = true, carries = false)
+        // The close notes an open editor on the same road as the switch-off's, as pending for the content composed next.
+        if (v != null && phase == AppPhase.UNLOCKED) {
+            recompose(v, v.haltedForUpdate, inMemory = true, carries = false, closeFor = io.silencelen.andvari.core.app.content.CloseRoad.KEEP_OFF)
+        }
         var gone: Boolean? = null
         policyWipe.lock.now { gone = deleteCopyAtRest(check.origin, check.userId, road) }
         forgetStopOf(check.origin, check.userId)
@@ -4121,26 +4239,39 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             // The copy stays: what it says of a stop outlives its vault, for the sign-out's question.
             rememberStopAtClose()
             keepWaitingAtLock()
+            // The close notes an open editor that held work not saved yet, before the content goes
+            // ([io.silencelen.andvari.core.app.content.CloseRoad.SERVER_END]); the lock screen that follows says it.
+            val closing = vault
             // The end completes whatever the vault's close threw, then throws it on.
-            val fault = endVaultCaught(null)
+            val fault = endVaultCaught(null, closeFor = io.silencelen.andvari.core.app.content.CloseRoad.SERVER_END)
+            val noted = closing?.editorNotedAtClose == io.silencelen.andvari.core.app.content.CloseRoad.SERVER_END
             afterClose({ fault }) {
                 if (keepKit) {
                     // The kit of a committed change stays on show; after it, the first screen offers the account its
-                    // server signed out ([AppSnapshot.keptSignedOut]).
+                    // server signed out ([AppSnapshot.keptSignedOut]). No lock screen says the editor's note: the
+                    // account's next content does, from its holder.
                     publish()
                 } else {
                     entryPart.drop()
                     phase = AppPhase.LOCKED
+                    if (noted) editorNotKept = true
                     publish()
                 }
             }
             return
         }
+        // A Forget this server that ran before this end landed left its line of an editor not kept on the first screen
+        // ([editorAtForget]): it stays only where the first screen still stood as this end came. A line the person left
+        // the first screen with (a vault reached again since) is not said by a later end.
+        val lineHeld = phase == AppPhase.ENTRY && entryPart.editorNotKeptHeld()
         val fault = endVaultCaught(lastKept.takeIf { keeper.session == null }, CopyDeletion.forSessionEnd(reason)?.let { CopyRoad.Other(it) })
         afterClose({ fault }) {
             accountEmail = null
             phase = AppPhase.ENTRY
-            entryPart.reset(if (reason == SessionEndReason.REFRESH_REFUSED) FirstRunNotice.SIGNED_OUT_BY_SERVER else null)
+            entryPart.reset(
+                if (reason == SessionEndReason.REFRESH_REFUSED) FirstRunNotice.SIGNED_OUT_BY_SERVER else null,
+                editorNotKept = lineHeld,
+            )
             publish()
         }
     }
@@ -4197,7 +4328,9 @@ open class EngineAppApi(internal val engine: AppEngine) : AppApi, io.silencelen.
             settleOwnEnds()
             accountEmail = null
             phase = AppPhase.ENTRY
-            entryPart.reset(null, deleted)
+            // An editor the forgetting dropped with work not saved yet ([editorAtForget]) is said there, then forgotten here.
+            entryPart.reset(null, deleted, editorNotKept = editorGoneAtForget)
+            editorGoneAtForget = false
             publish()
         } catch (t: Throwable) {
             if (fault == null) throw t

@@ -500,6 +500,9 @@ internal class EngineInstance(private val app: EngineAppApi) : InstanceApi {
         // The session ends on the device only (no logout: the server is told nothing), its quick-unlock key with it; the
         // vault closes first, so its cache file is not open while it is deleted. The forgetting completes whatever that
         // close threw; that throw is thrown on at its end.
+        // An open editor that holds work not saved yet goes with the forgetting: noted first, while the content is alive,
+        // in this process's memory only, for the first screen that follows ([EngineAppApi.editorAtForget]).
+        if (ownSession) app.editorAtForget()
         var fault = if (ownSession) app.endVaultCaught(null) else null
         app.afterClose({ fault }) {
             if (ownSession) app.keeper.forget(forgetIdentity = false)

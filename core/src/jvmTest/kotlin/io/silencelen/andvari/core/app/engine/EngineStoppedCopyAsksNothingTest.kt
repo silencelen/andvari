@@ -211,6 +211,8 @@ class EngineStoppedCopyAsksNothingTest {
         w("VaultContent.removeAttachment/1") { c().removeAttachment("AAAAAAAAAAAAAAAAAAAAAA") }
         w("VaultContent.closeAttachmentDraft/0") { c().closeAttachmentDraft() }
         w("VaultContent.editorUnsaved/1") { c().editorUnsaved(true) }
+        w("VaultContent.editorItemGone/0") { c().editorItemGone() }
+        w("VaultContent.editorLinkOpened/0") { c().editorLinkOpened() }
         w("VaultContent.readAttachment/2") { c().readAttachment(bank(), "AAAAAAAAAAAAAAAAAAAAAA") }
         w("VaultContent.openTrash/0") { c().openTrash() }
         w("VaultContent.restoreFromTrash/1") { c().restoreFromTrash(bank()) }
@@ -607,6 +609,8 @@ class EngineStoppedCopyAsksNothingTest {
         w("AppApi.retryOldDataRemoval/1") { a.retryOldDataRemoval(any()) }
         w("AppApi.acknowledgeOldData/1") { a.acknowledgeOldData(any()) }
         w("AppApi.dismissSignInNotice/0") { a.dismissSignInNotice() }
+        w("AppApi.editorNotKeptShown/0") { a.editorNotKeptShown() }
+        w("AppApi.editorLetGoAfterClose/0") { a.editorLetGoAfterClose() }
         w("AppApi.retryAfterSeconds/0") { a.retryAfterSeconds() }
         w("AppApi.openAppLink/1") { a.openAppLink("https://h.example/l#AAAAAAAAAAAAAAAAAAAAAA") }
         w("AppApi.getEntry/0") { a.entry }

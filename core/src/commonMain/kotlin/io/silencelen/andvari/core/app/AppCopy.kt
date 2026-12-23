@@ -1124,6 +1124,18 @@ enum class CopyKey(
     /** {0} editors of new items that held something when a lock closed them (more than one). */
     LOCK_CUT_NEW_ITEMS("andvari locked while you were adding {0} items, so they weren't saved."),
 
+    // What the server's end of this device's sign-in cut short in an open editor, said by the account's next content
+    // when no lock screen said it first ([io.silencelen.andvari.core.app.content.EditorEnd]).
+
+    /** {0} the item an editor held work not saved yet for when the server's end of the sign-in closed it. */
+    SIGNED_OUT_EDIT("This device was signed out while you were editing “{0}”, so the changes you hadn't saved weren't kept."),
+
+    /** An editor of a new item that held something when the server's end of the sign-in closed it; no name. */
+    SIGNED_OUT_NEW_ITEM("This device was signed out while you were adding an item, so it wasn't saved."),
+
+    /** {0} editors of new items that held something when the server's end of the sign-in closed them (more than one). */
+    SIGNED_OUT_NEW_ITEMS("This device was signed out while you were adding {0} items, so they weren't saved."),
+
     // What a lock cut short in an earlier run of the app, told from the record this device keeps of it, which holds
     // kinds and numbers and no name ([io.silencelen.andvari.core.app.content.UnsavedAtLock]).
 
@@ -1163,11 +1175,84 @@ enum class CopyKey(
      */
     EDITOR_LOST_AT_REST("When andvari was last closed, you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
 
+    /**
+     * An editor kept on screen across a policy's removal of the copy or a followed move: the files added in it were not
+     * kept. Drawn right above the editor's files while [AttachmentDraftView.filesNotKept] says so; names nothing.
+     */
+    EDITOR_FILES_NOT_KEPT("The files you added here weren't kept, but what you typed is still here. Add the files again if you still need them."),
+
+    /** That editor's first Save, held once: Save's answer, in place of [EDITOR_FILES_NOT_KEPT]. The next Save saves without the files. */
+    EDITOR_FILES_NOT_KEPT_SAVE_HELD("Not saved yet: the files you added here weren't kept. Add them again, or choose Save again to save the item without them."),
+
     /** An editor that held work not saved yet when a lock closed it, before andvari was last closed; no item is named. */
     LOCK_CUT_EDIT_AT_REST_ONE("Before andvari was last closed, it locked while you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
 
     /** {0} such editors, before andvari was last closed; no item is named. */
     LOCK_CUT_EDIT_AT_REST("Before andvari was last closed, it locked while you were editing {0} items, so the changes you hadn't saved weren't kept. This device no longer knows which items they were."),
+
+    /**
+     * An editor that held work not saved yet when the server's end of the sign-in closed it, before andvari was last
+     * closed; no item is named, and an item's editor and a new item's are not told apart.
+     */
+    SIGNED_OUT_EDIT_AT_REST_ONE("Before andvari was last closed, this device was signed out while you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /** {0} such editors (more than one), before andvari was last closed; no item is named. */
+    SIGNED_OUT_EDIT_AT_REST("Before andvari was last closed, this device was signed out while you were editing {0} items, so the changes you hadn't saved weren't kept. This device no longer knows which items they were."),
+
+    /**
+     * An editor that held work not saved yet, let go by the app after a close it did not outlive: one more plain line of
+     * the policy's removal notice, after its first ([PolicyWipeNotice.editorDropped]), or the content's own notice where no
+     * removal notice stands. Names nothing and says no cause: the line above it says the cause.
+     */
+    EDITOR_NOT_KEPT("You were editing an item, and the changes you hadn't saved weren't kept."),
+
+    /**
+     * [EDITOR_NOT_KEPT] where no removal notice stood, told from the record at rest alone after andvari started again:
+     * one such editor. Names nothing and says no cause.
+     */
+    EDITOR_NOT_KEPT_AT_REST_ONE("Before andvari was last closed, you were editing an item, and the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /** {0} such editors (more than one), from the record at rest alone; no item is named. */
+    EDITOR_NOT_KEPT_AT_REST("Before andvari was last closed, the changes you hadn't saved in {0} items you were editing weren't kept. This device no longer knows which items they were."),
+
+    /** A link from another app opened while an editor of the item {0} held work not saved yet; the vault's notice. */
+    LINK_OPENED_EDIT("A link from another app opened while you were editing “{0}”, so the changes you hadn't saved weren't kept."),
+
+    /** As [LINK_OPENED_EDIT], for a new item's editor; no name. */
+    LINK_OPENED_NEW_ITEM("A link from another app opened while you were adding an item, so it wasn't saved."),
+
+    /** One such editor, before andvari was last closed; no item is named. */
+    LINK_OPENED_EDIT_AT_REST_ONE("Before andvari was last closed, a link from another app opened while you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /** {0} such editors (more than one), before andvari was last closed; no item is named. */
+    LINK_OPENED_EDIT_AT_REST("Before andvari was last closed, links from other apps opened while you were editing {0} items, so the changes you hadn't saved weren't kept. This device no longer knows which items they were."),
+
+    /**
+     * The first screen after the person chose Forget this server while an editor held work not saved yet, until Dismiss
+     * ([EntryScreen.FirstRun.editorNotKeptAtForget]). Names nothing; never at rest.
+     */
+    FORGOT_SERVER_EDITOR_NOT_KEPT("You chose Forget this server while you were editing an item, so the changes you hadn't saved weren't kept."),
+
+    /** The item an editor holding work not saved yet showed is no longer available here; the vault's notice, nameless. */
+    ITEM_GONE_EDITOR_NOT_KEPT("The item you were editing isn't available here anymore, so the changes you hadn't saved weren't kept."),
+
+    /** One such editor, before andvari was last closed; no item is named. */
+    ITEM_GONE_EDITOR_AT_REST_ONE("Before andvari was last closed, an item you were editing stopped being available here, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /** {0} such editors (more than one), before andvari was last closed; no item is named. */
+    ITEM_GONE_EDITOR_AT_REST("Before andvari was last closed, {0} items you were editing stopped being available here, so the changes you hadn't saved weren't kept. This device no longer knows which items they were."),
+
+    /** The session followed the server to its new address while an editor of the item {0} held work not saved yet. */
+    SERVER_MOVED_EDIT("andvari switched to your server's new address while you were editing “{0}”, so the changes you hadn't saved weren't kept."),
+
+    /** As [SERVER_MOVED_EDIT], for a new item's editor; no name. */
+    SERVER_MOVED_NEW_ITEM("andvari switched to your server's new address while you were adding an item, so it wasn't saved."),
+
+    /** One such editor, before andvari was last closed; no item is named. */
+    SERVER_MOVED_EDIT_AT_REST_ONE("Before andvari was last closed, it switched to your server's new address while you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /** {0} such editors (more than one), before andvari was last closed; no item is named. */
+    SERVER_MOVED_EDIT_AT_REST("Before andvari was last closed, it switched to your server's new address while you were editing {0} items, so the changes you hadn't saved weren't kept. This device no longer knows which items they were."),
 
     /** A held vault's line when this account, its owner, deleted it. {0} until when this device keeps the copy (a sentence). */
     HELD_DELETED_BY_YOU("You deleted this vault. {0}"),
@@ -1423,6 +1508,9 @@ enum class CopyKey(
 
     /** [PolicyWipeNotice]: every change was sent first. */
     POLICY_COPY_REMOVED_NOTHING_LOST("{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. Nothing was lost: every change had synced."),
+
+    /** [PolicyWipeNotice]: every change saved was sent first, but an open editor's work went with the copy ([PolicyWipeNotice.editorWorkWent]). */
+    POLICY_COPY_REMOVED_SAVED_SYNCED("{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. Every change you saved had synced."),
 
     /** [PolicyWipeNotice]: every change of the removed copy was sent first, and held copies stay (never "nothing was lost" then). */
     POLICY_COPY_REMOVED_ALL_SYNCED("{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. Every change in that copy had synced."),

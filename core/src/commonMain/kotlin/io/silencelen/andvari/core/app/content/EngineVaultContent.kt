@@ -64,6 +64,12 @@ class EngineVaultContent private constructor(private val controller: ContentCont
     /** [ContentController.offerSendsWaiting]. */
     internal fun offerSendsWaiting(): Int? = controller.offerSendsWaiting()
 
+    /** [ContentController.editorAtClose]: called by the vault's close for the road it closes on, before [close]. */
+    internal fun editorAtClose(road: CloseRoad): Boolean = controller.editorAtClose(road)
+
+    /** [ContentController.editorAtForget]: called as Forget this server closes the vault, before the close. */
+    internal fun editorAtForget(): Boolean = controller.editorAtForget()
+
     /** [ContentController.settled]. */
     internal suspend fun settled() = controller.settled()
 
@@ -75,6 +81,9 @@ class EngineVaultContent private constructor(private val controller: ContentCont
 
     /** Whether the key of the kept opens' digests is held; [close] wipes it. */
     internal val keptKeyHeld: Boolean get() = controller.keptKeyHeld
+
+    /** The digests the records of the kept opens hold, as copies ([ContentController.heldKeptDigests]). */
+    internal val heldKeptDigests: List<ByteArray> get() = controller.heldKeptDigests
 
     /** [ContentController.asked]: the one reader the engine's ask hands values from. */
     internal val asked: ContentController.Asked get() = controller.asked

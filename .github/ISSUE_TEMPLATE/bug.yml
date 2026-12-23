@@ -33,8 +33,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: The app's version, and the server's version if you know it.
-      placeholder: "0.30.0"
+      description: "The app's version, and the server's version if you know it. In the iPhone, Android and desktop apps, open Settings, then Your devices; the entry for this device ends with andvari and the version. The desktop app also shows it under Help, then About andvari. For a browser extension, the browser's extensions page lists it."
+      placeholder: "App x.y.z, server x.y.z"
     validations:
       required: true
 

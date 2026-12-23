@@ -19,7 +19,8 @@ import { AndvariApi, ApiError, clampAutoLockSeconds, ORIGIN_MOVED, clampClipboar
 import { isUuid } from "./wireids";
 import { FILE_CHUNK_BYTES, FILE_CHUNK_OVERHEAD, FILE_HEADER_BYTES, openFileBody, sealFileBodyUnder } from "./filestream";
 import type { BioReq, BioResult } from "./bioprotocol";
-import { brand, cardSubtitle, composeShortExpiry, digitsOnly, luhnValid, padMonth, yearTo4 } from "./card";
+import { brand, brandLabel, cardSubtitle, composeShortExpiry, digitsOnly, luhnValid, padMonth, yearTo4 } from "./card";
+import { TOOLBAR_CAPTURE_TITLE, TOOLBAR_CAPTURE_TITLE_SAFARI } from "./copy";
 import {
   adIdkey,
   adConflictCopy,
@@ -2687,6 +2688,7 @@ function ensureLoaded(): Promise<void> {
         if (Object.keys(reg).length === 0) delete st.cardForms;
       }
     }
+    refreshCaptureBadges(); // the toolbar's capture mark comes from the restored tab records, never a page's memory
     // A restored session past its deadline is locked here, in the install's own step (the tab records are in,
     // so the lock keeps only their page-known half), exactly as the alarm would have locked it; one before it gets its
     // alarm set again for the deadline (a browser that refused it before is asked again, and the popup says if not).
@@ -2830,6 +2832,502 @@ function unsavedCaptures(): number {
 function persistTabs(): void {
   // A16: sealed (a pending save holds a page's password); the value is captured now, and writes land in call order.
   void sessionSeal.set("tabs", currentOriginKey, Object.fromEntries([...tabs].map(([id, st]) => [String(id), st]))).catch(() => {});
+  refreshCaptureBadges(); // a login capture kept or gone moves the toolbar's capture mark with it
+}
+
+// ---- In-page Save where the engine has no IntersectionObserver v2 ----
+// The page built no Save press (Firefox desktop, Safari on iOS), so its capture carries `toolbarOnly` and waits for the
+// toolbar popup's road. Chrome, Edge and Brave never send the mark, and none of this touches their tabs.
+
+/** The capture mark: "+", in the badge's color (BADGE_BG). It carries no site and no count, and the reuse warning's
+ *  "!" ranks before it (refreshTabBadge). */
+const CAPTURE_BADGE_TEXT = "+";
+/** The tabs whose title this worker set for a held capture, so a gone capture gives the tab its default back, and a tab
+ *  that never showed the mark is never touched. Memory-only: the wake rebuilds it from the restored tab records. */
+const captureBadged = new Set<number>();
+/** A card capture's record as captureCard keeps it: also the top-level origin it was caught on and the page's mark. In
+ *  this worker's memory only, like the card number beside them ([X2-A1]). */
+type HeldCard = NonNullable<ReturnType<typeof pendingCardSave.get>> & { origin?: string; toolbarOnly?: boolean };
+function heldCard(tabId: number): HeldCard | undefined {
+  return pendingCardSave.get(tabId) as HeldCard | undefined;
+}
+
+/** The kind of capture [tabId] holds that its page could not offer as a press, a card first: a login in the tab record
+ *  (a quiet one held while locked too: a held capture always shows the mark), or a card. */
+function heldCaptureKind(tabId: number): "login" | "card" | null {
+  if (heldCard(tabId)?.toolbarOnly === true) return "card";
+  return tabs.get(tabId)?.pending?.toolbarOnly === true ? "login" : null;
+}
+function captureHeld(tabId: number): boolean {
+  return heldCaptureKind(tabId) !== null;
+}
+
+// ---- The per-tab mark: a capture lost in a stop of the worker is told, never left waiting unseen ----
+// A card capture is held in memory only ([X2-A1]), and a login too where there is no key store (sessionseal.ts), so a
+// stop of the worker (Firefox's event page, Safari's background) loses it while the page line and the badge still say
+// it waits. While a tab holds such a capture the worker keeps a plain mark for it in storage.session ("toolbarMarks"):
+// per tab, for each kind it holds (a login, a card, or both), only when the mark was set, never what was captured or
+// where. Each kind is set with its capture and dropped with it (a Save, a Not now, the tab's close, a card's
+// navigation); a lock or a sign-out drops the kinds of the captures it erases, which its lost-captures count tells. At the
+// next start a kind whose capture did not come back is a lost one: the tab's badge and title are given back, its page is
+// told that kind, and the popup's read of that kind says it once. A lost kind stays lost through a later lock.
+type CaptureKind = "login" | "card";
+const CAPTURE_KINDS: readonly CaptureKind[] = ["login", "card"];
+/** A tab's mark: for each kind of toolbarOnly capture it holds, when that kind was marked. Nothing else. */
+type CaptureMark = { login?: number; card?: number };
+const CAPTURE_MARKS_KEY = "toolbarMarks";
+const captureMarks = new Map<number, CaptureMark>();
+/** The kinds whose mark outlived its capture, per tab (found at the start): kept until the popup says it or the tab closes. */
+const lostCaptureMarks = new Map<number, Set<CaptureKind>>();
+let captureMarksLoad: Promise<void> | null = null;
+/** False until the stored marks are read: a write before then would erase them. */
+let captureMarksReady = false;
+/** The last lock's work on the stored marks: a read waits for it, so it never takes for lost what a lock erased. */
+let captureMarksCleared: Promise<void> = Promise.resolve();
+/** Per tab, the kinds whose stored mark the read must not take for lost: a capture of that kind was held, ended or erased
+ *  by a lock in this worker life before the marks were read. The read that succeeds applies it and empties it. */
+const marksSettledBeforeRead = new Map<number, Set<CaptureKind>>();
+function settleBeforeRead(tabId: number, kind: CaptureKind): void {
+  if (captureMarksReady) return;
+  let kinds = marksSettledBeforeRead.get(tabId);
+  if (kinds === undefined) marksSettledBeforeRead.set(tabId, (kinds = new Set()));
+  kinds.add(kind);
+}
+
+function writeCaptureMarks(): void {
+  const rec = Object.fromEntries(
+    [...captureMarks].map(([id, m]) => [String(id), { ...(m.login !== undefined ? { login: m.login } : {}), ...(m.card !== undefined ? { card: m.card } : {}) }]),
+  );
+  void (captureMarks.size > 0 ? plainSession.set({ [CAPTURE_MARKS_KEY]: rec }) : plainSession.remove(CAPTURE_MARKS_KEY)).catch(() => {});
+}
+
+/** Whether [tabId] holds a toolbarOnly capture of [kind]: a login in the tab record (a quiet one held while locked
+ *  too), or a card. */
+function holdsCapture(tabId: number, kind: CaptureKind): boolean {
+  return kind === "card" ? heldCard(tabId)?.toolbarOnly === true : tabs.get(tabId)?.pending?.toolbarOnly === true;
+}
+/** Every tab that holds a toolbarOnly capture of either kind. */
+function captureHoldingTabs(): Set<number> {
+  const ids = new Set<number>();
+  for (const [id, st] of tabs) if (st.pending?.toolbarOnly === true) ids.add(id);
+  for (const id of pendingCardSave.keys()) if (heldCard(id)?.toolbarOnly === true) ids.add(id);
+  return ids;
+}
+
+/** Drops [kind] from [tabId]'s mark, and the tab's entry once it holds no kind. */
+function dropMarkKind(tabId: number, kind: CaptureKind): void {
+  const m = captureMarks.get(tabId);
+  if (m === undefined) return;
+  const rest: CaptureMark = { ...m };
+  delete rest[kind];
+  if (rest.login === undefined && rest.card === undefined) captureMarks.delete(tabId);
+  else captureMarks.set(tabId, rest);
+}
+
+/** Sets, keeps or drops each kind of [tabId]'s mark as what the tab holds now says; a lost kind is left as it is.
+ *  Whether it moved. */
+function syncCaptureMark(tabId: number): boolean {
+  const was = captureMarks.get(tabId) ?? {};
+  const lost = lostCaptureMarks.get(tabId);
+  const now: CaptureMark = {};
+  let moved = false;
+  for (const kind of CAPTURE_KINDS) {
+    const at = was[kind];
+    if (holdsCapture(tabId, kind)) {
+      lost?.delete(kind); // a new capture of that kind stands in for the lost one
+      now[kind] = at ?? Date.now();
+    } else if (lost?.has(kind) === true && at !== undefined) now[kind] = at;
+    if (now[kind] !== at) moved = true;
+  }
+  if (lost !== undefined && lost.size === 0) lostCaptureMarks.delete(tabId);
+  if (now.login === undefined && now.card === undefined) captureMarks.delete(tabId);
+  else captureMarks.set(tabId, now);
+  return moved;
+}
+function syncCaptureMarks(ids: Iterable<number>): void {
+  if (!captureMarksReady) {
+    // A capture held now, before the read, is never one the read may take for lost, also once it has ended.
+    for (const id of ids) for (const kind of CAPTURE_KINDS) if (holdsCapture(id, kind)) settleBeforeRead(id, kind);
+    void loadCaptureMarks(); // the read marks every capture held by then, and a failed read is tried again here
+    return;
+  }
+  let moved = false;
+  for (const id of new Set([...ids, ...captureMarks.keys()])) if (syncCaptureMark(id)) moved = true;
+  if (moved) writeCaptureMarks();
+}
+
+/** A lock's part in the marks: it ends only the marks of the captures it erases ([erased], per tab, and the logins its
+ *  copy of the tab records held, once [copied] answers); its own lost-captures count tells those. A mark whose capture
+ *  was lost before the lock (in a stop of the worker) stays lost: it is told to its tab and said by the popup's read
+ *  there, as any lost mark. Before the stored marks are read, the erased kinds are kept from that read and removed from
+ *  the stored marks. Answers the tabs whose marks it ended. Never rejects; the copy is waited for within the lock's own
+ *  bounds, and the lock waits for the rest at most LOCK_STORE_WAIT_MS (doLock). */
+function lockCaptureMarks(erased: Map<number, Set<CaptureKind>>, copied: Promise<Iterable<number>>): Promise<Set<number>> {
+  const end = (id: number, kind: CaptureKind): void => {
+    let kinds = erased.get(id);
+    if (kinds === undefined) erased.set(id, (kinds = new Set()));
+    kinds.add(kind);
+    if (!captureMarksReady) {
+      settleBeforeRead(id, kind);
+      return;
+    }
+    const lost = lostCaptureMarks.get(id);
+    lost?.delete(kind); // the erased capture stood in for a lost one of its kind
+    if (lost !== undefined && lost.size === 0) lostCaptureMarks.delete(id);
+    dropMarkKind(id, kind);
+  };
+  for (const [id, kinds] of [...erased]) for (const kind of [...kinds]) end(id, kind);
+  // Once the stored marks are read, they drop the erased kinds at once, not only after the lock's copy (which may add
+  // the logins of an earlier worker life, written below).
+  if (captureMarksReady && erased.size > 0) writeCaptureMarks();
+  const before = captureMarksCleared;
+  const done = (async () => {
+    const more = await Promise.race([copied, delay(SIGNOUT_STORE_WAIT_MS + 2 * LOCK_STORE_WAIT_MS).then(() => [] as number[])]);
+    for (const id of more) end(id, "login");
+    await before;
+    if (captureMarksReady) {
+      writeCaptureMarks();
+      return;
+    }
+    const stored = parseCaptureMarks((await plainSession.get(CAPTURE_MARKS_KEY))[CAPTURE_MARKS_KEY]);
+    let moved = false;
+    for (const [id, kinds] of erased) {
+      const m = stored.get(id);
+      if (m === undefined) continue;
+      for (const kind of kinds) {
+        if (m[kind] === undefined) continue;
+        delete m[kind];
+        moved = true;
+      }
+      if (m.login === undefined && m.card === undefined) stored.delete(id);
+    }
+    if (!moved || captureMarksReady) return;
+    const rec = Object.fromEntries([...stored].map(([id, m]) => [String(id), m]));
+    await (stored.size > 0 ? plainSession.set({ [CAPTURE_MARKS_KEY]: rec }) : plainSession.remove(CAPTURE_MARKS_KEY));
+  })().catch(() => {});
+  captureMarksCleared = done;
+  return done.then(() => new Set(erased.keys()));
+}
+
+function tellCaptureNotKept(tabId: number, kind: "login" | "card"): void {
+  try {
+    void Promise.resolve(chrome.tabs.sendMessage(tabId, { type: "toolbarCaptureNotKept", kind })).catch(() => {});
+  } catch {
+    /* no content script in that tab */
+  }
+}
+
+/** The popup saved or dismissed [tabId]'s capture of [kind]: a toolbar line of that kind its page still shows closes.
+ *  Best effort, to the tab with no frameId, as tellCaptureNotKept. */
+function tellCaptureDone(tabId: number, kind: CaptureKind): void {
+  try {
+    void Promise.resolve(chrome.tabs.sendMessage(tabId, { type: "toolbarCaptureDone", kind })).catch(() => {});
+  } catch {
+    /* no content script in that tab */
+  }
+}
+
+/** The stored marks as this worker reads them: per tab, the kinds it held and when; an entry of another shape is
+ *  skipped. */
+function parseCaptureMarks(stored: unknown): Map<number, CaptureMark> {
+  const read = new Map<number, CaptureMark>();
+  if (stored === null || typeof stored !== "object") return read;
+  for (const [k, v] of Object.entries(stored as Record<string, unknown>)) {
+    const id = Number(k);
+    if (!Number.isInteger(id) || v === null || typeof v !== "object") continue;
+    const mark: CaptureMark = {};
+    for (const kind of CAPTURE_KINDS) {
+      const at = (v as Record<string, unknown>)[kind];
+      if (at !== undefined) mark[kind] = typeof at === "number" ? at : Date.now();
+    }
+    if (mark.login !== undefined || mark.card !== undefined) read.set(id, mark);
+  }
+  return read;
+}
+
+/** Reads the stored marks once per worker life, after the tab records (which say which captures came back); each kind
+ *  whose capture did not come back is a lost one. A read that fails keeps nothing and writes nothing, so the stored
+ *  marks stay as they are, and it is tried again at the next change of a capture or the popup's next read. A lock that
+ *  runs meanwhile takes out of what it read the kinds of the captures it erased, and only those. A kind whose capture was
+ *  held, ended or erased in this worker life before the read is never a lost one (marksSettledBeforeRead). Once read,
+ *  every tab that holds a capture has its mark, one caught before the read included. */
+function loadCaptureMarks(): Promise<void> {
+  captureMarksLoad ??= (async () => {
+    await captureMarksCleared;
+    const read = parseCaptureMarks((await plainSession.get(CAPTURE_MARKS_KEY))[CAPTURE_MARKS_KEY]);
+    if (read.size > 0) await ensureLoaded();
+    // A lock that began meanwhile has first said which captures it erased.
+    for (let waited = captureMarksCleared; ; waited = captureMarksCleared) {
+      await waited;
+      if (waited === captureMarksCleared) break;
+    }
+    let dropped = false;
+    for (const [id, m] of read) {
+      const settled = marksSettledBeforeRead.get(id);
+      const lost = new Set<CaptureKind>();
+      for (const kind of CAPTURE_KINDS) {
+        if (m[kind] === undefined) continue;
+        if (settled?.has(kind) === true) {
+          delete m[kind];
+          dropped = true;
+        } else if (!holdsCapture(id, kind)) lost.add(kind);
+      }
+      if (m.login === undefined && m.card === undefined) continue;
+      captureMarks.set(id, m);
+      if (lost.size > 0) lostCaptureMarks.set(id, lost);
+    }
+    marksSettledBeforeRead.clear();
+    captureMarksReady = true;
+    syncCaptureMarks(captureHoldingTabs());
+    if (dropped) writeCaptureMarks();
+    void tellLostCaptureMarks();
+  })().catch(() => {
+    if (!captureMarksReady) captureMarksLoad = null; // not read: the next change or read tries again
+  });
+  return captureMarksLoad;
+}
+
+/** A lost mark whose tab is gone is dropped with no word (closing the tab ends the capture). For an open tab, the badge
+ *  is painted back to the tab's default (the browser may still show the "+") and its page is told each lost kind. */
+async function tellLostCaptureMarks(): Promise<void> {
+  for (const id of [...lostCaptureMarks.keys()]) {
+    let open = true;
+    try {
+      await chrome.tabs.get(id);
+    } catch {
+      open = false;
+    }
+    const lost = lostCaptureMarks.get(id);
+    if (lost === undefined || lost.size === 0) continue; // the popup said it meanwhile, or a lock dropped it
+    if (!open) {
+      lostCaptureMarks.delete(id);
+      for (const kind of lost) dropMarkKind(id, kind);
+      writeCaptureMarks();
+      continue;
+    }
+    captureBadged.add(id);
+    refreshCaptureBadge(id);
+    for (const kind of lost) tellCaptureNotKept(id, kind);
+  }
+}
+
+/** The popup's read of [tabId]'s lost capture of [kind]: said once, then that kind's mark is dropped and the page told
+ *  again. Another kind of the same tab keeps its own mark. */
+function takeLostCaptureMark(tabId: number, kind: CaptureKind): boolean {
+  const lost = lostCaptureMarks.get(tabId);
+  if (lost?.has(kind) !== true) return false;
+  lost.delete(kind);
+  if (lost.size === 0) lostCaptureMarks.delete(tabId);
+  dropMarkKind(tabId, kind);
+  writeCaptureMarks();
+  tellCaptureNotKept(tabId, kind);
+  return true;
+}
+
+// A start with marks left by the last worker life tells them without waiting for a message; with none it reads nothing
+// more (Chrome, Edge and Brave never leave one).
+setTimeout(() => void loadCaptureMarks(), 0);
+
+// A top-level navigation ends a card capture, and some engines (Firefox) reset a tab's badge at it while a login capture
+// outlives it: after each one, on loading and on complete, the tab's mark and badge follow what it still holds.
+atLoad("tabs.onUpdated", () =>
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (changeInfo.status !== "loading" && changeInfo.status !== "complete") return;
+    void ensureLoaded().then(
+      () => {
+        refreshCaptureBadge(tabId);
+        // The base "loading" listener clears a card dot or a reuse warning once its own badge read answers, which may
+        // be after this repaint and after "complete" too. While a capture is held, one more repaint follows a badge
+        // read asked after that one, so the mark is painted after that clear.
+        if (changeInfo.status !== "loading" || !captureHeld(tabId)) return;
+        try {
+          void Promise.resolve(chrome.action.getBadgeText({ tabId }))
+            .catch(() => "")
+            .then(() => refreshCaptureBadge(tabId));
+        } catch {
+          /* no action badge in this engine */
+        }
+      },
+      () => {},
+    );
+  }),
+);
+// A closed tab's mark goes with it, a lost one too.
+atLoad("tabs.onRemoved", () =>
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    lostCaptureMarks.delete(tabId);
+    void ensureLoaded().then(() => refreshCaptureBadge(tabId), () => {});
+  }),
+);
+
+/** The window a popup message names (its chrome.windows.getCurrent), for contextTabId, by the message's sender object. */
+const popupWindows = new WeakMap<object, number>();
+function rememberPopupWindow(sender: chrome.runtime.MessageSender, windowId: unknown): void {
+  if (sender.tab === undefined && typeof windowId === "number" && Number.isInteger(windowId) && windowId >= 0) popupWindows.set(sender, windowId);
+}
+
+/** The login captures a popup Save or Not now is acting on: a second resolve of the same capture meanwhile is refused,
+ *  so one offer is written once. */
+const popupLoginsResolving = new WeakSet<object>();
+
+/** The popup's login Save or Not now. The tab is the active tab of the popup's own window, read once (contextTabId); its
+ *  held capture is checked against the offerSeq of the offer the popup showed, and that very record is acted on. One
+ *  with no offerSeq or another saves nothing, keeps the capture and hands the popup the offer standing now. The site the
+ *  tab shows now does not matter: a Save stores the login for the capture's own host and uri. A page keeps its own
+ *  rules (resolvePendingSave). */
+async function resolvePopupLogin(action: "save" | "savePersonal" | "dismiss", sender: chrome.runtime.MessageSender, pressSeq: number | undefined): Promise<Res<"resolvePendingSave">> {
+  const tabId = await contextTabId(sender);
+  const st = tabId === undefined ? undefined : tabs.get(tabId);
+  const pending = st?.pending;
+  if (tabId === undefined || st === undefined || pending === undefined) return { ok: false, error: "nothing pending" };
+  if (pressSeq === undefined || pressSeq !== pending.offerSeq) return { ok: false, code: "failed", error: "a press of an older banner", pending: shownPending(pending) };
+  if (popupLoginsResolving.has(pending)) return { ok: false, error: "nothing pending" };
+  popupLoginsResolving.add(pending);
+  try {
+    // A save reads the vault switch first, its one wait before the write: a capture that replaced the checked one
+    // meanwhile is never written for it, and the popup is handed the offer standing now.
+    if (action !== "dismiss") await saveChoiceLoaded();
+    if (tabs.get(tabId) !== st || st.pending !== pending || pending.offerSeq !== pressSeq) {
+      const now = tabs.get(tabId)?.pending;
+      return now === undefined ? { ok: false, error: "nothing pending" } : { ok: false, code: "failed", error: "a press of an older banner", pending: shownPending(now) };
+    }
+    const r = await resolvePendingSave(action, sender, pressSeq, { tabId, st, pending });
+    // The page's toolbar line goes only when no toolbar login is held for the tab any more: a newer one caught while
+    // this one was written still waits on that line.
+    if (r.ok && pending.toolbarOnly === true) {
+      settleBeforeRead(tabId, "login"); // saved or dismissed before the stored marks were read: never said as lost
+      if (tabs.get(tabId)?.pending?.toolbarOnly !== true) tellCaptureDone(tabId, "login");
+    }
+    return r;
+  } finally {
+    popupLoginsResolving.delete(pending);
+  }
+}
+
+/** Each held card capture's number, given at its first read: a new capture is a new record, so a new number. */
+const cardViewSeq = new WeakMap<object, number>();
+function cardSeqOf(rec: HeldCard): number {
+  let n = cardViewSeq.get(rec);
+  if (n === undefined) {
+    n = nextOfferSeq();
+    cardViewSeq.set(rec, n);
+  }
+  return n;
+}
+
+/** The card captures a popup Save or Not now is acting on (the login's twin). */
+const popupCardsResolving = new WeakSet<object>();
+
+/** The card twin of resolvePopupLogin: the popup's resolve carries the seq of the view it showed. The tab is read once;
+ *  the card is acted on only while the tab still shows the origin it was caught on, and only the card that was checked.
+ *  A seq missing or of another card, or a card replaced during the origin read, saves nothing; the answer carries the
+ *  view standing now. */
+async function resolvePopupCard(action: "save" | "dismiss", sender: chrome.runtime.MessageSender, seq: unknown): Promise<Res<"resolvePendingCardSave">> {
+  const tabId = await contextTabId(sender);
+  const rec = tabId === undefined ? undefined : heldCard(tabId);
+  if (tabId === undefined || rec === undefined) return { ok: false, error: "nothing pending" };
+  const shown = typeof seq === "number" && seq === cardSeqOf(rec);
+  if (!(await popupSeesCard(tabId, rec.origin))) return { ok: false, error: "nothing pending" };
+  // The view standing now is of the checked tab only, and it never takes a lost mark (heldCardView). The seq is compared
+  // again after the origin read: a write that landed meanwhile may have made the card an update with a new seq, and a
+  // press of the view that showed it as a new card never acts as an update.
+  if (!shown || seq !== cardSeqOf(rec) || pendingCardSave.get(tabId) !== rec || popupCardsResolving.has(rec)) return { ok: false, error: "a press of an older banner", pending: (await heldCardView(tabId)).pending };
+  popupCardsResolving.add(rec);
+  try {
+    const r = await resolveHeldCard(action, sender, tabId, rec);
+    if (r.ok && rec.toolbarOnly === true) settleBeforeRead(tabId, "card");
+    refreshCaptureBadge(tabId); // a saved or dismissed card takes its mark with it; a refused one keeps it, as does a newer card
+    // As for a login: a newer toolbar card caught while this one was written keeps the page's toolbar line.
+    if (r.ok && rec.toolbarOnly === true && heldCard(tabId)?.toolbarOnly !== true) tellCaptureDone(tabId, "card");
+    return r;
+  } finally {
+    popupCardsResolving.delete(rec);
+  }
+}
+
+/** The title half of the capture mark, painted with the badge text (refreshTabBadge): the capture title while [held]
+ *  (its iOS form on the Safari build), the manifest's default once it is gone; only for a tab that shows or showed the
+ *  mark. Guarded: an engine without setTitle keeps its default title, and the page line still says it. */
+function paintCaptureTitle(tabId: number, held: boolean): void {
+  if (held) captureBadged.add(tabId);
+  else if (!captureBadged.delete(tabId)) return;
+  try {
+    const manifest = chrome.runtime.getManifest?.() as { action?: { default_title?: unknown } } | undefined;
+    const fallback = typeof manifest?.action?.default_title === "string" ? manifest.action.default_title : null; // null: Firefox's reset to the default
+    const title = held ? (BUILD_TARGET === "safari" ? TOOLBAR_CAPTURE_TITLE_SAFARI : TOOLBAR_CAPTURE_TITLE) : fallback;
+    void Promise.resolve(chrome.action.setTitle?.({ tabId, title: title as string })).catch(() => {});
+  } catch {
+    /* no action title in this engine */
+  }
+}
+
+/** `refreshCaptureBadge(tabId)`: while the tab holds a toolbarOnly capture, its badge is "+" (after the reuse warning)
+ *  and its title TOOLBAR_CAPTURE_TITLE; once the capture is gone, the tab's own default (its count, card dot or nothing,
+ *  and its default title). A tab that never showed the mark is left as it is. The tab's plain mark follows the capture
+ *  first. Called on every change of the tab records (persistTabs: capture, resolve, dismiss, expiry, tab close), on a
+ *  card's capture and resolve, on a lock, after a top-level navigation and at the wake. Guarded: an engine without the
+ *  badge API keeps only the page line. */
+function refreshCaptureBadge(tabId: number): void {
+  syncCaptureMarks([tabId]);
+  if (!captureHeld(tabId) && !captureBadged.has(tabId)) return;
+  try {
+    refreshTabBadge(tabId);
+  } catch {
+    /* no action badge in this engine */
+  }
+}
+
+/** refreshCaptureBadge for every tab that holds a toolbarOnly capture or showed the mark. */
+function refreshCaptureBadges(): void {
+  const ids = new Set([...captureBadged, ...captureHoldingTabs()]);
+  syncCaptureMarks(ids); // before the stored marks are read, this starts their read
+  for (const id of ids) refreshCaptureBadge(id);
+}
+
+/** Whether the popup (a sender with no tab) may act on [tabId]'s card capture: the tab's current top-level origin is
+ *  the one captureCard bound it to (a card ends at a top-level navigation). A login has no such rule: the popup acts on
+ *  the active tab's own login capture whatever site the tab shows now, and it is saved for its own host. */
+async function popupSeesCard(tabId: number, origin: string | undefined): Promise<boolean> {
+  if (typeof origin !== "string" || origin === "") return false;
+  return (await topOrigin(tabId)) === origin;
+}
+
+/** A pending as a read answers it: publicPending, with the page's toolbarOnly mark. */
+function shownPending(p: NonNullable<TabState["pending"]>): PendingSave {
+  return p.toolbarOnly === true ? { ...publicPending(p), toolbarOnly: true } : publicPending(p);
+}
+
+/** The popup's read of the ACTIVE tab's held card capture: only what the card offer shows (its network name, last four
+ *  digits, the vault and whether it updates a saved card) and the capture's seq, never the number, the CVC, the expiry
+ *  or the holder's name. Popup-only: sendergate refuses a page first (REFUSALS), and a tab sender is answered the same
+ *  here. Answered only while the tab still shows the origin the card was caught on. A toolbar card lost in a stop of the
+ *  worker is said once (notKept). */
+async function pendingCardSaveView(sender: chrome.runtime.MessageSender): Promise<Res<"pendingCardSaveView">> {
+  if (sender.tab !== undefined || !isExtensionPageSender(sender, EXTENSION_BASE)) return { pending: null };
+  await captureMarksReadBounded();
+  const tabId = await contextTabId(sender);
+  if (tabId === undefined) return { pending: null };
+  if (heldCard(tabId) === undefined) return takeLostCaptureMark(tabId, "card") ? { pending: null, notKept: "card" } : { pending: null };
+  return heldCardView(tabId);
+}
+
+/** The popup's reads wait for the stored marks' read at most LOCK_STORE_WAIT_MS, as the lock waits for its stores. Past
+ *  the bound they answer from memory: no lost kind is known before the read, so none is said, and the read goes on. */
+function captureMarksReadBounded(): Promise<void> {
+  return Promise.race([loadCaptureMarks(), delay(LOCK_STORE_WAIT_MS)]);
+}
+
+/** The card offer's view of [tabId]'s held card (pendingCardSaveView): null while the tab holds none, or no longer shows
+ *  the origin it was caught on. Of that tab only, and it never takes a lost mark. */
+async function heldCardView(tabId: number): Promise<Res<"pendingCardSaveView">> {
+  const rec = heldCard(tabId);
+  if (rec === undefined || !(await popupSeesCard(tabId, rec.origin)) || pendingCardSave.get(tabId) !== rec) return { pending: null };
+  // A new card goes to the personal vault (resolvePendingCardSave); an update stays in the vault its card lives in.
+  const target = rec.updatesItemId !== undefined ? session?.items.find((i) => i.itemId === rec.updatesItemId) : undefined;
+  const vaultName = target !== undefined ? destinationOf(target.vaultId).vaultName : session?.personalVaultId ? shownVaultName(null, true) : null;
+  // itemName: the saved card an update writes over, by the name the page's update offer shows; null for a new card.
+  const itemName = rec.updatesItemId !== undefined ? (rec.updatesItemName ?? null) : null;
+  return { pending: { brand: brandLabel(brand(rec.number)) ?? "", itemName, last4: digitsOnly(rec.number).slice(-4), seq: cardSeqOf(rec), update: rec.updatesItemId !== undefined, vaultName } };
 }
 
 /** Lock: drop in-memory vault material + the full storage.session snapshot (pending saves hold
@@ -2903,8 +3401,17 @@ async function doLock(reason: "idle" | "manual" | "signout" = "manual", seen?: {
   // Design §4.4: which captures this lock deletes unsaved, counted before they go (only which
   // tabs held one, and how many cards: nothing of what they held).
   const capturedTabs = new Set<number>();
-  for (const [tabId, st] of tabs) if (st.pending !== undefined) capturedTabs.add(tabId);
+  // And the marks of the toolbarOnly captures among them, which this lock ends (lockCaptureMarks).
+  const erasedMarks = new Map<number, Set<CaptureKind>>();
+  for (const [tabId, st] of tabs) {
+    if (st.pending === undefined) continue;
+    capturedTabs.add(tabId);
+    if (st.pending.toolbarOnly === true) erasedMarks.set(tabId, new Set<CaptureKind>(["login"]));
+  }
+  for (const id of pendingCardSave.keys()) if (heldCard(id)?.toolbarOnly === true) erasedMarks.set(id, new Set<CaptureKind>([...(erasedMarks.get(id) ?? []), "card"]));
   const cardsAtLock = pendingCardSave.size;
+  let copiedMarks: (ids: Iterable<number>) => void = () => {};
+  const copiedMarked = new Promise<Iterable<number>>((r) => (copiedMarks = r));
   // [S3-lock] Retain ONLY the two PAGE-KNOWN facts across a lock; drop everything else.
   // Rationale (chip review #1): a bare tabs.clear() erased `topOrigin`+`cardForms`, so the chip
   // vanished at the instant of lock and returned a beat later with the locked copy — a page
@@ -2926,6 +3433,13 @@ async function doLock(reason: "idle" | "manual" | "signout" = "manual", seen?: {
   pendingCardSave.clear(); // [X2-A2b] pending card saves hold the PAN — locked means no PAN at rest
   cardCaptureDedupe.clear();
   reuseNotices.clear(); // a reuse answer is an unlocked-vault fact — it never outlives the session
+  // The marks of the captures this lock deleted go with it, the stored ones too, whether this worker has read them yet or
+  // not: those are told by its lost-captures count only, never also as not kept. A mark already lost stays lost.
+  const marksEnded = lockCaptureMarks(erasedMarks, copiedMarked);
+  // The page line of each toolbarOnly capture this lock erased closes with no word and declines nothing: the lock's own
+  // lines tell the loss. A tab with no such capture (every tab on Chrome, Edge and Brave) is told nothing.
+  for (const [id, kinds] of erasedMarks) for (const kind of kinds) tellCaptureDone(id, kind);
+  refreshCaptureBadges(); // the captures dropped above take their toolbar mark and title with them
 
   // ---- then the waits: for what the arm and the wipes need, never for the erase ----
   // A15: the compartment verdict below is sampled after the awaited access-level calls settled (a lock fired into a
@@ -2981,15 +3495,38 @@ async function doLock(reason: "idle" | "manual" | "signout" = "manual", seen?: {
   // record added since, by a handler, is fresher and wins). Without the origin and the key they go whole.
   const copiedTabs = copy.tabs;
   let lostCaptures = capturedTabs.size + cardsAtLock;
+  const copiedToolbar = new Set<number>();
   if (copiedTabs !== null && typeof copiedTabs === "object") {
     for (const [id, st] of Object.entries(copiedTabs as Record<string, TabState>)) {
       const tabId = Number(id);
       // A cold worker: a login captured in an earlier worker life is in the lock's copy only.
-      if (!capturedTabs.has(tabId) && st !== null && typeof st === "object" && st.pending !== undefined) lostCaptures++;
+      if (!capturedTabs.has(tabId) && st !== null && typeof st === "object" && st.pending !== undefined) {
+        lostCaptures++;
+        if (st.pending.toolbarOnly === true) copiedToolbar.add(tabId);
+      }
       if (tabs.has(tabId) || st === null || typeof st !== "object" || (st.topOrigin === undefined && st.cardForms === undefined)) continue;
       tabs.set(tabId, { topOrigin: st.topOrigin, cardForms: st.cardForms });
     }
   }
+  // This count tells only the captures this lock erased. A mark whose capture was lost before it (in a stop of the
+  // worker) is no capture the lock erased: it stays lost, told to its tab and said by the popup's read there.
+  // The marks of the logins known only from the lock's copy end, as their page lines close below, only on a tab that
+  // holds no toolbarOnly login now: a newer one caught during the lock's waits keeps its mark.
+  copiedMarks([...copiedToolbar].filter((id) => !holdsCapture(id, "login")));
+  // The page line of a toolbarOnly login known only from the lock's copy closes as the others did at the erase, while
+  // the tab holds no toolbarOnly login now: a newer one caught during the lock's waits keeps its page line.
+  for (const id of copiedToolbar) if (!holdsCapture(id, "login")) tellCaptureDone(id, "login");
+  const markedTabs = await Promise.race([marksEnded, delay(LOCK_STORE_WAIT_MS).then(() => null)]);
+  // A tab whose mark this lock ended gets its default badge and title back, also one this worker life never painted.
+  // Past the bound, the marks work goes on, and its tabs are repainted once it ends.
+  const repaintEnded = (ids: Iterable<number>): void => {
+    for (const id of ids) {
+      captureBadged.add(id);
+      refreshCaptureBadge(id);
+    }
+  };
+  if (markedTabs === null) void marksEnded.then(repaintEnded);
+  else repaintEnded(markedTabs);
   // The known-logins digest (KLKEY) deliberately SURVIVES an idle/manual lock — that survival is
   // its whole function (the locked save-prompt check, spec 01 §8.4 amendment 2026-08-18).
   // Sign-out is its wipe choke point, and an untrusted compartment gets the same fail-closed
@@ -3070,7 +3607,10 @@ async function doLock(reason: "idle" | "manual" | "signout" = "manual", seen?: {
   try {
     // Quiet toolbar while locked — stale counts would claim matches we can no longer serve.
     for (const t of await chrome.tabs.query({})) {
-      if (t.id !== undefined) chrome.action.setBadgeText({ tabId: t.id, text: "" }).catch(() => {});
+      if (t.id === undefined) continue;
+      // A capture caught during this lock's waits keeps its "+" and title; only the other tabs go quiet.
+      if (captureHeld(t.id)) refreshCaptureBadge(t.id);
+      else chrome.action.setBadgeText({ tabId: t.id, text: "" }).catch(() => {});
     }
   } catch {
     /* tab enumeration unavailable — badges refresh on each page's next pageInfo */
@@ -3178,6 +3718,7 @@ function browserSessionReported(): void {
   pendingCardSave.clear();
   cardCaptureDedupe.clear();
   reuseNotices.clear();
+  refreshCaptureBadges(); // the full reset drops every capture: each tab's toolbar mark and title go with it
   const rotated = sessionSeal.rotate();
   decideCompartment(); // undecided while the key is replaced: nothing arms or enrolls meanwhile
   void rotated.then(decideCompartment);
@@ -4050,23 +4591,64 @@ async function dispatch(msg: Req, sender: chrome.runtime.MessageSender): Promise
       return capturedCredential(msg, sender);
     case "captureCard":
       return captureCard(msg, sender);
-    case "resolvePendingCardSave":
-      return resolvePendingCardSave(msg.action, sender);
+    case "resolvePendingCardSave": {
+      // A sender with no tab acts on the active tab's card only when it is one of this extension's pages (the popup),
+      // and only with the seq of the view it showed (resolvePopupCard). A page keeps its own rules.
+      if (sender.tab === undefined && !isExtensionPageSender(sender, EXTENSION_BASE)) return { ok: false, error: "nothing pending" } satisfies Res<"resolvePendingCardSave">;
+      rememberPopupWindow(sender, msg.windowId);
+      return sender.tab === undefined ? resolvePopupCard(msg.action, sender, msg.seq) : resolvePendingCardSave(msg.action, sender);
+    }
+    case "pendingCardSaveView":
+      rememberPopupWindow(sender, msg.windowId);
+      return pendingCardSaveView(sender);
     case "pendingSave": {
       // Top frame only (undefined = the popup, which legitimately asks about the active tab —
       // reveal()'s isTopFrame shape): a cross-origin sub-frame must not read the top frame's
       // captured host/username/vault-item metadata. The render was always isTop-gated
       // content-side; this closes the SW half.
       if (sender.frameId !== undefined && sender.frameId !== 0) return { pending: null } satisfies Res<"pendingSave">;
+      // A sender with no tab reads the active tab's capture only when it is one of this extension's pages (the popup).
+      if (sender.tab === undefined && !isExtensionPageSender(sender, EXTENSION_BASE)) return { pending: null } satisfies Res<"pendingSave">;
+      rememberPopupWindow(sender, msg.windowId);
+      if (sender.tab === undefined) await captureMarksReadBounded();
       const tabId = await contextTabId(sender);
+      const st = tabId === undefined ? undefined : tabs.get(tabId);
+      // A toolbar login capture lost in a stop of the worker is said to the popup once.
+      if (sender.tab === undefined && tabId !== undefined && st?.pending === undefined && takeLostCaptureMark(tabId, "login")) return { pending: null, notKept: "login" } satisfies Res<"pendingSave">;
+      if (st === undefined || tabId === undefined) return { pending: null } satisfies Res<"pendingSave">;
+      if (sender.tab === undefined) {
+        // The popup reads the ACTIVE tab's own capture, in the popup's own window (contextTabId), whatever site the tab
+        // shows now: the offer names the capture's own host, and its Save stores the login for that host. A page's own
+        // read keeps its frame rule above.
+        const held = st.pending;
+        if (held === undefined) return { pending: null } satisfies Res<"pendingSave">;
+        // Safari on iOS: this extension never has a session of its own, so the locked re-offer throttle below would hold
+        // every capture from the popup. The popup's read is no re-offer: it answers the held capture with no session
+        // needed (the save goes through saveThroughApp); only a capture past its locked lifetime is dropped, as every
+        // gate drops it.
+        if (savesThroughApp(BUILD_TARGET)) {
+          if (reofferDecision(held, Date.now(), false) === "expired") {
+            st.pending = undefined;
+            tabs.set(tabId, st);
+            persistTabs();
+            return { pending: null } satisfies Res<"pendingSave">;
+          }
+          return { pending: shownPending(held) } satisfies Res<"pendingSave">;
+        }
+      }
       // 2026-08-18: same TTL/quiet/throttle gate as the onUpdated re-offer — this poll fires on
       // every top-frame load, so ungated it was the other half of the every-page-load nag.
-      const st = tabId === undefined ? undefined : tabs.get(tabId);
-      const p = st === undefined || tabId === undefined ? null : gateReoffer(tabId, st);
-      return { pending: p ? publicPending(p) : null } satisfies Res<"pendingSave">;
+      const p = gateReoffer(tabId, st);
+      return { pending: p ? shownPending(p) : null } satisfies Res<"pendingSave">;
     }
-    case "resolvePendingSave":
-      return resolvePendingSave(msg.action, sender, typeof msg.offerSeq === "number" ? msg.offerSeq : undefined);
+    case "resolvePendingSave": {
+      // A sender with no tab acts on the active tab's login only when it is one of this extension's pages (the popup),
+      // and only with the offerSeq of the offer it showed (resolvePopupLogin). A page keeps its own rules.
+      if (sender.tab === undefined && !isExtensionPageSender(sender, EXTENSION_BASE)) return { ok: false, error: "nothing pending" } satisfies Res<"resolvePendingSave">;
+      rememberPopupWindow(sender, msg.windowId);
+      const pressSeq = typeof msg.offerSeq === "number" ? msg.offerSeq : undefined;
+      return sender.tab === undefined ? resolvePopupLogin(msg.action, sender, pressSeq) : resolvePendingSave(msg.action, sender, pressSeq);
+    }
     case "saveVaults":
       return saveVaultsAnswer();
     case "setSaveVault":
@@ -6935,8 +7517,10 @@ async function appVaultDispatch(msg: Req, sender: chrome.runtime.MessageSender):
         serverEnded: false,
         wrongVault: 0,
         rememberedEmail: null,
-        unsavedCaptures: 0, // Safari on iOS: a capture goes to the andvari app's queue, which the app keeps
-        capturesLost: 0, // …so no lock here deletes one
+        // The captures held here for the popup's Save, not yet handed to the andvari app's queue; once queued
+        // (saveThroughApp), the app keeps them and they are no longer counted.
+        unsavedCaptures: unsavedCaptures(),
+        capturesLost: 0, // no lock here deletes one: this build's lock (below) closes the app's vault and keeps the captures
         pageSummoned: Date.now() - pageSummonedPopupAt < PAGE_SUMMON_WINDOW_MS,
       } satisfies Res<"status">;
     case "appUnlock": {
@@ -7547,7 +8131,10 @@ function refreshTabBadge(tabId: number): void {
   }
   const loginCount = host !== "" ? matchesFor(host).length : 0;
   const reuse = session !== null && reuseNotices.has(tabId); // outranks the count: it is about what the user just typed
-  const text = reuse ? REUSE_BADGE_TEXT : loginCount > 0 ? String(loginCount) : top !== null && eligibleCardFrames(tabId).length > 0 ? CARD_BADGE_TEXT : "";
+  // A capture its page could not offer as a press shows "+" while it is held, after the reuse warning only.
+  const capture = captureHeld(tabId);
+  const text = reuse ? REUSE_BADGE_TEXT : capture ? CAPTURE_BADGE_TEXT : loginCount > 0 ? String(loginCount) : top !== null && eligibleCardFrames(tabId).length > 0 ? CARD_BADGE_TEXT : "";
+  paintCaptureTitle(tabId, capture); // before the text, so an engine without the badge API still names the button
   chrome.action.setBadgeText({ tabId, text }).catch(() => {});
 }
 
@@ -8122,7 +8709,11 @@ function publicPendingCard(p: { host: string; number: string; updatesItemId?: st
 /** Content senders carry their tab; the popup asks about the active tab. */
 async function contextTabId(sender: chrome.runtime.MessageSender): Promise<number | undefined> {
   if (sender.tab?.id !== undefined) return sender.tab.id;
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  // Only our own pages may act on the active tab, in the popup's own window when it said which. A sender with a tab
+  // keeps the query it always had (rememberPopupWindow names no window for it).
+  if (sender.tab === undefined && !isExtensionPageSender(sender, EXTENSION_BASE)) return undefined;
+  const windowId = popupWindows.get(sender);
+  const [tab] = await chrome.tabs.query(windowId !== undefined ? { active: true, windowId } : { active: true, currentWindow: true });
   return tab?.id;
 }
 
@@ -8235,6 +8826,11 @@ async function capturedCredential(
     vaultShared: shared !== undefined || (aim !== null && !aim.personal),
     ...(aim !== null ? { newVaultId: aim.vaultId, vaultRefused: aim.refused } : {}),
     offerSeq: nextOfferSeq(),
+    // The page built no Save press (its engine cannot confirm that nothing on the page covers andvari's buttons). Kept
+    // with the capture in the sealed tab record, so that where there is a key store (sessionseal.ts) the popup's road
+    // and the toolbar mark outlive a stop of the worker. Absent where the page can build its Save press, as on Chrome,
+    // Edge and Brave.
+    ...(msg.toolbarOnly === true ? { toolbarOnly: true } : {}),
     password: msg.password,
     frameId,
     // H124: the uri a NEW item will store — `http://…` when the origin is plain http (loopback /
@@ -8242,6 +8838,12 @@ async function capturedCredential(
     // SW-side only (publicPending never carries it — the banner shows `host`).
     uri: bound.uri,
   };
+  // The tab's top-level origin when the login was caught: the frame's own for a top-frame form, the one the tab's top
+  // frame reported (pageInfo) for a sign-in frame inside it. It is written into every login capture where it is known,
+  // on every engine, and nothing reads it: a save stores the login for its own captured host and uri, and the popup
+  // offers a tab's capture under that host, whatever site the tab shows now.
+  const caughtOnTop = frameId === 0 ? sender.origin : st.topOrigin;
+  if (typeof caughtOnTop === "string" && caughtOnTop !== "" && caughtOnTop !== "null") (pending as typeof pending & { topOrigin?: string }).topOrigin = caughtOnTop;
   // A first try of this tab's save whose answer was lost keeps its ids only while what was caught is the same (the form
   // submitted again): its second try then sends the same item under the same ids. Anything caught differently (another
   // password typed) is a new item under new ids, never the first request's ids with other content (the server would
@@ -8285,8 +8887,10 @@ async function capturedCredential(
   return { ok: true, pending: publicPending(pending) };
 }
 
-/** Safari: hand the tab's pending capture to the andvari app. The pending is dropped only once the app's queue took it. */
-async function saveThroughApp(tabId: number, st: TabState, pending: NonNullable<TabState["pending"]>): Promise<Res<"resolvePendingSave">> {
+/** Safari: hand the tab's pending capture to the andvari app. The pending is dropped only once the app's queue took it.
+ *  [onlyHeld]: the popup's call, which drops it only while the tab's slot still holds it: a newer capture taken during
+ *  the hand-over stays. */
+async function saveThroughApp(tabId: number, st: TabState, pending: NonNullable<TabState["pending"]>, onlyHeld = false): Promise<Res<"resolvePendingSave">> {
   const send = nativeSender(globalThis as Parameters<typeof nativeSender>[0], IOS_APP_BUNDLE_ID) as unknown as Parameters<typeof queueSaveToApp>[0];
   // Every attempt is an entry under a new id (queueSaveToApp mints it), and the handler never replaces an entry: a
   // later capture never overwrites one the person was already told is on its way. A retry after a lost answer may
@@ -8294,24 +8898,31 @@ async function saveThroughApp(tabId: number, st: TabState, pending: NonNullable<
   const capture = { site: pending.uri ?? `https://${pending.host}`, username: pending.username, password: pending.password };
   const r = await queueSaveToApp(send, capture, Date.now());
   if (r === "queued") {
-    st.pending = undefined;
-    tabs.set(tabId, st);
-    persistTabs();
+    if (!onlyHeld || (tabs.get(tabId) === st && st.pending === pending)) {
+      st.pending = undefined;
+      tabs.set(tabId, st);
+      persistTabs();
+    }
     return { ok: true, viaApp: true };
   }
   // The app's own refusal is a code of its own: never the server's `rejected`, whose line speaks of the server.
   return { ok: false, code: r === "no_account" ? "app_no_account" : r === "refused" ? "app_refused" : "app_unavailable" };
 }
 
+/** [checked]: the popup's own call (resolvePopupLogin), with the tab, record and capture it read and checked once; the
+ *  resolve acts on that record only. A page's call has none and keeps its rules. */
 async function resolvePendingSave(
   action: "save" | "savePersonal" | "dismiss",
   sender: chrome.runtime.MessageSender,
   pressSeq?: number,
+  checked?: { tabId: number; st: TabState; pending: NonNullable<TabState["pending"]> },
 ): Promise<Res<"resolvePendingSave">> {
-  const tabId = await contextTabId(sender);
-  const st = tabId === undefined ? undefined : tabs.get(tabId);
-  const pending = st?.pending;
+  const tabId = checked !== undefined ? checked.tabId : await contextTabId(sender);
+  const st = checked !== undefined ? checked.st : tabId === undefined ? undefined : tabs.get(tabId);
+  const pending = checked !== undefined ? checked.pending : st?.pending;
   if (tabId === undefined || !st || !pending) return { ok: false, error: "nothing pending" };
+  // The popup acts only on the record resolvePopupLogin checked, while it still stands in the tab's slot.
+  if (sender.tab === undefined && (checked === undefined || tabs.get(tabId) !== st || st.pending !== pending)) return { ok: false, error: "nothing pending" };
   // A pending is resolvable ONLY by the frame that captured it, the TOP frame, or the popup (no
   // tab). The capture side already defends the frame (the cross-frame overwrite reject above);
   // without this, ANY frame in the tab could commit or silently dismiss the top frame's offer.
@@ -8339,6 +8950,8 @@ async function resolvePendingSave(
   // Safari on iOS: this extension has no session to save with. The capture is sealed to the app's account and queued
   // for the app, which saves it at its next unlock under its own rules (a new login, or a newer password for the
   // personal-vault login it matches) and lists what it saved, with undo (appsave.ts; core SaveImporter).
+  // The toolbar popup's Save clears the slot only while it still holds the capture it checked.
+  if (savesThroughApp(BUILD_TARGET) && checked !== undefined) return saveThroughApp(tabId, st, pending, true);
   if (savesThroughApp(BUILD_TARGET)) return saveThroughApp(tabId, st, pending);
 
   // Pending survives a locked failure so unlock → save can still land it. The surface maps the
@@ -8361,7 +8974,8 @@ async function resolvePendingSave(
   // toast (or its banner re-offer on failure) tells the user what actually happened.
   if (approvedCommitsInFlight.has(tabId)) return { ok: false, code: "failed", error: "auto-commit in flight" };
 
-  return (await commitPendingSave(tabId, st, pending, false, pressSeq)).res;
+  // The popup's save clears the tab's slot only while it still holds the checked record (commitPendingSave).
+  return (await commitPendingSave(tabId, st, pending, false, pressSeq, checked !== undefined)).res;
 }
 
 /** [p], a capture whose decision now is an update of the held login [target] that no Update press approved, becomes the
@@ -8401,6 +9015,7 @@ async function commitPendingSave(
   pending: PendingSave & { password: string; frameId: number; uri?: string; updatesVaultId?: string | null; approvedAt?: number; lockedAt?: number; quiet?: boolean; offeredAt?: number; lost?: LostPut; newVaultId?: string; inPersonal?: boolean; userId?: string },
   atUnlock = false,
   pressSeq?: number,
+  onlyHeld = false,
 ): Promise<{ res: Res<"resolvePendingSave">; wrote: boolean; offerUpdate?: true }> {
   if (!session) return { res: { ok: false, code: "locked", error: "locked" }, wrote: false };
   // A capture of another account (or of none known) is never saved by this one: dropped, nothing written.
@@ -8500,8 +9115,17 @@ async function commitPendingSave(
     // and finds no target lands in the personal vault, as before. A vault the write gate refuses now is never swapped
     // for another: nothing is sent, and the banner becomes the one that says so.
     const vaultId = pending.inPersonal === true || pending.updatesItemId !== null ? owner.personalVaultId : (pending.newVaultId ?? newLoginVault(owner));
+    // After an await, the popup's road (onlyHeld) writes the tab record back only while the tab and its slot still hold
+    // the checked record: a closed tab is never brought back, and the answer then hands back what stands now, never the
+    // older capture as if it still stood.
+    const stillHeld = (): boolean => !onlyHeld || (tabs.get(tabId) === st && st.pending === pending);
+    const standingNow = (): { res: Res<"resolvePendingSave">; wrote: boolean } => {
+      const now = tabs.get(tabId)?.pending;
+      return { res: now === undefined ? { ok: false, error: "nothing pending" } : { ok: false, code: "failed", error: "a press of an older banner", pending: shownPending(now) }, wrote: false };
+    };
     const refusedNow = async (): Promise<{ res: Res<"resolvePendingSave">; wrote: boolean }> => {
       const aim = await aimVault(owner, vaultId);
+      if (!stillHeld()) return standingNow();
       pending.newVaultId = vaultId;
       pending.vaultName = aim?.name ?? null;
       pending.vaultShared = true;
@@ -8521,6 +9145,7 @@ async function commitPendingSave(
       // nothing, and the banner that names the shared vault is offered again under a new number.
       const ownPress = pressSeq !== undefined && pressSeq === pending.offerSeq && pending.newVaultId === vaultId && pending.vaultShared === true && pending.vaultRefused !== true;
       if (atUnlock || !ownPress) {
+        if (!stillHeld()) return standingNow();
         pending.offerSeq = nextOfferSeq();
         pending.newVaultId = vaultId;
         pending.vaultName = aim.name;
@@ -8551,9 +9176,11 @@ async function commitPendingSave(
       }
     }
     if (made.lost !== undefined && session === owner) {
-      pending.lost = made.lost;
-      tabs.set(tabId, st);
-      persistTabs();
+      pending.lost = made.lost; // the next try's ids, kept on the capture whether or not its tab still holds it
+      if (stillHeld()) {
+        tabs.set(tabId, st);
+        persistTabs();
+      }
     }
     // The answer goes to a page: the copy's outcome without a name (copyToastOf), as an update's.
     const { lost: _ids, copy, ...said } = made;
@@ -8565,7 +9192,9 @@ async function commitPendingSave(
   // The write landed in [owner]'s account. When another account is open by the
   // time it answers, the page must not just say "saved" over a vault that does not hold it: it says where it went.
   if (session !== owner) return { res: result.ok && session !== null && session.userId !== owner.userId ? { ...result, otherAccount: true } : result, wrote: result.ok };
-  if (result.ok) {
+  // The popup's save (onlyHeld) clears the tab's slot only while it still holds the record it saved: a newer capture
+  // taken while the write was on the wire stays held and offered. A page's save keeps its rule.
+  if (result.ok && (!onlyHeld || (tabs.get(tabId) === st && st.pending === pending))) {
     st.pending = undefined;
     tabs.set(tabId, st);
     persistTabs();
@@ -8631,22 +9260,35 @@ async function captureCard(
     frameId,
     updatesItemId: existing?.itemId,
     updatesItemName: existing?.doc.name,
+    // The top-level origin it was caught on (the popup acts on it only while the tab still shows that origin), and the
+    // page's mark: it built no Save press (toolbarOnly), so the toolbar shows the capture mark while it is held.
+    origin: top,
+    toolbarOnly: msg.toolbarOnly === true,
   };
   // As for a login: a lost first try's ids ride along only while the card caught is the same, field for field.
   const earlier = pendingCardSave.get(tabId);
   const same = earlier !== undefined && earlier.host === rec.host && earlier.number === rec.number && earlier.expMonth === rec.expMonth && earlier.expYear === rec.expYear && earlier.cardholderName === rec.cardholderName && earlier.postalCode === rec.postalCode && rec.updatesItemId === undefined;
   if (same && earlier.lost !== undefined) (rec as typeof rec & { lost?: LostPut }).lost = earlier.lost;
   pendingCardSave.set(tabId, rec); // [X2-A4] single-slot per tab — a new capture REPLACES
+  refreshCaptureBadge(tabId); // set for a toolbarOnly card; a replaced one's mark goes with it
   return { ok: true, pending: publicPendingCard(rec) };
 }
 
+/** A page's card Save or Not now. Only page senders reach it: the message router hands a tabless sender to
+ *  resolvePopupCard. */
 async function resolvePendingCardSave(
   action: "save" | "dismiss",
   sender: chrome.runtime.MessageSender,
 ): Promise<Res<"resolvePendingCardSave">> {
   const tabId = await contextTabId(sender);
-  const rec = tabId === undefined ? undefined : pendingCardSave.get(tabId);
+  const rec = tabId === undefined ? undefined : heldCard(tabId);
   if (tabId === undefined || !rec) return { ok: false, error: "nothing pending" };
+  const r = await resolveHeldCard(action, sender, tabId, rec);
+  refreshCaptureBadge(tabId); // a saved or dismissed card takes its mark with it; a refused one keeps it
+  return r;
+}
+
+async function resolveHeldCard(action: "save" | "dismiss", sender: chrome.runtime.MessageSender, tabId: number, rec: HeldCard): Promise<Res<"resolvePendingCardSave">> {
   // [X2-A2] resolve half: captureCard hard-gates the capture to the tab's top origin and records
   // the capturing frame — honor it here too (the login twin's rule), or any cross-origin ad/PSP
   // iframe could commit the top frame's PAN to the vault (or silently destroy the offer) with no
@@ -8658,12 +9300,17 @@ async function resolvePendingCardSave(
   }
   if (!session) return { ok: false, code: "locked", error: "locked" };
   if (!session.personalVaultId) return { ok: false, code: "no_personal_vault", error: "no personal vault" }; // A9 review MEDIUM-1
+  // The session this Save began in: the popup's road below acts on a newer card only while it is still the session.
+  const startedUnder = session;
   if (!luhnValid(rec.number)) {
     pendingCardSave.delete(tabId);
     return { ok: false, code: "failed", error: "invalid card number" };
   }
   const target = rec.updatesItemId ? session.items.find((i) => i.itemId === rec.updatesItemId && i.doc.type === "card" && writableItem(i)) : undefined;
   let result: { ok: boolean; code?: SaveErrorCode; error?: string; copyToast?: CopyToast };
+  // The saved card this Save wrote over or made, and the card it made: a newer held card is compared with that write.
+  let wrote: string | undefined;
+  let madeId: string | undefined;
   // Opened for this comparison and re-seal only; the held card stays closed.
   const whole = target === undefined ? null : openItem(target);
   if (target && whole && digitsOnly(whole.card?.number ?? "") === digitsOnly(rec.number)) {
@@ -8683,16 +9330,59 @@ async function resolvePendingCardSave(
     const { copy, ...put } = await putCard(target, { ...whole, card });
     const copyToast = copyToastOf(copy);
     result = copyToast === undefined ? put : { ...put, copyToast };
+    wrote = target.itemId;
   } else {
     // A NEW card (no match / the matched item vanished); a first try whose answer was lost: the same item, same ids.
     const made = await putNewCard(rec, rec.lost);
     if (made.lost !== undefined) rec.lost = made.lost;
-    const { lost: _ids, copy, ...said } = made;
+    const { lost: _ids, madeItemId, copy, ...said } = made;
+    madeId = madeItemId;
+    wrote = madeItemId;
     const copyToast = copyToastOf(copy);
     result = copyToast === undefined ? said : { ...said, copyToast };
   }
-  if (result.ok) pendingCardSave.delete(tabId);
+  // The popup's save (no tab: resolvePopupCard) drops the card only while the tab's slot still holds it: a newer card
+  // caught while the write was on the wire stays held and offered. A page's save keeps its rule.
+  if (result.ok && (sender.tab !== undefined || pendingCardSave.get(tabId) === rec)) pendingCardSave.delete(tabId);
+  // The rest of the popup's road runs only under the session this Save began in. A lock, a sign-out or a sign-in since
+  // then erased the card this write held, so a card held now was caught under another session (maybe of another
+  // account or server): the earlier write neither re-aims it nor drops it.
+  else if (result.ok && session === startedUnder) {
+    // A newer card whose own popup Save is running is left to that Save: it is neither re-aimed nor dropped here.
+    const held = heldCard(tabId);
+    const newer = held !== undefined && popupCardsResolving.has(held) ? undefined : held;
+    // A newer toolbarOnly card on the number of the card this Save just made was caught before that card was in the
+    // session's items, so it names no saved card, and its Save would make a second card with the same number. It is
+    // aimed at the card just made, as a capture made after the write is, and its view gets a new seq: the popup's next
+    // read offers it as an update, and a press of the view that showed it as a new card saves nothing.
+    if (newer !== undefined && newer.toolbarOnly === true && madeId !== undefined && newer.updatesItemId === undefined && digitsOnly(newer.number) === digitsOnly(rec.number)) {
+      const madeCard = session?.items.find((i) => i.itemId === madeId && i.doc.type === "card" && writableItem(i));
+      if (madeCard !== undefined) {
+        newer.updatesItemId = madeCard.itemId;
+        newer.updatesItemName = madeCard.doc.name;
+        cardViewSeq.set(newer, nextOfferSeq());
+      }
+    }
+    // On the popup's road, a newer card is the card just saved only when its Save would write the very same card: it is
+    // then dropped as saved and never offered again, as an unchanged re-login of a saved login is not. Any other newer
+    // card stays held and offered (sameCardWrite).
+    if (newer !== undefined && sameCardWrite(newer, rec, wrote)) pendingCardSave.delete(tabId);
+  }
   return result;
+}
+
+/** Whether a Save of [a] writes what the Save of [b] wrote, [bWrote] being the saved card that Save wrote over or made.
+ *  A toolbarOnly [a] that names a saved card is an update: it writes only the expiry, the holder's name and the postal
+ *  code over that card, whose number it matches. It is the same write when it names [bWrote] and carries the same
+ *  values; the site and the origin it was caught on are not compared, as the update writes neither. Any other [a]
+ *  is compared on every field putNewCard writes (the item's name, which is the site the card was caught on, the number,
+ *  and with it the brand, the expiry month and year, the holder's name and the postal code), every field the update
+ *  writes, the saved card it names, and the top-level origin it was caught on. A capture keeps no CVC, so neither Save
+ *  writes one. */
+function sameCardWrite(a: HeldCard, b: HeldCard, bWrote: string | undefined): boolean {
+  const sameValues = a.number === b.number && a.expMonth === b.expMonth && a.expYear === b.expYear && a.cardholderName === b.cardholderName && a.postalCode === b.postalCode;
+  if (a.toolbarOnly === true && a.updatesItemId !== undefined) return sameValues && a.updatesItemId === bWrote;
+  return sameValues && a.host === b.host && a.updatesItemId === b.updatesItemId && a.origin === b.origin;
 }
 
 // ---- writes (seal → push → confirm) ----
@@ -10445,7 +11135,7 @@ async function putNewCard(rec: {
   expYear: string;
   cardholderName: string;
   postalCode?: string;
-}, lost?: LostPut): Promise<NewPutResult> {
+}, lost?: LostPut): Promise<NewPutResult & { madeItemId?: string }> {
   if (!session) return { ok: false, code: "locked", error: "locked" };
   if (!session.personalVaultId) return { ok: false, code: "no_personal_vault", error: "no personal vault" }; // A9 review MEDIUM-1
   // A second try after a lost answer sends the same item (BZ), as putNewLogin.
@@ -10470,7 +11160,8 @@ async function putNewCard(rec: {
   // Its copy's line names this save and the card it made, as an update's does (putExisting).
   copySaidNext = { kind: "save", savedName: doc.name }; // taken by the call below in its first step
   const copy = await materializeConflictCopy(r, owner.personalVaultId, owner);
-  return copy === undefined ? { ok: true } : { ok: true, copy };
+  // The id of the card it made, now in the session's items, for the caller only (resolveHeldCard): never in an answer.
+  return copy === undefined ? { ok: true, madeItemId: itemId } : { ok: true, copy, madeItemId: itemId };
 }
 
 // ---- TOTP add (design 2026-08-12: popup paste-add, ADD-ONLY) ----

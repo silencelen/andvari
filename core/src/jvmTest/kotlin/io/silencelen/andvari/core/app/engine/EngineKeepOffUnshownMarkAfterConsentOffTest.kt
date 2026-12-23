@@ -42,7 +42,7 @@ class EngineKeepOffUnshownMarkAfterConsentOffTest {
     private fun RestoredStopRig.Env.sayALossLine() {
         val controller = controller()
         val say = controller.javaClass.declaredMethods.single { it.name == "say" }.apply { isAccessible = true }
-        say.invoke(controller, LOSS_LINE, ContentNoticeKind.RECORDS, emptyList<Any>(), true)
+        say.invoke(controller, LOSS_LINE, ContentNoticeKind.RECORDS, emptyList<Any>(), true, emptyList<Any>())
     }
 
     /** The open content's controller, reached by its name. */

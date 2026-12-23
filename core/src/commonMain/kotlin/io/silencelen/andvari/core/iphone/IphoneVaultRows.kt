@@ -668,13 +668,18 @@ internal object IphoneVaultRows {
     }
 
     /**
-     * What the content's own notice says, as Android draws it ([ContentState.notice]): for what a lock cut short (kind
-     * [ContentNoticeKind.LOCK]), each thing on its own line in the shared code's order and sentence
-     * ([ContentState.lockCut]); else the notice; nothing with no notice.
+     * What the content's own notice says, as Android draws it ([ContentState.notice]): with kind [ContentNoticeKind.LOCK],
+     * each thing a lock cut short on its own line in the shared code's order and sentence ([ContentState.lockCut]), then
+     * each editor a close other than a lock ended with work not saved yet on its own line ([ContentState.editorEnds],
+     * [io.silencelen.andvari.core.app.content.EditorEnd.line]; an end with no line yet says none), as the notice says them;
+     * else, and for a LOCK notice with no such line, the notice; nothing with no notice.
      */
     internal fun noticeLines(state: ContentState): List<String> {
         val notice = state.notice ?: return emptyList()
-        if (state.noticeKind == ContentNoticeKind.LOCK && state.lockCut.isNotEmpty()) return state.lockCut.map { it.line }
+        if (state.noticeKind == ContentNoticeKind.LOCK) {
+            val lines = state.lockCut.map { it.line } + state.editorEnds.map { it.line }.filter { it.isNotEmpty() }
+            if (lines.isNotEmpty()) return lines
+        }
         return listOf(notice)
     }
 

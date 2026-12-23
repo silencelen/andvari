@@ -627,6 +627,42 @@ body:has(#msg:not([hidden])) #locked .qu-block { margin-top: 0; padding-top: 0; 
 .qu-offer p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.4; color: var(--ink); }
 .qu-acts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .qu-acts .sm, .primary.sm, .ghost.sm { padding: 6px 12px; font-size: 12.5px; }
+/* The active tab's capture, saved from the popup where the page builds no Save press (popup.ts renderTabCapture): first
+   in the unlocked view, its label on the popup's own ground above the quick unlock offer's calm card. */
+#unlocked > #captured-tab { margin: 10px 16px 2px; }
+/* The label's words start 14px from the popup's edge, as the other labels' do (.section-label's own 14px, on a box at
+   the popup's edge). The section stands 16px in, in line with its cards, so the label steps 2px out of it and keeps no
+   padding at its start: with the section's 16px and its own 2px its words began 18px in. */
+#captured-tab > .section-label { margin-left: -2px; padding: 0 2px 4px 0; }
+#captured-tab > .qu-offer { margin: 0; }
+#captured-tab .qu-offer p { margin: 0; }
+#captured-tab .qu-offer p + p { margin-top: 6px; }
+#captured-tab .qu-acts { margin-top: 8px; }
+/* Save and Not now share one row, Save first, as on the page's banner. A primary press is as wide as its row
+   (button.primary), and here that pushed Not now under Save; Save takes its own width instead. At large text the row
+   still wraps, Save first. */
+#captured-tab .qu-acts .primary { width: auto; }
+/* The site, the username and the vault: mono and in ink, since gold text in the popup is a link. A long host wraps by
+   the address rule (popup.ts tabCaptureRuns) and is never cut: no line of it ends with a hyphen or starts with a dot,
+   and only a part wider than the whole line breaks inside. The whole host is what tells a lookalike apart. */
+#captured-tab .hl { font-family: var(--mono); color: var(--ink); overflow-wrap: anywhere; unicode-bidi: isolate; }
+/* The answer to a press, a bare line in the card: green once saved, red when refused; a run in it takes the line's color. */
+#captured-tab .captured-result.ok { color: var(--ok); }
+#captured-tab .captured-result.err { color: var(--danger); }
+#captured-tab .captured-result .hl { color: inherit; }
+/* A capture lost before it was saved is a failed save: the warning plate in place of the calm card, every word in the
+   plate's danger color, and no press. It takes the calm card's padding, so its words start where a card's do: the
+   plate's own 10px put them 2px short. */
+#captured-tab > .msg { margin: 0; padding: 10px 12px; }
+#captured-tab .msg p { margin: 0; }
+/* A tab that holds a login and a card draws two cards, either of them a lost capture's plate, and with margin 0 on
+   both they touched. The second stands under the first by the gap a calm card leaves under it (.qu-offer's 12px).
+   A card not drawn stays in the section, hidden, so only a shown card after a shown card moves: a lone card keeps its
+   place under the label, and the section's own edges stay where they were. */
+#captured-tab > .qu-offer:not([hidden]) + .qu-offer:not([hidden]),
+#captured-tab > .qu-offer:not([hidden]) + .msg:not([hidden]),
+#captured-tab > .msg:not([hidden]) + .qu-offer:not([hidden]),
+#captured-tab > .msg:not([hidden]) + .msg:not([hidden]) { margin-top: 12px; }
 /* Settings on/off row lives in the footer; the toggle is a plain gold link. */
 .qu-settings { justify-content: space-between; }
 .qu-settings #qu-settings-state { font-size: 12px; }

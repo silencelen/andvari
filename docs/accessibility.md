@@ -76,6 +76,8 @@ when the module is present *and* the platform mechanism (JAB on Windows) is enab
 4. This flow has **not** yet been run end-to-end by us (Phase 2). If it does not speak, the
    accessible fallback is the web vault.
 
+Narrator, the screen reader built into Windows, does not read through the Java Access Bridge, so it cannot read the desktop app, even with the bridge turned on. If you use Narrator, use the web vault.
+
 ## Verification protocol & status
 
 Three phases, from `docs/design/2026-07-13-platform-fit.md` §3.
@@ -111,12 +113,17 @@ assert) is **FAIL** — consistent with JetBrains not documenting Linux/AT-SPI s
 
 ### Phase 1 — attended Orca pass (Linux)
 
-Runs only if Phase 0 PASSes (else moot). GNOME + Orca, three scripted flows (unlock / vault list
-/ editor) with per-flow PASS / PARTIAL / SILENT. Note: desktop has `liveRegion`s (ErrorBar and the
-kit's wrong-entry lines assertive; NoticeBar polite; others on the operator screens, the vault
-items screen and the focus lines), so announcements now have a source — but whether Compose
-Multiplatform surfaces them through the platform bridge is exactly what this phase must
-establish. Record which layer failed. **Status: not run** (blocked on Phase 0).
+Runs only if Phase 0 PASSes (else moot). GNOME + Orca, three scripted flows (unlock / vault list /
+editor) with per-flow PASS / PARTIAL / SILENT. Note: the desktop sets `liveRegion` on some lines
+(assertive or polite), but Compose Multiplatform 1.7.3 for desktop hands no live region to the
+platform: its accessibility bridge reports only six kinds of change (a text, an edited text, a
+text selection, the focus, a checked state, a progress value), and a line that newly appears is
+reported to nothing. Only some lines take the keyboard focus once as they come, which the toolkit
+reports to assistive technology: the kit's idle warning and the lines marked `heardOnce` or
+`heardForAnswer`, among them the line for a wrong master password. Every other line, live region
+or not, reaches nothing as it appears. What this phase must establish is whether Orca is handed
+that focus move, or a changed text, at all. Record which layer failed. **Status: not run**
+(blocked on Phase 0).
 
 ### Phase 2 — Windows (NVDA)
 

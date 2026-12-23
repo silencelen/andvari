@@ -93,6 +93,7 @@ const EXPECTED_REFUSAL: Record<string, unknown> = {
   answerAsk: { answer: "wrong" },
   cancelAsk: { ok: false },
   setAskAgain: { ok: false },
+  pendingCardSaveView: { pending: null },
 };
 
 test("every extension-page-only type is refused from a content script, with its own refusal shape", () => {
@@ -111,6 +112,7 @@ test("the gated set includes every session, quick-unlock and card-inventory mess
   for (const type of [
     "unlock", "unlockTotp", "cancelTotp", "unlockWithPin", "enrollQuickUnlock", "unlockWithBio",
     "enrollQuickUnlockBio", "disableQuickUnlock", "dismissQuickUnlockOffer", "lock", "signOut", "cardItems",
+    "pendingCardSaveView",
     // No content script asks for status, so its email never reaches a page frame.
     "status",
   ]) {

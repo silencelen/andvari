@@ -10,13 +10,16 @@ import {
   closeCardChip,
   repositionCardChip,
   closeDropdown,
+  closeToolbarLine,
   dropdownWillConsumeEnter,
+  inPageActivationSupported,
   isOwnUiHost,
   openDropdown,
   showCardChip,
   showCardSaveBanner,
   showSaveBanner,
   showToast,
+  showToolbarLine,
   type DropdownState,
 } from "./content-ui";
 import { ReuseCustody, shouldAskReuse } from "./reusealert.ts";
@@ -1078,12 +1081,18 @@ function captureCardNow(cf: CardForm): void {
   const fields = readCardFormFields(cf);
   if (!fields) return; // no PAN / not Luhn-valid
   void (async () => {
-    const res = await safeSend({ type: "captureCard", fields });
+    const res = await safeSend({ type: "captureCard", fields, toolbarOnly: !inPageActivationSupported() });
     if (res?.pending) offerCardBanner(res.pending);
   })();
 }
 
 function offerCardBanner(pending: PendingCardSave): void {
+  // Where this engine cannot confirm the banner is visible when pressed, its Save or Update would be refused, so no
+  // banner with a press is built: the page says to save the card from the toolbar, and Not now is the existing decline.
+  if (!inPageActivationSupported()) {
+    showToolbarLine(pending.updatesItemId ? "card-update" : "card-save", () => void safeSend({ type: "resolvePendingCardSave", action: "dismiss" }));
+    return;
+  }
   showCardSaveBanner(
     pending,
     async () => {
@@ -1171,6 +1180,10 @@ async function maybeCardChip(target: EventTarget | null, viaClick = false): Prom
     if (lastChip && lastChip.input === target && now - lastChip.t < 400) return; // focusin+click pair
     if (cardFormForInput(target) === null) return;
     lastChip = { input: target, t: now };
+    // Where this engine cannot confirm the chip is visible when pressed, every press of it is refused: no chip is built.
+    // The engine test comes after the cheap checks above, as in maybeOpen, so a page that focus-loops a field pays the
+    // guard's constructor only for a real card field, and the focusin+click pair still meets the dedupe above.
+    if (!inPageActivationSupported()) return;
     // [K12] the gate is a round-trip, so every fact is re-checked at RENDER time, not trigger time.
     const gen = ++chipGen;
     // [K13] one wake per window per DOCUMENT, not per field. The awaited branch is unchanged; the
@@ -1210,6 +1223,9 @@ function maybeOpen(target: EventTarget | null): void {
   if (filling || !(target instanceof HTMLInputElement)) return;
   const f = formFor(target);
   if (!f) return;
+  // Where this engine cannot confirm the menu is visible when pressed, every row press is refused: no menu is built.
+  // Asked only once the focus has a login form, so a focus with no form builds no visibility guard.
+  if (!inPageActivationSupported()) return;
   // CVV-negative rule (owner-reported 2026-07-26 real-checkout failure): a checkout misread as a
   // login ({password:<cvv>, username:<expiry/PAN/name>}) fills vault credentials into card boxes.
   // Core demotes the CVV field-locally BEFORE the password rule (FieldClassifier CSC demotion; the
@@ -1484,12 +1500,28 @@ function captureNow(f: LoginForm): void {
   // The send happens NOW, before the page can unload — the SW keeps it as the tab's pending
   // save; the banner only appears if this document survives long enough to hear back.
   void (async () => {
-    const res = await safeSend({ type: "capturedCredential", username, password });
+    const res = await safeSend({ type: "capturedCredential", username, password, toolbarOnly: !inPageActivationSupported() });
     if (res?.pending) offerBanner(res.pending);
   })();
 }
 
+/** The worker's word to the page that a capture a toolbar line waits on is gone: a stop of the background lost it. */
+type ToolbarCaptureNotKept = { type: "toolbarCaptureNotKept"; kind: "login" | "card" };
+/** The worker's word to the page that the capture a toolbar line waits on was saved or declined from the popup. */
+type ToolbarCaptureDone = { type: "toolbarCaptureDone"; kind: "login" | "card" };
+
 function offerBanner(pending: PendingSave): void {
+  // Where this engine cannot confirm the banner is visible when pressed, its Save, Update or OK would be refused, so no
+  // banner with a press is built, the shared-vault notice's included: the page says the toolbar line for this pending
+  // (or the notice, with only Not now), and Not now is the existing decline.
+  if (!inPageActivationSupported()) {
+    showToolbarLine(
+      sharedLoginNotice(pending) ? "shared-notice" : pending.updatesItemId ? "login-update" : "login-save",
+      () => void safeSend({ type: "resolvePendingSave", action: "dismiss" }),
+      pending,
+    );
+    return;
+  }
   // §12.2 rule 4: a login in a shared vault is not updated here; the notice's one button only closes it.
   if (sharedLoginNotice(pending)) {
     showSaveBanner(
@@ -1872,7 +1904,7 @@ function init(): void {
   new MutationObserver(onMutations).observe(document.documentElement, OBSERVE_OPTS);
 
   chrome.runtime.onMessage.addListener(
-    (msg: TabMsg, _sender, sendResponse: (o: FillOutcome | CardFillOutcome | { ok: true }) => void) => {
+    (msg: TabMsg | ToolbarCaptureNotKept | ToolbarCaptureDone, _sender, sendResponse: (o: FillOutcome | CardFillOutcome | { ok: true }) => void) => {
       if (msg.type === "fillItem") {
         // Popup-granted fill: the SW minted a one-shot grant, so the normal host-bound reveal
         // path clears it — single secret-egress path. Cut M (v2 #14): the REAL outcome goes back
@@ -1936,6 +1968,13 @@ function init(): void {
         sendResponse({ ok: true });
         return undefined;
       }
+      // The worker lost the capture a toolbar line waits on: a line of that kind on show in this frame turns into the
+      // not-kept line, whose Not now only closes it. A frame with no such line draws nothing (showToolbarLine returns).
+      // Every frame hears it, not only the top one: a card's line is drawn in the payment frame that captured it.
+      if (msg.type === "toolbarCaptureNotKept") showToolbarLine(msg.kind === "card" ? "card-not-kept" : "login-not-kept", () => undefined);
+      // The capture a toolbar line waits on was saved or declined from the popup: a waiting line of that kind on show
+      // in this frame closes, and nothing else does (closeToolbarLine). Every frame hears it, as with the word above.
+      if (msg.type === "toolbarCaptureDone") closeToolbarLine(msg.kind);
       if (msg.type === "offerPendingSave" && isTop) offerBanner(msg.pending);
       // Unlock-prompt (2026-08-12): the approved save the user clicked while locked just landed
       // on unlock — confirm it. Sent to frame 0 only, and ONLY on a real write (a 2a suppress

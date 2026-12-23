@@ -70,28 +70,31 @@ class EntryScreensTest {
         val first = body(entrySource, "FirstRunScreen")
         assertTrue(first.contains("EqualChoice(choice.label") && first.contains("CopyKey.FIRST_SIGN_IN"))
         // The exceptions: a kit's idle warning line takes the focus where the window has it, so that a screen reader
-        // reads it (the toolkit announces no line that appears); the line after five wrong answers takes it once as it
-        // comes up (heardOnce), for the same reason; the ask's dialog, opened by the person's own press, starts in its
-        // one password field; the lines heard once for one answer, and the kind change's question (both below).
-        // Nowhere else.
+        // reads it (the toolkit announces no line that appears); the line after five wrong answers and the item
+        // editor's line that its added files were not kept take it once as they come up (heardOnce), for the same
+        // reason; the ask's dialog, opened by the person's own press, starts in its one password field; the lines
+        // heard once for one answer, and the kind change's question (both below). Nowhere else.
         val trustUi = File(dir + "TrustUi.kt").readText()
         val warningLine = trustUi.substringAfter("internal fun KitIdleWarningLine(").substringBefore("\n}\n")
         assertTrue(warningLine.contains("requester.requestFocus()"))
         val heardOnce = trustUi.substringAfter("internal fun Modifier.heardOnce(").substringBefore("\n}\n")
         assertEquals(1, Regex("requestFocus").findAll(heardOnce).count(), "heardOnce takes the focus in one place")
-        // heardOnce is applied to the line after five wrong answers and to nothing else, in the whole app.
+        // heardOnce is applied to the line after five wrong answers, to the item editor's line that its added files were
+        // not kept, and to nothing else, in the whole app.
         val main = File("src/main/kotlin").walkTopDown().filter { it.isFile && it.extension == "kt" }.map { it.readText() }.toList()
         val uses = main.sumOf { Regex("""(?<!fun Modifier\.)\bheardOnce\(""").findAll(it).count() }
         val fiveWrong = Regex("""askNoticeLine\(s\.askNotice\)\?\.let \{\s*Say\(it, Modifier\.fillMaxWidth\(\)\.heardOnce\(it\)""")
         val onFiveWrong = main.sumOf { fiveWrong.findAll(it).count() }
         assertTrue(onFiveWrong > 0, "the line after five wrong answers is heard once")
-        assertEquals(onFiveWrong, uses, "heardOnce is applied only to the line after five wrong answers")
+        val filesLine = Regex("""if \(filesLine\) Say\(UiText\.Plain\(ContentCopy\.editorFilesNotKept\(\)\), Modifier\.heardOnce\(UiText\.Plain\(ContentCopy\.editorFilesNotKept\(\)\)\)\)""")
+        assertEquals(1, File(dir + "VaultItemsScreens.kt").readText().let { filesLine.findAll(it).count() }, "the editor's files line is heard once")
+        assertEquals(onFiveWrong + 1, uses, "heardOnce is applied only to the line after five wrong answers and the editor's files line")
         val askDialog = File(dir + "AskAgainScreens.kt").readText().substringAfter("internal fun AskPasswordDialog(").substringBefore("\n}\n")
         assertEquals(1, Regex("requestFocus").findAll(askDialog).count(), "the ask's dialog focuses one thing")
         assertTrue(askDialog.contains("Box(Modifier.focusRequester(field)) { SecretField("), "its password field")
         // A line that says one answer takes the focus once for that answer (heardForAnswer), for the same reason: the
-        // lock screen's wrong master password (in the error bar, for that answer only), the import's closing line, and
-        // the acceptance's made line and the first line of its refusal. Nowhere else.
+        // lock screen's wrong master password (in the error bar, for that answer only), the import's closing line, the
+        // acceptance's made line and the first line of its refusal, and the item editor's held Save. Nowhere else.
         val heardForAnswer = trustUi.substringAfter("internal fun Modifier.heardForAnswer(").substringBefore("\n}\n")
         assertEquals(1, Regex("requestFocus").findAll(heardForAnswer).count(), "heardForAnswer takes the focus in one place")
         val answerUses = main.sumOf { Regex("""(?<!fun Modifier\.)\bheardForAnswer\(""").findAll(it).count() }
@@ -103,7 +106,9 @@ class EntryScreensTest {
         assertEquals(1, Regex("""importClosingLine\(v\)\?\.let \{ Say\(UiText\.Plain\(it\), Modifier\.heardForAnswer\(""").findAll(transfer).count(), "the import's closing line")
         val accept = File(dir + "OperatorScreens.kt").readText().substringAfter("internal fun OperatorAcceptSection(").substringBefore("\n}\n")
         assertEquals(2, Regex("""\bheardForAnswer\(""").findAll(accept).count(), "the acceptance's made line and its refusal's first line")
-        assertEquals(4, answerUses, "heardForAnswer is applied to those four lines only, in the whole app")
+        val held = Regex("""if \(it == ContentCopy\.editorFilesNotKeptSaveHeld\(\)\) Say\(UiText\.Plain\(it\), Modifier\.heardForAnswer\(UiText\.Plain\(it\), pressed\)\)""")
+        assertEquals(1, File(dir + "VaultItemsScreens.kt").readText().let { held.findAll(it).count() }, "the editor's held Save, for each press")
+        assertEquals(5, answerUses, "heardForAnswer is applied to those five lines only, in the whole app")
         // After a wrong master password the first printable key typed on that line goes back to the lock screen's own
         // emptied field (RetryField): the person's key moves the focus there, never the screen by itself. One place
         // takes the focus; the field it goes to is the lock screen's password field only, and only a line heard for one

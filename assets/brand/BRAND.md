@@ -25,7 +25,7 @@ Both bands are 2.6 wide. The falling stroke drops 6 for every 13 across; the sta
 on that slope and the stroke's ends on the line of the stave. Draw the stroke first and the stave
 over it. The mark is never rotated, mirrored or outlined. The web vault, the extension's popup, the
 iPhone and the website give it a soft gold glow in both themes (a drop shadow in gold at 35 %);
-Android draws it flat.
+Android and the desktop app draw it flat.
 
 It has two drawings:
 
@@ -109,19 +109,19 @@ word is outlined, so a picture never depends on an installed font.
 | Ground | `#14120E` | `#F4EFE4` | the apps' and the website's ground |
 | Text | `#EDE4D0` bone | `#2C2517` ink | the name, text (14.8:1, 13.2:1) |
 | Text, dim | `#A79C85` | `#6B6047` | the line, secondary text (6.9:1, 5.4:1) |
-| Gold | `#D0A94A` | `#7D5E14` | the rune (in light, on Android only), accents, links, gold text (8.4:1, 5.3:1) |
+| Gold | `#D0A94A` | `#7D5E14` | the rune (in light, on Android and the desktop app), accents, links, gold text (8.4:1, 5.3:1) |
 | Gold, light rune | | `#9A7420` | the rune in light on the web vault, the extension's popup and the iPhone, a graphic (3.7:1) |
 | Success | `#7FA86A` | `#42672F` | done, saved (6.9:1, 5.7:1); the iPhone's light is `#4C7538` (4.7:1) |
-| Warning | `#E08A4F` | `#A3521C` | needs care (7.1:1, 4.8:1) |
+| Warning | `#E08A4F` | `#A3521C` | the design card only; no app or website page uses it (7.1:1, 4.8:1) |
 | Error | `#D97F6F` | `#A33A28` | failed, destructive: the apps' own (6.4:1, 5.7:1); the iPhone's light is `#B3402C` (5.0:1) |
-| Info | `#8FA6C0` | `#3F5F82` | neutral notices (7.5:1, 5.8:1) |
+| Info | `#8FA6C0` | `#3F5F82` | the design card only; no app or website page uses it (7.5:1, 5.8:1) |
 | Gold, lit / shade | `#E9C978` / `#A8832F` | | the two walls of a gilded groove |
 | Hardwood | `#1F1711` | | the icon ground at 32 px and below; wide dark surfaces |
 | Polished hardwood | `#33261A` → `#1F1711` → `#120D09` | | radial, center 28 % across and 22 % down, radius 95 % |
 
-The ratios are each color against its own ground (WCAG; text needs 4.5:1). There is no warning or
-info color: neutral notices are plain text or dim text in the apps, and gold on the web vault's
-information strip.
+The ratios are each color against its own ground (WCAG; text needs 4.5:1). No app or website page
+uses the warning or info color: neutral notices are plain text or dim text in the apps, and gold on
+the web vault's information strip.
 
 ## Surfaces
 

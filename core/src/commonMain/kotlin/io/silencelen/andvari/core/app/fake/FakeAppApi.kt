@@ -482,6 +482,12 @@ open class FakeAppApi(
 
     override fun setAskAgain(on: Boolean) = askGate.setOn(on)
 
+    /** This fake's lock screen never says [io.silencelen.andvari.core.app.LockedScreen.editorNotKept], so nothing is told. */
+    override fun editorNotKeptShown() {}
+
+    /** This fake never drops an editor at a policy's removal of the copy or a followed move, so there is none to let go. */
+    override fun editorLetGoAfterClose() {}
+
     override fun dismissSignInNotice() {
         if (signInNotice == null) return
         signInNotice = null

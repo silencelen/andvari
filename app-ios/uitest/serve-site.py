@@ -12,8 +12,11 @@ account (tools/uitest-seed `vault`), and POST /control/share-read-only?name=…&
 shares a vault read-only with it, accepted on another device (tools/uitest-seed `share`), to see what the app
 learns at its next sync. POST /control/connect-link answers with a connect link a second account made
 (tools/uitest-seed `connect-link make`), for a test to hand to the app, and POST /control/connect-link-revoke
-revokes it: a link is a capability, so it leaves only as that answer's body and is never logged. Both ports
-listen on loopback only and the accounts are throwaway ones.
+revokes it: a link is a capability, so it leaves only as that answer's body and is never logged.
+POST /control/app-device-revoke has another device of the account revoke the account's signed-in iPhone
+devices, the app's among them (tools/uitest-seed `app-device revoke`), and POST /control/item-delete?name=… has
+it delete the one item of that name in the account's personal vault (tools/uitest-seed `item delete`). Both ports listen on loopback only and the
+accounts are throwaway ones.
 
 GET <page>.html?uitest-events serves the page with a passive event log at the end of its body (presses, focus
 moves with the page's user activation and focus, window focus), so a test can read what the page saw.
@@ -180,6 +183,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.connect_link(account)
         elif parsed.path == "/control/connect-link-revoke":
             args = ["connect-link", "revoke"] + account
+        elif parsed.path == "/control/app-device-revoke":
+            args = ["app-device", "revoke"] + account
+        elif parsed.path == "/control/item-delete" and name:
+            args = ["item", "delete"] + account + [name]
+        elif parsed.path == "/control/item-delete":
+            # No name: a wrong request, and the tool is not run.
+            self.send_error(400, explain="item-delete needs a name")
+            return
         else:
             self.send_error(404)
             return

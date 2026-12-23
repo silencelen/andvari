@@ -10,6 +10,12 @@ import { drawPopup, lockedStatus, textOf, type Answer } from "./testing/popupkit
 
 const fire = (e: Record<string, unknown>, type: string, props: Record<string, unknown> = {}) => (e.fire as (t: string, p: Record<string, unknown>) => Promise<unknown>)(type, props);
 
+/** These lines are the page road's, so the popup is drawn in an engine with IntersectionObserver v2, as Chrome has it: the
+ *  global is set first, and popup.ts is evaluated only after (a deferred import). */
+const CHROME_ENGINE = {
+  source: `(globalThis as unknown as { IntersectionObserver: unknown }).IntersectionObserver = class { trackVisibility: boolean; constructor(_cb: unknown, o?: { trackVisibility?: boolean }) { this.trackVisibility = o?.trackVisibility === true; } observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } };\nvoid import("../popup.ts");\n`,
+};
+
 function openWorker(captures: number, copies: number): Answer {
   return (msg) => {
     switch (msg.type) {
@@ -40,7 +46,7 @@ test("the sign-out confirm's held-copies lines, byte for byte: one copy, several
 
 for (const [captures, copies] of [[0, 1], [0, 2], [2, 1], [1, 3], [1, 0], [0, 0]] as const) {
   test(`the sign-out's first click: ${captures} captures, ${copies} held copies`, async () => {
-    const p = await drawPopup(openWorker(captures, copies));
+    const p = await drawPopup(openWorker(captures, copies), "../popup.ts", CHROME_ENGINE);
     try {
       await p.settle(200);
       assert.deepEqual(p.errors, []);

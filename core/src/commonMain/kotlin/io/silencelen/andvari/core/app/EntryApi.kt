@@ -95,6 +95,12 @@ sealed class EntryScreen private constructor(internal val flow: EntryFlow?) {
          * it away. Additive.
          */
         val sessionNotConfirmed: Boolean = false,
+        /**
+         * The person chose Forget this server while an editor held work not saved yet: [CopyKey.FORGOT_SERVER_EDITOR_NOT_KEPT],
+         * said on this screen until [EntryApi.dismissNotice] takes it away with [notice]. Its own field, beside any other
+         * notice (then its second paragraph), never in place of one. Names nothing; memory only. Null otherwise. Additive.
+         */
+        val editorNotKeptAtForget: String? = null,
     ) : EntryScreen(null) {
         /**
          * [CopyKey.SESSION_NOT_CONFIRMED_SIGN_OUT_FIRST] where [sessionNotConfirmed]; null otherwise. Drawn in place of
