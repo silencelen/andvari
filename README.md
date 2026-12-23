@@ -6,7 +6,7 @@
 </picture>
 
 <!-- Take this line out at the cut-over to 1.0.0. -->
-_This is the development branch for andvari 1.0.0, which is not released yet. The apps, the public server and the store listings named below arrive with it. The released version is 0.30.0: see Releases, or the `main` branch for its code._
+_This is the development branch for andvari 1.0.0, which is not released yet. The apps, the public server and the store listings named below arrive with it. The released version is 0.30.0: see Releases, or the `release/0.30` branch for its code._
 
 **the keeper of the hoard**
 
@@ -29,7 +29,7 @@ A free, open-source password manager. Use our server or run your own.
      "runs on" badge, and drop "coming" from the table under "Get it" and from the paths table. -->
 
 **Releases and branches.** The tagged versions of andvari are released ones, and the branch
-`main` holds the newest of them. Any other branch of this repository, `public-next` among them,
+`release/0.30` holds the newest of them. Any other branch of this repository, `main` included,
 is a line of work and not a release: parts of it can be unfinished, its documents can describe
 the released version where its code has moved on, and it is not meant for a server or a vault
 that you depend on.
