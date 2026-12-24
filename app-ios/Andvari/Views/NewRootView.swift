@@ -39,7 +39,10 @@ enum NewEngineSwitch {
 /// open editor so); without `-AndvariDemoVault` that argument does nothing. Started with `-AndvariDemoMoveUnfinished`
 /// beside `-AndvariDemoVault`, the demo vault is the same, but a move of its shared vault was left unfinished, so the
 /// offer to finish that move stands above every page of the open vault (a UI test presses it over an open editor so);
-/// without `-AndvariDemoVault` that argument does nothing. Started with
+/// without `-AndvariDemoVault` that argument does nothing. Started with `-AndvariDemoKeptVault` beside
+/// `-AndvariDemoVault`, the demo vault is the same, but its sign-out counts one vault kept under Recently removed, and
+/// its account's deletion counts that vault and two changes not sent, so the questions before both say what goes too (a
+/// UI test pictures them so); without `-AndvariDemoVault` that argument does nothing. Started with
 /// `-AndvariDemoFirstRunNotice`, over the made-up first run with one notice on its
 /// first screen (a recovery that stopped), signed out. Where
 /// the bridge hands out no interface (the release framework, which every build that leaves the project links), nothing
@@ -60,6 +63,7 @@ enum DemoSwitch {
     static let codeNearZeroArgument = "-AndvariDemoCodeNearZero"
     static let keyChangedArgument = "-AndvariDemoKeyChanged"
     static let moveUnfinishedArgument = "-AndvariDemoMoveUnfinished"
+    static let keptVaultArgument = "-AndvariDemoKeptVault"
 
     /// How far the demo vault's clock stands on with `-AndvariDemoCodeNearZero`: 26 s into a 30 s period.
     static let codeNearZeroMs: Int64 = 26_000
@@ -114,6 +118,10 @@ enum DemoSwitch {
                 }
                 if arguments.contains(moveUnfinishedArgument) {
                     sharedVaultMoveLeftUnfinished(in: app)
+                }
+                if arguments.contains(keptVaultArgument) {
+                    app.script.heldCopiesAtSignOut(count: KotlinInt(int: 1))
+                    app.script.deletionTakes(unsent: KotlinInt(int: 2), held: KotlinInt(int: 1))
                 }
                 if arguments.contains(sessionEndedArgument) {
                     app.script.sessionEndedByServer()

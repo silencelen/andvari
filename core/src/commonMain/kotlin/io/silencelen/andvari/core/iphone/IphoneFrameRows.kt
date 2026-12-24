@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.EntryScreen
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.KeptStops
@@ -38,9 +39,10 @@ internal object IphoneFrameRows {
             // The server's policy removed this device's copy: said above whatever is on show, in every phase, until dismissed.
             addAll(policyWipe(form, model, s))
             // An answer a part of the screen shows in place is not repeated here, nor a line the fault above already says.
+            form.saidFollow(model.said.value)
             val said = shownSaid(model, s, fault)
             val text = said?.let { IphoneSentences.said(it) }
-            if (text != null) add(IphoneRow.Line("frame.said", text, IphoneLineLook.ERROR))
+            if (text != null) add(IphoneRow.Line("frame.said", text, IphoneLineLook.ERROR, onceKey = "said." + form.saidMark(said)))
             addAll(waysOut(form, s, said?.result?.takeIf { text != null }, actions))
             IphoneNameAskRows.ask(form, model.nameAsk.value, s, actions)?.let { add(it) }
             // The ask before a secret is shown or copied, over whichever page of the open vault stands.
@@ -105,14 +107,23 @@ internal object IphoneFrameRows {
         if (notice == null) return emptyList()
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Title("frame.kitWiped.account", IphoneText.Plain(notice.email), true, false)
-        rows += IphoneRow.Line("frame.kitWiped.line.1", IphoneText.of(notice.line), IphoneLineLook.ERROR)
-        notice.whyHere?.let { rows += IphoneRow.Line("frame.kitWiped.line.2", IphoneText.of(it), IphoneLineLook.PLAIN) }
+        rows += IphoneRow.Line("frame.kitWiped.line.1", IphoneText.of(notice.line), IphoneLineLook.ERROR, onceKey = "kitWiped.$mark.1")
+        notice.whyHere?.let { rows += IphoneRow.Line("frame.kitWiped.line.2", IphoneText.of(it), IphoneLineLook.PLAIN, onceKey = "kitWiped.$mark.2") }
         rows += form.press("frame.kitWiped.dismiss.$mark", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
             model.dismissKitWiped(notice)
             run.done()
         }
+        form.toldOnce("frame.kitWiped.dismiss.$mark", rows)
         return rows
     }
+
+    /** The lines of a removal by the server's policy that say every change had synced, or that none is known to be lost. */
+    private val NOTHING_LOST = setOf(
+        CopyKey.POLICY_COPY_REMOVED_NOTHING_LOST,
+        CopyKey.POLICY_COPY_REMOVED_ALL_SYNCED,
+        CopyKey.POLICY_COPY_REMOVED_SYNCED_FOR_YOUR_VAULTS,
+        CopyKey.POLICY_COPY_REMOVED_NONE_KNOWN_LOST,
+    )
 
     /**
      * The notice that the server's policy forbids a copy of the vault on devices and this device's copy is gone
@@ -130,13 +141,18 @@ internal object IphoneFrameRows {
         if (notice == null) return emptyList()
         val rows = ArrayList<IphoneRow>()
         rows += IphoneRow.Gap("frame.policyWipe.gap")
+        // A screen reader says it where a change was lost, may be lost or still waits. Where none is known to be lost,
+        // it is only drawn.
+        val told = notice.lines.any { it.key !in NOTHING_LOST }
         notice.lines.forEachIndexed { i, line ->
-            rows += IphoneRow.Line("frame.policyWipe.line.${i + 1}", IphoneText.of(line), IphoneLineLook.PLAIN)
+            val once = if (told) "policyWipe.$mark.${i + 1}" else null
+            rows += IphoneRow.Line("frame.policyWipe.line.${i + 1}", IphoneText.of(line), IphoneLineLook.PLAIN, onceKey = once)
         }
         rows += form.press("frame.policyWipe.dismiss.$mark", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
             model.dismissPolicyWipe(notice)
             run.done()
         }
+        form.toldOnce("frame.policyWipe.dismiss.$mark", rows)
         return rows
     }
 

@@ -288,6 +288,9 @@ input {
 }
 /* A field takes the same focus ring as every press (button:focus-visible below), web parity. */
 input:focus, textarea:focus, select:focus { outline: 2px solid var(--focus); outline-offset: 2px; border-color: var(--focus); }
+/* Typing brings the search field into view, with the room its focus ring takes, also where the page itself scrolls (a
+   large zoom). */
+#search { scroll-margin: 5px; }
 /* Cut A: buttons/links had no focus indicator at all; one ≥3:1 ring (web parity). */
 button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* a11y 7b: placeholders carried faint (≈2.8:1); bump to --ink-dim (≈6.3:1 dark, higher light).
@@ -385,14 +388,18 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
 .personal-change button[hidden], .personal-change-coholders[hidden] { display: none; } /* A6: "Use new" stays hidden until co-holders load */
 .personal-change-coholders { display: block; margin-top: 6px; font-weight: 400; }
 .grants-waiting { cursor: default; font-weight: 500; } /* A6 (§1.7): informational, not a link */
+.grants-waiting:hover { background: color-mix(in oklab, var(--danger) 12%, transparent); border-color: color-mix(in oklab, var(--danger) 30%, transparent); }
 /* The item-replay notice's plain line (a deleted item that stays deleted): the calm plate, set in line with the strips. */
 .item-replay-note { margin: 10px 16px 0; }
-/* Each item-replay line: its words, then its Dismiss at the line's end, in the link gold, as the web's notices have it:
-   on the right of the last line of words, or under it on the right where that line is full. The words keep the line's
-   whole width, so three notices stay whole in the popup's first view; the press keeps its 24 px height, set on the line
-   of words it ends without making that line taller. */
-#item-replay > .must-change-strip, #item-replay > .item-replay-note { display: flow-root; }
-#item-replay .item-replay-dismiss { float: right; margin: -4px 0 -4px 12px; }
+/* Each item-replay line: its words, then its Dismiss at the line's end, as the web's notices have it: on the right of the
+   last line of words, or under it on the right where that line is full; in the link gold, but for the danger strip's
+   (below). The words keep the line's whole width, so three notices stay whole in the popup's first view; the press keeps
+   its 24 px height, set on the line of words it ends without making that line taller. */
+#item-replay > .must-change-strip, #item-replay > .item-replay-note, #copy-notices > .must-change-strip, #copy-notices > .item-replay-note, #held-saves-lost { display: flow-root; }
+#item-replay .item-replay-dismiss, #copy-notices .item-replay-dismiss, #held-saves-lost .item-replay-dismiss { float: right; margin: -4px 0 -4px 12px; }
+/* On the danger strip the link gold is too faint in the light theme (4.39 to 1), so there the press has the strip's own
+   color, and an underline tells it apart. */
+#item-replay .must-change-strip .item-replay-dismiss, #copy-notices .must-change-strip .item-replay-dismiss, #held-saves-lost .item-replay-dismiss { color: inherit; text-decoration: underline; }
 /* Where a new login is saved: the popup's switch and the options page's default list the same rows (vaultrows.ts). */
 .save-vault[hidden], .vault-rows:empty { display: none; }
 .vault-rows { display: flex; flex-direction: column; gap: 2px; margin: 4px 16px 6px; }

@@ -349,8 +349,10 @@ internal class FaultBed(row: FaultRow) {
         }
     }
 
+    /** The model's clock, which only a case moves. */
+    var now = 0L
     val m = model(
-        api, crashes,
+        api, crashes, { now },
         keptAppearance = { storeFaultNow("read"); null },
         keepAppearance = { storeFaultNow("write") },
     )

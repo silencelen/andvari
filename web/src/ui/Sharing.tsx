@@ -266,7 +266,7 @@ export function friendlyError(e: unknown): string {
       case "sharing_public_disabled": return "Sharing can't be managed from this public address — connect from inside (VPN/LAN) and try again.";
       // ---- lifecycle (spec 03 §11 / F48) ----
       case "owner_must_transfer_or_delete": return "You own this vault, so you can't just leave it — make someone else the owner first, or delete it.";
-      case "vault_deleted": return "This vault was deleted. The owner can restore it for a few more days.";
+      case "vault_deleted": return "This vault was deleted. If you want it back, restore it now: this server erases deleted vaults after a while.";
       case "vault_gone": return "The restore window has passed — this vault's data has been erased.";
       case "vault_state_changed": return "This vault changed since you tried that — reload and try again.";
       case "transfer_not_pending": return "This ownership offer is no longer active.";
@@ -1193,7 +1193,6 @@ function DeleteVaultControl({ vault, store, onDeleted, onDeletedNote, onBackup, 
 
   const items = store.list().filter((it) => it.vaultId === vault.vaultId);
   const attachmentCount = items.reduce((n, it) => n + (it.doc.attachments?.length ?? 0), 0);
-  const eraseDay = fmtDay(Date.now() + 7 * 86_400_000);
 
   const copyFirst = async () => {
     setBusy(true);
@@ -1255,9 +1254,10 @@ function DeleteVaultControl({ vault, store, onDeleted, onDeletedNote, onBackup, 
         <div className="field" style={{ marginTop: 18, borderTop: "1px solid var(--edge)", paddingTop: 16 }}>
           <label style={{ color: "var(--danger)" }}>Delete “{shownName(vault.name)}”?</label>
           <p className="muted" style={{ marginTop: 0 }}>
-            This removes the vault from everyone's andvari now. The server keeps its {items.length}{" "}
-            {items.length === 1 ? "item" : "items"}{attachmentCount > 0 ? ` and ${attachmentCount} ${attachmentCount === 1 ? "attachment" : "attachments"}` : ""} for 7 days
-            (until {eraseDay}) in case you change your mind — then erases them for good. Want to keep some of these?
+            This removes the vault from everyone's andvari now. You may be able to restore it for a while, depending on this
+            server's settings. After that, the server erases the vault's {items.length}{" "}
+            {items.length === 1 ? "item" : "items"}{attachmentCount > 0 ? ` and ${attachmentCount} ${attachmentCount === 1 ? "attachment" : "attachments"}` : ""} for good.
+            Want to keep some of these?
           </p>
           <div className="actions" style={{ marginBottom: 8 }}>
             <button type="button" className="ghost" disabled={inFlight} onClick={copyFirst}>
@@ -1269,8 +1269,8 @@ function DeleteVaultControl({ vault, store, onDeleted, onDeletedNote, onBackup, 
 
           <div className="msg info" style={{ display: "block" }}>
             <strong>Deleting can't take back what people already saw:</strong> anyone who had access may have
-            kept copies of items or the vault key, and encrypted server backups age out on their own schedule
-            (about a month). If a password really matters, change it at the website too.
+            kept copies of items or the vault key, and this server's backups may hold the vault for as long as its
+            operator keeps them. If a password really matters, change it at the website too.
           </div>
 
           {err && <Msg kind="err">{err}</Msg>}

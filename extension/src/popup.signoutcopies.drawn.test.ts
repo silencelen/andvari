@@ -39,8 +39,8 @@ function openWorker(captures: number, copies: number): Answer {
 }
 
 test("the sign-out confirm's held-copies lines, byte for byte: one copy, several, none", () => {
-  assert.equal(signOutCopiesLine(1), "andvari is still sending 1 copy of a change made elsewhere. Signing out deletes the copy; that change is still in the item's history in the web vault and the andvari apps.");
-  assert.equal(signOutCopiesLine(3), "andvari is still sending 3 copies of changes made elsewhere. Signing out deletes the copies; those changes are still in the items' history in the web vault and the andvari apps.");
+  assert.equal(signOutCopiesLine(1), "andvari is still sending 1 copy of a replaced change. Signing out deletes the copy; that change may still be in the item's history in the web vault and the andvari apps.");
+  assert.equal(signOutCopiesLine(3), "andvari is still sending 3 copies of replaced changes. Signing out deletes the copies; those changes may still be in the items' history in the web vault and the andvari apps.");
   assert.equal(signOutCopiesLine(0), null);
 });
 

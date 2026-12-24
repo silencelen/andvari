@@ -9,7 +9,8 @@ import XCTest
 /// width. The editor inside Settings' sheet and the offer's page are of logins the tests add for themselves, so no
 /// seeded login is checked or changed. A picture is kept as every step's own, and the test log names each one on a
 /// line of its own. Each test starts the app itself in each look, so any one of them runs alone, and the test log ends
-/// each test with how many starts it made.
+/// each test with how many starts it made. Where one test would not have the time for all four looks, two or three
+/// tests share them.
 final class N2PicturesTests: UITestCase {
     /// A reach of this class stops 90 s before the test's own allowance runs out, so a reach that cannot end fails with
     /// its own line before the allowance cuts the test.
@@ -30,6 +31,18 @@ final class N2PicturesTests: UITestCase {
         Look(name: "light-default", arguments: ["-appearance", "light"]),
         Look(name: "light-ax5", arguments: ["-appearance", "light"] + N2PicturesTests.largestText),
     ]
+    /// The dark and the light look at the default text size, and the two at the largest.
+    private static let defaultTextLooks = [N2PicturesTests.looks[0], N2PicturesTests.looks[2]]
+    private static let largestTextLooks = [N2PicturesTests.looks[1], N2PicturesTests.looks[3]]
+    /// The two dark looks, and the two light ones, each with the default text size first. A test adds its login and
+    /// checks it in that first look, which brings the login to the top of its list. At the largest size that list is
+    /// several times as long.
+    private static let darkLooks = [N2PicturesTests.looks[0], N2PicturesTests.looks[1]]
+    private static let lightLooks = [N2PicturesTests.looks[2], N2PicturesTests.looks[3]]
+    /// The most time the run allows a test, in seconds. It is for the tests here that go down Settings or through
+    /// Password health in more than one look, or at the largest text size: on a slow simulator they need more than the
+    /// ten minutes a test gets by default.
+    private static let longestAllowance: TimeInterval = 900
     /// English, as the demo's pictures are taken.
     private static let english = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
 
@@ -92,10 +105,29 @@ final class N2PicturesTests: UITestCase {
         }
     }
 
-    /// Settings from its top down to its Sign out, a picture per screenful, in each look. A press of a card's page of
-    /// Settings, Forget this server and Sign out are each wholly on show in one of the pictures.
+    /// Settings from its top down to its Sign out, a picture per screenful, in dark and light at the default text size
+    /// (`pictureSettings`).
     func test02_SettingsTopToBottom() {
-        for look in Self.looks {
+        executionTimeAllowance = Self.longestAllowance
+        pictureSettings(Self.defaultTextLooks)
+    }
+
+    /// The same at the largest text size, in dark.
+    func test09_SettingsTopToBottomLargestTextDark() {
+        executionTimeAllowance = Self.longestAllowance
+        pictureSettings([Self.largestTextLooks[0]])
+    }
+
+    /// The same at the largest text size, in light.
+    func test10_SettingsTopToBottomLargestTextLight() {
+        executionTimeAllowance = Self.longestAllowance
+        pictureSettings([Self.largestTextLooks[1]])
+    }
+
+    /// Settings from its top down to its Sign out, a picture per screenful, in each of [looks]. A press of a card's page
+    /// of Settings, Forget this server and Sign out are each wholly on show in one of the pictures.
+    private func pictureSettings(_ looks: [Look]) {
+        for look in looks {
             startAtVault(look)
             openNewSettings()
             let watched = Self.cardPageRowIds + [Self.forgetServerId, Self.settingsSignOutId]
@@ -166,12 +198,25 @@ final class N2PicturesTests: UITestCase {
         XCTAssertTrue(notWhole.isEmpty, "Settings' first section does not fit the screen at this size; not wholly on show: \(notWhole.joined(separator: ", "))")
     }
 
-    /// A login's editor inside Settings' sheet, over Settings, then its question before leaving, asked by its Cancel
-    /// with a name typed, in each look. The login is one the test adds: Password health's offer for it opens its page
-    /// inside the sheet, and the page's Edit opens the editor in the page's place. The question's yes leaves the editor
-    /// with nothing saved, and the login's page comes back.
+    /// A login's editor inside Settings' sheet, over Settings, then its question before leaving, in dark at both text
+    /// sizes (`pictureEditorInSettings`).
     func test07_EditorInSettingsSheetWithItsLeaveQuestion() {
-        for look in Self.looks {
+        executionTimeAllowance = Self.longestAllowance
+        pictureEditorInSettings(Self.darkLooks)
+    }
+
+    /// The same in light.
+    func test11_EditorInSettingsSheetWithItsLeaveQuestionLight() {
+        executionTimeAllowance = Self.longestAllowance
+        pictureEditorInSettings(Self.lightLooks)
+    }
+
+    /// A login's editor inside Settings' sheet, over Settings, then its question before leaving, which its Cancel asks
+    /// once a name is typed, in each of [looks]. The login is one the test adds: Password health's offer for it opens
+    /// its page inside the sheet, and the page's Edit opens the editor in the page's place. The question's yes leaves
+    /// the editor with nothing saved, and the login's page comes back.
+    private func pictureEditorInSettings(_ looks: [Look]) {
+        for look in looks {
             startAtVault(look)
             guard let itemId = offerForOwnLogin("edit", look) else { return }
             pressNew(element(Self.offerOpenPrefix + itemId), "the offer's press that opens the login's page")
@@ -201,11 +246,24 @@ final class N2PicturesTests: UITestCase {
         }
     }
 
-    /// A login's page inside Settings' sheet right after Password health's offer saved a new password to it, with the
-    /// line of the step that follows and that line's Close, in each look. The login is one the test adds, so the new
-    /// password is saved to no login any other test uses.
+    /// A login's page inside Settings' sheet right after Password health's offer saved a new password to it, in dark at
+    /// both text sizes (`pictureOfferSaved`).
     func test08_LoginPageAfterTheOfferSavedANewPassword() {
-        for look in Self.looks {
+        executionTimeAllowance = Self.longestAllowance
+        pictureOfferSaved(Self.darkLooks)
+    }
+
+    /// The same in light.
+    func test12_LoginPageAfterTheOfferSavedANewPasswordLight() {
+        executionTimeAllowance = Self.longestAllowance
+        pictureOfferSaved(Self.lightLooks)
+    }
+
+    /// A login's page inside Settings' sheet right after Password health's offer saved a new password to it, with the
+    /// line of the step that follows and that line's Close, in each of [looks]. The login is one the test adds, so the
+    /// new password is saved to no login any other test uses.
+    private func pictureOfferSaved(_ looks: [Look]) {
+        for look in looks {
             startAtVault(look)
             guard let itemId = offerForOwnLogin("offer", look) else { return }
             pressNew(element(Self.offerNewPrefix + itemId), "the offer's press that makes a new password")
@@ -416,12 +474,12 @@ final class N2PicturesTests: UITestCase {
     }
 
     /// The screen on show, from its top, pictured down to the element [lastId], a picture per screenful: between two
-    /// pictures one slow drag at the leading edge of the screen's scroll view itself, as the drivers
-    /// drag, moves the rows up by a little more than half of the part that shows, so the pictures overlap. Gives the
-    /// ids of [watched] wholly on show in any of the pictures. Where a drag left the screen where it stood, [lastId]
-    /// where it was, or every mark of the list on show where [lastId] is not built, and [lastId] is not wholly on show
-    /// in the picture after it, the test fails at once and no other drag is made; so it does where [lastId] is not on
-    /// show after the limit of screenfuls.
+    /// pictures one slow drag (`dragUp`) moves the rows up by a little more than half of the part that shows, so the
+    /// pictures overlap. Gives the ids of [watched] wholly on show in any of the pictures. One that a snapshot of the
+    /// list places off the screen is not looked at any closer, as each closer look takes a second or more. Where a drag
+    /// left the screen where it stood, [lastId] where it was, or every mark of the list on show where [lastId] is not
+    /// built, and [lastId] is not wholly on show in the picture after it, the test fails at once and no other drag is
+    /// made; so it does where [lastId] is not on show after the limit of screenfuls.
     @discardableResult
     private func pictureScreenfuls(_ screen: String, _ look: Look, downTo lastId: String, settling mark: XCUIElement, watching watched: [String] = []) -> Set<String> {
         let last = element(lastId)
@@ -437,10 +495,19 @@ final class N2PicturesTests: UITestCase {
         // The screenful before this one: what showed before its drag, and that drag's number and points. Nil before the
         // first drag.
         var earlier: (shown: [(frame: CGRect, name: String)], drag: String)?
+        // The sheet the screen stands in, if one does, read once: a page that takes its place only after the look that
+        // follows a drag is then told before the next drag.
+        let sheet = newSheetOnShow
         for number in 1...Self.screenfulLimit {
             picture("n2-\(screen)-\(number)-\(look.name)", settling: mark)
-            for id in watched where wholeOnShow(element(id)) {
-                seen.insert(id)
+            let left = watched.filter { !seen.contains($0) }
+            var marks: [String: CGRect] = [:]
+            if !left.isEmpty {
+                marks = newListMarks(at: CGPoint(x: Screen.bounds.midX, y: Screen.bounds.midY)) ?? [:]
+            }
+            for id in left {
+                if let frame = marks[id], !frame.intersects(Screen.bounds) { continue }
+                if wholeOnShow(element(id)) { seen.insert(id) }
             }
             if wholeOnShow(last) { return seen }
             guard let part = shownPart(holding: last) else {
@@ -466,9 +533,8 @@ final class N2PicturesTests: UITestCase {
                     return seen
                 }
             }
-            let ran = dragUp(part.height * 0.55, in: part)
-            let points = ran.map { "from (\($0.x), \($0.from)) to (\($0.x), \($0.to))" } ?? "not made, as the app's frame could not be read"
-            earlier = (shown: shown, drag: "drag \(number), \(points)")
+            let ran = dragUp(part.height * 0.55, in: part, holding: last, number: number, sheet: sheet) ?? "not made, as the app's frame could not be read"
+            earlier = (shown: shown, drag: "drag \(number), \(ran)")
         }
         dumpTree(app, as: "n2-pictures-too-long-" + screen)
         XCTFail("\(screen): \(lastId) was not wholly on show after \(Self.screenfulLimit) pictures in the look \(look.name); on show: \(newScreenOnShow())")
@@ -479,35 +545,36 @@ final class N2PicturesTests: UITestCase {
     /// what stands above it stays on show where there is room; one not built yet is looked for by drags of half that
     /// part. Six drags at most.
     private func bringUp(_ row: XCUIElement) {
-        for _ in 0..<6 {
+        let sheet = newSheetOnShow
+        for number in 1...6 {
             if wholeOnShow(row) { return }
             guard let part = shownPart(holding: row) else { return }
             if let frame = frameOnScreen(row) {
                 let below = frame.maxY - part.maxY + 16
                 if below <= 0 { return }
-                dragUp(below, in: part)
+                dragUp(below, in: part, holding: row, number: number, sheet: sheet)
             } else {
-                dragUp(part.height * 0.5, in: part)
+                dragUp(part.height * 0.5, in: part, holding: row, number: number, sheet: sheet)
             }
         }
     }
 
-    /// One slow drag up by [move] points, 24 at least and 55 hundredths of [part] at most, at [part]'s own leading
-    /// edge, where no control lies, from eight tenths of its height down, as the drivers drag. The
-    /// finger stands still before it lifts, so the rows stop where it lets go. Gives the drag's x and the heights it ran
-    /// from and to, or nil where the app's frame could not be read and no drag was made.
+    /// One slow drag up, planned [move] points long, 24 at least and 55 hundredths of [part] at most, from eight tenths of
+    /// [part]'s height, with [element] the one the drags bring up and [number] the drag's own. It is made as the drivers
+    /// make theirs (`dragNewListClear`): from a point clear of every press or, where there is none, beside them. It is
+    /// shorter where such a start leaves no room for all of it. The test fails where a press took it, or where [sheet],
+    /// the one that stood before the first drag, no longer stands with its page. The finger stands still before it
+    /// lifts, so the rows stop where it lets go. Gives where the drag ran, or nil where no drag was made.
     @discardableResult
-    private func dragUp(_ move: CGFloat, in part: CGRect) -> (x: CGFloat, from: CGFloat, to: CGFloat)? {
+    private func dragUp(_ move: CGFloat, in part: CGRect, holding element: XCUIElement, number: Int, sheet: String?) -> String? {
         guard let whole = (try? app.snapshot())?.frame, whole.width >= 1, whole.height >= 1 else { return nil }
         let distance = min(part.height * 0.55, max(24, move))
-        // A drag beside the rows must not start where a row takes the touch, so it starts at the part's own edge.
-        let strip = part.minX
         let from = part.minY + part.height * 0.8
-        let point = { (y: CGFloat) in
-            self.app.coordinate(withNormalizedOffset: CGVector(dx: (strip - whole.minX) / whole.width, dy: (y - whole.minY) / whole.height))
-        }
-        point(from).press(forDuration: 0.1, thenDragTo: point(from - distance), withVelocity: .slow, thenHoldForDuration: 0.2)
-        return (x: strip, from: from, to: from - distance)
+        let before = frameOnScreen(element).map { "\($0.midY)" } ?? "not built"
+        let made = dragNewListClear(x: part.minX + 8, beside: part.minX + 1, from: from, to: from - distance, in: part, app: whole,
+                                    keepEnd: false, hold: 0.2, number: number, before: before, holding: element,
+                                    sheet: sheet, told: "a drag for a picture")
+        return made?.ran
     }
 
     /// The part of the scroll view holding [element] that shows, above the keyboard where one is up, as the drivers

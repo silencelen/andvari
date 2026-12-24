@@ -12,10 +12,12 @@ import io.silencelen.andvari.core.app.content.ItemText
  * deletion ([IphoneActions.openDeletion]) with the answer said under it. Open, it is the title; then either the line
  * that the outcome cannot be told yet with Android's check and its offer to forget ([unknownRows]), the line that the
  * plan is being read, or the plan: what goes, each vault that goes and each shared vault left,
- * that it cannot be undone, each blocker with what to do first, and then, while the plan can proceed, the confirmation
- * ([confirmRows]), or the answer while a blocker stands; and Close last ([IphoneActions.closeDeletion]), held while the
- * engine is busy or the deletion is under way. A vault's name is drawn as [ItemText.label] makes it, and an id carries
- * a row's index, never a name.
+ * that it cannot be undone, what deleting removes from this phone and never sends, as the engine counts it now
+ * ([DeletionScreen.countLines]), each blocker with what to do first, and then, while the plan can proceed, the
+ * confirmation ([confirmRows]), or the answer while a blocker stands; and Close last ([IphoneActions.closeDeletion]),
+ * held while the engine is busy or the deletion is under way. A screen reader's focus goes to the plan's first line
+ * when the plan comes up, and the counts are said after it. A vault's name is drawn as [ItemText.label] makes it, and an
+ * id carries a row's index, never a name.
  */
 internal object IphoneDeletionRows {
     const val ROOT = "vault.settings.deletion"
@@ -30,6 +32,7 @@ internal object IphoneDeletionRows {
     const val GOES = "$ROOT.goes"
     const val LEFT = "$ROOT.left"
     const val CANNOT_UNDO = "$ROOT.cannotUndo"
+    const val LOST = "$ROOT.lost"
     const val BLOCKER = "$ROOT.blocker"
     const val TYPE_EMAIL = "$ROOT.typeEmail"
     const val ADDRESS = "$ROOT.email"
@@ -79,10 +82,13 @@ internal object IphoneDeletionRows {
             screen.outcomeUnknown -> rows += unknownRows(form, appBusy, contentBusy, underWay, said, actions)
             plan == null -> rows += IphoneRow.Line(WORKING, IphoneSentences.placeholder(IphonePlaceholder.WORKING), IphoneLineLook.QUIET)
             else -> {
-                rows += IphoneRow.Line(WHAT_GOES, IphoneSentences.placeholder(IphonePlaceholder.DELETION_WHAT_GOES), IphoneLineLook.PLAIN)
+                rows += IphoneRow.Line(WHAT_GOES, IphoneSentences.placeholder(IphonePlaceholder.DELETION_WHAT_GOES), IphoneLineLook.PLAIN, focusKey = IphoneAskRows.ASKED)
                 plan.deletedVaults.forEachIndexed { n, name -> rows += IphoneRow.Line("$GOES.$n", goesLine(name), IphoneLineLook.PLAIN) }
                 plan.leftVaults.forEachIndexed { n, name -> rows += IphoneRow.Line("$LEFT.$n", leftLine(name), IphoneLineLook.PLAIN) }
-                rows += IphoneRow.Line(CANNOT_UNDO, IphoneSentences.placeholder(IphonePlaceholder.DELETION_CANNOT_UNDO), IphoneLineLook.ERROR)
+                rows += IphoneRow.Line(CANNOT_UNDO, IphoneSentences.placeholder(IphonePlaceholder.DELETION_CANNOT_UNDO), IphoneLineLook.CAUTION)
+                screen.countLines.forEachIndexed { n, line ->
+                    rows += IphoneAskRows.lossLine("$LOST.$n", IphoneText.of(line), IphoneLineLook.PLAIN, IphoneAskRows.ASKED, first = false)
+                }
                 plan.blockers.forEachIndexed { n, b ->
                     rows += IphoneRow.Line("$BLOCKER.$n.line", blockerLine(b), IphoneLineLook.ERROR)
                     rows += IphoneRow.Line("$BLOCKER.$n.do", blockerDo(b), IphoneLineLook.QUIET)

@@ -455,11 +455,21 @@ internal class EditorDraft(
     /** [fields] as the item has them (empty for a new item), taken when the editor opened: what is typed differs from it while the editor holds work not saved. */
     var start: List<String> = fields()
 
+    /** The kept fields shown after a yes ([filledAsStored]): what is typed there is compared with [start], as in any other field. */
+    private val shownAsStored = HashSet<SecretField>()
+
+    /**
+     * Whether a field was typed over or cleared while it was kept. The value it stood for is not read here, so that is work
+     * not saved whatever the field holds now, nothing included: a save stores the field as it stands, a cleared one empty.
+     */
+    fun keptFieldChanged(): Boolean = keptFieldsOf(form).any { it !in kept && it !in shownAsStored }
+
     /**
      * The kept field [f] was filled with its stored value after a yes: that value is the item as it opened, so [start]
      * takes it too, and showing it is no work not saved.
      */
     fun filledAsStored(f: SecretField) {
+        shownAsStored += f
         val i = draftIndexOf(f)
         if (i < 0 || i >= start.size) return
         start = start.toMutableList().also { it[i] = fields()[i] }
@@ -467,12 +477,13 @@ internal class EditorDraft(
 }
 
 /**
- * Whether an editor holds work not saved: what is typed in [draft] differs from the item as it opened, or a file was
- * added or removed ([files], the content's draft of the editor's files, against the [stored] files the item has). The
- * vault picked for a new item is not work.
+ * Whether an editor holds work not saved: what is typed in [draft] differs from the item as it opened, a secret was
+ * typed over or cleared while it was kept ([EditorDraft.keptFieldChanged]), or a file was added or removed ([files], the
+ * content's draft of the editor's files, against the [stored] files the item has). The vault picked for a new item is
+ * not work.
  */
 private fun holdsWork(draft: EditorDraft, files: AttachmentDraftView?, stored: Int): Boolean =
-    (files != null && (files.added.isNotEmpty() || files.kept.size != stored)) || draft.fields() != draft.start
+    (files != null && (files.added.isNotEmpty() || files.kept.size != stored)) || draft.fields() != draft.start || draft.keptFieldChanged()
 
 /** Where the secret field [f] stands in an editor draft's fields ([EditorDraft.fields]). */
 private fun draftIndexOf(f: SecretField): Int = when (f) {
@@ -1740,8 +1751,8 @@ private fun ItemEditor(model: TrustModel, c: VaultContent, state: ContentState, 
     var answer by remember(key) { mutableStateOf<String?>(null) }
     // A new one for each press that got an answer: a Save held again is heard again, in the same words ([heardForAnswer]).
     var pressed by remember(key) { mutableStateOf(Any()) }
-    // The editor holds work not saved while what is typed differs from the item as it opened, or a file was added or
-    // removed (the vault picked for a new item is not work).
+    // The editor holds work not saved while what is typed differs from the item as it opened, a kept secret was typed
+    // over or cleared, or a file was added or removed (the vault picked for a new item is not work).
     val storedFiles = d?.attachments?.size ?: 0
     val unsaved = holdsWork(draft, state.attachmentDraft, storedFiles)
 

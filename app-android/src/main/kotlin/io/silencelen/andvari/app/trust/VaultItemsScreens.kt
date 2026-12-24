@@ -314,7 +314,8 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
                 }
             }
             importing?.let { ImportDialog(c, state, it) }
-            exporting?.let { ExportPanel(c, it) }
+            // Once its question is answered ([exportAsked]).
+            if (!exportAsked(model)) exporting?.let { ExportPanel(c, it) }
         }
     }
 }
@@ -528,11 +529,21 @@ private class EditorDraft {
         expMonth.value, expYear.value, code.value, postal.value,
     )
 
+    /** The kept fields shown after a yes ([filledAsStored]): what is typed there is compared with [start], as in any other field. */
+    private val shownAsStored = HashSet<SecretField>()
+
+    /**
+     * Whether a field was typed over or cleared while it was kept. The value it stood for is not read here, so that is work
+     * not saved whatever the field holds now, nothing included: a save stores the field as it stands, a cleared one empty.
+     */
+    fun keptFieldChanged(): Boolean = keptFieldsOf(form).any { it !in kept && it !in shownAsStored }
+
     /**
      * The kept field [f] was filled with its stored value after a yes: that value is the item as it opened, so [start]
      * takes it too, and showing it is no work not saved.
      */
     fun filledAsStored(f: SecretField) {
+        shownAsStored += f
         val i = draftIndexOf(f)
         if (i < 0 || i >= start.size) return
         start = start.toMutableList().also { it[i] = fields()[i] }
@@ -544,6 +555,7 @@ private class EditorDraft {
         formOpened = false
         form = null
         kept.clear()
+        shownAsStored.clear()
         lastRead[0] = null
         for (s in listOf(name, username, password, uri, notes, totp, holder, number, expMonth, expYear, code, postal)) s.value = ""
         passwordShown.value = false
@@ -1161,8 +1173,8 @@ private fun ItemEditor(
         draft.postal.value = d?.card?.postalCode ?: ""
         draft.vaultId.value = d?.vaultId ?: choices.firstOrNull { it.personal }?.vaultId ?: choices.firstOrNull()?.vaultId
         draft.answer.value = null
-        // The editor holds work not saved while what is typed differs from these, or a file was added or removed (the
-        // vault picked for a new item is not work).
+        // The editor holds work not saved while what is typed differs from these, a kept secret was typed over or cleared,
+        // or a file was added or removed (the vault picked for a new item is not work).
         draft.start = draft.fields()
         // The offer's new password, kept after its save failed, is work not saved, typed over the kept one.
         generated?.let {
@@ -1192,7 +1204,7 @@ private fun ItemEditor(
     val start = draft.start
     val draftNow = state.attachmentDraft
     val filesChanged = draftNow != null && (draftNow.added.isNotEmpty() || draftNow.kept.size != (d?.attachments?.size ?: 0))
-    val unsaved = filesChanged || listOf(name, username, password, uri, notes, totp, holder, number, expMonth, expYear, code, postal) != start
+    val unsaved = filesChanged || listOf(name, username, password, uri, notes, totp, holder, number, expMonth, expYear, code, postal) != start || draft.keptFieldChanged()
     var confirmDiscard by remember(opening, key) { draft.confirmDiscard }
     // The page bar's back arrow is this editor's Cancel: it asks, as Cancel always did, typed or not.
     barCancel.press = { confirmDiscard = true }

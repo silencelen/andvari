@@ -346,7 +346,7 @@ class IphoneDeletionCardTest {
         assertEquals(IphonePlaceholder.DELETION_VAULT_LEFT to listOf("vault-b"), entry(rows, left(0)))
         assertEquals(IphonePlaceholder.DELETION_VAULT_LEFT_UNREADABLE to emptyList<String>(), entry(rows, left(1)))
         assertEquals(IphonePlaceholder.DELETION_CANNOT_UNDO, entry(rows, CANNOT_UNDO).first)
-        assertEquals(IphoneLineLook.ERROR, look(rows, CANNOT_UNDO))
+        assertEquals(IphoneLineLook.CAUTION, look(rows, CANNOT_UNDO))
 
         val lines = listOf(
             IphonePlaceholder.DELETION_BLOCKER_SHARED_ONE to listOf("vault-c"),

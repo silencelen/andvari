@@ -97,6 +97,7 @@ private class WipedBed(scene: FakeScene, kept: Boolean = false) {
     val crashes = Crashes()
     val ends = Ends(fake(scene))
     val api: WipedBeside
+    var now = 60_000L
     val m: IphoneTrustModel
     val screens: IphoneScreens
 
@@ -106,7 +107,7 @@ private class WipedBed(scene: FakeScene, kept: Boolean = false) {
             ends.fake.signInAgain(assertNotNull(ends.fake.snapshot.locked, "the bed: locked"))
         }
         api = WipedBeside(ends)
-        m = model(api, crashes)
+        m = model(api, crashes, { now })
         screens = IphoneScreens(m, crashes.scope, {})
     }
 
@@ -134,7 +135,9 @@ private class WipedBed(scene: FakeScene, kept: Boolean = false) {
 
     fun ids(l: IphoneRowList = rows()): List<String> = all(l).map { it.id }
 
-    fun tap(p: IphoneRow.Press) {
+    /** A touch on [p], [after] milliseconds from now: a second where none is given, when the lines drawn now can be put away. */
+    fun tap(p: IphoneRow.Press, after: Long = 1_000) {
+        now += after
         p.tap.press(emptyMap())
         m.onSnapshot(api.snapshot)
     }
@@ -267,6 +270,19 @@ class IphoneKitWipedNoticeTest {
         b.tap(ownN)
         assertEquals(1, b.api.dismissed.size, "a dismiss of a notice already dismissed asks nothing")
         assertTrue(noticeRows(b, b.rows()).isEmpty(), "nothing of it stands")
+        b.crashes.none()
+    }
+
+    /** Attack: a touch meant for what stood there before puts the notice away unread. */
+    @Test
+    fun inItsFirstSecondTheDismissDoesNothing() {
+        val b = WipedBed(FakeScene.VAULTS)
+        val n = notice()
+        b.wipe(n)
+        b.tap(dismissOf(b), after = 200)
+        assertSame(n, b.api.snapshot.kitWiped, "a touch 200 ms after it came up leaves it")
+        b.tap(dismissOf(b), after = 800)
+        assertNull(b.api.snapshot.kitWiped, "a touch a second after it came up puts it away")
         b.crashes.none()
     }
 

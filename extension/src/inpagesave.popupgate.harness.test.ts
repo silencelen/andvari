@@ -194,7 +194,10 @@ test("a card: pendingCardSaveView's answer carries seq; resolvePendingCardSave w
 
   const wrong = await made.w.popup({ type: "resolvePendingCardSave", action: "save", seq: (seq as number) + 1 });
   assert.equal(wrong?.ok, false, `a Save of another view is refused: ${JSON.stringify(wrong)}`);
-  for (const secret of [PAN, PAN.slice(0, 12), CVC, HOLDER]) assert.equal(JSON.stringify(wrong).includes(secret), false, "the refusal carries no card secret");
+  // The view's number comes from the clock, so its digits can hold the made-up code by chance: it is read by itself.
+  assert.equal(seqOf(wrong), seq, "the refusal shows the view that stands");
+  const said = JSON.stringify(wrong, (k, v) => (k === "seq" ? undefined : v));
+  for (const secret of [PAN, PAN.slice(0, 12), CVC, HOLDER]) assert.equal(said.includes(secret), false, "the refusal carries no card secret");
   await settle(40);
   assert.deepEqual(putsSince(made.server, n), [], "nothing was written");
   const again = await view(made);

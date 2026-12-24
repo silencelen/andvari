@@ -80,7 +80,8 @@ class IphoneVaultContentNoticeTest {
         val crashes = Crashes()
         val fake = fake(scene)
         val api = Hands(fake)
-        val m = model(api, crashes)
+        var now = 60_000L
+        val m = model(api, crashes, { now })
         val screens = IphoneScreens(m, crashes.scope, {})
 
         init {
@@ -195,6 +196,7 @@ class IphoneVaultContentNoticeTest {
         b.lockCut(LockCutKind.SAVE, "k9-item-one", "")
         val first = assertNotNull(b.content().state.noticeToken, "the bed: a notice")
         val close = press(b.all(), "$NOTICE_PREFIX$first.close")
+        b.now += 1_000
         close.tap.press(emptyMap())
         b.seen()
         assertEquals(1, b.content().noticesPutAway, "told once")
@@ -207,6 +209,7 @@ class IphoneVaultContentNoticeTest {
         val ids = noticeIds(b.ids())
         assertEquals(listOf("$NOTICE_PREFIX$second.0", "$NOTICE_PREFIX$second.close"), ids, "drawn again")
         // The Close drawn for the first notice, pressed now, puts the second away neither through the list nor the call.
+        b.now += 1_000
         close.tap.press(emptyMap())
         b.screens.actions.dismissContentNotice(first)
         b.seen()

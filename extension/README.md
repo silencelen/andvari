@@ -174,8 +174,10 @@ Credentials and the full field kit live in
     quick-unlock posture and wiped at sign-out — gives the locked state a membership test carrying
     **no password material**. A match captures quietly and resolves after unlock (unchanged ⇒ no
     prompt ever; changed ⇒ the Update offer); a genuinely new login still banners immediately, but
-    re-offers at most once every ten minutes while locked, and an unanswered capture is discarded
-    after thirty. The disclosure bound is named, not hidden: whoever can read that compartment can
+    re-offers at most once every ten minutes while locked, and a capture is discarded after thirty.
+    A Save pressed while locked is counted (`src/heldsaves.ts`: a number, nothing of the login), so
+    one that is lost before the unlock is told in the open vault's popup. The disclosure bound is
+    named, not hidden: whoever can read that compartment can
     test *guessed* (site, username) pairs for membership — strictly less than the plaintext
     pendings the same compartment already holds, which is why it is a spec 01 §8.4 amendment
     rather than a quiet cache.

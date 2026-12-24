@@ -1873,9 +1873,10 @@ database (spec 02 section 5.1):
         the refusal of a forgetting while a session of that account is open, and that refusal stays
         as a second guard. Afterwards records are written only through the write that never replaces, so the
         earlier account forgotten, a new one taken and the earlier one then served under another
-        key ends as the identity fault with no offer. The confirmation also says that a login the
-        person asked to save while the extension was locked is saved in the account that signs in
-        next (as at any change of account; a filing in the wrong place at most, not a disclosure).
+        key ends as the identity fault with no offer. The confirmation also says that what still
+        waits here for that account is deleted with it: a login the person asked to save while the
+        extension was locked (it belongs to the account known when it was caught, and no other
+        account is ever offered it; section 8.4), and a conflict copy the server has not taken yet.
         The mark that the extension now remembers the new account is kept at rest with the server's
         records, as the apps keep theirs: the first sign-in under the address says it once and
         removes it, whether or not it could be read (the worker remembers which marks it said, so
@@ -2893,6 +2894,54 @@ pending carries its capture stamp and is dropped unoffered once
 at the unlock re-offer itself, ahead of any offer. Re-offers of a still-live
 locked pending are additionally throttled to one per `REOFFER_MIN_GAP_MS`
 (10 min); the immediate capture-time banner is exempt.
+
+**A Save pressed while locked is landed or told.** Pressing Save on such a banner is
+kept for the unlock, and the bounds above do not change for it. So that the person hears
+of a login that is lost before the unlock, the press is counted first, in the extension's
+own IndexedDB, in one record per account and server: **a number, and a random mark of the
+line that tells it**. No site, no username, no password and no time is in it. The count
+goes down when that Save is settled: it landed, the vault already held the login, the
+person said Not now, or the person locked or signed out after the popup had shown how many
+logins that deletes. What is counted and no longer held was lost, whatever lost it (the
+bound, a closed tab, a newer login in the same tab, another account's unlock, a stopped
+worker, a closed browser). The popup of that account's open vault says the number until
+the person dismisses the line; no page, no locked popup and no other account is told it.
+A login that cannot wait for the unlock (it belongs to no known account, or the count
+could not be written) is dropped at the press, and the page says that it was not saved. The
+record goes with the account's others when the account or the server is forgotten here;
+"Remove data for this server" leaves it, as it leaves the logins it counts in their tabs.
+A held login also belongs to the server in force when it was caught: while andvari is locked
+at another server it is neither offered nor counted, and a followed move takes it along. The
+same account can open at another address too (its server's new one, typed by hand, or a copy
+of that server): the login is then saved or offered there too, and a lock there counts it among
+the logins it says it deletes; but only the vault at its own server settles its count.
+Where no account is known and the page has no Save press of its own (its engine cannot confirm
+that nothing covers it), the login is not held at all: only the toolbar would speak of it, and
+no unlock could save it. (On Safari it is held for the app, which saves it.)
+
+**A save is followed until its conflict is settled.** The answer that names the version a save
+replaced (spec 03 section 5) can be lost, come after a lock, or never reach a worker the browser
+stopped. So before the extension sends a save over an item that exists, it writes a record of it to
+its own IndexedDB: **the item's and the vault's ids, the revision the save names and the SHA-256 of
+each envelope sent under its mutation id**; where they apply, also the random mark of the Save
+pressed while locked that it comes from, the id of the line that says no copy could be made, and
+that the server had marked the save. No name, no address, no username and no password is in it. It is
+sealed under the key of the conflict copies that wait in this browser (HKDF-SHA256 of the account's
+personal vault key, no salt, info `andvari/v1|ext-conflict-copy`, 32 bytes) with the account's id
+and the record's in the associated data, so only that account's sign-in opens it. At each pull the
+extension looks for the save by those sums, as the item's live row or in its history, and the
+version just below it gets its copy, whatever became of the server's mark. Where the history no
+longer holds that version, or it does not open, the popup says so. The record goes once the save is
+known to have replaced no version that is owed a copy, the copy has landed, the person has dismissed
+that line, or the item was deleted since. A lock and a sign-out keep it, so that a copy a sign-out
+deletes is made again at that account's next sign-in here; "Forget the earlier account on this
+device", "Forget this server" and "Remove data for this server" remove it. Two other saves leave the
+same record: a version the server marked, whoever made it, when a save from here takes its mark off or
+replaces it, and a new login whose Save was pressed while locked, which replaced nothing but settles
+that Save once it is found. Where the account no longer has the shared vault that a save went to,
+nobody here can tell whether it landed, and the Save pressed while locked that it came from is told as
+lost, unless a tab still holds its login. A store that does not answer never stops a save: a write is waited for a second at most, and what
+it was to keep is then held in the worker's memory only.
 
 **Use** (new `unlockWithPin`, single-flight): `open(K_pin, …) → AEAD(K_nonexp)⁻¹ →
 UVK`, then a **forced `POST /auth/refresh` rotation as the FIRST server contact** (a

@@ -124,6 +124,9 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
     /** Where the next drawing with an act starts on the renderer's clock ([Drawn.act]). */
     private var actClockMs = 0L
 
+    /** Called after each picture is written, while its screen still stands ([Act.missing]); null where no act asks for it. */
+    private var afterPicture: (() -> Unit)? = null
+
     /**
      * Writes each frame as `<variant>/<shot>.png` (Paparazzi has already scaled it to 1000 pixels high). The frame is a
      * `java.awt.image.BufferedImage`, which the unit tests' compile classpath (Android's) does not have, so the handler is
@@ -147,6 +150,7 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
                 val rendered = Class.forName("java.awt.image.RenderedImage")
                 Class.forName("javax.imageio.ImageIO").getMethod("write", rendered, String::class.java, File::class.java)
                     .invoke(null, a[0], "png", f)
+                afterPicture?.invoke()
                 null
             }
         } as SnapshotHandler
@@ -197,10 +201,32 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
         }
     }
 
+    /**
+     * Compose has one dispatcher for the whole process, but each test has a renderer of its own, whose queue goes when the
+     * test ends. If the dispatcher had put its callback into that queue, the callback never runs, and the dispatcher asks for
+     * no other while it waits for it. No frame would then reach an act in any later test.
+     *
+     * So each test starts by doing what still waits there: what waits to run runs now, and what waits for a frame gets the
+     * first one of this test. Nothing of it is dropped, because one of these steps can be the one with which Compose tells its
+     * screens that a value has changed. The process has only one such step. Without it, a later press changes a value and the
+     * screen does not follow.
+     *
+     * The other steps belong to screens of tests that have ended. They can't draw into this test's pictures: a drawing takes its
+     * screen out of the renderer when it ends, and each test has a renderer of its own. The names used here are private to
+     * Compose: if a new version changes one, every test here fails at this call.
+     */
+    private fun composeDoesWhatWaits() {
+        val main = androidx.compose.ui.platform.AndroidUiDispatcher.Main
+        val dispatcher = checkNotNull(main[kotlin.coroutines.ContinuationInterceptor]) { "Compose has no dispatcher" }
+        dispatcher.javaClass.getDeclaredMethod("performTrampolineDispatch").apply { isAccessible = true }.invoke(dispatcher)
+        dispatcher.javaClass.getDeclaredField("scheduledFrameDispatch").apply { isAccessible = true }.setBoolean(dispatcher, false)
+    }
+
     protected fun drawAll(variantId: String) {
         val variant = Variant.all.first { it.id == variantId }
         this.variant = variant
         paparazzi.unsafeUpdateConfig(deviceConfig = variant.config)
+        composeDoesWhatWaits()
         outDir.mkdirs()
         val failed = mutableListOf<String>()
         // -PandvariScreensOnly: only the shots named there; a full redraw otherwise.
@@ -238,8 +264,14 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
                         paparazzi.snapshot(name = shot.name) { screen() }
                     } else {
                         // The screen is drawn over a few frames: the act is done once what it acts on is drawn, and
-                        // each frame overwrites the last, so the picture is the screen after it.
+                        // each frame overwrites the last, so the picture is the screen after it. That last picture has to
+                        // show what the act brings. It is looked for right after each picture is written, never in a
+                        // coroutine that waits for frames, because such a wait alone can make Compose draw a change.
                         var done = false
+                        var missing: String? = "no picture after it"
+                        val roots = mutableListOf<androidx.compose.ui.platform.ViewRootForTest>()
+                        androidx.compose.ui.platform.ViewRootForTest.onViewCreatedCallback = { roots += it }
+                        afterPicture = { if (done) missing = act.missing(OnShow(roots.filter { it.view.isAttachedToWindow }.map { it.semanticsOwner })) }
                         var fault: Throwable? = null
                         var tries = 0
                         var seen: androidx.compose.ui.semantics.SemanticsOwner? = null
@@ -254,7 +286,7 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
                                     for (frame in 1..ACT_FRAMES) {
                                         androidx.compose.runtime.withFrameNanos {}
                                         tries++
-                                        if (act(owner)) {
+                                        if (act.press(owner)) {
                                             done = true
                                             break
                                         }
@@ -269,7 +301,12 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
                         // Each such drawing starts where the last one ended: the renderer's clock is set per frame and
                         // its message queue is kept, so a drawing that started back at 0 would leave the messages
                         // posted at a later time by the drawing before it (the act's own start among them) unrun.
-                        paparazzi.gif(host, shot.name, actClockMs, actClockMs + ACT_DRAWING_MS, 4)
+                        try {
+                            paparazzi.gif(host, shot.name, actClockMs, actClockMs + ACT_DRAWING_MS, 4)
+                        } finally {
+                            afterPicture = null
+                            androidx.compose.ui.platform.ViewRootForTest.onViewCreatedCallback = null
+                        }
                         actClockMs += ACT_DRAWING_MS
                         fault?.let { throw it }
                         check(done) {
@@ -280,6 +317,7 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
                             }
                             "what the act works on was never drawn at rest ($tries tries): $drawnThere"
                         }
+                        check(missing == null) { "the act was done, but the picture does not show what it brings: $missing" }
                     }
                 } finally { forced.putBack() }
             } catch (t: Throwable) {
@@ -288,6 +326,7 @@ abstract class ScreenDrawing(fullResolution: Boolean) {
         }
         File(outDir, "shots.tsv").writeText(Shots.all.joinToString("") { "${it.group}\t${it.name}\t${it.caption}\n" })
         File(outDir, "failed-${variant.id}.tsv").writeText(failed.joinToString("") { "$it\n" })
+        check(failed.isEmpty()) { "pictures not drawn, or not showing what they should: $failed" }
     }
 }
 
@@ -317,15 +356,66 @@ internal data class Drawn(
     val passkeySwitchOn: Boolean = false,
     /** Android's version read as this for this drawing only ([Forced]); null keeps the renderer's. */
     val sdk: Int? = null,
-    /**
-     * Done at the drawn screen as a person does it there (a press at a control, a scroll), over the screen's semantics,
-     * once it is drawn: false while what it acts on is not drawn yet or not at rest. The picture is then the frame after;
-     * null: the first frame is the picture.
-     */
-    val act: ((androidx.compose.ui.semantics.SemanticsOwner) -> Boolean)? = null,
+    /** What is done at the drawn screen before its picture, and what that has to bring; null: the first frame is the picture. */
+    val act: Act? = null,
     /** The new-version notice's parts ([LocalUpdateNotice]): its state, the set-aside and the model; null: none drawn. */
     val update: UpdateNoticeParts? = null,
 )
+
+/**
+ * What a drawing does at the drawn screen, as a person does it there: a press on a control, or a scroll.
+ *
+ * [press] does it, over the screen's semantics. It answers false while what it acts on is not drawn yet, or not at rest.
+ *
+ * [missing] reads the layout of the frame that the picture is of, and says what the act should have brought and did not; null:
+ * it is all there. It doesn't see what the picture shows: a text under another control, the top bar or a dialog counts as
+ * there. That a press was made does not show that it had a result, so every act says what its own is.
+ */
+internal class Act(
+    val press: (androidx.compose.ui.semantics.SemanticsOwner) -> Boolean,
+    val missing: (OnShow) -> String?,
+)
+
+/** The layout of the screen that one picture is of: the app's own content, and that of each dialog over it. */
+internal class OnShow(private val owners: List<androidx.compose.ui.semantics.SemanticsOwner>) {
+    private val nodes: List<androidx.compose.ui.semantics.SemanticsNode> get() = owners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+
+    private fun words(n: androidx.compose.ui.semantics.SemanticsNode): String =
+        n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().joinToString(" ") { it.text }
+
+    private fun names(n: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+        n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription).orEmpty()
+
+    /**
+     * Whether a text that holds [part] is laid out at its full height, with none of its lines scrolled out. A text that
+     * something else is drawn over, such as the Add button, counts too.
+     */
+    fun text(part: String): Boolean = nodes.any { part in words(it) && it.boundsInRoot.width > 0f && it.boundsInRoot.height >= it.size.height - 1 }
+
+    /** Whether a control whose name for a screen reader is [name] is laid out and not scrolled out, also under something else. */
+    fun control(name: String): Boolean = nodes.any { name in names(it) && it.boundsInRoot.width > 0f && it.boundsInRoot.height > 0f }
+
+    /** The page's own scroller: the tallest one that scrolls up and down. */
+    private fun page(): androidx.compose.ui.semantics.SemanticsNode? = nodes.filter {
+        it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) != null && it.boundsInRoot.height > 0f
+    }.maxByOrNull { it.boundsInRoot.height }
+
+    /** Whether the page is scrolled to its end. */
+    fun atItsEnd(): Boolean = page()?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)?.let { it.value() >= it.maxValue() } == true
+
+    /**
+     * How far below the page's top the text [line] starts, in dp, also where it is scrolled out. Null where the page or the
+     * text is not there.
+     */
+    fun belowTheTop(line: String): Float? {
+        val page = page() ?: return null
+        val node = nodes.firstOrNull { words(it) == line } ?: return null
+        return (node.positionInRoot.y - page.positionInRoot.y) / node.layoutInfo.density.density
+    }
+
+    /** Every text and name that is laid out and not scrolled out, for the failure of a picture that lacks something. */
+    fun all(): List<String> = nodes.filter { it.boundsInRoot.height > 0f }.flatMap { n -> listOf(words(n)).filter { it.isNotEmpty() } + names(n).map { "($it)" } }
+}
 
 /**
  * What a drawing reads differently from the build, set just before it and put back just after. The switch is the value
@@ -686,15 +776,19 @@ internal object Shots {
         val m = model(api)
         fill(content(m))
         val id = itemNamed(m, "GitHub")
-        Drawn(m, SignedInPage.VAULT, FirstVaultView(editKind = "login", editItem = id), act = { owner ->
-            pressNamed(owner, passwordShowName).also { pressed ->
-                if (pressed) {
-                    val asking = requireNotNull(api.snapshot.ask as? io.silencelen.andvari.core.app.AskState.Asking) { "the eye opened no ask" }
-                    check(asking.itemId == id && asking.use == io.silencelen.andvari.core.app.SecretUse.SHOW) { "the ask is not the eye's: $asking" }
-                    m.onSnapshot(api.snapshot)
+        val title = requireNotNull(io.silencelen.andvari.app.trust.askTitleFor(io.silencelen.andvari.core.app.SecretUse.SHOW, turnsOnFingerprint = false)).shown()
+        Drawn(m, SignedInPage.VAULT, FirstVaultView(editKind = "login", editItem = id), act = Act(
+            press = { owner ->
+                pressNamed(owner, passwordShowName).also { pressed ->
+                    if (pressed) {
+                        val asking = requireNotNull(api.snapshot.ask as? io.silencelen.andvari.core.app.AskState.Asking) { "the eye opened no ask" }
+                        check(asking.itemId == id && asking.use == io.silencelen.andvari.core.app.SecretUse.SHOW) { "the ask is not the eye's: $asking" }
+                        m.onSnapshot(api.snapshot)
+                    }
                 }
-            }
-        })
+            },
+            missing = { if (it.text(title)) null else "the ask \"$title\" is not over the editor: ${it.all()}" },
+        ))
     }
 
     /** A content whose editors' forms cannot be opened, as the engine answers when it cannot hand one out. */
@@ -745,14 +839,24 @@ internal object Shots {
         val id = itemNamed(m, "Single sign-on")
         check(content(m).oneTimeCode(id) == null) { "the key makes a code" }
         val showName = io.silencelen.andvari.app.trust.UiText.ph(io.silencelen.andvari.app.trust.Placeholder.SHOW_FIELD_NAMED, io.silencelen.andvari.app.trust.UiText.ph(io.silencelen.andvari.app.trust.Placeholder.ITEM_CODE).shown()).shown()
-        Drawn(m, SignedInPage.VAULT, FirstVaultView(open = id), act = if (!yes) null else { owner ->
-            pressNamed(owner, showName).also { pressed ->
-                if (pressed) {
-                    api.yes()
-                    m.onSnapshot(api.snapshot)
+        val noCode = io.silencelen.andvari.app.trust.UiText.ph(io.silencelen.andvari.app.trust.Placeholder.TOTP_KEY_MAKES_NO_CODE).shown()
+        Drawn(m, SignedInPage.VAULT, FirstVaultView(open = id), act = if (!yes) null else Act(
+            press = { owner ->
+                pressNamed(owner, showName).also { pressed ->
+                    if (pressed) {
+                        api.yes()
+                        m.onSnapshot(api.snapshot)
+                    }
                 }
-            }
-        })
+            },
+            missing = {
+                when {
+                    !it.text(noCode) -> "the line that the key makes no code: ${it.all()}"
+                    it.control(showName) -> "the row still has its Show: ${it.all()}"
+                    else -> null
+                }
+            },
+        ))
     }
 
     /** The editor of the filled vault's GitHub login, scrolled down to its end. */
@@ -761,7 +865,10 @@ internal object Shots {
         val m = model(api)
         fill(content(m))
         val save = io.silencelen.andvari.app.trust.UiText.ph(io.silencelen.andvari.app.trust.Placeholder.ITEM_SAVE).shown()
-        Drawn(m, SignedInPage.VAULT, FirstVaultView(editKind = "login", editItem = itemNamed(m, "GitHub")), act = { owner -> scrollToEndOf(owner, save) })
+        Drawn(m, SignedInPage.VAULT, FirstVaultView(editKind = "login", editItem = itemNamed(m, "GitHub")), act = Act(
+            press = { owner -> scrollToEndOf(owner, save) },
+            missing = { if (it.atItsEnd() && it.text(save)) null else "the editor's end with \"$save\" is not in view: ${it.all()}" },
+        ))
     }
 
     private val FAMILY = "00000000-0000-4000-8000-0000000fa111"
@@ -864,10 +971,10 @@ internal object Shots {
      * Scrolls the vault list to its end, then, once the row whose first line is [header] stands still, leaves it there
      * ([toEnd]: the row's presses in view) or scrolls back until that first line is at the list's top.
      */
-    private fun rowInView(header: String, toEnd: Boolean): (androidx.compose.ui.semantics.SemanticsOwner) -> Boolean {
+    private fun rowInView(header: String, toEnd: Boolean): Act {
         var scrolled = false
         var lastTop: Float? = null
-        return act@{ owner ->
+        return Act(press = act@{ owner ->
             val list = pageList(owner) ?: return@act false
             if (!scrolled) {
                 scrolled = scrollList(list, 20_000f)
@@ -883,7 +990,15 @@ internal object Shots {
             if (toEnd) return@act true
             val dy = top - list.positionInRoot.y
             dy == 0f || scrollList(list, dy)
-        }
+        }, missing = {
+            val top = it.belowTheTop(header)
+            when {
+                toEnd -> if (it.atItsEnd()) null else "the list is not at its end: ${it.all()}"
+                top == null -> "the row \"$header\": ${it.all()}"
+                top in -1f..1f || (it.atItsEnd() && it.text(header)) -> null
+                else -> "the row \"$header\" starts $top dp under the list's top, not at it: ${it.all()}"
+            }
+        })
     }
 
     /**
@@ -891,9 +1006,9 @@ internal object Shots {
      * the page's top, or as far as the page goes. For a page that is one scrolling column, whose lines are all laid
      * out from the start, so the line is found without scrolling first.
      */
-    private fun lineInView(line: String, belowDp: Float): (androidx.compose.ui.semantics.SemanticsOwner) -> Boolean {
+    private fun lineInView(line: String, belowDp: Float): Act {
         var lastTop: Float? = null
-        return act@{ owner ->
+        return Act(press = act@{ owner ->
             val list = pageList(owner) ?: return@act false
             val node = nodesOf(owner).firstOrNull { textOf(it) == line } ?: return@act false
             // Its own place, not its clipped bounds, as in rowInView.
@@ -904,7 +1019,14 @@ internal object Shots {
             }
             val dy = top - list.positionInRoot.y - belowDp * node.layoutInfo.density.density
             dy == 0f || scrollList(list, dy)
-        }
+        }, missing = {
+            val top = it.belowTheTop(line)
+            when {
+                top == null -> "the line \"$line\": ${it.all()}"
+                top in belowDp - 1f..belowDp + 1f || (it.atItsEnd() && it.text(line)) -> null
+                else -> "the line \"$line\" starts $top dp under the page's top, not $belowDp: ${it.all()}"
+            }
+        })
     }
 
     /** The fake app interface with [own] as its open vault's content. */
@@ -970,10 +1092,10 @@ internal object Shots {
     private val OFFER = AndroidUpdateState.Available("1.4.0", "https://andvaripass.com/downloads", "2026-12-01T00:00:00Z")
 
     /** Scrolls the page to its end, then holds once the line holding [part] stands still: Settings' foot in view. */
-    private fun footInView(part: String): (androidx.compose.ui.semantics.SemanticsOwner) -> Boolean {
+    private fun footInView(part: String): Act {
         var scrolled = false
         var lastTop: Float? = null
-        return act@{ owner ->
+        return Act(press = act@{ owner ->
             val list = pageList(owner) ?: return@act false
             if (!scrolled) {
                 scrolled = scrollList(list, 20_000f)
@@ -986,7 +1108,7 @@ internal object Shots {
                 return@act false
             }
             true
-        }
+        }, missing = { if (it.atItsEnd() && it.text(part)) null else "the page's end with \"$part\" is not in view: ${it.all()}" })
     }
 
     /** Settings over the open vault with the notice's parts at [shown], scrolled to its foot, where [part] is drawn. */
@@ -1551,7 +1673,10 @@ internal object Shots {
             ).forEachIndexed { i, name -> fake.seedLogin(v, name, "ada", content(m).generatePassword(GeneratorSettings.standard), "https://site$i.example") }
             // The first row, drawn before the scroll at every size.
             val firstRow = content(m).state.items.first().name
-            Drawn(m, SignedInPage.VAULT, null, act = { owner -> scrollToEndOf(owner, firstRow) })
+            Drawn(m, SignedInPage.VAULT, null, act = Act(
+                press = { owner -> scrollToEndOf(owner, firstRow) },
+                missing = { if (it.atItsEnd()) null else "the list is not at its end: ${it.all()}" },
+            ))
         })
         s(vault, "item-view-only", "An item of a vault this account only reads: \"view only\", and no Edit.", sharedView({ m -> FirstVaultView(open = itemNamed(m, "Family router")) }))
         s(vault, "item-login-no-passkey", "A personal login with no passkey: no passkey row.", exampleOpen(shared = false, record = false))

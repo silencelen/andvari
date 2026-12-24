@@ -22,6 +22,9 @@ final class N5VaultFeatureTests: UITestCase {
     /// moved there leaves the personal vault and stands in the shared vault, where the personal vault is offered as a
     /// place to go and its own vault is not.
     func test01_ACopiedLoginStaysAndAMovedLoginLeavesForASharedVault() {
+        // This test makes a shared vault, adds two logins, copies one and moves the other, and reads each vault's list
+        // before and after. On a slow simulator it ran past the default ten minutes with one step left.
+        executionTimeAllowance = 900
         let stamp = newRunStamp()
         let vault = "Feature Vault " + stamp
         let copied = "Feature Copy " + stamp

@@ -1572,8 +1572,9 @@ function offerBanner(pending: PendingSave): void {
       // E1-5: map the SW's code to human copy — NEVER render r.error (the old `?? fallback` only
       // fired on undefined, so the SW's internal "locked"/"save failed (conflict)" strings leaked
       // straight into the red result line). saveErrorCopy: conflict → open-in-web-vault,
-      // failed/undefined → generic retry.
-      return { ok: false, text: saveErrorCopy(r?.code, r?.reason, r?.storageFull) };
+      // failed or undefined: the generic retry. A login that can't wait for the unlock says so in two sentences, nothing else
+      // tells of it, and no unlock screen opens over it: it stays long enough to be read.
+      return { ok: false, text: saveErrorCopy(r?.code, r?.reason, r?.storageFull), ...(r?.code === "locked_not_kept" ? { stayMs: 20_000 } : {}) };
     },
     () => void safeSend({ type: "resolvePendingSave", action: "dismiss" }),
   );

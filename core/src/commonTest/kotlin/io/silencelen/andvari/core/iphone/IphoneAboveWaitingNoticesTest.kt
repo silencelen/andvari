@@ -162,8 +162,14 @@ class IphoneAboveWaitingNoticesTest {
         fun ids(): List<String> = all().map { it.id }.filter { !it.startsWith("frame.") }
         fun press(id: String): IphoneRow.Press = assertIs<IphoneRow.Press>(all().single { it.id == id }, id)
         fun line(id: String): IphoneRow.Line = assertIs<IphoneRow.Line>(all().single { it.id == id }, id)
-        fun tap(id: String) {
-            press(id).tap.press(emptyMap())
+        /** A touch on the row [id]: on a notice's Close, a second after it is drawn here, when it can act; on any other row at once. */
+        fun tap(id: String) = touch(id, if (id.endsWith(".close")) 1_000 else 0)
+
+        /** A touch on the row [id], [after] milliseconds after it is drawn here. */
+        fun touch(id: String, after: Long) {
+            val row = press(id)
+            now += after
+            row.tap.press(emptyMap())
             seen()
         }
 
@@ -315,6 +321,34 @@ class IphoneAboveWaitingNoticesTest {
             assertEquals(emptyList(), calls.roleChanges, "$what: no role change")
             assertEquals(0, calls.dismissals, "$what: no close")
         }
+    }
+
+    /** Attack: a touch meant for what stood there before puts a notice away unread. */
+    @Test
+    fun inItsFirstSecondANoticesCloseDoesNothing() {
+        val b = Bed()
+        val close = "${b.at(b.twoUndos().first)}.close"
+        b.touch(close, after = 200)
+        assertEquals(0, b.calls.dismissals, "a touch 200 ms after it came up leaves it")
+        b.touch(close, after = 800)
+        assertEquals(1, b.calls.dismissals, "a touch a second after it came up puts it away")
+        b.crashes.none()
+    }
+
+    /** Attack: the second touch of a double tap on a notice's Close puts away the notice that moves up into its place. */
+    @Test
+    fun theNoticeThatMovesUpTakesNoCloseForASecond() {
+        val b = Bed()
+        b.twoUndos()
+        val closes = b.ids().filter { it.endsWith(".close") }
+        assertEquals(2, closes.size, "the bed: two notices, one above the other")
+        b.tap(closes[0])
+        assertEquals(1, b.calls.dismissals, "the bed: the upper one is put away")
+        b.touch(closes[1], after = 200)
+        assertEquals(1, b.calls.dismissals, "a touch 200 ms after it moved up leaves it")
+        b.touch(closes[1], after = 800)
+        assertEquals(2, b.calls.dismissals, "a touch a second after it moved up puts it away")
+        b.crashes.none()
     }
 
     /** Attack: a press kept from one notice reaches another notice once the first went. */
@@ -495,6 +529,7 @@ class IphoneAboveWaitingNoticesTest {
 
             cover(b)
             assertEquals(emptyList(), b.noticeRows(), "$what: no row of the notices drawn")
+            b.now += 1_000
             for (k in kept) k.tap.press(emptyMap())
             for (n in numbers) {
                 b.actions.undoWaitingNotice(n) {}

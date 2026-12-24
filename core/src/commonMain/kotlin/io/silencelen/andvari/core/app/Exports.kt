@@ -187,6 +187,9 @@ object ExportCopy {
     const val LOCKED = "The vault locked while the export was being made, so nothing was written."
 
     const val NOT_SAVED = "Nothing was saved."
+
+    /** Why no file was made: this export has no yes, or its yes is too old. */
+    const val NOT_CONFIRMED = "Nothing was saved. You have 10 minutes to save an export, so close this one and start again."
     const val WRITE_FAILED = "That folder couldn't be written to, so nothing was saved there. Choose another folder."
     const val READ_BACK_FAILED = "The saved file did not read back as written, so it was removed. Choose another folder."
 

@@ -218,6 +218,7 @@ class IphoneFirstRunNoticesTest {
         val newer = firstRun(b)
         assertTrue(old !== newer, "the bed: a newer first screen")
         assertNotNull(newer.accountDeleted, "the bed: the notice still stands")
+        b.now += 1_000
         kept.tap.press(emptyMap())
         assertNull(firstRun(b).accountDeleted, "the close acted with the newer screen")
         b.crashes.none()
@@ -228,6 +229,7 @@ class IphoneFirstRunNoticesTest {
         o.screens.actions.openSignIn(firstRun(o))
         o.m.onSnapshot(o.api.snapshot)
         val choice = assertIs<EntryScreen.SignInChoice>(o.api.snapshot.entry, "the bed: another screen")
+        o.now += 1_000
         close.tap.press(emptyMap())
         assertSame(choice, o.api.snapshot.entry, "a close kept from the first screen does nothing on another screen")
         o.crashes.none()
@@ -254,6 +256,7 @@ class IphoneFirstRunNoticesTest {
             val n = b.row<IphoneRow.Notice>(b.screens.rows, id)
             assertFalse(assertNotNull(n.dismiss).enabled, "$id: its close disabled while busy")
             val before = firstRun(b)
+            b.now += 1_000
             kept.tap.press(emptyMap())
             assertSame(before, b.api.snapshot.entry, "$id: a close read before the busy does nothing")
             b.crashes.none()
@@ -270,9 +273,45 @@ class IphoneFirstRunNoticesTest {
         val all = ids(b, l)
         assertEquals(all.size, all.toSet().size, "every id its own: $all")
         assertTrue(top(l).indexOf(unknown) < top(l).indexOf(invite), "all above the first choice")
+        b.now += 1_000
         assertNotNull(b.row<IphoneRow.Notice>(l, deleted).dismiss).tap.press(emptyMap())
         b.m.onSnapshot(b.api.snapshot)
         assertTrue(notices(b.screens.rows).isEmpty(), "none after one close")
+        b.crashes.none()
+    }
+
+    /** A touch on the Close of the first notice, [after] milliseconds after it is drawn here. */
+    private fun touchClose(b: RowsBed, after: Long) {
+        val close = assertNotNull(b.row<IphoneRow.Notice>(b.screens.rows, notice).dismiss)
+        b.now += after
+        close.tap.press(emptyMap())
+        b.m.onSnapshot(b.api.snapshot)
+    }
+
+    /** Attack: a touch meant for what stood there before takes a notice unread. */
+    @Test
+    fun inANoticesFirstSecondTheCloseDoesNothing() {
+        val b = RowsBed(FakeScene.FIRST_RUN)
+        says(b, n = FirstRunNotice.SIGNED_OUT_BY_SERVER)
+        touchClose(b, after = 200)
+        assertEquals(listOf(notice), notices(b.screens.rows).map { it.id }, "a touch 200 ms after it came up leaves it")
+        touchClose(b, after = 800)
+        assertEquals(emptyList(), notices(b.screens.rows).map { it.id }, "a touch a second after it came up puts it away")
+        b.crashes.none()
+    }
+
+    /** Attack: the one Close, meant for a notice read long ago, takes the notice that has just come up under it too. */
+    @Test
+    fun aNoticeThatComesUpUnderAnotherBeginsTheSecondAgain() {
+        val b = RowsBed(FakeScene.FIRST_RUN)
+        says(b, n = FirstRunNotice.SIGNED_OUT_BY_SERVER)
+        assertEquals(listOf(notice), notices(b.screens.rows).map { it.id }, "the bed: the older notice stands")
+        b.now += 5_000
+        lateSaid(b, LateRecoveryResult.REFUSED)
+        touchClose(b, after = 200)
+        assertEquals(listOf(notice, late), notices(b.screens.rows).map { it.id }, "a touch 200 ms after the newer one came up leaves both")
+        touchClose(b, after = 800)
+        assertEquals(emptyList(), notices(b.screens.rows).map { it.id }, "a touch a second after the newer one came up puts both away")
         b.crashes.none()
     }
 

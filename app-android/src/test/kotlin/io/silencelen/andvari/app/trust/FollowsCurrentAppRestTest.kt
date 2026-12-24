@@ -45,7 +45,8 @@ class FollowsCurrentAppRestTest {
         val confirm = panel.substringAfter("confirmButton = {").substringBefore("dismissButton =")
         assertTrue("saver.launch(" in confirm && "ExternalExcursion.begin()" in confirm, "the main action picks where the file goes")
         assertTrue("c.closeExport()" in panel.substringAfter("dismissButton ="))
-        assertTrue("verticalScroll(rememberScrollState())" in panel, "a long list of vaults scrolls inside the dialog")
+        assertTrue("val column = rememberScrollState()" in panel, "the dialog holds its own scroll")
+        assertTrue("Column(Modifier.verticalScroll(column))" in panel, "a long list of vaults scrolls inside the dialog")
 
         val vault = src("VaultItemsScreens.kt")
         assertFalse("exporting == null" in vault.substringAfter("val onList =").substringBefore("\n    //"), "the vault stays on show under it")

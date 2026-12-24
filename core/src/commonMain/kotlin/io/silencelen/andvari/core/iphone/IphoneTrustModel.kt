@@ -43,6 +43,7 @@ import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.ItemDetail
+import io.silencelen.andvari.core.app.SaveQueueStore
 import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.SecretUse
 import io.silencelen.andvari.core.app.KeptStops
@@ -137,6 +138,8 @@ import kotlin.random.Random
  *   names; null where it keeps none. Read at each drawing of Settings ([appearanceKept]), never kept here.
  * @param keepAppearance the phone's write of a new appearance, the plain value [IphoneAppearance.kept] of the choice
  *   ([chooseAppearance]). Nothing of it reaches the engine.
+ * @param caughtLogins runs a count ([SignOutCheck.caughtLoginsWaiting]) over the phone's queue of logins that autofill
+ *   caught and that still wait to be saved, and hands back its answer; null where the phone cannot tell now.
  */
 class IphoneTrustModel(
     val api: AppApi,
@@ -147,6 +150,7 @@ class IphoneTrustModel(
     private val sessionReplaced: () -> Unit = {},
     private val keptAppearance: () -> String? = { null },
     private val keepAppearance: (String) -> Unit = {},
+    private val caughtLogins: (count: (SaveQueueStore) -> Int?) -> Int? = { 0 },
 ) {
     private val unreadableFlow = MutableStateFlow(false)
     private var unreadableDismissed = false
@@ -286,16 +290,67 @@ class IphoneTrustModel(
         contentStateFeed?.close()
         contentStateFeed = null
         contentStateFlow.value = null
+        noticeStood = null
         if (shown == null) return
         contentStateFeed = shown.observe { st ->
             if (!shown.retired && contentFlow.value === shown) {
                 followSyncNowSaid(st)
                 followPendingShown(st)
+                if (st.notice == null) noticeStood = null
                 contentStateFlow.value = st
                 // The engine's own sync ended: the pulls that waited for it end now.
                 if (!st.syncing) endSyncWaits(ownSyncEnds)
             }
         }
+    }
+
+    /** The content's notice as [noticeOnceKeys] was asked for it last: its token, its lines and the key of each. */
+    private class NoticeStood(val token: Long?, val lines: List<String>, val keys: List<String>)
+
+    /** Null while the content has no notice and once the content is let go of, so that none of its words stay here. */
+    private var noticeStood: NoticeStood? = null
+
+    /**
+     * The keys a screen reader says [lines] once by ([IphoneRow.Line.onceKey]), one for each line of the content's
+     * notice with [token] ([ContentState.noticeToken]). The content gives every notice a new token, even one that only
+     * repeats the words that stand already (what could not be read, at every sync). So a line that stood in the notice
+     * before keeps its key, and only another line gets a new one. Once the notice has gone, or its content is let go
+     * of, as at a lock, the same words get new keys.
+     */
+    internal fun noticeOnceKeys(token: Long?, lines: List<String>): List<String> {
+        val stood = noticeStood
+        if (stood != null && stood.token == token && stood.lines == lines) return stood.keys
+        val before = stood?.let { it.lines.zip(it.keys) }.orEmpty().toMutableList()
+        val keys = lines.mapIndexed { i, line ->
+            val at = before.indexOfFirst { it.first == line }
+            if (at >= 0) before.removeAt(at).second else "content.$token.$i"
+        }
+        noticeStood = NoticeStood(token, lines, keys)
+        return keys
+    }
+
+    /** The account ([AccountSnapshot.accountId]) whose copy is stopped after a restore of its server; null for none. */
+    private var restoredStopOf: String? = null
+    private var restoredStops = 0L
+
+    /**
+     * The number of the stop that the lines of [a] are about ([AccountSnapshot.restoredStop]). It is part of the key
+     * that a screen reader says each of them once by ([IphoneRow.Line.onceKey]). It stays the same while that stop
+     * stands, through a lock too. A stop that comes after the vault was open without one, or a stop of another account,
+     * gets a number never given before, so it is said too.
+     */
+    internal fun restoredStopNumber(a: AccountSnapshot): Long {
+        if (a.accountId != restoredStopOf) {
+            restoredStopOf = a.accountId
+            restoredStops++
+        }
+        return restoredStops
+    }
+
+    /** Follows the open vault: once it is open without a stop, a later stop counts as another one. */
+    private fun followRestoredStop() {
+        val a = snapshotOrNull()?.account ?: return
+        if (a.restoredStop.isNotEmpty()) restoredStopNumber(a) else if (contentFlow.value != null) restoredStopOf = null
     }
 
     /**
@@ -7390,9 +7445,9 @@ class IphoneTrustModel(
      * The switch on the page of [opened], only while a press kept from it may act ([openedSwitchMayAct]). On the first
      * step of the switch's question: its yes ([SignOutAsk.confirm]), which switches where nothing waits and otherwise
      * opens the second step; nothing is sent to the other server before that. With no question open, it opens for
-     * [opened] and goes on at this tap only where its check was read and has nothing to say (no change waits, no backup
-     * question, a copy that opens), so that whatever it says is read before a tap can sign out. On the second step nothing: only
-     * that step's own yes goes on.
+     * [opened] and goes on at this tap only where its check was read and it says nothing that would be lost
+     * ([IphoneAskWords.losses]), so that whatever it says is read before a tap can sign out. On the second step nothing:
+     * only that step's own yes goes on.
      */
     internal fun switchOpenedOnPage(opened: OpenedInvite.OtherInstance) {
         if (!openedSwitchMayAct(opened)) return
@@ -7401,8 +7456,8 @@ class IphoneTrustModel(
             val fresh = switchAsk(opened)
             fresh.open()
             if (signOutAskOpen !== fresh) return
-            val c = signOutAskShownFlow.value.check ?: return
-            if (c.line != null || c.restoredLine != null || c.unopenableCopy) return
+            val shown = signOutAskShownFlow.value
+            if (shown.check == null || IphoneSentences.signOutAsk(shown)?.losses != 0) return
             goOnWithSwitch(opened, fresh)
             return
         }
@@ -12170,6 +12225,7 @@ class IphoneTrustModel(
         kitContained { lockIfOpenedInBackground(api.snapshot) }
         inBackground = false
         away = false
+        inFrontSinceMs = signOutHoldNow()
         // A vault open in front at the return counts as seen in front: no lock after it asks by itself.
         if (snapshotOrNull()?.phase == AppPhase.UNLOCKED) quickMayAskByItself = false
         contained { api.returnedToForeground() }
@@ -12238,6 +12294,14 @@ class IphoneTrustModel(
 
     /** Nothing of the app is on show: set by [backgrounded] and [wentAway], cleared by [returnedToForeground]. */
     private var away = false
+
+    /**
+     * The model's clock ([signOutHoldNow]) as it read when the app last came back to the front ([returnedToForeground]):
+     * a line drawn while the app was away is seen from then on ([IphoneForm.toldOnce]).
+     * [Long.MIN_VALUE] until the first return, so that it holds nothing back.
+     */
+    internal var inFrontSinceMs: Long = Long.MIN_VALUE
+        private set
 
     /**
      * The app is in the background ([backgrounded]), not merely away ([wentAway]): set by [backgrounded], cleared by
@@ -13093,7 +13157,7 @@ class IphoneTrustModel(
         val now = if (state.step == SignOutStep.CLOSED) SignOutAsk.SIGN_OUT_ASK_CLOSED else state
         val shown = signOutAskShownFlow.value
         val same = shown.step == now.step && shown.check === now.check && shown.sendAnswer == now.sendAnswer &&
-            shown.sending == now.sending && shown.switching == now.switching && shown.trying == now.trying
+            shown.sending == now.sending && shown.switching == now.switching && shown.trying == now.trying && shown.caught == now.caught
         if (!same) showSignOutAsk(now)
     }
 
@@ -13104,10 +13168,10 @@ class IphoneTrustModel(
     private var signOutSecondShownAtMs: Long? = null
 
     /**
-     * The holds' one reading of the time (the sign-out's second yes, the forgetting's second step): the clock the model
-     * was made with, read apart from the lock clock.
+     * The holds' one reading of the time (the sign-out's second yes, the forgetting's second step, the first second of
+     * lines told once): the clock the model was made with, read apart from the lock clock.
      */
-    private fun signOutHoldNow(): Long = monotonicMs()
+    internal fun signOutHoldNow(): Long = monotonicMs()
 
     /** Show [state]: the clock is noted when the second step comes on show, and forgotten when it leaves. */
     private fun showSignOutAsk(state: SignOutAskState) {
@@ -13186,6 +13250,21 @@ class IphoneTrustModel(
         if (!Contained.isFault(t)) throw t
         fault(null)
         null
+    }
+
+    /**
+     * How many logins autofill caught for the account of [check] go with its sign-out, counted now; null where this phone
+     * cannot tell. None without a check, and none over a copy stopped at a jump of the server's counter
+     * ([SignOutCheck.restoredStop]), whose sign-out keeps them.
+     */
+    internal fun caughtLoginsNow(check: SignOutCheck?): Int? {
+        if (check == null || check.restoredStop) return 0
+        return try {
+            caughtLogins { check.caughtLoginsWaiting(it) }
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            null
+        }
     }
 
     /** Where the asks stand now, for an end that may have to be asked again once it is answered ([mayAskAgain]). */
@@ -14445,6 +14524,7 @@ class IphoneTrustModel(
         followDeletion(s)
         // Each step reaches the shared code; a fault in one is contained and the others still run.
         contained { refreshContent(s) }
+        contained { followRestoredStop() }
         contained { followHeldVaults() }
         contained { followWaitingUndoAsk() }
         contained { refreshUnreadable(s) }
@@ -14684,6 +14764,9 @@ class IphoneTrustModel(
          * than reading the question, so the second touch of a double tap never confirms the step that loses changes.
          */
         internal const val SIGN_OUT_SECOND_YES_HOLD_MS: Long = 1000
+
+        /** How long lines told once stand before their Close can put them away ([IphoneForm.toldOnce]): longer than a double tap. */
+        internal const val LINES_FIRST_SECOND_MS: Long = 1000
     }
 
     // Last in the class, so that everything it reaches is initialised: the subscription runs at once on an immediate

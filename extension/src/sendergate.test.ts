@@ -88,6 +88,7 @@ const EXPECTED_REFUSAL: Record<string, unknown> = {
   serverDiag: null,
   appUnlock: { ok: false, state: "unavailable" },
   dismissCopyNotices: { ok: false },
+  dismissHeldSavesLost: { ok: false },
   askState: { ask: null, askAgainOn: true },
   requestSecret: { value: null },
   answerAsk: { answer: "wrong" },

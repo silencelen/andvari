@@ -681,14 +681,6 @@
       "file": "errors.ts",
       "text": "Sent to andvari. Open the app to finish saving."
     },
-    "SAVE_UNLOCK_PROMPTED": {
-      "file": "errors.ts",
-      "text": "Unlock andvari to finish saving."
-    },
-    "SAVE_UNLOCK_TOOLBAR": {
-      "file": "errors.ts",
-      "text": "Open andvari from the toolbar and unlock to finish saving."
-    },
     "SEARCH_FROM_TOOLBAR": {
       "file": "copy.ts",
       "text": "Click the andvari toolbar icon to search all your logins"

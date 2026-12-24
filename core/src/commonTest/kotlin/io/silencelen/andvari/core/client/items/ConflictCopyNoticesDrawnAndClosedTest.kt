@@ -147,14 +147,17 @@ class ConflictCopyNoticesDrawnAndClosedTest {
             val c = open(rig)
             val crashes = Crashes()
             val api = Hands(iphoneFake(FakeScene.VAULTS), c)
-            val m = iphoneModel(api, crashes)
+            var now = 0L
+            val m = iphoneModel(api, crashes, { now })
             val screens = IphoneScreens(m, crashes.scope, {})
             m.onSnapshot(api.snapshot)
             val id = IphoneVaultRows.NOTICE + "." + n.id
             val drawn = rows(screens)
             val line = assertIs<IphoneRow.Line>(drawn.single { it.id == id }, "$kind: drawn on the list: ${drawn.map { it.id }}")
             assertEquals(words(n), assertIs<IphoneText.Plain>(line.text).text, "$kind: drawn in its words")
-            assertIs<IphoneRow.Press>(drawn.single { it.id == "$id.close" }, "$kind: with its own close").tap.press(emptyMap())
+            val close = assertIs<IphoneRow.Press>(drawn.single { it.id == "$id.close" }, "$kind: with its own close")
+            now += 1_000
+            close.tap.press(emptyMap())
             assertTrue(c.state.vaultNotices.none { it.id == n.id }, "$kind: the close put it away on the content: ${c.state.vaultNotices}")
             assertTrue(rows(screens).none { it.id == id || it.id == "$id.close" }, "$kind: no longer drawn")
             crashes.none()

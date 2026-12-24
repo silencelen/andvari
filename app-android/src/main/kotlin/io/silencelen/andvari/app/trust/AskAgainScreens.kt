@@ -125,6 +125,16 @@ internal fun AskAgainDialog(model: TrustModel, s: AppSnapshot) {
 }
 
 /**
+ * Whether the question before an export is on show. The export's form is a dialog of its own and would open on top of
+ * the question, so it waits for the answer.
+ */
+@Composable
+internal fun exportAsked(model: TrustModel): Boolean {
+    val s by model.snapshots.collectAsState()
+    return (s.ask as? AskState.Asking)?.forExport == true
+}
+
+/**
  * The ask by master password, in the leave question's dialog form: the title, the quiet line under it, the field with
  * its eye, the wrong-password line (or, during a wait, the wait's line) in the error colour, then Cancel and Confirm.
  * The typed text lives only while the dialog is on show, never in saved state, and is emptied when it is handed over.

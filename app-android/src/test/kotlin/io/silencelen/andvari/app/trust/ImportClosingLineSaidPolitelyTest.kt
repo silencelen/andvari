@@ -3,10 +3,12 @@ package io.silencelen.andvari.app.trust
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import io.silencelen.andvari.app.ComposeLiveness
 import io.silencelen.andvari.app.store.ROBOLECTRIC_SDK
 import io.silencelen.andvari.core.app.CsvImportView
 import io.silencelen.andvari.core.app.content.FakeVaultContent
 import io.silencelen.andvari.core.client.CsvImport
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,6 +27,10 @@ import kotlin.test.assertTrue
 @Config(sdk = [ROBOLECTRIC_SDK], qualifiers = "w360dp-h640dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ImportClosingLineSaidPolitelyTest {
+    /** The line is a live region from its second drawing on. An earlier test can leave Compose unable to draw it again. */
+    @Before
+    fun rearm() = ComposeLiveness.rearm()
+
     private fun doneView(skipped: List<CsvImport.SkippedRow>, advisesDelete: Boolean) = CsvImportView(
         source = "Chrome or another Chromium browser", vaultId = "v1", vaultName = "Personal", vaultChoices = emptyList(),
         toImport = 2, counts = emptyList(), buckets = emptyList(), errors = emptyList(), note = null, progress = null,

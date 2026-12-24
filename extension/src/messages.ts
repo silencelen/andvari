@@ -358,9 +358,10 @@ export type ChooseServerCode =
   | "not_allowed";
 
 /** Save-failure code for a resolved pending save — mapped to copy by the surface (never the raw
- *  SW error string, which used to leak "locked"/"save failed (conflict)" into the banner). `cannot_tell`: a new item's
- *  answer was lost, so it may be stored; a second try sends the same item, taken once. */
-export type SaveErrorCode = "locked" | "no_personal_vault" | "conflict" | "rejected" | "failed" | "app_no_account" | "app_unavailable" | "shared_vault" | "server_fork" | "server_ended" | "cannot_tell" | "app_refused";
+ *  SW error string, which used to leak "locked"/"save failed (conflict)" into the banner). `cannot_tell`: the save's
+ *  answer was lost, so it may be stored; a second try sends the same save, taken once. Its `reason` is `update` for a save
+ *  over an item that exists, which has a line of its own. */
+export type SaveErrorCode = "locked" | "locked_not_kept" | "no_personal_vault" | "conflict" | "rejected" | "failed" | "app_no_account" | "app_unavailable" | "shared_vault" | "server_fork" | "server_ended" | "cannot_tell" | "app_refused";
 
 /** TOTP-add failure code (setTotp, design 2026-08-12) — mapped to copy by the
  *  surface. `exists` = the add-only contract refused a replace; `not_allowed` = a tab sender (the
@@ -450,9 +451,17 @@ export interface CopyLeftOut {
   kind: "save" | "totp";
   itemName: string;
   fileNames: (string | null)[];
+  /** The copy was made later than any save's answer: at an unlock, a sign-in, a sync, or before the item's next save. Its
+   *  line then says why. */
+  later?: CopyLate;
 }
+/** Why a conflict copy came late. "answer": the answer to a save made in this browser was lost, or came after a lock, or a
+ *  sign-out deleted its copy while that waited, and it is made again.
+ *  "mark": the server's mark on an item said that one change to it had replaced another, wherever the two were made. */
+export type CopyLate = "answer" | "mark";
+export const isCopyLate = (v: unknown): v is CopyLate => v === "answer" || v === "mark";
 /**
- * A {@link CopyLeftOut} still to be shown on the popup's result line, by the copy's id. With [unopened]: the copy landed
+ * A {@link CopyLeftOut} to be shown in the popup until it is dismissed, by the copy's id. With [unopened]: the copy landed
  * without those files too, each of which downloaded but would not open on 3 separate syncs, named as
  * [fileNames] are. With [dropped]: no copy was made after all, and its held record is removed: the
  * vault is now reader-only for this account, it is no longer open to this account (gone), or the held record no longer
@@ -463,16 +472,19 @@ export interface CopyLeftOut {
 export interface CopyLeftOutNotice extends CopyLeftOut {
   copyId: string;
   unopened?: (string | null)[];
-  dropped?: "reader" | "gone" | "unreadable" | "refused";
+  /** The last three: a change was replaced, by a save made here or by one that the server marked, and there is no copy of
+   *  it to make: the item's history no longer holds it, or it doesn't open here; or nobody can tell whether one was
+   *  replaced. */
+  dropped?: "reader" | "gone" | "unreadable" | "refused" | "replacedGone" | "replacedUnopened" | "replacedUnknown";
   /** A line of its own kind (then [fileNames] is empty): see {@link CopySavedOver}. [itemName] is the item's name as
    *  saved, its copy mark included, for one item whose name reads here; blank otherwise. */
   savedOver?: CopySavedOver;
 }
 /**
- * The saved-over line, one per vault with a count, said once: a kept value's, a moved copy's or a put back's own put was
+ * The saved-over line, one per vault with a count: a kept value's, a moved copy's or a put back's own put was
  * answered conflict (spec 03 §5: the server applied it over a value under the same id, which stays in the item's
  * history), and what it displaced differs from what was saved and opens here. Such a put is never kept or moved again.
- * [itemIds]: the items saved so in [vaultId], each counted once, until the popup has said the line. [vaultName]: in the
+ * [itemIds]: the items saved so in [vaultId], each counted once, until its line is dismissed. [vaultName]: in the
  * status answer only, the vault's shown name (shownVaultName), absent where it has none to show.
  */
 export interface CopySavedOver {
@@ -489,6 +501,8 @@ export interface CopyWaits {
   kind: "save" | "totp";
   itemName: string;
   inMemoryOnly: boolean;
+  /** As {@link CopyLeftOut}'s. */
+  later?: CopyLate;
   /** The copy's last refusal was quota_exceeded: the storage it goes into is full. "yours": the personal vault or a vault
    *  this account owns; "theirs": a vault someone else owns. In the status answer only, for the popup's second line. */
   storageFull?: "yours" | "theirs";
@@ -541,10 +555,11 @@ export type Req =
   | { type: "unlockTotp"; code: string }
   /** Popup: abandon a pending TOTP challenge ("start over" / bad-code cap) — drops the in-memory keys. */
   | { type: "cancelTotp" }
-  | { type: "lock" }
+  /** [unsavedShown]: the popup showed how many captured logins this lock deletes, and the person pressed again. */
+  | { type: "lock"; unsavedShown?: boolean }
   /** Explicit full sign-out (a new popup action) — clears everything INCLUDING the quick-unlock blob
    *  + co-key + retained tokens (spec 01 §8.4; distinct from `lock`, which may arm quick unlock). */
-  | { type: "signOut" }
+  | { type: "signOut"; /** As for `lock`. */ unsavedShown?: boolean }
   /** Popup: redeem an armed quick-unlock with the PIN (spec 01 §8.4). Renders ONLY in the popup
    *  (chrome-extension://), never a page — breaker B7. */
   | { type: "unlockWithPin"; pin: string }
@@ -564,8 +579,11 @@ export type Req =
   | { type: "disableQuickUnlock" }
   /** Popup: the one-time post-unlock offer card was dismissed (durable, the worker's trusted store — breaker B7). */
   | { type: "dismissQuickUnlockOffer" }
-  /** Popup: the copy notices (Res<"status">.copyNotices) it has shown on its result line, by copy id: each is said once. */
+  /** Popup: the copy notices (Res<"status">.copyNotices) whose lines the person dismissed, by copy id; or one it said as the
+   *  answer to the person's own press. */
   | { type: "dismissCopyNotices"; copyIds: string[] }
+  /** The person dismissed the line of Res<"status">.heldSavesLost: the number it showed, and its mark. */
+  | { type: "dismissHeldSavesLost"; count: number; tell: string }
   /** Popup: the person dismissed one line of the item-replay notice, the line of [vaultId] and its case ([reason], and
    *  [setAside]), which showed [count] items. The worker hides that line until the lock while it counts no more items;
    *  nothing is sent to the server and no item changes. */
@@ -898,14 +916,17 @@ export type Res<T extends Req["type"]> = T extends "status"
        *  as the operator) deleted unsaved, since the popup last said so. Taken by a `takeLost` read while locked; 0
        *  otherwise. Only the number is kept: never a page's password. */
       capturesLost: number;
-      /** Conflict copies this browser holds unsent (spec 03 §5): a save here clashed with a change made elsewhere over
-       *  an item with files, and the other version's copy has not reached the server yet. Kept sealed in this browser
+      /** Saves this account pressed on a page while andvari was locked, and that were then lost: how many, and the mark a
+       *  Dismiss of that line sends back. Only on the popup's own render (`takeLost`) with the vault open, at every
+       *  opening until it is dismissed; absent when there are none. Never a site or a username. */
+      heldSavesLost?: { count: number; tell: string };
+      /** Conflict copies this browser holds unsent (spec 03 §5): a save replaced another version of the
+       *  item, and that version's copy has not reached the server yet. Kept sealed in this browser
        *  and sent again on its own; never a save failure, and nothing was dropped. 0 or absent while locked. */
       conflictCopiesWaiting?: number;
       /** Conflict copies that landed without files the server no longer holds for this account, or
-       *  without files that would not open, and held copies given up, not yet shown on the popup's result
-       *  line. Shown once, then dismissed (dismissCopyNotices). A copy that left out files for both reasons is said with
-       *  the joined form. */
+       *  without files that would not open, and held copies given up: a line each in the popup, until it is dismissed
+       *  (dismissCopyNotices). A copy that left out files for both reasons is said with the joined form. */
       copyNotices?: CopyLeftOutNotice[];
       /** The conflict copies held unsent now, for the popup's result line (the waiting line, or its form for one held in memory
        *  only). Absent or empty while locked. */
@@ -962,6 +983,8 @@ export type Res<T extends Req["type"]> = T extends "status"
               : T extends "dismissQuickUnlockOffer"
                 ? { ok: boolean }
               : T extends "dismissCopyNotices"
+                ? { ok: boolean }
+              : T extends "dismissHeldSavesLost"
                 ? { ok: boolean }
                 : T extends "dismissItemReplay"
                   ? { ok: boolean }

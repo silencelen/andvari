@@ -41,8 +41,8 @@ function openWorker(captures: number, sealed: number, memoryOnly: number): Answe
 }
 
 test("the lock confirm's held-copies lines, byte for byte: one copy, several, none", () => {
-  assert.equal(lockCopiesLine(1), "andvari is still sending 1 copy of a change made elsewhere, and can't store it in this browser. Locking deletes the copy; that change is still in the item's history in the web vault and the andvari apps.");
-  assert.equal(lockCopiesLine(2), "andvari is still sending 2 copies of changes made elsewhere, and can't store them in this browser. Locking deletes the copies; those changes are still in the items' history in the web vault and the andvari apps.");
+  assert.equal(lockCopiesLine(1), "andvari is still sending 1 copy of a replaced change, and can't store it in this browser. Locking deletes the copy; that change may still be in the item's history in the web vault and the andvari apps.");
+  assert.equal(lockCopiesLine(2), "andvari is still sending 2 copies of replaced changes, and can't store them in this browser. Locking deletes the copies; those changes may still be in the items' history in the web vault and the andvari apps.");
   assert.equal(lockCopiesLine(0), null);
 });
 

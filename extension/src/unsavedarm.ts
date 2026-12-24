@@ -58,6 +58,12 @@ export function capturesLostLine(count: number): string | null {
   return count === 1 ? T.CAPTURES_LOST_ONE : fillApproved(T.CAPTURES_LOST_MANY, String(count));
 }
 
+/** The line of the Saves pressed while locked and then lost ({@link T.HELD_SAVES_LOST_ONE}), or null for none. */
+export function heldSavesLostLine(count: number): string | null {
+  if (!(count > 0)) return null;
+  return count === 1 ? T.HELD_SAVES_LOST_ONE : fillApproved(T.HELD_SAVES_LOST_MANY, String(count));
+}
+
 /**
  * The second step of an ask that deletes (the popup's Forget, the options page's server switch) is taken only from a
  * press (or, where no press came with the click, a click) this long after the ask stood on the screen: a double click,

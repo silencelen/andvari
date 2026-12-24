@@ -4,17 +4,20 @@ import XCTest
 /// started with `-AndvariDemoVault`; no server): the lock screen, the vault list, the page of the demo's login with a
 /// one-time code, that login's editor in its sheet, and the top of Settings' sheet, each at the default text size and at
 /// the largest accessibility size, in light and in dark; at the default size in light, the editor's question before
-/// leaving too. A fifth test, at the default size in light, pictures and audits the other screens the demo reaches with
-/// no sign-out: the screens of the made-up first run's sign-in as far as its form, Settings' first section, the page of
-/// shared vaults, the members page of the demo's shared vault and a member's menu, Password health, and the page of a
-/// made-up recovery kit with its check. Every picture is followed by the audit of the screen it shows
-/// (`auditAccessibility`), which writes its findings beside the pictures: what it finds never fails a test, and an app
-/// that is not in front for it does.
+/// leaving too; in every look but the largest size in dark, the account's deletion in Settings, which counts the changes
+/// and the kept vault that go with it; in every look but the default size in dark, the second step of Settings' sign-out
+/// question, which says that a vault kept under Recently removed goes too. A fifth test, at the default size in light,
+/// pictures and audits the other screens the demo reaches with no sign-out: the screens of the made-up first run's
+/// sign-in as far as its form, Settings' first section, the page of shared vaults, the members page of the demo's shared
+/// vault and a member's menu, Password health, and the page of a made-up recovery kit with its check. Every picture is
+/// followed by the audit of the screen it shows (`auditAccessibility`), which writes its findings beside the pictures:
+/// what it finds never fails a test, and an app that is not in front for it does.
 ///
 /// Nothing is saved, and the only thing typed is the demo login's name, into the vault list's search, to open it: the
 /// lock screen is left by a new start of the app, the editor by its question's yes with nothing changed, the sign-in's
-/// form by a new start with its fields empty, and a member's menu by a new start with no press made in it; nobody signs
-/// in, the login's one-time code is never shown, and the kit's check is pictured empty.
+/// form by a new start with its fields empty, a member's menu by a new start with no press made in it, the account's
+/// deletion by its Close, and the sign-out question by the test's end with its second yes not pressed; nobody signs in
+/// or out, no account is deleted, the login's one-time code is never shown, and the kit's check is pictured empty.
 ///
 /// The class is drawn over the demo vault, which only the debug Kotlin framework hands out, so the file of parts gives
 /// it part 0: the workflow's job of pictures runs it, on a large phone.
@@ -37,6 +40,9 @@ final class N2AccessibilityMatrixTests: UITestCase {
 
     /// The launch argument of a Debug build that draws over the demo vault, signed in and open.
     private static let demoVaultArgument = "-AndvariDemoVault"
+    /// The launch argument that, beside the demo vault's, has its sign-out count one vault kept under Recently removed,
+    /// and its account's deletion that vault and two changes not sent. Nothing else of the demo changes.
+    private static let demoKeptVaultArgument = "-AndvariDemoKeptVault"
     /// The launch argument of a Debug build that draws over a made-up first run, signed out, its first screen on show.
     private static let demoFirstRunArgument = "-AndvariDemoFirstRun"
     /// The server choice's public instance, which the made-up first run offers.
@@ -60,27 +66,40 @@ final class N2AccessibilityMatrixTests: UITestCase {
     private static let kitSavedNextId = "vault.kit.savedNext"
     private static let kitFirstGroupId = "vault.kit.group0"
     private static let kitConfirmId = "vault.kit.confirm"
+    /// The id that the parts of Settings' sign-out question begin with.
+    private static let signOutAskId = "vault.settings.signOutAsk"
+    /// The id that the lines of the account's deletion on what goes from this phone unsent begin with, and its Close.
+    private static let deletionLostPrefix = "vault.settings.deletion.lost."
+    private static let deletionCloseId = "vault.settings.deletion.close"
 
     // MARK: - The four looks
 
-    /// The five screens at the default text size in light, the editor's question before leaving among them.
+    /// The five screens at the default text size in light, the editor's question before leaving among them, then the
+    /// account's deletion and the sign-out question of Settings.
     func test01_DefaultSizeLight() {
-        pictureFiveScreens(Self.lightDefault, withLeaveQuestion: true)
+        guard pictureFiveScreens(Self.lightDefault, withLeaveQuestion: true) else { return }
+        pictureDeletion(Self.lightDefault)
+        pictureSignOutQuestion(Self.lightDefault)
     }
 
-    /// The five screens at the default text size in dark.
+    /// The five screens at the default text size in dark, then the account's deletion in Settings.
     func test02_DefaultSizeDark() {
-        pictureFiveScreens(Self.darkDefault, withLeaveQuestion: false)
+        guard pictureFiveScreens(Self.darkDefault, withLeaveQuestion: false) else { return }
+        pictureDeletion(Self.darkDefault)
     }
 
-    /// The five screens at the largest accessibility text size in light.
+    /// The five screens at the largest accessibility text size in light, then the account's deletion and the sign-out
+    /// question of Settings.
     func test03_LargestTextLight() {
-        pictureFiveScreens(Self.lightLargest, withLeaveQuestion: false)
+        guard pictureFiveScreens(Self.lightLargest, withLeaveQuestion: false) else { return }
+        pictureDeletion(Self.lightLargest)
+        pictureSignOutQuestion(Self.lightLargest)
     }
 
-    /// The five screens at the largest accessibility text size in dark.
+    /// The five screens at the largest accessibility text size in dark, then Settings' sign-out question.
     func test04_LargestTextDark() {
-        pictureFiveScreens(Self.darkLargest, withLeaveQuestion: false)
+        guard pictureFiveScreens(Self.darkLargest, withLeaveQuestion: false) else { return }
+        pictureSignOutQuestion(Self.darkLargest)
     }
 
     /// At the default text size in light, the other screens: first the sign-in's, as far as its form; then Settings'
@@ -149,6 +168,51 @@ final class N2AccessibilityMatrixTests: UITestCase {
             openNewSettingsPage()
         }
         return newSettingsTitle.exists
+    }
+
+    /// In [look], with Settings open: opens the account's deletion, brings the last of its lines on what goes from this
+    /// phone unsent on show, then pictures and audits it, and closes it. Nothing is typed and nothing is deleted.
+    private func pictureDeletion(_ look: Look) {
+        let line = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", Self.deletionLostPrefix, "without sending anything"
+        )).firstMatch
+        pictureAndAudit("ax-delete-account-" + look.name, settling: line) {
+            flingSettingsToItsFoot()
+            pressNew(newDeletionOpen, "the press of Settings that opens the account's deletion")
+            matrixExpect(line, "the line that nothing of it is sent", after: "the press that opens the account's deletion", in: look)
+            _ = reachNewRow(line)
+        }
+        pressNew(element(Self.deletionCloseId), "the deletion's Close")
+        matrixExpect(newDeletionOpen, "the press that opens the account's deletion", after: "the deletion's Close", in: look)
+    }
+
+    /// In [look], with Settings open: presses Sign out and the first question's yes, brings the second question to its
+    /// line that the vault kept under Recently removed goes too, then pictures and audits it. The second yes is not
+    /// pressed.
+    private func pictureSignOutQuestion(_ look: Look) {
+        let line = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", Self.signOutAskId + ".line.", "Recently removed"
+        )).firstMatch
+        pictureAndAudit("ax-sign-out-" + look.name, settling: line) {
+            flingSettingsToItsFoot()
+            pressNew(newSettingsSignOut, "the sign-out press of Settings")
+            pressNew(element(Self.signOutAskId + ".yes.first"), "the yes of the first sign-out question")
+            matrixExpect(element(Self.signOutAskId + ".yes.second"), "the second sign-out question", after: "the yes of the first", in: look)
+            matrixExpect(line, "the line that the kept vault goes too", after: "the yes of the first sign-out question", in: look)
+            _ = reachNewRow(line)
+        }
+    }
+
+    /// Settings, open at its top, brought to where its Sign out is at most two screens away. At the largest text size
+    /// Sign out stands many screens down, and reaching it by a press's own slow drags takes long. These drags are
+    /// quick, sixteen at most, and run at the screen's edge, beside the rows, where no press takes them.
+    private func flingSettingsToItsFoot() {
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.8))
+        let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.25))
+        for _ in 0..<16 {
+            guard let at = matrixFrame(of: newSettingsSignOut), at.minY > app.frame.height * 2 else { return }
+            low.press(forDuration: 0.05, thenDragTo: high, withVelocity: .fast, thenHoldForDuration: 0)
+        }
     }
 
     /// In [look]: a new start over the made-up first run, then its sign-in's road as far as the sign-in form, each screen
@@ -269,7 +333,7 @@ final class N2AccessibilityMatrixTests: UITestCase {
     /// top. False, with the test failed, where the demo is not on show.
     private func launchOverDemoVault(_ look: Look) -> Bool {
         app.terminate()
-        app.launchArguments = [UITestCase.newScreensArgument, Self.demoVaultArgument] + Self.english + look.arguments
+        app.launchArguments = [UITestCase.newScreensArgument, Self.demoVaultArgument, Self.demoKeptVaultArgument] + Self.english + look.arguments
         app.launch()
         if !waitUntil(60, { self.currentNewScreen() == .vaultList }) {
             dumpTree(app, as: "ax-matrix-no-demo-vault")

@@ -6,6 +6,10 @@ import XCTest
 /// deletes it by its name (tools/uitest-seed `item delete`). The deletion reaches the app by the server's push while the
 /// editor stands. So the test first waits for the editor to go and for the vault list to stand, which shows that the
 /// deletion arrived, and only then looks for the line.
+///
+/// That line waits while an older notice about lost work stands, and on the iPhone such a notice goes only with its
+/// Close. A test that was cut off with unsaved work in an editor leaves one for the next start. So this test first closes
+/// every notice that stands over the list.
 final class N4ItemGoneUnderEditorTests: UITestCase {
     /// The line that says the typed work was not kept, as the app says it.
     private static let notKeptLine = "The item you were editing isn't available here anymore, so the changes you hadn't saved weren't kept."
@@ -31,6 +35,7 @@ final class N4ItemGoneUnderEditorTests: UITestCase {
     func test01_AnItemDeletedElsewhereUnderItsEditorSaysTheWorkWasNotKept() {
         launchNewScreens()
         reachNewVault()
+        if !closeStandingNotices() { return }
         var root = ""
         step("01-the-tests-own-login") {
             if addNewLogin(named: itemName, user: "gone.user", password: "Gn4-Qx7") {
@@ -78,5 +83,27 @@ final class N4ItemGoneUnderEditorTests: UITestCase {
             XCTAssertFalse(said.contains(itemName), "the line names the item, which is no longer there: \(said)")
             XCTAssertFalse(said.contains(typed.trimmingCharacters(in: .whitespaces)), "the line holds what was typed: \(said)")
         }
+    }
+
+    /// Closes the vault's own notices, one after another, until none stands over the list. False, with the test failed,
+    /// where one stays or a fifth had to be closed.
+    private func closeStandingNotices() -> Bool {
+        let close = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "vault.contentNotice.", ".close"
+        )).firstMatch
+        for _ in 1...5 {
+            if !waitUntil(3, { close.exists }) { return true }
+            // Its id carries the notice's number, so the Close of the next notice has another id.
+            let id = close.identifier
+            pressNew(close, "the Close of a notice that stood before the test")
+            if !waitUntil(15, { !self.element(id).exists }) {
+                dumpTree(app, as: "gone-old-notice-stayed")
+                XCTFail("a notice that stood before the test was still there 15 s after its Close, so nothing was staged; on show: \(newScreenOnShow())")
+                return false
+            }
+        }
+        dumpTree(app, as: "gone-old-notices-kept-coming")
+        XCTFail("five notices stood over the vault list, one after another, so the test stopped there and nothing was staged; on show: \(newScreenOnShow())")
+        return false
     }
 }

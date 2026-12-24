@@ -316,9 +316,9 @@ export const SIGN_OUT_UNSAVED_MANY = "{0} logins or cards this browser captured 
 // Beside SIGN_OUT_UNSAVED_ONE/MANY at the sign-out's first click, for the conflict copies held unsent in this browser
 // (sealed or in memory only): a sign-out deletes them.
 /** Approved wording: at the sign-out's first click, when one conflict copy is still held unsent. */
-export const SIGN_OUT_COPIES_ONE = "andvari is still sending 1 copy of a change made elsewhere. Signing out deletes the copy; that change is still in the item's history in the web vault and the andvari apps.";
+export const SIGN_OUT_COPIES_ONE = "andvari is still sending 1 copy of a replaced change. Signing out deletes the copy; that change may still be in the item's history in the web vault and the andvari apps.";
 /** Approved wording: as above, more than one. {0} the count. */
-export const SIGN_OUT_COPIES_MANY = "andvari is still sending {0} copies of changes made elsewhere. Signing out deletes the copies; those changes are still in the items' history in the web vault and the andvari apps.";
+export const SIGN_OUT_COPIES_MANY = "andvari is still sending {0} copies of replaced changes. Signing out deletes the copies; those changes may still be in the items' history in the web vault and the andvari apps.";
 /** Approved wording: at the lock's first click, when one capture was not saved (a page's password is not kept past a lock). */
 export const LOCK_UNSAVED_ONE = "1 login or card this browser captured on a page hasn't been saved to your vault yet. Locking deletes it.";
 /** Approved wording: as above, more than one. {0} the count. */
@@ -326,9 +326,9 @@ export const LOCK_UNSAVED_MANY = "{0} logins or cards this browser captured on p
 // Beside LOCK_UNSAVED_ONE/MANY at the lock's first click, for the conflict copies held unsent in this worker's memory
 // only (a sealed copy outlives a lock and is never counted here).
 /** Approved wording: at the lock's first click, when one conflict copy is held unsent in memory only. */
-export const LOCK_COPIES_ONE = "andvari is still sending 1 copy of a change made elsewhere, and can't store it in this browser. Locking deletes the copy; that change is still in the item's history in the web vault and the andvari apps.";
+export const LOCK_COPIES_ONE = "andvari is still sending 1 copy of a replaced change, and can't store it in this browser. Locking deletes the copy; that change may still be in the item's history in the web vault and the andvari apps.";
 /** Approved wording: as above, more than one. {0} the count. */
-export const LOCK_COPIES_MANY = "andvari is still sending {0} copies of changes made elsewhere, and can't store them in this browser. Locking deletes the copies; those changes are still in the items' history in the web vault and the andvari apps.";
+export const LOCK_COPIES_MANY = "andvari is still sending {0} copies of replaced changes, and can't store them in this browser. Locking deletes the copies; those changes may still be in the items' history in the web vault and the andvari apps.";
 /**
  * Approved wording: above the unlock form, the next time the popup opens (once), when a lock or sign-out nobody was asked
  * about (the idle lock; the full sign-out after the server ended the session for good) deleted one capture unsaved.
@@ -336,6 +336,11 @@ export const LOCK_COPIES_MANY = "andvari is still sending {0} copies of changes 
 export const CAPTURES_LOST_ONE = "1 login or card this browser captured on a page wasn't saved to your vault before andvari locked or was signed out, so it was deleted.";
 /** Approved wording: as above, more than one. {0} the count. */
 export const CAPTURES_LOST_MANY = "{0} logins or cards this browser captured on pages weren't saved to your vault before andvari locked or was signed out, so they were deleted.";
+/** Approved wording: in the open vault's popup until it is dismissed, when one login whose Save was pressed on a page while andvari was locked
+ *  was lost before the unlock could land it. It names no site and no cause: only the number is kept. */
+export const HELD_SAVES_LOST_ONE = "1 login you asked andvari to save while it was locked wasn't saved, and it has been deleted. Sign in on the site again with andvari unlocked, and press Save.";
+/** Approved wording: as above, more than one. {0} the count. */
+export const HELD_SAVES_LOST_MANY = "{0} logins you asked andvari to save while it was locked weren't saved, and they have been deleted. Sign in on each site again with andvari unlocked, and press Save.";
 /** Approved wording: at the first click of "Forget this server" on the options page, when one capture was not saved. */
 export const FORGET_UNSAVED_ONE = "1 login or card captured on a page hasn't been saved to your vault yet. If you continue, it's lost.";
 /** Approved wording: as above, more than one. {0} the count. */
@@ -454,7 +459,7 @@ export const PURGE_NOT_ANSWERING = "andvari isn't answering, so nothing was remo
 /** Approved wording: the remove button after its first click; {0} the server's address. */
 export const PURGE_CONFIRM = "Remove this browser's data for {0} now";
 /** Approved wording: what removing the data does. */
-export const PURGE_NOTE = "This removes this browser's PIN and quick unlock, and what it keeps for that server. andvari's record of the server's identity stays: Forget this server removes that too. Your vault on the server is not affected.";
+export const PURGE_NOTE = "This removes this browser's PIN and quick unlock, and what it keeps for that server, such as a copy of a replaced change that hasn't been sent yet. andvari's record of the server's identity stays, and so does any login or card captured on a page and not saved yet: Forget this server removes those too. Your vault on the server is not affected.";
 /** Approved wording (the released extension's own words): the remove button. */
 export const PURGE_BUTTON = "Remove data for this server…";
 /** Approved wording (the released extension's own words): the data was removed; {0} the server's address. */
@@ -521,6 +526,18 @@ export const COPY_LEFT_OUT_CODE_ADDED = "One-time code added.";
 export const COPY_LEFT_OUT_NAMED = " “{0}” also changed elsewhere";
 /** Approved wording: in place of COPY_LEFT_OUT_NAMED when the item has no name to show. */
 export const COPY_LEFT_OUT_BLANK = " It also changed elsewhere";
+/** Approved wording: in place of COPY_LEFT_OUT_SAVED and COPY_LEFT_OUT_CODE_ADDED for a copy made later than its save's answer
+ *  (at an unlock, a sign-in, a sync, or before the item's next save), in the left-out and the waiting lines alike. */
+export const COPY_LATER_SAVED = "Your earlier change was saved.";
+/** Approved wording: in place of COPY_LEFT_OUT_BLANK for a copy made later. */
+export const COPY_LATER_BLANK = " The item also changed elsewhere";
+// In place of the whole beginning of the left-out and the waiting lines, up to ", so andvari", for a copy that the server's
+// mark on the item led to: one change replaced another, and neither has to be made in this browser. The save just pressed
+// replaced neither, and it may have failed.
+/** Approved wording: the beginning of a line about a copy that the server's mark led to. */
+export const COPY_TWO_PLACES = "\u201c{0}\u201d was changed in two places";
+/** Approved wording: as COPY_TWO_PLACES, for an item with no name to show. */
+export const COPY_TWO_PLACES_BLANK = "An item was changed in two places";
 /** Approved wording: the word before the last name of a list of file names. */
 export const COPY_LEFT_OUT_LIST_AND = " and ";
 // The save's result line while the other version's copy is held unsent in this browser's store: andvari keeps trying
@@ -540,47 +557,76 @@ export const COPY_WAITS_MEMORY_ONLY_POINTER = "The other version is still in “
 export const COPY_WAITS_STORAGE_FULL_YOURS = "The copy is waiting because you're out of space on this server. To make room, delete items you no longer need and then delete them forever from the trash in the web vault or the andvari apps, or ask the operator for more space.";
 /** Approved wording: the storage-full line under a waiting copy, in the popup, for a vault someone else owns. */
 export const COPY_WAITS_STORAGE_FULL_THEIRS = "The copy is waiting because the vault's owner is out of space on this server: ask them to free up space.";
-// A popup notice, said once, when a held copy landed without source files that downloaded but would not open on 3
+// A popup notice, until it is dismissed, when a held copy landed without source files that downloaded but would not open on 3
 // separate syncs. {0} the saved item's name, {1} the file's name (one file) or the count (several), {2} the names, each
 // in curly quotes, joined as the left-out line joins them. The form for an item with no name to show by the swap below.
 /** Approved wording: one file would not open, its name known. */
-export const COPY_UNOPENED_ONE = "The copy of the change made elsewhere to “{0}” is saved, but its attached file “{1}” was left out: andvari couldn't open it.";
+export const COPY_UNOPENED_ONE = "The copy of the replaced version of “{0}” is saved, but its attached file “{1}” was left out: andvari couldn't open it.";
 /** Approved wording: one file would not open, its name not known. */
-export const COPY_UNOPENED_ONE_UNNAMED = "The copy of the change made elsewhere to “{0}” is saved, but 1 attached file was left out: andvari couldn't open it.";
+export const COPY_UNOPENED_ONE_UNNAMED = "The copy of the replaced version of “{0}” is saved, but 1 attached file was left out: andvari couldn't open it.";
 /** Approved wording: several files would not open, every name known. */
-export const COPY_UNOPENED_MANY = "The copy of the change made elsewhere to “{0}” is saved, but {1} attached files were left out because andvari couldn't open them: {2}.";
+export const COPY_UNOPENED_MANY = "The copy of the replaced version of “{0}” is saved, but {1} attached files were left out because andvari couldn't open them: {2}.";
 /** Approved wording: several files would not open, not every name known. */
-export const COPY_UNOPENED_MANY_UNNAMED = "The copy of the change made elsewhere to “{0}” is saved, but {1} attached files were left out: andvari couldn't open them.";
+export const COPY_UNOPENED_MANY_UNNAMED = "The copy of the replaced version of “{0}” is saved, but {1} attached files were left out: andvari couldn't open them.";
 /** Approved wording: the part of each not-opened form that names the item. */
-export const COPY_UNOPENED_NAMED = "The copy of the change made elsewhere to “{0}” is saved, but";
+export const COPY_UNOPENED_NAMED = "The copy of the replaced version of “{0}” is saved, but";
 /** Approved wording: in place of COPY_UNOPENED_NAMED when the item has no name to show. */
-export const COPY_UNOPENED_BLANK = "A copy of a change made elsewhere is saved, but";
-// A popup notice, said once, when a held copy is given up: the vault is now reader-only for this account or the held
+export const COPY_UNOPENED_BLANK = "A copy of a replaced change is saved, but";
+// A popup notice, until it is dismissed, when a held copy is given up: the vault is now reader-only for this account or the held
 // copy can't be read (with the pointer to the item's history), or the vault is no longer open to this account (no
 // pointer). The forms for an item with no name to show by the swaps below.
 /** Approved wording: the vault turned reader-only for this account, or the held copy can't be read. */
-export const COPY_DROPPED_READER = "andvari couldn't save the copy of the change made elsewhere to “{0}”. That change is still in the item's history in the web vault and the andvari apps.";
+export const COPY_DROPPED_READER = "andvari couldn't save the copy of the replaced version of “{0}”. That version may still be in the item's history in the web vault and the andvari apps.";
 /** Approved wording: the vault is no longer open to this account. */
-export const COPY_DROPPED_GONE = "andvari couldn't save the copy of the change made elsewhere to “{0}”: you no longer have access to the vault it was in.";
+export const COPY_DROPPED_GONE = "andvari couldn't save the copy of the replaced version of “{0}”: you no longer have access to the vault it was in.";
 /** Approved wording: the part of each given-up form that names the item. */
-export const COPY_DROPPED_NAMED = "the copy of the change made elsewhere to “{0}”";
+export const COPY_DROPPED_NAMED = "the copy of the replaced version of “{0}”";
 /** Approved wording: in place of COPY_DROPPED_NAMED when the item has no name to show. */
-export const COPY_DROPPED_BLANK = "a copy of a change made elsewhere";
+export const COPY_DROPPED_BLANK = "a copy of a replaced change";
 /** Approved wording: the reader form's pointer to the item's history. */
-export const COPY_DROPPED_POINTER = "That change is still in the item's history in the web vault and the andvari apps.";
+export const COPY_DROPPED_POINTER = "That version may still be in the item's history in the web vault and the andvari apps.";
 /** Approved wording: in place of COPY_DROPPED_POINTER when the item has no name to show. */
-export const COPY_DROPPED_POINTER_BLANK = "That change is still in its item's history in the web vault and the andvari apps.";
-// In place of the left-out and the not-opened lines, a popup notice said once, when one copy landed without files for
+export const COPY_DROPPED_POINTER_BLANK = "That change may still be in its item's history in the web vault and the andvari apps.";
+// A popup notice, until it is dismissed, when a save made in this browser replaced a change made elsewhere and no copy of that change
+// can be made, or when nobody can tell any more whether it replaced one. {0} the item's name; each line has a form for an
+// item with no name to show.
+/** Approved wording: the item's history no longer holds the change. */
+export const COPY_REPLACED_GONE = "A change made elsewhere to \u201c{0}\u201d was replaced when you saved it in this browser. andvari has no copy of that change, and it's no longer in the item's history. Open the item and check that it's right.";
+/** Approved wording: as COPY_REPLACED_GONE, for an item with no name to show. */
+export const COPY_REPLACED_GONE_BLANK = "A change made elsewhere to an item was replaced when you saved the item in this browser. andvari has no copy of that change, and it's no longer in the item's history.";
+/** Approved wording: the item's history holds the change, and it doesn't open here. */
+export const COPY_REPLACED_UNOPENED = "A change made elsewhere to \u201c{0}\u201d was replaced when you saved it in this browser. andvari couldn't open that change here, so it has no copy of it. Look in the item's history in the web vault or an andvari app: it may open there.";
+/** Approved wording: as COPY_REPLACED_UNOPENED, for an item with no name to show. */
+export const COPY_REPLACED_UNOPENED_BLANK = "A change made elsewhere to an item was replaced when you saved the item in this browser. andvari couldn't open that change here, so it has no copy of it. It may still open from the item's history in the web vault or an andvari app.";
+/** Approved wording: the save's answer was lost, and the item's history no longer goes back far enough to tell. */
+export const COPY_REPLACED_UNKNOWN = "A change made elsewhere to \u201c{0}\u201d may have been replaced when you saved it in this browser. andvari can't tell, because the item's history no longer goes back that far. Open the item and check that it's right.";
+/** Approved wording: as COPY_REPLACED_UNKNOWN, for an item with no name to show. */
+export const COPY_REPLACED_UNKNOWN_BLANK = "A change made elsewhere to an item may have been replaced when you saved the item in this browser. andvari can't tell, because the item's history no longer goes back that far.";
+// In place of the six lines above where the server's mark on the item led to the missing copy: one change replaced another,
+// and neither has to be made in this browser.
+/** Approved wording: as COPY_REPLACED_GONE, for a change that the server's mark names. */
+export const COPY_TWO_PLACES_GONE = "\u201c{0}\u201d was changed in two places, and one change replaced the other. andvari has no copy of the replaced change, and it's no longer in the item's history. Open the item and check that it's right.";
+/** Approved wording: as COPY_TWO_PLACES_GONE, for an item with no name to show. */
+export const COPY_TWO_PLACES_GONE_BLANK = "An item was changed in two places, and one change replaced the other. andvari has no copy of the replaced change, and it's no longer in the item's history.";
+/** Approved wording: as COPY_REPLACED_UNOPENED, for a change that the server's mark names. */
+export const COPY_TWO_PLACES_UNOPENED = "\u201c{0}\u201d was changed in two places, and one change replaced the other. andvari couldn't open the replaced change, so it has no copy of it. Look in the item's history in the web vault or an andvari app: it may open there.";
+/** Approved wording: as COPY_TWO_PLACES_UNOPENED, for an item with no name to show. */
+export const COPY_TWO_PLACES_UNOPENED_BLANK = "An item was changed in two places, and one change replaced the other. andvari couldn't open the replaced change, so it has no copy of it. It may still open from the item's history in the web vault or an andvari app.";
+/** Approved wording: as COPY_REPLACED_UNKNOWN, for a change that the server's mark names. */
+export const COPY_TWO_PLACES_UNKNOWN = "\u201c{0}\u201d may have been changed in two places, with one change replacing the other. andvari can't tell, because the item's history no longer goes back that far. Open the item and check that it's right.";
+/** Approved wording: as COPY_TWO_PLACES_UNKNOWN, for an item with no name to show. */
+export const COPY_TWO_PLACES_UNKNOWN_BLANK = "An item may have been changed in two places, with one change replacing the other. andvari can't tell, because the item's history no longer goes back that far.";
+// In place of the left-out and the not-opened lines, a popup notice, until it is dismissed, when one copy landed without files for
 // both reasons (the server no longer holds some; others would not open). {0} the saved item's name, {1} the total left
 // out (2 or more), {2} the names the server no longer holds, {3} the names that would not open, each list in curly
 // quotes joined as the left-out line joins them. Never on the page's toast.
 /** Approved wording: in the popup, every file name known. */
-export const COPY_JOINED = "The copy of the change made elsewhere to “{0}” is saved, but {1} attached files were left out. The server no longer holds {2} for you, and andvari couldn't open {3}.";
+export const COPY_JOINED = "The copy of the replaced version of “{0}” is saved, but {1} attached files were left out. The server no longer holds {2} for you, and andvari couldn't open {3}.";
 /** Approved wording: in the popup, not every name known. */
-export const COPY_JOINED_UNNAMED = "The copy of the change made elsewhere to “{0}” is saved, but {1} attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.";
+export const COPY_JOINED_UNNAMED = "The copy of the replaced version of “{0}” is saved, but {1} attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.";
 /** Approved wording: for an item with no name to show: no item name and no file names. */
-export const COPY_JOINED_BLANK = "A copy of a change made elsewhere is saved, but {1} attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.";
-// A popup notice, said once per vault, when a kept value's, a moved copy's or a put back's own save met a change made
+export const COPY_JOINED_BLANK = "A copy of a replaced change is saved, but {1} attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.";
+// A popup notice, one per vault, until it is dismissed, when a kept value's, a moved copy's or a put back's own save met a change made
 // elsewhere under the same item, and that change differs from what andvari saved and opens here: andvari's save stands
 // and the change stays in the item's history. {0} the item's name as saved, its copy mark included, {1} the vault's
 // shown name (the personal vault's is VAULT_ROW_PERSONAL); a vault with no name to show takes the forms without it.

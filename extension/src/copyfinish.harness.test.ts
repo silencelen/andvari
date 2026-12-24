@@ -83,13 +83,13 @@ async function saidOnceThenGone(rig: CopyRig, line: string, why: string): Promis
 
 test("the joined line's extension forms, byte for byte: every name known, not every name known, a blank item name", () => {
   const n = (itemName: string, fileNames: (string | null)[], unopened: (string | null)[]) => copyNoticeLine({ kind: "save", itemName, fileNames, unopened });
-  assert.equal(n(ITEM_NAME, ["a.pdf"], ["b.png"]), "The copy of the change made elsewhere to “shop” is saved, but 2 attached files were left out. The server no longer holds “a.pdf” for you, and andvari couldn't open “b.png”.");
-  assert.equal(n(ITEM_NAME, ["a.pdf", "c.txt"], ["b.png", "d.doc", "e.jpg"]), "The copy of the change made elsewhere to “shop” is saved, but 5 attached files were left out. The server no longer holds “a.pdf” and “c.txt” for you, and andvari couldn't open “b.png”, “d.doc” and “e.jpg”.");
-  assert.equal(n(ITEM_NAME, [null], ["b.png"]), "The copy of the change made elsewhere to “shop” is saved, but 2 attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.");
+  assert.equal(n(ITEM_NAME, ["a.pdf"], ["b.png"]), "The copy of the replaced version of “shop” is saved, but 2 attached files were left out. The server no longer holds “a.pdf” for you, and andvari couldn't open “b.png”.");
+  assert.equal(n(ITEM_NAME, ["a.pdf", "c.txt"], ["b.png", "d.doc", "e.jpg"]), "The copy of the replaced version of “shop” is saved, but 5 attached files were left out. The server no longer holds “a.pdf” and “c.txt” for you, and andvari couldn't open “b.png”, “d.doc” and “e.jpg”.");
+  assert.equal(n(ITEM_NAME, [null], ["b.png"]), "The copy of the replaced version of “shop” is saved, but 2 attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.");
   assert.equal(n(ITEM_NAME, ["a.pdf"], [" "]), n(ITEM_NAME, [null], ["b.png"]));
   // A blank item name: the blank form, which names no file either (the form a toast would carry, if one ever did).
-  assert.equal(n("", ["a.pdf"], ["b.png"]), "A copy of a change made elsewhere is saved, but 2 attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.");
-  assert.equal(n(" ", [null, "x"], [null]), "A copy of a change made elsewhere is saved, but 3 attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.");
+  assert.equal(n("", ["a.pdf"], ["b.png"]), "A copy of a replaced change is saved, but 2 attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.");
+  assert.equal(n(" ", [null, "x"], [null]), "A copy of a replaced change is saved, but 3 attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.");
   // The names are slots, never markup.
   const parts = copyJoinedParts(ITEM_NAME, ["a.pdf"], ["b.png"]);
   assert.deepEqual(parts.filter((p) => p.hl).map((p) => p.text), ["“shop”", "2", "“a.pdf”", "“b.png”"]);

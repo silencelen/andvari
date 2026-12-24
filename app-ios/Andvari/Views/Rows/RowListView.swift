@@ -12,19 +12,23 @@ import UniformTypeIdentifiers
 /// changed. A new page mark shows the new page from its top and takes the focus away, and a page that comes back after
 /// a press of the list left it sends VoiceOver back to that press (`RowVoiceOverTarget`). A search field that takes the
 /// focus is brought to the top of the shown part; a focused field that the list empties gives the focus up. A status
-/// line of the list (one with an announce key) is said by a screen reader once per appearance, politely. A list drawn in
-/// a sheet (`RowSheetHost`) cannot be swiped away: a swipe down runs the sheet's own way out instead.
+/// line of the list (one with an announce key) is said by a screen reader once per appearance, politely. When a line
+/// VoiceOver has to meet (one with a focus key) comes up on the page on show, VoiceOver is sent to it, whatever other
+/// such line already stands there. A notice that came up by itself (its lines have a once key) is said once while the
+/// app runs, on whichever page shows it first (`RowToldOnce`). A list drawn in a sheet (`RowSheetHost`) cannot be
+/// swiped away: a swipe down runs the sheet's own way out instead.
 ///
 /// Where `frozen` is set, the list is a sheet's base, drawn under the sheet as it is and inert to every input
 /// (`RowInert`): its rows and its bar take no touch, pointer or keyboard focus and are hidden from a screen reader, it
-/// asks nothing, takes no file, says no status line and leaves the screen's dimming to the sheet's list.
+/// asks nothing, takes no file, says no status line and no notice, and leaves the screen's dimming to the sheet's list.
 struct RowListView: View {
     let list: IphoneRowList
     let screens: IphoneScreens
     var frozen = false
     @StateObject private var desk = RowDesk()
     @FocusState private var focused: String?
-    /// VoiceOver's focus on the list's presses: set only where a page comes back to the press that left it.
+    /// VoiceOver's focus on the list's presses and on a line it has to meet: set only where a page comes back to the
+    /// press that left it, and where such a line comes up.
     @AccessibilityFocusState private var spoken: String?
     @Environment(\.openURL) private var openURL
 
@@ -286,11 +290,35 @@ struct RowListView: View {
             desk.keep(shape)
         }
         // A status line is said once per appearance, at its first drawing and when its key changes; a drawing that
-        // keeps its key says nothing, and the desk forgets a line the list no longer has.
-        .onChange(of: shape.statuses, initial: true) { _, now in
+        // keeps its key says nothing, and the desk forgets a line the list no longer has. When a line VoiceOver has to
+        // meet comes up on the page on show (what the yes of a question would lose, say), VoiceOver is sent to it, and
+        // once more if the system does not report it there; the other status lines are said after that.
+        .onChange(of: RowListView.heard(list, shape), initial: true) { before, now in
             if frozen { return }
-            desk.speak(now)
+            guard let line = desk.hears(from: before, to: now) else { return }
+            let time = desk.voiceOver.cameUp
+            for turn in RowVoiceOverTarget.Turn.allCases {
+                DispatchQueue.main.asyncAfter(deadline: .now() + turn.after) {
+                    guard desk.sendsVoiceOver(to: line, time: time, at: turn) else { return }
+                    // `spoken` may name this line already, and only a change of it moves VoiceOver.
+                    if spoken == line.id {
+                        spoken = nil
+                        DispatchQueue.main.async {
+                            spoken = line.id
+                        }
+                    } else {
+                        spoken = line.id
+                    }
+                }
+            }
         }
+        // The system reports the element VoiceOver moved to: presses count again once that is the line it has to meet.
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.elementFocusedNotification)) { note in
+            if frozen { return }
+            desk.voiceOverStands(on: note.userInfo?[UIAccessibility.focusedElementUserInfoKey])
+        }
+        // A notice that came up by itself is said once while the app runs, on the page that shows it first.
+        .modifier(RowNotices(stand: RowListView.notices(list, shape, frozen: frozen), desk: desk))
         // The list emptied the focused field (its reset number went up under the same key): the focus is given up, so
         // the keyboard does not stay over the page. A move of the focus to another field changes the id, not this.
         .onChange(of: RowListView.focusedReset(focused, shape)) { before, now in
@@ -354,6 +382,23 @@ struct RowListView: View {
     /// key of its sheet.
     static func page(_ list: IphoneRowList) -> RowVoiceOverTarget.Page {
         RowVoiceOverTarget.Page(key: list.screenKey, mark: list.pageMark, sheet: RowNames.sheet(list))
+    }
+
+    /// What a screen reader has to be told of the list on show: its page with the lines VoiceOver has to meet, and its
+    /// status lines.
+    static func heard(_ list: IphoneRowList, _ shape: RowShape) -> RowHeard {
+        RowHeard(
+            stand: RowVoiceOverTarget.Stand(page: page(list), lines: shape.meets),
+            meetWords: shape.meetWords,
+            statuses: shape.statuses
+        )
+    }
+
+    /// The notices on the page on show; nil in a sheet's frozen base, whose own notices are said when the sheet closes,
+    /// unless the sheet showed them too.
+    static func notices(_ list: IphoneRowList, _ shape: RowShape, frozen: Bool) -> RowToldOnce.Stand? {
+        if frozen { return nil }
+        return RowToldOnce.Stand(page: page(list), lines: shape.notices)
     }
 
     /// The focused input with the list's key and the reset number the list gives it now; nothing while no input of the
@@ -461,7 +506,7 @@ struct RowView: View {
         case let r as IphoneRow.Title:
             RowTitleView(row: r)
         case let r as IphoneRow.Line:
-            RowLineView(row: r)
+            RowLineView(row: r, spoken: ctx.spoken)
         case let r as IphoneRow.Naming:
             RowNamingView(row: r)
         case let r as IphoneRow.Moment:
@@ -515,6 +560,26 @@ struct RowView: View {
         default:
             RowUnknownView(row: row)
         }
+    }
+}
+
+/// Hands the notices on show to the list's desk, which has VoiceOver say them (`RowDesk.stands`): when they or their
+/// page change, and when the app becomes active or VoiceOver is turned on, because nobody could hear them before.
+struct RowNotices: ViewModifier {
+    let stand: RowToldOnce.Stand?
+    let desk: RowDesk
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: stand, initial: true) { _, now in
+                desk.stands(now?.lines ?? [])
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                desk.stands(stand?.lines ?? [])
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
+                desk.stands(stand?.lines ?? [])
+            }
     }
 }
 

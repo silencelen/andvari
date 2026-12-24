@@ -1,5 +1,5 @@
 import * as T from "./copy.ts";
-import type { CopyLeftOut, CopyToast, CopyWaits, PendingSave } from "./messages";
+import type { CopyLate, CopyLeftOut, CopyLeftOutNotice, CopyToast, CopyWaits, PendingSave } from "./messages";
 import { SLOT_MAX, slotClean, slotText } from "./slottext.ts";
 import { shownVaultName } from "./vaultname.ts";
 
@@ -161,9 +161,8 @@ export function copyLeftOutParts(c: CopyLeftOut): OfferPart[] {
   const count = names.length;
   const known = names.every((n) => n !== null) ? (names as string[]) : null;
   let template = count === 1 ? (known !== null ? T.COPY_LEFT_OUT_ONE : T.COPY_LEFT_OUT_ONE_UNNAMED) : known !== null ? T.COPY_LEFT_OUT_MANY : T.COPY_LEFT_OUT_MANY_UNNAMED;
-  if (c.kind === "totp") template = T.COPY_LEFT_OUT_CODE_ADDED + template.slice(T.COPY_LEFT_OUT_SAVED.length);
   const item = c.itemName;
-  if (slotText(item).trim() === "") template = template.replace(T.COPY_LEFT_OUT_NAMED, T.COPY_LEFT_OUT_BLANK);
+  template = copyLineTemplate(template, c.kind, slotText(item).trim() !== "", c.later);
   return fileListParts(template, item, count, known);
 }
 
@@ -188,14 +187,14 @@ function nameListParts(names: readonly string[]): OfferPart[] {
 }
 
 /** {@link copyLeftOutParts} as one line of text, as the popup's result line says it. */
-export function copyLeftOutLine(kind: CopyLeftOut["kind"], itemName: string, fileNames: readonly (string | null)[]): string {
-  return copyLeftOutParts({ kind, itemName, fileNames: [...fileNames] })
+export function copyLeftOutLine(kind: CopyLeftOut["kind"], itemName: string, fileNames: readonly (string | null)[], later?: CopyLate): string {
+  return copyLeftOutParts({ kind, itemName, fileNames: [...fileNames], ...(later !== undefined ? { later } : {}) })
     .map((x) => x.text)
     .join("");
 }
 
 /**
- * A popup notice said once: a held conflict copy of [itemName] landed without the files named [fileNames] (null where a
+ * A popup notice, until it is dismissed: a held conflict copy of [itemName] landed without the files named [fileNames] (null where a
  * file names none), each of which downloaded but would not open on 3 separate syncs. Names are slots as in the left-out
  * line; one file: its name, or the no-name form; several: every name only when every one is known; a blank item name
  * takes the form that names no item. Never on the page's toast.
@@ -209,21 +208,39 @@ export function copyUnopenedParts(itemName: string, fileNames: readonly (string 
   return fileListParts(template, itemName, count, known);
 }
 
+/** The line for a replaced change that has no copy, by what led to it, each with its form for an item with no name to show. */
+const REPLACED_LINES: Record<CopyLate, Record<"replacedGone" | "replacedUnopened" | "replacedUnknown", readonly [string, string]>> = {
+  answer: {
+    replacedGone: [T.COPY_REPLACED_GONE, T.COPY_REPLACED_GONE_BLANK],
+    replacedUnopened: [T.COPY_REPLACED_UNOPENED, T.COPY_REPLACED_UNOPENED_BLANK],
+    replacedUnknown: [T.COPY_REPLACED_UNKNOWN, T.COPY_REPLACED_UNKNOWN_BLANK],
+  },
+  mark: {
+    replacedGone: [T.COPY_TWO_PLACES_GONE, T.COPY_TWO_PLACES_GONE_BLANK],
+    replacedUnopened: [T.COPY_TWO_PLACES_UNOPENED, T.COPY_TWO_PLACES_UNOPENED_BLANK],
+    replacedUnknown: [T.COPY_TWO_PLACES_UNKNOWN, T.COPY_TWO_PLACES_UNKNOWN_BLANK],
+  },
+};
+
 /**
- * A popup notice said once: the held conflict copy of [itemName] was given up and its record removed.
+ * A popup notice, until it is dismissed: the held conflict copy of [itemName] was given up and its record removed.
  * [why] "reader" (the vault is now reader-only for this account), "unreadable" (the held record no longer opens) and
  * "refused" (the server refused the copy for good) take the form with the pointer to the item's history; "gone" (the
  * vault is no longer open to this account) the form without it. A blank item name takes the forms that name no item.
- * Never on the page's toast.
+ * The three "replaced" ones say what became of a change that was replaced, or may have been, where no copy of it can be
+ * made: by a save made here, or, where the server's mark led to it ([later]), by another change, wherever the two were
+ * made. Never on the page's toast.
  */
-export function copyDroppedParts(itemName: string, why: "reader" | "gone" | "unreadable" | "refused"): OfferPart[] {
+export function copyDroppedParts(itemName: string, why: NonNullable<CopyLeftOutNotice["dropped"]>, later?: CopyLate): OfferPart[] {
+  const named = slotText(itemName).trim() !== "";
+  if (why === "replacedGone" || why === "replacedUnopened" || why === "replacedUnknown") return slotParts(REPLACED_LINES[later ?? "answer"][why][named ? 0 : 1], itemName);
   let template = why === "gone" ? T.COPY_DROPPED_GONE : T.COPY_DROPPED_READER;
   if (slotText(itemName).trim() === "") template = template.replace(T.COPY_DROPPED_NAMED, T.COPY_DROPPED_BLANK).replace(T.COPY_DROPPED_POINTER, T.COPY_DROPPED_POINTER_BLANK);
   return slotParts(template, itemName);
 }
 
 /**
- * A popup notice said once: one held conflict copy of [itemName] landed without files for both reasons:
+ * A popup notice, until it is dismissed: one held conflict copy of [itemName] landed without files for both reasons:
  * [gone] the server no longer holds for this account, [unopened] downloaded but would not open on 3 separate syncs
  * (null where a file names none). Every name known: each list named; else the form without names; a blank item name is
  * the blank form, which names no file either. Never on the page's toast.
@@ -240,7 +257,7 @@ export function copyJoinedParts(itemName: string, gone: readonly (string | null)
 }
 
 /**
- * A popup notice said once per vault: andvari saved [count] items over changes made elsewhere, which stay in the items'
+ * A popup notice, one per vault, until it is dismissed: andvari saved [count] items over changes made elsewhere, which stay in the items'
  * history (CopySavedOver). One item: named by [itemName] (as saved, its copy mark included) where that reads, and in
  * the vault [vaultName] where it has a name to show; several: the count, and the vault where it has a name to show.
  * Names are slots, read as the banner reads names.
@@ -253,7 +270,7 @@ export function savedOverParts(itemName: string, count: number, vaultName: strin
 }
 
 /** A copy notice as the worker gives it to the popup (Res<"status">.copyNotices), its words only. */
-type CopyNoticeWords = CopyLeftOut & { unopened?: readonly (string | null)[]; dropped?: "reader" | "gone" | "unreadable" | "refused"; savedOver?: { itemIds: readonly string[]; vaultName?: string } };
+type CopyNoticeWords = CopyLeftOut & { unopened?: readonly (string | null)[]; dropped?: CopyLeftOutNotice["dropped"]; savedOver?: { itemIds: readonly string[]; vaultName?: string } };
 
 /** One copy notice as the popup words it: the saved-over line for its own kind, the given-up line for a copy given up,
  *  the joined line for one that left out files for both reasons, the not-opened line for one that left out files that
@@ -261,11 +278,11 @@ type CopyNoticeWords = CopyLeftOut & { unopened?: readonly (string | null)[]; dr
 export function copyNoticeLine(n: CopyNoticeWords): string | null {
   const text = (parts: OfferPart[]) => parts.map((x) => x.text).join("");
   if (n.savedOver !== undefined) return text(savedOverParts(n.itemName, n.savedOver.itemIds.length, n.savedOver.vaultName));
-  if (n.dropped !== undefined) return text(copyDroppedParts(n.itemName, n.dropped));
+  if (n.dropped !== undefined) return text(copyDroppedParts(n.itemName, n.dropped, n.later));
   const unopened = n.unopened ?? [];
   if (unopened.length > 0 && n.fileNames.length > 0) return text(copyJoinedParts(n.itemName, n.fileNames, unopened));
   if (unopened.length > 0) return text(copyUnopenedParts(n.itemName, unopened));
-  return copyLeftOutLine(n.kind, n.itemName, n.fileNames);
+  return copyLeftOutLine(n.kind, n.itemName, n.fileNames, n.later);
 }
 
 /** The lines of the copy notices the worker gives the popup (Res<"status">.copyNotices), each as the popup words it. */
@@ -275,10 +292,13 @@ export function copyNoticeLines(notices: readonly CopyNoticeWords[] | undefined)
 
 /** [template] with the two swaps: “One-time code added.” in place of “Saved.” for a code add, and the blank-name part
  *  (“It also changed elsewhere”) where the item has no name to show, or none may be shown. */
-function copyLineTemplate(template: string, kind: CopyLeftOut["kind"], named: boolean): string {
-  let t = kind === "totp" ? T.COPY_LEFT_OUT_CODE_ADDED + template.slice(T.COPY_LEFT_OUT_SAVED.length) : template;
-  if (!named) t = t.replace(T.COPY_LEFT_OUT_NAMED, T.COPY_LEFT_OUT_BLANK);
-  return t;
+function copyLineTemplate(template: string, kind: CopyLeftOut["kind"], named: boolean, later?: CopyLate): string {
+  // A copy made later than any save's answer has its own words for both. One that the server's mark led to speaks of the
+  // two changes and of no save: neither of the two has to be the person's own.
+  if (later === "mark") return (named ? T.COPY_TWO_PLACES : T.COPY_TWO_PLACES_BLANK) + template.slice((T.COPY_LEFT_OUT_SAVED + T.COPY_LEFT_OUT_NAMED).length);
+  const saved = later === "answer" ? T.COPY_LATER_SAVED : kind === "totp" ? T.COPY_LEFT_OUT_CODE_ADDED : T.COPY_LEFT_OUT_SAVED;
+  const t = saved + template.slice(T.COPY_LEFT_OUT_SAVED.length);
+  return named ? t : t.replace(T.COPY_LEFT_OUT_NAMED, later === "answer" ? T.COPY_LATER_BLANK : T.COPY_LEFT_OUT_BLANK);
 }
 
 /**
@@ -289,7 +309,7 @@ function copyLineTemplate(template: string, kind: CopyLeftOut["kind"], named: bo
  */
 export function copyWaitsParts(c: CopyWaits): OfferPart[] {
   const named = slotText(c.itemName).trim() !== "";
-  const line = slotParts(copyLineTemplate(c.inMemoryOnly ? T.COPY_WAITS_MEMORY_ONLY : T.COPY_WAITS, c.kind, named), c.itemName);
+  const line = slotParts(copyLineTemplate(c.inMemoryOnly ? T.COPY_WAITS_MEMORY_ONLY : T.COPY_WAITS, c.kind, named, c.later), c.itemName);
   if (!c.inMemoryOnly || !named) return line;
   return [...line, ...plain(" "), ...slotParts(T.COPY_WAITS_MEMORY_ONLY_POINTER, c.itemName)];
 }

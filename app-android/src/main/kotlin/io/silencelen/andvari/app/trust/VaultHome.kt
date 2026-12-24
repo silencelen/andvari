@@ -475,8 +475,8 @@ internal fun VaultBackupSection(model: TrustModel) {
         t.answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
         Main(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !state.busy && state.exporting == null, busy = false) { t.export(ExportKind.BACKUP) }
         Second(UiText.ph(Placeholder.EXPORT_CSV), enabled = !state.busy && state.exporting == null) { t.export(ExportKind.CSV) }
-        // The export opens as a dialog over Settings, as the current app's.
-        state.exporting?.let { exporting -> ExportPanel(c, exporting) }
+        // The export opens as a dialog over Settings, as the current app's, once its question is answered ([exportAsked]).
+        if (!exportAsked(model)) state.exporting?.let { exporting -> ExportPanel(c, exporting) }
     }
 }
 

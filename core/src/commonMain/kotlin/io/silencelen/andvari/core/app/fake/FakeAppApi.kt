@@ -1870,8 +1870,12 @@ open class FakeAppApi(
         }
         val kitScreen = s.kit?.takeIf { !it.inEntry }?.let { kitScreen(it) }
         val deletion = if (s.deletionOpen) {
-            val sig = "${s.deletionPlanned}:${s.deletionRetrying}:${s.deletionUnknown}:" + a.vaults.joinToString { "${it.vaultId}:${it.role}:${it.members.size}:${it.purgeAtMs}" } + a.twoStepCode + a.isOperator
-            keep("deletion", sig) { DeletionScreen(a.email, if (s.deletionPlanned) deletionPlan(a) else null, s.deletionRetrying, s.deletionUnknown) }
+            // What goes unsent, as the script says ([FakeScript.deletionTakes]); another count is another question, as the engine's.
+            val sig = "${s.deletionPlanned}:${s.deletionRetrying}:${s.deletionUnknown}:${script.deletionUnsent}:${script.deletionHeld}:" +
+                a.vaults.joinToString { "${it.vaultId}:${it.role}:${it.members.size}:${it.purgeAtMs}" } + a.twoStepCode + a.isOperator
+            keep("deletion", sig) {
+                DeletionScreen(a.email, if (s.deletionPlanned) deletionPlan(a) else null, s.deletionRetrying, s.deletionUnknown, script.deletionUnsent, script.deletionHeld)
+            }
         } else {
             null
         }

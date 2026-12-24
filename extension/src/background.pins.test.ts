@@ -601,7 +601,7 @@ test("A16 review R1: a browser-start report (onStartup, onInstalled) replaces th
 test("A16: every custody record is read and written through the seal", () => {
   const persist = spanOf(bg, "function persistSession(): Promise<void> {", "let knownLoginsKey");
   assert.ok(persist.includes('return sessionSeal.set("session", currentOriginKey, snap).then(() => {});'));
-  assert.ok(bg.includes('void sessionSeal.set("tabs", currentOriginKey, Object.fromEntries([...tabs].map(([id, st]) => [String(id), st]))).catch(() => {});'));
+  assert.ok(bg.includes('tabsWritten = sessionSeal.set("tabs", currentOriginKey, Object.fromEntries([...tabs].map(([id, st]) => [String(id), st]))).then(() => true, () => false);'));
   const load = spanOf(bg, "function ensureLoaded(): Promise<void> {", "\nfunction ");
   assert.ok(load.includes('let snap = (await sessionSeal.get("session", currentOriginKey)) as SessionSnapshot | undefined;'));
   assert.ok(load.includes('(await sessionSeal.get("tabs", currentOriginKey)) as Record<string, TabState> | undefined'));

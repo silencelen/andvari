@@ -706,12 +706,14 @@ internal object IphoneVaultRows {
         val at = "$CONTENT_NOTICE.$mark"
         val look = if (noticeWarns(state.noticeKind)) IphoneLineLook.ERROR else IphoneLineLook.PLAIN
         val rows = ArrayList<IphoneRow>()
-        lines.forEachIndexed { i, text -> rows += IphoneRow.Line("$at.$i", IphoneText.Plain(text), look) }
+        val once = model.noticeOnceKeys(state.noticeToken, lines)
+        lines.forEachIndexed { i, text -> rows += IphoneRow.Line("$at.$i", IphoneText.Plain(text), look, onceKey = once[i]) }
         rows += form.press("$at.close", IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, true, false, emptyList()) { _, run ->
             model.trashSaidGoes()
             actions.dismissContentNotice(mark)
             run.done()
         }
+        form.toldOnce("$at.close", rows)
         return rows
     }
 
@@ -1504,13 +1506,16 @@ internal object IphoneVaultRows {
             val vaultId = h.vaultId
             val at = "$HELD.${IphoneImportRows.idPart(vaultId)}"
             rows += IphoneRow.Line("$at.name", IphoneText.Plain(ItemText.label(h.name).ifEmpty { HELD_NO_NAME }), IphoneLineLook.PLAIN)
-            rows += IphoneRow.Line("$at.line", IphoneText.Plain(h.line), IphoneLineLook.QUIET)
+            // Added again: the line asks for an answer, so a screen reader says it once, and again for another day.
+            val once = if (h.addedAgain) "addedAgain.$vaultId." + (if (h.keepsUnsaved) "unsaved" else h.expungeAtMs.toString()) else null
+            rows += IphoneRow.Line("$at.line", IphoneText.Plain(h.line), IphoneLineLook.QUIET, onceKey = once)
             rows += IphoneRow.Line("$at.count", IphoneText.ph(IphonePlaceholder.HELD_ITEM_COUNT, h.itemCount.toString()), IphoneLineLook.QUIET)
             val asked = model.heldAsked(vaultId)
             if (asked != null) {
                 val lost = h.lostWithCopy
                 val ask = if (asked) IphoneText.of(CopyKey.CHECK_WHAT_YOU_COPY) else IphoneSharingRows.removeQuestion(lost)
-                rows += IphoneRow.Line("$at.ask.line", ask, IphoneLineLook.PLAIN)
+                rows += if (asked) IphoneRow.Line("$at.ask.line", ask, IphoneLineLook.PLAIN)
+                else IphoneAskRows.lossLine("$at.ask.line", ask, IphoneLineLook.PLAIN, IphoneAskRows.ASKED, first = true)
                 rows += form.press("$at.ask.back", IphoneSentences.placeholder(IphonePlaceholder.ITEM_BACK), null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
                     actions.backFromHeldVaultAsk(vaultId)
                     run.done()
@@ -1608,8 +1613,11 @@ internal object IphoneVaultRows {
         val rows = ArrayList<IphoneRow>()
         if (instance != null) rows += cardRows(form, model, instance, s, actions, presses, handed, read)
         stoppedLine(model, s, a)?.let { rows += IphoneRow.Line(STOPPED, it, IphoneLineLook.ERROR) }
-        if (restoredStopSaid(a.serverStopped, a.signedOutByServer, card)) {
-            a.restoredStop.forEachIndexed { i, line -> rows += IphoneRow.Line("$RESTORED.$i", IphoneSentences.line(line), IphoneLineLook.ERROR) }
+        if (a.restoredStop.isNotEmpty() && restoredStopSaid(a.serverStopped, a.signedOutByServer, card)) {
+            val once = "restored.${model.restoredStopNumber(a)}"
+            a.restoredStop.forEachIndexed { i, line ->
+                rows += IphoneRow.Line("$RESTORED.$i", IphoneSentences.line(line), IphoneLineLook.ERROR, onceKey = "$once.${line.key.name}")
+            }
         }
         a.inviteNotUsed?.let { line ->
             rows += IphoneRow.Line(LINK_NOT_USED, IphoneSentences.line(line), IphoneLineLook.PLAIN)
@@ -1912,9 +1920,12 @@ internal object IphoneVaultRows {
         val free = model.recoveryPromptFree()
         val onCard = model.recoveryCardRequestIds()
         val rows = ArrayList<IphoneRow>()
-        rows += IphoneRow.Line("$at.alert", IphoneSentences.key(p.line), IphoneLineLook.ERROR)
-        p.stoppedLine?.let { rows += IphoneRow.Line("$at.stopped", IphoneSentences.key(it), IphoneLineLook.PLAIN) }
-        p.unreadableLine?.let { rows += IphoneRow.Line("$at.unreadable", IphoneSentences.key(it), IphoneLineLook.ERROR) }
+        // A screen reader says these lines once for the requests they tell of, and again when those change. The flags
+        // of a request have keys of their own, so a new flag is said alone.
+        val once = "recovery." + p.requests.map { it.requestId }.sorted().joinToString("+")
+        rows += IphoneRow.Line("$at.alert", IphoneSentences.key(p.line), IphoneLineLook.ERROR, onceKey = "$once.${p.line.name}")
+        p.stoppedLine?.let { rows += IphoneRow.Line("$at.stopped", IphoneSentences.key(it), IphoneLineLook.PLAIN, onceKey = "$once.${it.name}") }
+        p.unreadableLine?.let { rows += IphoneRow.Line("$at.unreadable", IphoneSentences.key(it), IphoneLineLook.ERROR, onceKey = "$once.${it.name}") }
         if (p.offersRecoverySettings && !model.recoveryCardOpen()) {
             rows += form.press("$at.settings.${model.recoverySettingsNumber()}",IphoneSentences.placeholder(IphonePlaceholder.RECOVERY_SETTINGS), null, IphonePressStyle.SECOND, model.recoverySettingsFree(p), false, emptyList()) { _, run ->
                 // The field's text is held by the engine's query while the Settings page stands, as for Settings' own press.
@@ -1927,7 +1938,9 @@ internal object IphoneVaultRows {
             if (r.requestId in onCard) continue
             val row = "$at.${actions.recoveryPromptRowNumber(r)}"
             rows += IphoneRow.Line("$row.line", IphoneRecoveryRows.requestLine(r), IphoneLineLook.QUIET)
-            IphoneRecoveryRows.flagKeys(r).forEachIndexed { i, key -> rows += IphoneRow.Line("$row.flag.$i", IphoneSentences.key(key), IphoneLineLook.ERROR) }
+            IphoneRecoveryRows.flagKeys(r).forEachIndexed { i, key ->
+                rows += IphoneRow.Line("$row.flag.$i", IphoneSentences.key(key), IphoneLineLook.ERROR, onceKey = "recovery.${r.requestId}.${key.name}")
+            }
             rows += form.press("$row.cancel", IphoneSentences.key(CopyKey.CANCEL), null, IphonePressStyle.SECOND, free, false, emptyList()) { _, run ->
                 actions.cancelPromptedRecoveryRequest(p, r) { run.done() }
             }
@@ -1971,9 +1984,11 @@ internal object IphoneVaultRows {
         val number = actions.moveStoredNumber(n)
         val at = "$MOVE_STORED.$number"
         val rows = ArrayList<IphoneRow>()
-        rows += IphoneRow.Line("$at.line", IphoneText.of(n.line), IphoneLineLook.PLAIN)
-        n.carriedLine?.let { rows += IphoneRow.Line("$at.carried", IphoneText.of(it), IphoneLineLook.PLAIN) }
-        n.keptLine?.let { rows += IphoneRow.Line("$at.kept", IphoneText.of(it), IphoneLineLook.PLAIN) }
+        // A screen reader says each line once with its counts, and again with new ones: a later look can find more.
+        val once = "moveStored.${n.oldVaultId}"
+        rows += IphoneRow.Line("$at.line", IphoneText.of(n.line), IphoneLineLook.PLAIN, onceKey = "$once.${n.line.key.name}.${n.added}.${n.changed}")
+        n.carriedLine?.let { rows += IphoneRow.Line("$at.carried", IphoneText.of(it), IphoneLineLook.PLAIN, onceKey = "$once.carried.${n.deletionsCarried}") }
+        n.keptLine?.let { rows += IphoneRow.Line("$at.kept", IphoneText.of(it), IphoneLineLook.PLAIN, onceKey = "$once.kept.${n.deletionsKept}") }
         n.copiedLine?.let { rows += IphoneRow.Line("$at.copied", IphoneText.of(it), IphoneLineLook.QUIET) }
         model.moveStoredSaid(n)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
         if (n.canCopy && n.copiedLine == null) {
@@ -1985,6 +2000,7 @@ internal object IphoneVaultRows {
             actions.dismissMoveStored(number)
             run.done()
         }
+        form.toldOnce("$at.close", rows)
         return rows
     }
 
@@ -1998,17 +2014,21 @@ internal object IphoneVaultRows {
         val number = actions.moveNoteNumber(note)
         val at = "$MOVE_NOTE.$number"
         val rows = ArrayList<IphoneRow>()
+        // A screen reader says it where someone the move removes can still open a vault. Other notes are only drawn.
+        val once = if (note.lines.any { it.key in MEMBER_HOLDS }) "moveNote.${note.oldVaultId}.${note.vaultId.orEmpty()}" else null
         note.lines.forEachIndexed { i, line ->
-            rows += IphoneRow.Line("$at.line.$i", IphoneText.of(line), IphoneLineLook.PLAIN)
+            val key = once?.let { "$it.${line.key.name}" }
+            rows += IphoneRow.Line("$at.line.$i", IphoneText.of(line), IphoneLineLook.PLAIN, onceKey = key)
             val member = note.member
             if (member != null && line.key in MEMBER_HOLDS) {
-                rows += IphoneRow.Line("$at.member.$i", IphoneText.Plain(IphoneSharingRows.personLine(member)), IphoneLineLook.PLAIN)
+                rows += IphoneRow.Line("$at.member.$i", IphoneText.Plain(IphoneSharingRows.personLine(member)), IphoneLineLook.PLAIN, onceKey = key?.let { "$it.member" })
             }
         }
         rows += form.press("$at.close", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, !s.busy && acts, false, emptyList()) { _, run ->
             actions.dismissMoveNote(number)
             run.done()
         }
+        form.toldOnce("$at.close", rows)
         return rows
     }
 
@@ -2028,8 +2048,11 @@ internal object IphoneVaultRows {
         val number = actions.waitingNoticeNumber(n)
         val at = "$WAITING.$number"
         val rows = ArrayList<IphoneRow>()
-        rows += IphoneRow.Line("$at.line", IphoneText.of(n.line), IphoneLineLook.PLAIN)
-        n.names?.let { rows += IphoneRow.Line("$at.person", IphoneText.Plain(IphoneSharingRows.personLine(it)), IphoneLineLook.PLAIN) }
+        // The engine keeps a notice's id when its line changes, as when this device can now offer to restore a deleted
+        // vault. The key names the line as well, so a screen reader says the new line too.
+        val once = if (n.line.key in WAITING_NOTHING_TO_TELL) null else "waiting.${n.noticeId}.${n.line.key.name}"
+        rows += IphoneRow.Line("$at.line", IphoneText.of(n.line), IphoneLineLook.PLAIN, onceKey = once)
+        n.names?.let { rows += IphoneRow.Line("$at.person", IphoneText.Plain(IphoneSharingRows.personLine(it)), IphoneLineLook.PLAIN, onceKey = once?.let { k -> "$k.person" }) }
         if (model.waitingActs() == null) return rows
         model.waitingNoticeSaid(n)?.let { IphoneSentences.said(it) }?.let { rows += IphoneRow.Line("$at.said", it, IphoneLineLook.ERROR) }
         val undo = n.undo
@@ -2062,6 +2085,7 @@ internal object IphoneVaultRows {
             actions.dismissWaitingNotice(number)
             run.done()
         }
+        form.toldOnce("$at.close", rows)
         return rows
     }
 
@@ -2105,6 +2129,16 @@ internal object IphoneVaultRows {
     private val MEMBER_HOLDS = setOf(CopyKey.MOVE_HALF_MADE_KEPT_MEMBER_HOLDS, CopyKey.MOVE_HALF_MADE_FROZEN_MEMBER_HOLDS)
 
     /**
+     * The notices of a change that waited that a screen reader does not say by itself: the person withdrew the change
+     * and andvari did not find it made, or the vault that a deletion took is back.
+     */
+    private val WAITING_NOTHING_TO_TELL = setOf(
+        CopyKey.WAITING_FOUND_NOT_MADE,
+        CopyKey.WAITING_FOUND_NOT_MADE_YET,
+        CopyKey.WAITING_FOUND_DELETED_RESTORED_SINCE,
+    )
+
+    /**
      * What the content's state says directly before the search, in the phone's order: how the last sync went ([syncText]),
      * the content's error with a quiet close, the line of a copy that went on although it may not fit, and the notices
      * about vaults, each with a quiet close. A close's id carries a mark of what it puts away, so that a press read for one
@@ -2130,12 +2164,13 @@ internal object IphoneVaultRows {
         }
         for (notice in state.vaultNotices) {
             val id = NOTICE + "." + notice.id
-            rows += IphoneRow.Line(id, IphoneText.Plain(notice.text), if (notice.warning) IphoneLineLook.ERROR else IphoneLineLook.PLAIN)
+            rows += IphoneRow.Line(id, IphoneText.Plain(notice.text), if (notice.warning) IphoneLineLook.ERROR else IphoneLineLook.PLAIN, onceKey = "notice.${notice.id}")
             rows += form.press("$id.close", IphoneSentences.placeholder(IphonePlaceholder.CLOSE), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
                 model.trashSaidGoes()
                 actions.dismissVaultNotice(notice.id)
                 run.done()
             }
+            form.toldOnce("$id.close", rows.takeLast(2))
         }
         return rows
     }

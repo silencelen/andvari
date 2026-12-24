@@ -34,6 +34,9 @@ internal object IphoneKitRows {
     /** The announce key of the line on the reveal after a screenshot of the kit: it has one appearance. */
     const val SCREENSHOT_ANNOUNCED = "kitScreenshot"
 
+    /** The announce key of the warning before the kit's own lock: it goes at a touch, and its return is a new appearance. */
+    const val IDLE_ANNOUNCED = "kitIdle"
+
     /** A kit stands over the open vault at [place]: whatever else the vault has open, the kit is drawn. */
     fun showsInVault(place: Place, snapshot: AppSnapshot): Boolean =
         place.phase == AppPhase.UNLOCKED && snapshot.phase == AppPhase.UNLOCKED && place.screen == null && snapshot.account?.kit != null
@@ -88,7 +91,8 @@ internal object IphoneKitRows {
             kit.notKeptHoldsLine?.let { rows += IphoneRow.Line(p + "holds", IphoneSentences.key(it), IphoneLineLook.ERROR) }
             rows += IphoneRow.Gap(p + "notKeptGap")
         }
-        IphoneSentences.kitIdleWarning(model.kitIdleWarning.value)?.let { rows += IphoneRow.Line(p + "idle", it, IphoneLineLook.ERROR) }
+        // It asks for a touch in time, so a screen reader says it as it comes up, and again whenever it comes back.
+        IphoneSentences.kitIdleWarning(model.kitIdleWarning.value)?.let { rows += IphoneRow.Line(p + "idle", it, IphoneLineLook.ERROR, announceKey = IDLE_ANNOUNCED) }
         when (kit.step) {
             KitStep.MAKING -> rows += IphoneRow.Waiting(p + "making", IphoneSentences.placeholder(IphonePlaceholder.KIT_MAKING), true, false, 0)
             // With the vault open the kit's page covers Settings, so what the recovery section said (why Make a new kit

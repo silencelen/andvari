@@ -114,6 +114,8 @@ $proxy_add_x_forwarded_for`, stock nginx adds nothing), or append its own header
 The server reads the rightmost entry of the **last** line, which is the one your proxy
 wrote in every one of those shapes. A front that leaves the client's header untouched
 and adds nothing is not a trusted proxy and must not be named in the CIDR list.
+It must also pass on the `Content-Length` of a file upload: without it, the server
+refuses the file with `400 attachment_truncated`.
 
 `docker network inspect andvari_default -f '{{(index .IPAM.Config 0).Gateway}}'`
 prints the address to put there (for a server you gave another `COMPOSE_PROJECT_NAME`,

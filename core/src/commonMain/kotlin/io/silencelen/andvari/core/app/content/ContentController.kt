@@ -757,7 +757,7 @@ internal class ContentController(
                 val name = ItemText.label((if (h.addedAgain) host.openInvitationName(h.vaultId) else null) ?: h.name.orEmpty())
                 // A copy that holds changes not saved elsewhere has no end date: its line names none.
                 val line = ContentCopy.heldLine(h.reason, h.expungeAt, h.ownedHere, h.addedAgain, name, host.timeZone(), h.declinedAfterAccept, h.keepsUnsaved)
-                HeldVaultRow(h.vaultId, name, line, h.itemCount, h.readable, h.expungeAt, h.lostWithCopy, h.keepsUnsaved)
+                HeldVaultRow(h.vaultId, name, line, h.itemCount, h.readable, h.expungeAt, h.lostWithCopy, h.keepsUnsaved, h.addedAgain)
             },
             copying = copying,
             csvImport = ports.importView(),
@@ -3793,23 +3793,54 @@ internal class ContentController(
         return !closed && now >= at && now - at < EXPORT_YES_MS
     }
 
-    /** Each opening of an export: a yes counts only for the export whose opening asked for it. */
+    /**
+     * Every call that makes a file of the open export passes here first. True while that export's own yes covers it; if
+     * not, no file is made, and the screen says that nothing was saved.
+     */
+    private fun exportMayBeMade(): Boolean {
+        if (exportCovered()) return true
+        if (!closed) {
+            ports.exportNotConfirmed()
+            publish()
+        }
+        return false
+    }
+
+    /** Each opening of an export: an answer counts only for the export whose opening asked for it. */
     private var exportOpenings = 0L
 
     /**
      * Every export asks when it opens, even inside a grace (it is every item at once), and an earlier export's yes ends
-     * here. The ask goes on show and the export opens meanwhile; its files answer only after that ask's yes.
+     * here. The ask goes on show and the export opens meanwhile; its files answer only after that ask's yes. An ask that
+     * goes without a yes closes the export, or keeps it from opening.
      */
     override suspend fun openExport(kind: ExportKind): ActionResult {
         exportYesAt = null
         val opening = ++exportOpenings
-        gate?.askForExport { yes -> if (yes && opening == exportOpenings && !closed) exportYesAt = gate?.monotonicMs() }
-        return openExportAsked(kind)
+        gate?.askForExport { yes -> exportAnswered(opening, yes) }
+        return openExportAsked(kind, opening)
     }
 
-    private suspend fun openExportAsked(kind: ExportKind): ActionResult = action(readOnly = true) {
+    /** The ask of the export's opening [opening] went, after a [yes] or without one; nothing for an opening that is over. */
+    private fun exportAnswered(opening: Long, yes: Boolean) {
+        if (closed || opening != exportOpenings) return
+        if (yes) {
+            exportYesAt = gate?.monotonicMs()
+            return
+        }
+        try {
+            closeExport()
+        } catch (_: Throwable) {
+            // A lock ends the ask before anything else, and no fault here may stop it. The export is closed already; only
+            // the screens may not have been told yet, which the next state does.
+        }
+    }
+
+    private suspend fun openExportAsked(kind: ExportKind, opening: Long): ActionResult = action(readOnly = true) {
         // An export holds what the server has (spec 07); offline or stopped, the copy as of the last sync, said so.
         val r = runSync()
+        // Its ask went without a yes meanwhile, or another opening took its place: nothing opens, and nothing is said.
+        if (opening != exportOpenings) return@action ActionResult.Ok
         val offline = r !is ActionResult.Ok && (sync == VaultSyncState.OFFLINE || source.halted)
         if (r is ActionResult.Failed && !offline) return@action r // a refused sync is said, never exported over
         // A copy stopped at a jump of the server's counter says so, not that the server could not be reached.
@@ -3835,10 +3866,10 @@ internal class ContentController(
     }
 
     override fun csvFile(acknowledged: Boolean, plaintextAcknowledged: Boolean): ExportFile? =
-        if (exportCovered()) asked.csv(acknowledged, plaintextAcknowledged) else null
+        if (exportMayBeMade()) asked.csv(acknowledged, plaintextAcknowledged) else null
 
     override suspend fun backupFile(passphrase: String, confirm: String): ExportFile? =
-        if (exportCovered()) asked.backup(passphrase, confirm) else null
+        if (exportMayBeMade()) asked.backup(passphrase, confirm) else null
 
     private suspend fun makeBackup(passphrase: String, confirm: String): ExportFile? {
         if (closed) return null
@@ -3858,7 +3889,7 @@ internal class ContentController(
 
     override suspend fun backupInto(passphrase: CharArray, confirm: CharArray, places: io.silencelen.andvari.core.client.BackupPlaces): io.silencelen.andvari.core.client.BackupScratch? {
         try {
-            if (closed) return null
+            if (!exportMayBeMade()) return null
             return ports.backupInto(passphrase.concatToString(), confirm.concatToString(), places, ::publish) { !closed }
         } finally {
             passphrase.fill(0.toChar())
@@ -4252,6 +4283,9 @@ internal class ContentController(
     }
 
     override fun dismissNotice() {
+        // A line said since the last state went out is on no screen yet (a restore of an earlier version reads the
+        // history again first), so this Close is not meant for it. It comes up now and stands, with all that it carries.
+        if (notice != null && flow.value.noticeToken != noticeToken) return publish()
         notice = null
         noticeKind = null
         lockCut = emptyList()

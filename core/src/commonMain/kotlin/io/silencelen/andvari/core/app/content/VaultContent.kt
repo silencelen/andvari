@@ -474,7 +474,8 @@ interface VaultContent {
     /**
      * Open the export screen for [kind] ([ContentState.exporting]): a sync first (offline, the vault as of the last
      * sync, which the screen says), then what the export would hold, by vault. Nothing is made until the person has
-     * chosen a folder ([csvFile], [backupFile]).
+     * chosen a folder ([csvFile], [backupFile]). Where an export asks first, its question comes on show at once; if it
+     * goes without a yes, the export closes, or does not open.
      */
     suspend fun openExport(kind: ExportKind): ActionResult
 
@@ -515,7 +516,8 @@ interface VaultContent {
      * zeroed; the backup is written into [places]' container file and opened again from what was written, every file
      * part checked against the file as fetched. The checked container is returned: the caller moves or copies it to the
      * place chosen, then deletes it. Null when nothing is to be written (the screen says why); every file made on the
-     * way is then deleted. Both arrays are zeroed before this returns, whatever happens.
+     * way is then deleted. Without a yes that covers this export ([openExport]) no file of [places] is made at all. Both
+     * arrays are zeroed before this returns, whatever happens.
      */
     suspend fun backupInto(passphrase: CharArray, confirm: CharArray, places: io.silencelen.andvari.core.client.BackupPlaces): io.silencelen.andvari.core.client.BackupScratch?
 
@@ -736,6 +738,11 @@ interface VaultContent {
 
     fun dismissError()
 
+    /**
+     * The person closed the notice: the one [state] holds goes, with the lines of loss it carries. One said since that
+     * state went out is on no screen yet: it stays, and is published at once, with the lines of loss it carries itself.
+     * So a line that the closed one already told can come up once more.
+     */
     fun dismissNotice()
 
     /**
@@ -887,6 +894,11 @@ class HeldVaultRow internal constructor(
      * shown as one. It stays until they are saved elsewhere or the person removes it.
      */
     val keepsUnsaved: Boolean = false,
+    /**
+     * The person was added to this vault again and has not answered yet. Until they answer, the copy does not open.
+     * [line] says so, with the day the copy goes from this device unless it [keepsUnsaved]. Additive.
+     */
+    val addedAgain: Boolean = false,
 )
 
 /** One login's health on its row or in its view ([VaultContent.itemHealth]): what the Health screen says of it. */

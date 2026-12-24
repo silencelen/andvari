@@ -741,7 +741,7 @@ object ContentCopy {
     /** The server's refusal, by its code first and its status after (the item-plane rows of `HouseholdCopy.apiCopy`). */
     fun forRefusal(code: String, status: Int, during: During): String = when (code) {
         "unknown_attachment", "attachment_mismatch" -> SAVE_REJECTED_ATTACHMENT
-        "vault_deleted" -> "This vault was deleted. The owner can restore it for a few more days."
+        "vault_deleted" -> "This vault was deleted. If you want it back, restore it now: this server erases deleted vaults after a while."
         "vault_gone" -> "The restore window has passed — this vault's data has been erased."
         "vault_state_changed" -> "This vault changed since you tried that — reload and try again."
         "stale_meta" -> STALE_META

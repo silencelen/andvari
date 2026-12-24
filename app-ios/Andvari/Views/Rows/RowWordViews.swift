@@ -69,14 +69,18 @@ struct RowTitleView: View {
 }
 
 /// Words in one of five looks. A line in the fixed-width look is an address or an id as a whole, and an account line
-/// ([IdRows]) names one: neither ever breaks an id with an added hyphen. Every other line is plain words.
+/// ([IdRows]) names one: neither ever breaks an id with an added hyphen. Every other line is plain words. A line VoiceOver
+/// has to meet (one with a focus key) takes VoiceOver's focus when the list's view sends it there.
 struct RowLineView: View {
     let row: IphoneRow.Line
+    /// VoiceOver's focus, where the list's view keeps one.
+    var spoken: AccessibilityFocusState<String?>.Binding? = nil
 
     var body: some View {
         words
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier(RowNames.id(row))
+            .modifier(RowSpokenFocus(focus: row.focusKey == nil ? nil : spoken, id: RowNames.id(row)))
     }
 
     @ViewBuilder private var words: some View {

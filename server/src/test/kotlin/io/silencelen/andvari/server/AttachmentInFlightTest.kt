@@ -32,7 +32,7 @@ class AttachmentInFlightTest {
         s.db.tx { db -> db.exec("UPDATE users SET quotaAccountBytes=? WHERE userId=?", Quotas.ownedBytes(db, a.userId) + 1_000, a.userId) }
         coroutineScope {
             val ch1 = ByteChannel()
-            val first = async(Dispatchers.IO) { runCatching { s.attachments.store(a.userId, uuid(), uuid(), v.vaultId, ch1) } }
+            val first = async(Dispatchers.IO) { runCatching { s.attachments.store(a.userId, uuid(), uuid(), v.vaultId, ch1, 24L + 600) } }
             ch1.writeFully(ByteArray(24 + 600) { 1 })
             ch1.flush()
             withTimeout(5_000) { while (s.attachments.inFlightBytesOf(a.userId) < 600) delay(10) }
@@ -40,7 +40,7 @@ class AttachmentInFlightTest {
             val ch2 = ByteChannel()
             ch2.writeFully(ByteArray(24 + 600) { 2 })
             ch2.flushAndClose()
-            val second = runCatching { s.attachments.store(b.userId, uuid(), uuid(), v.vaultId, ch2) }.exceptionOrNull()
+            val second = runCatching { s.attachments.store(b.userId, uuid(), uuid(), v.vaultId, ch2, 24L + 600) }.exceptionOrNull()
             assertTrue(second is ApiException && second.status == 413 && second.body.error == WireErrors.QUOTA_EXCEEDED, "got $second")
             ch1.flushAndClose()
             assertTrue(first.await().isSuccess, "the first upload still fits")

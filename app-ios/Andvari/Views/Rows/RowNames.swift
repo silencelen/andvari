@@ -13,6 +13,12 @@ enum RowNames {
         row.id
     }
 
+    /// The id VoiceOver's focus knows the words of a question drawn in place by: the question's own id is its frame's,
+    /// which takes no focus.
+    static func heading(_ row: IphoneRow.Ask) -> String {
+        id(row) + ".heading"
+    }
+
     // MARK: - Words
 
     /// The words of a text as the shared code shows them; a placeholder already carries its marks.

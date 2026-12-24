@@ -23,7 +23,10 @@ import kotlin.test.assertTrue
 internal class RowsBed(scene: FakeScene = FakeScene.FIRST_RUN, unreadable: () -> Boolean = { false }) {
     val crashes = Crashes()
     val api = FaultyEngine(fake(scene))
-    val m = model(api, crashes, unreadable = unreadable)
+
+    /** The model's clock, which only a case moves. */
+    var now = 0L
+    val m = model(api, crashes, { now }, unreadable)
     var calls = 0
     val parts = ArrayList<IphoneScreenPart>()
     val screens = IphoneScreens(m, crashes.scope, { part ->

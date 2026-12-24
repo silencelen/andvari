@@ -391,15 +391,16 @@ function fakeIdb(world) {
         const work = new Map(data);
         let finished = false;
         let pending = 0;
-        // A transaction that only read leaves the store as it found it: a read held past another transaction's write
-        // (a slow read, held by a test) answers what it read and never puts the older records back.
-        let wrote = false;
+        // A transaction puts back the records it wrote and no other: a read held past another transaction's write (a slow
+        // read, held by a test) answers what it read and never puts the older records back, and of two writes that
+        // overlap, on two records, both stand (a browser runs them one after the other).
+        const wrote = new Set();
         const complete = () => {
           if (finished) return;
           finished = true;
-          if (wrote) {
-            data.clear();
-            for (const [k, v] of work) data.set(k, v);
+          for (const k of wrote) {
+            if (work.has(k)) data.set(k, work.get(k));
+            else data.delete(k);
           }
           tx.oncomplete?.();
         };
@@ -441,9 +442,9 @@ function fakeIdb(world) {
               get: (k) => req("get", k, () => (work.has(k) ? structuredClone(work.get(k)) : undefined)),
               put: (v, k) => {
                 const c = structuredClone(v);
-                return req("put", k, () => void ((wrote = true), work.set(k, c)), c);
+                return req("put", k, () => void (wrote.add(k), work.set(k, c)), c);
               },
-              delete: (k) => req("delete", k, () => void ((wrote = true), work.delete(k))),
+              delete: (k) => req("delete", k, () => void (wrote.add(k), work.delete(k))),
               getAllKeys: () => req("getAllKeys", null, () => [...work.keys()].sort()),
               getAll: () => req("getAll", null, () => [...work.keys()].sort().map((k) => structuredClone(work.get(k)))),
             };

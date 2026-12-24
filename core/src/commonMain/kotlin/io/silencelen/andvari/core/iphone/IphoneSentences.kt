@@ -431,6 +431,9 @@ enum class IphonePlaceholder(val gloss: String, val words: String? = null) {
     SIGN_OUT_ALL_THE_SAME("second confirmation's button: sign out all the same, losing what was not sent", words = "Sign out anyway"),
     SWITCH_SECOND_CONFIRM("second confirmation's title: switch to the other server although what was not sent is lost?", words = "Switch servers anyway?"),
     SWITCH_ALL_THE_SAME("second confirmation's button: switch all the same, losing what was not sent", words = "Switch anyway"),
+    SIGN_OUT_CAUGHT_LOGINS_LOST_ONE("sign-out question over a copy that is not stopped: this account's one caught login waiting is lost", words = "1 login from autofill for this account hasn't been saved yet. If you continue, it's lost."),
+    SIGN_OUT_CAUGHT_LOGINS_LOST_MANY("sign-out question over a copy that is not stopped: this account's caught logins waiting are lost (how many)", words ="{0} logins from autofill for this account haven't been saved yet. If you continue, they're lost."),
+    SIGN_OUT_CAUGHT_LOGINS_UNKNOWN("sign-out question over a copy that is not stopped: whether this account's caught logins wait can't be told", words = "andvari can't tell whether logins from autofill for this account are still waiting to be saved. If you continue, any that are waiting are lost."),
     FORGET_UNKNOWN_DELETION_CONFIRM("the button of the second step: forget this account on this phone now (the server is kept)", words = "Forget it on this phone"),
     OPERATOR_HELD_REMOVE_CONFIRM("remove it from this phone", words = "Remove it from this phone"),
     OPERATOR_HELD_REMOVE("remove this account from this phone", words = "Remove this account from this phone"),
@@ -1501,6 +1504,8 @@ class IphoneAskWords internal constructor(
     val confirm: IphoneText?,
     /** The first answer where the ask has two; null: none. */
     val tryAgain: IphoneText? = null,
+    /** How many of the [lines], from the first, say what the yes would lose. */
+    internal val losses: Int = 0,
 )
 
 /**
@@ -1629,51 +1634,67 @@ object IphoneSentences {
     fun copyRemovalWarning(kept: MasterPasswordPrompt): IphoneText = IphoneText.phNamed(IphonePlaceholder.COPY_REMOVE_WARNING, *keptSlots(kept))
 
     /**
-     * A sign-out's confirmation where it stands ([SignOutAsk.state]); null while it is closed. The first step: the
-     * engine's line of the changes not sent, what sending them first answered, and the sign-out button (a switch's
-     * first step is its own place, with the engine's label). The second: its title and button, by [SignOutAskState.switching].
+     * A sign-out's confirmation where it stands ([SignOutAsk.state]); null while it is closed. Both steps say the
+     * engine's lines, each where there is one: a stopped copy's backup file, the changes not sent, then the vaults kept
+     * under Recently removed; and last the logins autofill caught that go too ([caughtLost]). The first step then says
+     * what sending first answered, and has the sign-out button (a switch's first step is its own place, with the engine's
+     * label). The second has its title and button, by [SignOutAskState.switching].
      * Over a copy that cannot be opened ([SignOutCheck.unopenableCopy]), at either step and for a switch too: the engine's
-     * line alone (with the working mark while the opening is tried again), the first answer that tries it again
-     * ([IphoneAskWords.tryAgain]) and the second that deletes the copy ([IphoneAskWords.confirm]).
+     * one line and then [caughtLost] (with the working mark while the opening is tried again), the first answer that tries
+     * it again ([IphoneAskWords.tryAgain]) and the second that deletes the copy ([IphoneAskWords.confirm]).
      */
     fun signOutAsk(state: SignOutAskState): IphoneAskWords? = when {
         state.step == SignOutStep.CLOSED -> null
-        state.check?.unopenableCopy == true -> unopenableAsk(state.check, state.trying)
+        state.check?.unopenableCopy == true -> unopenableAsk(state.check, state.caught, state.trying)
         else -> ordinarySignOutAsk(state)
     }
 
-    private fun unopenableAsk(check: SignOutCheck, trying: Boolean): IphoneAskWords = IphoneAskWords(
-        title = null,
-        lines = listOfNotNull(
-            check.unopenableLine?.let { IphoneText.of(it) },
-            if (trying) IphoneText.ph(IphonePlaceholder.WORKING) else null,
-        ),
-        confirm = check.deleteCopyLabel?.let { IphoneText.of(it) },
-        tryAgain = check.tryAgainLabel?.let { IphoneText.of(it) },
-    )
+    /** What a sign-out loses of the logins autofill caught ([SignOutAskState.caught]): how many, or that this phone cannot tell; null for none. */
+    private fun caughtLost(caught: Int?): IphoneText? = when (caught) {
+        null -> IphoneText.ph(IphonePlaceholder.SIGN_OUT_CAUGHT_LOGINS_UNKNOWN)
+        0 -> null
+        1 -> IphoneText.ph(IphonePlaceholder.SIGN_OUT_CAUGHT_LOGINS_LOST_ONE)
+        else -> IphoneText.ph(IphonePlaceholder.SIGN_OUT_CAUGHT_LOGINS_LOST_MANY, caught.toString())
+    }
 
-    private fun ordinarySignOutAsk(state: SignOutAskState): IphoneAskWords? = when (state.step) {
-        SignOutStep.CLOSED -> null
-        SignOutStep.FIRST -> IphoneAskWords(
+    private fun unopenableAsk(check: SignOutCheck, caught: Int?, trying: Boolean): IphoneAskWords {
+        val lost = listOfNotNull(check.unopenableLine?.let { IphoneText.of(it) }, caughtLost(caught))
+        return IphoneAskWords(
             title = null,
-            lines = listOfNotNull(
-                state.check?.restoredLine?.let { IphoneText.of(it) },
-                state.check?.line?.let { IphoneText.of(it) },
-                state.sendAnswer?.let { IphoneText.forResult(it, 0) },
-                if (state.sending) IphoneText.ph(IphonePlaceholder.WORKING) else null,
-            ),
-            confirm = if (state.switching) null else IphoneText.ph(IphonePlaceholder.SIGN_OUT),
+            lines = lost + listOfNotNull(if (trying) IphoneText.ph(IphonePlaceholder.WORKING) else null),
+            confirm = check.deleteCopyLabel?.let { IphoneText.of(it) },
+            tryAgain = check.tryAgainLabel?.let { IphoneText.of(it) },
+            losses = lost.size,
         )
-        SignOutStep.SECOND -> IphoneAskWords(
-            title = IphoneText.ph(if (state.switching) IphonePlaceholder.SWITCH_SECOND_CONFIRM else IphonePlaceholder.SIGN_OUT_SECOND_CONFIRM),
-            lines = listOfNotNull(state.check?.restoredLine?.let { IphoneText.of(it) }, state.check?.line?.let { IphoneText.of(it) }),
-            confirm = IphoneText.ph(if (state.switching) IphonePlaceholder.SWITCH_ALL_THE_SAME else IphonePlaceholder.SIGN_OUT_ALL_THE_SAME),
-        )
+    }
+
+    private fun ordinarySignOutAsk(state: SignOutAskState): IphoneAskWords? {
+        val lost = listOfNotNull(state.check?.restoredLine, state.check?.line, state.check?.heldLine).map { IphoneText.of(it) } +
+            listOfNotNull(caughtLost(state.caught))
+        return when (state.step) {
+            SignOutStep.CLOSED -> null
+            SignOutStep.FIRST -> IphoneAskWords(
+                title = null,
+                lines = lost + listOfNotNull(
+                    state.sendAnswer?.let { IphoneText.forResult(it, 0) },
+                    if (state.sending) IphoneText.ph(IphonePlaceholder.WORKING) else null,
+                ),
+                confirm = if (state.switching) null else IphoneText.ph(IphonePlaceholder.SIGN_OUT),
+                losses = lost.size,
+            )
+            SignOutStep.SECOND -> IphoneAskWords(
+                title = IphoneText.ph(if (state.switching) IphonePlaceholder.SWITCH_SECOND_CONFIRM else IphonePlaceholder.SIGN_OUT_SECOND_CONFIRM),
+                lines = lost,
+                confirm = IphoneText.ph(if (state.switching) IphonePlaceholder.SWITCH_ALL_THE_SAME else IphonePlaceholder.SIGN_OUT_ALL_THE_SAME),
+                losses = lost.size,
+            )
+        }
     }
 
     /** The second step of forgetting an account whose deletion got no answer ([IphoneTrustModel.forgetUnknownAsked]); null while closed. */
     fun forgetUnknownAsk(ask: ForgetUnknownAsk?): IphoneAskWords? = ask?.let {
-        IphoneAskWords(null, listOfNotNull(it.check.restoredLine?.let { r -> IphoneText.of(r) }, IphoneText.of(it.check.confirmLine), IphoneText.of(it.check.unsentLine)), IphoneText.ph(IphonePlaceholder.FORGET_UNKNOWN_DELETION_CONFIRM))
+        val lost = listOfNotNull(it.check.restoredLine, it.check.confirmLine, it.check.unsentLine).map { l -> IphoneText.of(l) }
+        IphoneAskWords(null, lost, IphoneText.ph(IphonePlaceholder.FORGET_UNKNOWN_DELETION_CONFIRM), losses = lost.size)
     }
 
     /** The question for the name a link carries ([IphoneTrustModel.nameAsk]), with the engine's reason a name was not kept; null while closed. */

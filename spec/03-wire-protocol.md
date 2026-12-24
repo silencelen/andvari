@@ -220,7 +220,7 @@ index is a defect.
 | 39 | `GET /items/deleted?after=` | session | — | `200 {items}`, one page of at most 65,536 | `400 bad_request` (an `after` that is not `<deletedAt>:<itemId>`) | read 60/min | §5.1 |
 | 40 | `POST /items/{itemId}/restore` | session, V | `{formatVersion, attachmentIds, blob}` | `200 {rev}` | `403 no_grant`; `400 item_not_deleted`; `400 fv_downgrade`; `400 unknown_attachment`; `400 attachment_mismatch`; `400 too_many_attachments`; `400 duplicate_attachment`; `400 bad_attachment_id`; `413 item_attachment_quota`; `413 item_too_large`; `413 quota_exceeded {quota}` | `item_recovery` 400/h | §5.1 |
 | 41 | `POST /items/{itemId}/purge` | session | — | `200 {rev}` | `403 no_grant`; `400 item_not_deleted` | `item_destructive` 200/h | §5.1 |
-| 42 | `POST /attachments/{attachmentId}?vaultId=&itemId=` | session, V | raw bytes (§9) | `200 AttachmentMeta` | `403 no_write_grant`; `403 no_grant`; `400 attachment_id_taken`; `400 attachment_truncated` (a body shorter than its header says); `413 attachment_too_large`; `413 quota_exceeded {quota}`; `429 rate_limited` (concurrent uploads) | `attachment_upload` 600/h per device, and the concurrent-upload cap | §9 |
+| 42 | `POST /attachments/{attachmentId}?vaultId=&itemId=` | session, V | raw bytes (§9) | `200 AttachmentMeta` | `403 no_write_grant`; `403 no_grant`; `400 attachment_id_taken`; `400 attachment_truncated` (a body of another length than declared, one with no declared length, or one too short to hold a file); `413 attachment_too_large`; `413 quota_exceeded {quota}`; `429 rate_limited` (concurrent uploads) | `attachment_upload` 600/h per device, and the concurrent-upload cap | §9 |
 | 43 | `GET /attachments/{attachmentId}` | session | — | `200` raw bytes | `403 no_grant` | read 60/min | §9 |
 | 44 | `POST /events/ticket` | session | — | `200 {ticket, expiresInSeconds}` | — | `ws_ticket` 60/min | §6 |
 | 45 | `GET /events` (WebSocket upgrade) | `?ticket=` or bearer | — | `101`, then frames | close `1008` (unauthorized; or the device's oldest socket, past 8), `1009` (frame too big), `1013` (bearer upgrade over its bucket) | a bearer upgrade: `ws_bearer` 60/min per device; a ticket: none (the ticket is single-use; `ws_ticket` bounds minting) | §6 |
@@ -1769,6 +1769,13 @@ forced (vector-pinned, `spec/test-vectors/conflictcopy.json`) — so that if sev
 materialize the same conflict concurrently they converge on one copy id (the server's idempotent existing-item path
 absorbs the duplicates) rather than each creating their own. A **`reader`-role** member
 MUST NOT materialize (its push would be `denied`); the flag waits for a writer/owner.
+The browser extension makes the copy of a version that its own save replaced, from the save's
+answer or, without it, from the item's history (spec 01 section 8.4). Before its save takes the flag
+off a row, it reads that item's history for the version under the row: that version has its copy
+first, or the extension keeps a record from which a later pull makes it. A history that cannot be
+read stops the save, and the person can try it again. A question to update a saved login or card
+names in `baseItemRev` the revision it was built over, so a version that another device saved after
+it is answered as replaced, never written over as if it had been seen.
 
 ### 5.1 Item trash: list, restore, purge
 
@@ -2326,7 +2333,10 @@ setup link the same way (§15.1). The operator's runbook is `docs/self-hosting.m
   exactly as stored. The server streams to disk under the quota caps (413 over
   policy `attachmentMaxBytes` (`413 attachment_too_large`) or the vault owner's storage quota
   (`413 quota_exceeded {quota}`, §14.4)), records
-  `{ size, sha256(ciphertext), header }`, and never parses content. Idempotent per
+  `{ size, sha256(ciphertext), header }`, and never parses content. An upload declares its length
+  (`Content-Length`). One that declares none, or whose body ends at another length, is refused with
+  `400 attachment_truncated` and nothing of it is stored: a connection that breaks off ends the body
+  just as a finished upload does, so the server can't tell the two apart by the end alone. Idempotent per
   attachmentId: identical bytes → the stored meta; different bytes →
   `400 attachment_id_taken`. An id that already exists in a vault OTHER than the one named
   by `vaultId` answers the GET route's `403 no_grant` and writes an `attachment_cross_vault`

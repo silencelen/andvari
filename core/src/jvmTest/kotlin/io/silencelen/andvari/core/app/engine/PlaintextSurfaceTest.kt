@@ -44,6 +44,8 @@ class PlaintextSurfaceTest {
     private val plainTypes = setOf(
         "java.lang.String", "java.lang.CharSequence", "[C", "[B",
         "io.silencelen.andvari.core.app.ExportFile",
+        // The file an export was written into, handed over to be moved or read: it holds the whole export.
+        "io.silencelen.andvari.core.client.BackupScratch",
         "io.silencelen.andvari.core.app.FillCredential",
         "io.silencelen.andvari.core.app.OneTimeCode",
         // The ask's answer for a one-time code: it holds the code (decided: its call is on the list as gated).

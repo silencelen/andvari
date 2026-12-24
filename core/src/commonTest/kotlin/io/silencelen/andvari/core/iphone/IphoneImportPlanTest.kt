@@ -100,7 +100,8 @@ class IphoneImportPlanTest {
         val crashes = Crashes()
         val ends = Ends(fake(FakeScene.VAULTS))
         val api = Api(ends)
-        val m = model(api, crashes)
+        var now = 60_000L
+        val m = model(api, crashes, { now })
         val screens = IphoneScreens(m, crashes.scope, {})
         val actions = screens.actions
         val faultsSaid = ArrayList<WentWrong>()
@@ -345,6 +346,41 @@ class IphoneImportPlanTest {
 
         b.press(CANCEL).tap.press(emptyMap())
         assertEquals(1, b.api.closes)
+        b.crashes.none()
+    }
+
+    /** A touch on the row [id], [after] milliseconds after it is drawn here. */
+    private fun touch(b: Bed, id: String, after: Long) {
+        val press = b.press(id)
+        b.now += after
+        press.tap.press(emptyMap())
+    }
+
+    /** Attack: a short import ends between the two touches of a double tap on Import, and the second one closes the page. */
+    @Test
+    fun inTheEndsFirstSecondTheCloseDoesNothing() {
+        for ((what, v) in listOf("done" to view(done = "done-a"), "kept" to view(error = "stop-a", kept = true))) {
+            val b = Bed()
+            b.show(v)
+            touch(b, CLOSE, after = 200)
+            assertEquals(0, b.api.closes, "$what: a touch 200 ms after it came up leaves the page open")
+            touch(b, CLOSE, after = 800)
+            assertEquals(1, b.api.closes, "$what: a touch a second after it came up closes the page")
+            b.crashes.none()
+        }
+    }
+
+    /** Attack: the import stops, Cancel comes on under a finger that keeps tapping it, and the page closes unread. */
+    @Test
+    fun inAStopsFirstSecondCancelDoesNothing() {
+        val b = Bed()
+        b.show(view(busy = true, progress = ScanProgressView(1, 2)))
+        assertFalse(b.press(CANCEL).enabled, "the bed: Cancel is off while the import runs")
+        b.show(view(error = "stop-a", retryable = true))
+        touch(b, CANCEL, after = 200)
+        assertEquals(0, b.api.closes, "a touch 200 ms after the stop came up leaves the page open")
+        touch(b, CANCEL, after = 800)
+        assertEquals(1, b.api.closes, "a touch a second after the stop came up closes the page")
         b.crashes.none()
     }
 

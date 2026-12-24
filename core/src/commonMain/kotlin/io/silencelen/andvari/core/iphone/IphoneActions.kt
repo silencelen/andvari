@@ -589,7 +589,8 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
      * reported shown ([VaultContent.noticeShown]), as the Close proves it stood on the person's screen, so what it said a
      * lock cut short is not said again at the next unlock; then it is put away ([VaultContent.dismissNotice]). Only on the
      * content the model hands now, and only while that same notice stands, so a Close kept from an earlier notice neither
-     * reports nor puts away the one after it.
+     * reports nor puts away the one after it. A notice that waited behind it comes up at the report, in its place, and
+     * stands until its own Close.
      *
      * The report comes first and the notice is put away only once it went through ([GuardedContent.closeNotice]): a
      * report that throws leaves the notice drawn and untold, so its Close still stands and the lines come again at the
@@ -605,7 +606,7 @@ class IphoneActions internal constructor(private val model: IphoneTrustModel) {
             c is GuardedContent -> c.closeNotice(shown)
             else -> {
                 c.noticeShown(shown)
-                c.dismissNotice()
+                if (c.state.noticeToken == shown) c.dismissNotice()
             }
         }
     }

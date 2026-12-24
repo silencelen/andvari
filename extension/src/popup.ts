@@ -14,12 +14,12 @@ import * as T from "./copy";
 import { fillApproved } from "./errors";
 import { renderVaultRows } from "./vaultrows";
 import { ACCOUNT_REMEMBERED, FORGET_EARLIER_CONFIRM, FORGET_EARLIER_CONFIRM_BUTTON, FORGET_EARLIER_DONE, FORGET_EARLIER_FAILED, FORGET_EARLIER_NOT_OFFERED, FORGET_EARLIER_OFFER, FORGET_EARLIER_OPEN, FORGET_EARLIER_READ_FIRST } from "./errors";
-import { capturesLostLine, COUNT_UNKNOWN, FORGET_SECOND_STEP_AFTER_MS, forgetUnsavedLine, lockCopiesLine, signOutCopiesLine, unsavedArmStep, unsavedCapturesLine } from "./unsavedarm";
+import { capturesLostLine, heldSavesLostLine, COUNT_UNKNOWN, FORGET_SECOND_STEP_AFTER_MS, forgetUnsavedLine, lockCopiesLine, signOutCopiesLine, unsavedArmStep, unsavedCapturesLine } from "./unsavedarm";
 import { copyLeftOutLine, copyNoticeLines, copyStorageFullLine, copyWaitsLine } from "./saveoffer";
 import { wrongVaultLine } from "./itemhome";
 import { type ItemReplayShown, itemReplayShown } from "./itemreplay";
 import { clearLiveMsg, messageBlocks, renderBlocks, setLiveMsg, setLiveMsgBlocks } from "./livemsg";
-import { send, type CardItem, type FillFailCode, type MatchItem, type Req, type Res, type ServerBlockWire, type UnlockNotice } from "./messages";
+import { send, type CardItem, type CopyLeftOutNotice, type FillFailCode, type MatchItem, type Req, type Res, type ServerBlockWire, type UnlockNotice } from "./messages";
 import type { OtherSiteQuestion } from "./othersite";
 import { originMatchPattern } from "./serverurl";
 import { PUBLIC_INSTANCE } from "./publicinstance";
@@ -186,7 +186,21 @@ function announce(text: string): void {
   }, 50);
 }
 
+/** The open vault is read from its first line. Where the popup is short (a large zoom), the locked view's password field
+ *  scrolls it down to itself; the search then takes the focus without scrolling, so without this the popup would stay
+ *  there, with what stands above the list out of view. */
+function backToTop(): void {
+  document.documentElement.scrollTop = 0; // the page itself scrolls where the popup is short
+  const region = document.querySelector(".pop-scroll");
+  if (region !== null) region.scrollTop = 0;
+}
+
+/** Whether the open vault's view was the last one drawn: its list, a login's details, or an ask in their place. */
+let vaultShown = false;
+
 function showView(unlocked: boolean): void {
+  const opens = unlocked && !vaultShown;
+  vaultShown = unlocked;
   askDrop(); // an ask drawn in place of the list goes with any change of view; the next read draws it again if it stands
   // The detail view is a transient overlay of the unlocked list — only openDetail() shows it,
   // so any list/lock transition drops it (and any revealed password rendered inside it).
@@ -199,6 +213,7 @@ function showView(unlocked: boolean): void {
   el("unlocked").hidden = !unlocked;
   el("lock").hidden = !unlocked;
   el("sign-out").hidden = !unlocked; // spec 01 §8.4 — full sign-out, distinct from Lock
+  if (opens) backToTop();
   if (!unlocked) setAllCount(null); // the count belongs to the open vault: it goes with the lock
   syncHeaderOrigin(); // a change of screen: the header's origin follows it
   if (!unlocked) {
@@ -206,6 +221,8 @@ function showView(unlocked: boolean): void {
     el("grants-waiting").hidden = true; // unlocked-session chrome — refresh() re-derives it
     el("wrong-vault").hidden = true; // A1b: likewise
     renderItemReplay([]); // the item-replay notice is the session's: it goes with the lock
+    renderCopyNotices([]); // these name items; the next unlock draws them again
+    renderHeldSavesLost(undefined); // likewise: the open vault's account alone is told
     clearTabCapture(); // the section's lines, and any press waiting for its answer, go with the lock
     el("save-vault").hidden = true; // the switch is unlocked-only; its rows go with the lock
     el("save-vault-rows").replaceChildren();
@@ -252,6 +269,7 @@ async function refresh(): Promise<void> {
   if (s?.unlocked) capturesLostShown = null;
   el("captures-lost").hidden = capturesLostShown === null;
   el("captures-lost").textContent = capturesLostShown ?? "";
+  renderHeldSavesLost(s?.unlocked === true ? s.heldSavesLost : undefined);
   if (!s) {
     showView(false);
     showMsg("err", T.BACKEND_NOT_RESPONDING);
@@ -293,16 +311,13 @@ async function refresh(): Promise<void> {
   const timerLine = s.unlocked ? timerNoticeLine(s.timerNotice) : "";
   el("timer-notice").hidden = timerLine === "";
   el("timer-notice").textContent = timerLine;
-  // A conflict copy that landed without files the server no longer holds, said once on the result line.
+  renderCopyNotices(s.unlocked ? s.copyNotices ?? [] : []);
   // A conflict copy held unsent (in its own form for one held in memory only), said on the result line while it is
   // held, with its item's name (the named forms are the popup's only; the page's toast carries none).
-  const notices = s.unlocked ? s.copyNotices ?? [] : [];
   const copiesHeld = s.unlocked ? s.copiesWaiting ?? [] : [];
-  if (notices.length > 0 || copiesHeld.length > 0) {
+  if (copiesHeld.length > 0) {
     // Under a waiting copy's line, the storage-full line while its last refusal was quota_exceeded.
-    const heldLines = copiesHeld.flatMap((c) => [copyWaitsLine(c), copyStorageFullLine(c)].filter((l): l is string => l !== null));
-    showMsg("info", [...copyNoticeLines(notices), ...heldLines].join("\n"));
-    if (notices.length > 0) void ask({ type: "dismissCopyNotices", copyIds: notices.map((n) => n.copyId) });
+    showMsg("info", copiesHeld.flatMap((c) => [copyWaitsLine(c), copyStorageFullLine(c)].filter((l): l is string => l !== null)).join("\n"));
   }
   if (s.unlocked) {
     await loadUnlocked();
@@ -517,44 +532,111 @@ function showConfirmServer(block: ServerBlockWire, storeKept: boolean): void {
 /** The item-replay notice's lines as last drawn, each with what its Dismiss tells the worker. */
 let itemReplayDrawn: readonly ItemReplayShown[] = [];
 
-/** The item-replay notice's lines in their box, each in its tone: a warning in the danger strip of the lines beside it,
- *  a plain notice in the calm plate. Each is its words, then its Dismiss press (in the link look, as on the web). */
+/** A line that stands until it is dismissed, in its tone: a warning in the danger strip of the lines beside it, a plain
+ *  notice in the calm plate. It is its words, then its Dismiss press (in the link look, as on the web). */
+function standingLine(l: { warn: boolean; text: string }, dismiss: () => void): HTMLElement {
+  const line = document.createElement("div");
+  line.className = l.warn ? "must-change-strip grants-waiting" : "msg info item-replay-note";
+  line.textContent = l.text;
+  const press = document.createElement("button");
+  press.type = "button";
+  press.className = "link item-replay-dismiss";
+  press.textContent = T.ITEM_REPLAY_DISMISS;
+  press.addEventListener("click", dismiss);
+  line.append(press);
+  return line;
+}
+
+/** After the line that stood [at] in [box] was dismissed: the focus goes to the press of the line now in its place, else
+ *  of the line before, else to the search. */
+function focusAfterDismiss(box: HTMLElement, at: number): void {
+  const next = box.children[Math.min(at, box.children.length - 1)]?.children[0] as HTMLElement | undefined;
+  if (next !== undefined) next.focus();
+  else focusSearch();
+}
+
+/** The item-replay notice's lines in their box. */
 function renderItemReplay(lines: readonly ItemReplayShown[]): void {
   itemReplayDrawn = lines;
   const box = el("item-replay");
-  box.replaceChildren(
-    ...lines.map((l) => {
-      const line = document.createElement("div");
-      line.className = l.warn ? "must-change-strip grants-waiting" : "msg info item-replay-note";
-      line.setAttribute("role", "status");
-      line.textContent = l.text;
-      const press = document.createElement("button");
-      press.type = "button";
-      press.className = "link item-replay-dismiss";
-      press.textContent = T.ITEM_REPLAY_DISMISS;
-      press.addEventListener("click", () => void dismissItemReplay(l));
-      line.append(press);
-      return line;
-    }),
-  );
+  const drawn = lines.map((l) => standingLine(l, () => void dismissItemReplay(l)));
+  for (const line of drawn) line.setAttribute("role", "status");
+  box.replaceChildren(...drawn);
   box.hidden = lines.length === 0;
 }
 
 /**
  * The Dismiss of one drawn line: the worker keeps the line dismissed until the lock, for what the line showed only, and
- * the popup stops drawing it. The focus goes to the press of the line now in its place, else of the line before, else to
- * the search. Nothing is sent to the server and no item changes; a dismissal the worker refuses leaves the line as it is.
+ * the popup stops drawing it. Nothing is sent to the server and no item changes; a dismissal the worker refuses leaves
+ * the line as it is.
  */
 async function dismissItemReplay(line: ItemReplayShown): Promise<void> {
   const r = await ask({ type: "dismissItemReplay", ...line.dismiss });
   if (r?.ok !== true) return;
   const at = itemReplayDrawn.indexOf(line);
   if (at < 0) return; // drawn again meanwhile, from a status answer that already says the dismissal
-  const rest = itemReplayDrawn.filter((l) => l !== line);
-  renderItemReplay(rest);
-  const next = rest.length === 0 ? undefined : (el("item-replay").children[Math.min(at, rest.length - 1)]?.children[0] as HTMLElement | undefined);
-  if (next !== undefined) next.focus();
-  else focusSearch();
+  renderItemReplay(itemReplayDrawn.filter((l) => l !== line));
+  focusAfterDismiss(el("item-replay"), at);
+}
+
+/** The copy notices as drawn now: the copy each is about, its words and its line. */
+let copyNoticesDrawn: { copyId: string; text: string; line: HTMLElement }[] = [];
+
+/** What became of a version that a save replaced, beside "saved" (saveoffer.ts copyNoticeLine): a warning where
+ *  no copy of it was made, else a plain notice. Each stands at every opening until it is dismissed. On the
+ *  result line the next message would write over it, often in the same moment. A line that stands is left where it is: a
+ *  screen reader reads out each one that is put into the box. */
+function renderCopyNotices(notices: readonly CopyLeftOutNotice[]): void {
+  const box = el("copy-notices");
+  const says = notices.flatMap((n) => copyNoticeLines([n]).map((text) => ({ copyId: n.copyId, text, warn: n.dropped !== undefined })));
+  const isSaid = (l: { copyId: string; text: string }) => says.some((s) => s.copyId === l.copyId && s.text === l.text);
+  const isDrawn = (s: { copyId: string; text: string }) => copyNoticesDrawn.some((l) => l.copyId === s.copyId && l.text === s.text);
+  const come = says.filter((s) => !isDrawn(s)).map((s) => ({ ...s, line: standingLine(s, () => void dismissCopyNotice(s.copyId)) }));
+  for (const l of copyNoticesDrawn) if (!isSaid(l)) box.removeChild(l.line);
+  box.append(...come.map((l) => l.line));
+  copyNoticesDrawn = [...copyNoticesDrawn.filter(isSaid), ...come];
+}
+
+/** Its Dismiss: the worker lets that notice go for good, and the popup stops drawing its line. */
+async function dismissCopyNotice(copyId: string): Promise<void> {
+  const r = await ask({ type: "dismissCopyNotices", copyIds: [copyId] });
+  if (r?.ok !== true) return; // the line stays, and can be dismissed again
+  const at = copyNoticesDrawn.findIndex((l) => l.copyId === copyId);
+  if (at < 0) return; // drawn again meanwhile, from a status answer that already says the dismissal
+  const box = el("copy-notices");
+  box.removeChild(copyNoticesDrawn[at]!.line); // only that one: a line put back would be read out again
+  copyNoticesDrawn = copyNoticesDrawn.filter((_, i) => i !== at);
+  focusAfterDismiss(box, at);
+}
+
+/** What the line of the lost Saves says now, by its number and mark; "" where none is drawn. */
+let heldSavesDrawn = "";
+/** The Saves pressed while locked and then lost, in the open vault's popup: the line, then its Dismiss. It stands at every
+ *  opening until it is dismissed, since a popup closes at the first click outside and the line sends the person to a site.
+ *  The same line is not written twice: a screen reader reads out every write. */
+function renderHeldSavesLost(lost: Res<"status">["heldSavesLost"]): void {
+  const box = el("held-saves-lost");
+  const text = heldSavesLostLine(lost?.count ?? 0);
+  const says = lost === undefined || text === null ? "" : `${lost.count} ${lost.tell}`;
+  if (says === heldSavesDrawn && box.hidden === (text === null)) return;
+  heldSavesDrawn = says;
+  box.hidden = text === null;
+  box.textContent = text ?? "";
+  if (lost === undefined || text === null) return;
+  const press = document.createElement("button");
+  press.type = "button";
+  press.className = "link item-replay-dismiss";
+  press.textContent = T.ITEM_REPLAY_DISMISS;
+  press.addEventListener("click", () => void dismissHeldSavesLost(lost));
+  box.append(press);
+}
+
+/** Its Dismiss: that many less are told from now on. A login lost since the line was drawn is told at the next opening. */
+async function dismissHeldSavesLost(lost: { count: number; tell: string }): Promise<void> {
+  const r = await ask({ type: "dismissHeldSavesLost", count: lost.count, tell: lost.tell });
+  if (r?.ok !== true) return; // the line stays, and can be dismissed again
+  renderHeldSavesLost(undefined);
+  focusSearch();
 }
 
 /** §4.4: the card notice beside a working server. Names are plain text, always beside their origin. */
@@ -804,13 +886,14 @@ async function loadUnlocked(): Promise<void> {
 }
 
 /**
- * The search field takes the focus as the list opens, so typing searches at once. While an item-replay notice stands it
- * takes it without scrolling: the popup stays at its top, so every notice is read from its first line. Safari on iOS: no
- * focus on the search field. It would raise the keyboard over the list the moment it appears.
+ * The search field takes the focus as the list opens, so typing searches at once. It takes it without scrolling: the popup
+ * stays at its top, so whatever stands above the list is read from its first line (a notice, the server's warning, the
+ * login caught on this tab). Safari on iOS: no focus on the search field. It would raise the keyboard over the list the
+ * moment it appears.
  */
 function focusSearch(): void {
   if (BUILD_TARGET === "safari") return;
-  el<HTMLInputElement>("search").focus({ preventScroll: !el("item-replay").hidden });
+  el<HTMLInputElement>("search").focus({ preventScroll: true });
 }
 
 /* ---- the active tab's capture, saved from the popup ---- */
@@ -2572,6 +2655,7 @@ async function runSearch(): Promise<void> {
 }
 
 el<HTMLInputElement>("search").addEventListener("input", () => {
+  el("search").scrollIntoView({ block: "nearest" }); // the whole field: by itself the browser brings only the caret into view
   window.clearTimeout(searchTimer);
   searchTimer = window.setTimeout(() => void runSearch(), 150);
 });
@@ -3086,6 +3170,8 @@ el("qu-toggle").addEventListener("click", async () => {
 // Design §4.4: both say first how many captured logins and cards were not saved, which they
 // delete (unsavedarm.ts), and a count that moved between the two clicks arms again with the new number.
 let signOutArmed: number | null = null;
+/** How many captured logins and cards the first click's line named (0: it named none). */
+let signOutShown = 0;
 const signOutLabel = T.SIGN_OUT;
 function disarmSignOut(): void {
   if (signOutArmed === null) return;
@@ -3111,13 +3197,15 @@ el("sign-out").addEventListener("click", async () => {
   const step = unsavedArmStep(signOutArmed, now.count, true);
   if (!step.act) {
     signOutArmed = step.armed;
+    signOutShown = now.captures;
     el("sign-out").textContent = T.SIGN_OUT_CONFIRM;
     const lines = [T.SIGN_OUT_EXPLAINED, unsavedCapturesLine("signout", now.captures, now.canSave, tabCaptureRoad()), signOutCopiesLine(now.copies)];
     showMsg("info", lines.filter((l): l is string => l !== null).join(" "));
     return;
   }
   disarmSignOut();
-  const out = await ask({ type: "signOut" }); // full wipe: blob + co-key + tokens + session (spec 01 §8.4)
+  const shown = now.captures > 0 && now.captures === signOutShown; // the first click's line named them: the person lets them go
+  const out = await (shown ? ask({ type: "signOut", unsavedShown: true }) : ask({ type: "signOut" })); // full wipe: blob + co-key + tokens + session (spec 01 section 8.4)
   clearTabCapture(); // what the section drew goes with the sign-out, as with a lock
   clearMsg();
   pinFallback = false;
@@ -3130,6 +3218,7 @@ el("sign-out").addEventListener("blur", disarmSignOut); // any move away cancels
 /* ---- footer ---- */
 
 let lockArmed: number | null = null;
+let lockShown = 0; // as signOutShown
 function disarmLock(): void {
   if (lockArmed === null) return;
   lockArmed = null;
@@ -3142,13 +3231,15 @@ el("lock").addEventListener("click", async () => {
   const step = unsavedArmStep(lockArmed, now.lockCount, false);
   if (!step.act) {
     lockArmed = step.armed;
+    lockShown = now.lockCaptures;
     el("lock").textContent = T.LOCK_CONFIRM;
     const lines = [unsavedCapturesLine("lock", now.lockCaptures, now.canSave, tabCaptureRoad()), lockCopiesLine(now.memoryOnlyCopies)];
     showMsg("info", lines.filter((l): l is string => l !== null).join(" "));
     return;
   }
   disarmLock();
-  await ask({ type: "lock" });
+  const shown = now.lockCaptures > 0 && now.lockCaptures === lockShown; // as at Sign out
+  await (shown ? ask({ type: "lock", unsavedShown: true }) : ask({ type: "lock" }));
   clearTabCapture(); // what the section drew goes with the lock
   clearMsg();
   await refresh();

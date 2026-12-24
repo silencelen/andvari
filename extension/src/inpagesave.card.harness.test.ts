@@ -51,7 +51,10 @@ function stringsIn(v: unknown, out: string[] = []): string[] {
 
 /** Nothing of the card but its brand, last four digits and vault: no PAN, CVC, expiry, holder name or postal code. */
 function assertNoCardSecret(answer: unknown, what: string): void {
-  const text = JSON.stringify(answer) ?? "";
+  // The view's number comes from the clock, so its digits can hold a short made-up value by chance: it is read by itself.
+  const numbers: unknown[] = [];
+  const text = JSON.stringify(answer, (k, v) => (k === "seq" ? void numbers.push(v) : v)) ?? "";
+  for (const n of numbers) assert.ok(typeof n === "number" && Math.abs(Date.now() - n) < 60_000, `${what}: the view's number is the clock's`);
   for (const [name, secret] of [
     ["the PAN", PAN],
     ["the PAN's first twelve digits", PAN.slice(0, 12)],

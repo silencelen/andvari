@@ -817,7 +817,7 @@ object HouseholdCopy {
     private fun apiCopy(e: ApiException): String = when (e.code) {
         // Vault lifecycle (§11) — NATIVE-PINNED, identical in android + desktop today.
         "owner_must_transfer_or_delete" -> "You own this vault, so you can't just leave it — make someone else the owner first, or delete it."
-        "vault_deleted" -> "This vault was deleted. The owner can restore it for a few more days."
+        "vault_deleted" -> "This vault was deleted. If you want it back, restore it now: this server erases deleted vaults after a while."
         "vault_gone" -> "The restore window has passed — this vault's data has been erased."
         "vault_state_changed" -> "This vault changed since you tried that — reload and try again."
         "transfer_not_pending" -> "This ownership offer is no longer active."

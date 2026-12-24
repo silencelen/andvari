@@ -885,6 +885,8 @@ export interface BannerResult {
   ok: boolean;
   text: string;
   parts?: OfferPart[];
+  /** How long this answer stays, where it needs longer than the banner's own time for one of its kind. */
+  stayMs?: number;
 }
 
 interface BannerSpec {
@@ -948,7 +950,8 @@ function offerBanner(spec: BannerSpec): void {
       // now holds the verdict instead; the page's own tab order is untouched (tabindex -1).
       bar.focus();
       announceLive(r.text); // Cut N: the verdict is spoken, not just painted (the banner auto-closes)
-      window.setTimeout(() => closeBanner(bar), r.ok ? spec.okMs : spec.errMs);
+      if (r.stayMs !== undefined && bannerEl === bar) bannerDecline = () => closeBanner(bar); // a line that stays longer can be closed with Escape
+      window.setTimeout(() => closeBanner(bar), r.stayMs ?? (r.ok ? spec.okMs : spec.errMs));
     });
   });
   ghost.addEventListener("click", (e) => {

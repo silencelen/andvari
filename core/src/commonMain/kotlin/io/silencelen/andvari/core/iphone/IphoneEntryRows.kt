@@ -118,10 +118,11 @@ internal object IphoneEntryRows {
         // of the first plain notice that says why the app is here, under its one Dismiss; with none, a plain notice of its
         // own, first, with the same Dismiss.
         var forgot = screen.editorNotKeptAtForget
+        // Each Dismiss takes all of these notices, so one that comes up later begins the first second again for all of them.
         fun close(id: String) = form.press("$id.dismiss", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
             actions.dismissNotice(screen)
             run.done()
-        }
+        }.also { form.toldOnce("$id.dismiss", rows) }
         fun add(id: String, text: IphoneText, tone: IphoneTone) {
             val joined = forgot?.takeIf { tone == IphoneTone.PLAIN }
             if (joined != null) forgot = null

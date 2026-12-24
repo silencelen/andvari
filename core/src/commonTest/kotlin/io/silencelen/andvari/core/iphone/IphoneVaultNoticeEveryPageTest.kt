@@ -89,7 +89,8 @@ class IphoneVaultNoticeEveryPageTest {
         val crashes = Crashes()
         val fake = fake(FakeScene.VAULTS)
         val api = Hands(fake)
-        val m = model(api, crashes)
+        var now = 60_000L
+        val m = model(api, crashes, { now })
         val screens = IphoneScreens(m, crashes.scope, {})
         val actions = screens.actions
         var put = Put()
@@ -141,7 +142,9 @@ class IphoneVaultNoticeEveryPageTest {
             return content().state.items.single().itemId
         }
 
-        fun close(mark: Long): IphoneRow.Press = assertIs<IphoneRow.Press>(all().single { it.id == "$NOTICE_PREFIX$mark.close" }, "close $mark")
+        /** The Close of the notice [mark], a second after it is drawn: when it can put the notice away. */
+        fun close(mark: Long): IphoneRow.Press =
+            assertIs<IphoneRow.Press>(all().single { it.id == "$NOTICE_PREFIX$mark.close" }, "close $mark").also { now += 1_000 }
     }
 
     /** One page of the open vault: its name, the id of a row only it draws, and how a case opens it. */
@@ -274,6 +277,7 @@ class IphoneVaultNoticeEveryPageTest {
         b.actions.openItem(id)
         b.seen()
         assertTrue(ITEM_BACK in b.ids(), "the bed: the item's page")
+        b.now += 1_000
         kept.tap.press(emptyMap())
         b.actions.dismissContentNotice(41L)
         b.seen()
@@ -301,6 +305,7 @@ class IphoneVaultNoticeEveryPageTest {
         b.actions.openItem(id)
         b.seen()
         assertTrue(ITEM_BACK in b.ids(), "the bed: the item's page")
+        b.now += 1_000
         fromList.tap.press(emptyMap())
         b.seen()
         assertEquals(0, b.content().noticesPutAway, "the list's Close, pressed on the item's page, does nothing")
@@ -313,6 +318,7 @@ class IphoneVaultNoticeEveryPageTest {
         b.actions.closeItem()
         b.seen()
         assertTrue(SEARCH in b.ids(), "the bed: the list")
+        b.now += 1_000
         fromItem.tap.press(emptyMap())
         b.seen()
         assertEquals(1, b.content().noticesPutAway, "the item page's Close, pressed on the list, does nothing")

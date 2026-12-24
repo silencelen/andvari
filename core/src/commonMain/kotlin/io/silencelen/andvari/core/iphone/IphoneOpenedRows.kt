@@ -130,11 +130,11 @@ internal object IphoneOpenedRows {
     /**
      * A link for another server, in Android's order: the link's line and that server, the quiet line of what the switch
      * signs out here, then the switch's question as the model holds it open for this very link
-     * ([IphoneTrustModel.openedSwitchShown]). On its first step: the lines about changes not sent (and what sending them
-     * first answered), sending first where the engine offers it, trying the opening again where the words have it, and
-     * the switch ([IphoneActions.switchOpened]), off while busy or while its switch is under way. On its second step the
-     * switch's own question stands in the switch's place, its yes ([IphoneActions.confirmSwitch]) and its way back
-     * ([IphoneActions.backFromSwitch]). Every value is shown as a label: a server's name is nobody's word.
+     * ([IphoneTrustModel.openedSwitchShown]). On its first step: the engine's lines on what this switch would lose (and
+     * what sending first answered), sending first where the engine offers it, trying the opening again where the words
+     * have it, and the switch ([IphoneActions.switchOpened]), off while busy or while its switch is under way. On its
+     * second step the switch's own question stands in the switch's place, its yes ([IphoneActions.confirmSwitch]) and
+     * its way back ([IphoneActions.backFromSwitch]). Every value is shown as a label: a server's name is nobody's word.
      */
     private fun otherInstance(form: IphoneForm, model: IphoneTrustModel, opened: OpenedInvite.OtherInstance, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
@@ -147,7 +147,7 @@ internal object IphoneOpenedRows {
         val state = model.openedSwitchShown(opened)
         val words = state?.let { IphoneSentences.signOutAsk(it) }
         if (state != null && words != null && state.step == SignOutStep.SECOND) {
-            val body = words.lines.mapIndexed { i, line -> IphoneRow.Line("$SWITCH_ASK.line.$i", line, IphoneLineLook.PLAIN) }
+            val body = IphoneAskRows.wordLines(SWITCH_ASK, words, "second")
             val confirm = words.confirm ?: IphoneSharingRows.line(opened.switchLabel)
             val yes = form.press(SWITCH_YES, confirm, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
                 actions.confirmSwitch(opened)
@@ -161,7 +161,7 @@ internal object IphoneOpenedRows {
             return rows
         }
         if (state != null && words != null) {
-            words.lines.forEachIndexed { i, line -> rows += IphoneRow.Line("$UNSENT.line.$i", line, IphoneLineLook.PLAIN) }
+            rows += IphoneAskRows.wordLines(UNSENT, words, "first")
             val sendFirst = state.check?.sendFirstLabel
             if (sendFirst != null && !state.sending && state.check?.unopenableCopy != true) {
                 rows += form.press(SEND_FIRST, IphoneText.of(sendFirst), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->

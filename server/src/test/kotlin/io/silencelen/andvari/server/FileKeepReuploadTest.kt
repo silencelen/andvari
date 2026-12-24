@@ -110,7 +110,7 @@ class FileKeepReuploadTest {
         s.raceHook = { point ->
             if (point == FileKeepSeam.fileRemovalRacePoint && fired.compareAndSet(false, true)) {
                 val t = Thread {
-                    sent.set(runCatching { runBlocking { s.attachments.store(me.userId, f.id, x, pv, ByteReadChannel(f.bytes)) } })
+                    sent.set(runCatching { runBlocking { s.attachments.store(me.userId, f.id, x, pv, ByteReadChannel(f.bytes), f.bytes.size.toLong()) } })
                 }
                 racer.set(t)
                 t.start()

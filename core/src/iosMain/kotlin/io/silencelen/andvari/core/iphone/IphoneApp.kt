@@ -1,6 +1,7 @@
 package io.silencelen.andvari.core.iphone
 
 import io.silencelen.andvari.core.app.AppApi
+import io.silencelen.andvari.core.app.SaveQueueStore
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.client.session.IosClocks
 import io.silencelen.andvari.core.ios.AndvariBridgeApp
@@ -57,9 +58,12 @@ object IphoneApp {
     @Throws(Exception::class)
     fun screens(onChange: (IphoneScreenPart) -> Unit, keptAppearance: () -> String?, keepAppearance: (String) -> Unit): IphoneScreens? {
         built?.let { return it }
-        demo?.let { return build(it, NO_LINK_BASE, { false }, {}, onChange, keptAppearance, keepAppearance) }
+        demo?.let { return build(it, NO_LINK_BASE, { false }, {}, { 0 }, onChange, keptAppearance, keepAppearance) }
         val seam = AndvariBridgeApp.app() ?: return null
-        return build(seam.api, seam.joinBase ?: NO_LINK_BASE, { seam.savedSignInUnreadable }, { seam.signedInAgain() }, onChange, keptAppearance, keepAppearance)
+        return build(
+            seam.api, seam.joinBase ?: NO_LINK_BASE, { seam.savedSignInUnreadable }, { seam.signedInAgain() }, { seam.caughtLoginsWaiting(it) },
+            onChange, keptAppearance, keepAppearance,
+        )
     }
 
     private fun build(
@@ -67,6 +71,7 @@ object IphoneApp {
         joinBase: String,
         sessionFileUnreadable: () -> Boolean,
         sessionReplaced: () -> Unit,
+        caughtLogins: (count: (SaveQueueStore) -> Int?) -> Int?,
         onChange: (IphoneScreenPart) -> Unit,
         keptAppearance: () -> String?,
         keepAppearance: (String) -> Unit,
@@ -75,7 +80,7 @@ object IphoneApp {
         val scope = CoroutineScope(
             SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, t -> if (Contained.isFault(t)) model?.fault(null) },
         )
-        val m = IphoneTrustModel(api, scope, joinBase, IosClocks::monotonicMs, sessionFileUnreadable, sessionReplaced, keptAppearance, keepAppearance)
+        val m = IphoneTrustModel(api, scope, joinBase, IosClocks::monotonicMs, sessionFileUnreadable, sessionReplaced, keptAppearance, keepAppearance, caughtLogins)
         // The engine gives the ask's wait in wall time, so its seconds are counted on the phone's wall clock.
         m.askWallClock = IosClocks::wallMs
         model = m

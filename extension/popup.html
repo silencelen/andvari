@@ -82,11 +82,16 @@
     <!-- Items the per-item counter kept off in this session: one line per vault and case, each in its tone. Lines are set
          by popup.ts (itemreplay.ts), text only; unlocked-only, gone with the lock. -->
     <div id="item-replay" hidden></div>
+    <!-- What became of a version that a save replaced: one line per copy notice (saveoffer.ts), each until its
+         Dismiss. Lines are set by popup.ts, text only; unlocked-only. The box is a live region from the first paint and is
+         never hidden: a line put into it is then read out, and only that line. Empty, it takes no room. -->
+    <div id="copy-notices" role="status" aria-atomic="false"></div>
     <!-- Shown when the browser refused an alarm (the auto-lock's first); the deadline still locks on time. -->
     <div id="timer-notice" class="must-change-strip grants-waiting" role="status" hidden></div>
     <!-- Design §4.4: logins and cards a lock nobody was asked about (the idle lock, or the sign-out after the server
          ended the session for good) deleted unsaved; said once, while locked. Text is set by popup.ts. -->
     <div id="captures-lost" class="must-change-strip grants-waiting" role="status" hidden></div>
+    <div id="held-saves-lost" class="must-change-strip grants-waiting" role="status" hidden></div>
 
     <!-- Design 2026-11-15 §12.2, §12.3: no usable server, so the worker signs in NOWHERE. Shown INSTEAD of the sign-in
          form. `no_server`: the first popup — "andvari" (the public instance, from its baked card) or "Your own server"
