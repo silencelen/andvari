@@ -26,7 +26,7 @@ SCRIPT="${PRUNE_SCRIPT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/prune-a
 FAILED=0
 fail() { echo "    FAIL: $*" >&2; FAILED=1; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" && [ -d "$WORK" ] || { echo "prune-downloads.test.sh: mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 DL="$WORK/downloads"
 BAK="$WORK/manifest-backups"

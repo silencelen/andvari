@@ -123,10 +123,7 @@ jobs:
           echo "build number $N"
 
       - name: Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        run: bash gradle/java-17.sh
 
       # libsodium is not taken from the runner's cache here. The builds that are signed and shipped come from this
       # workflow, so every run fetches the pinned release, checks its SHA-256 and builds it: prepare.sh runs

@@ -16,7 +16,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCAN="$HERE/public-gate.py"
 
-T=$(mktemp -d)
+T=$(mktemp -d) && [ -d "$T" ] || { echo "public-gate.test.sh: mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_AUTHOR_NAME=fixture GIT_COMMITTER_NAME=fixture

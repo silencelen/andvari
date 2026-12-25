@@ -34,7 +34,7 @@ COUNT="$HERE/journey-count.py"
 UNZIP="$HERE/journey-unzip.py"
 FIX="$HERE/fixtures/journey-count"
 
-tmp=$(mktemp -d)
+tmp=$(mktemp -d) && [ -d "$tmp" ] || { echo "journey-count.test.sh: mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 for w in webA webB webC; do mkdir -p "$tmp/$w/src/journeys"; done
 mkdir -p "$tmp/webNone/src" "$tmp/r"

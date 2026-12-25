@@ -364,7 +364,7 @@ export function focused(): Element | null {
 }
 
 /** The Enter key on the focused element (or [at]), with the browser's default action where the page did not cancel it. */
-export async function pressEnter(at?: Element): Promise<void> {
+export async function pressEnter(at?: Element, totalMs = SETTLE_TOTAL_MS): Promise<void> {
   const w = win();
   const target = (at ?? focused() ?? w.document.body) as HTMLElement;
   await act(async () => {
@@ -382,7 +382,7 @@ export async function pressEnter(at?: Element): Promise<void> {
       } else form.requestSubmit();
     }
   });
-  await settle();
+  await settle(3, totalMs);
 }
 
 /** The buttons whose text is [text]. */

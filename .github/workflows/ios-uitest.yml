@@ -127,10 +127,7 @@ jobs:
 
       - name: Java
         if: ${{ !inputs.only || matrix.part == 1 }}
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        run: bash gradle/java-17.sh
 
       # Everything Gradle and npm produce for this job, keyed on every input they read. A change to the app's
       # Swift or to the tests alone skips the Kotlin/Native link, which is most of a cold run. The Safari files are the
@@ -387,7 +384,8 @@ jobs:
         id: smallphone
         if: ${{ !cancelled() && !inputs.only && matrix.part == 3 && (steps.uitests.outcome == 'success' || steps.uitests.outcome == 'failure') }}
         continue-on-error: true
-        timeout-minutes: 30
+        # Up to 5 minutes for the log below, 3 to start the phone, and 15 for each of the two tests.
+        timeout-minutes: 45
         run: |
           set +e
           . app-ios/uitest/env.sh
@@ -399,6 +397,8 @@ jobs:
               --predicate 'process BEGINSWITH "Andvari" OR (process IN {"MobileSafari", "com.apple.WebKit.Networking", "trustd"} AND (eventMessage CONTAINS[c] "uitest.test" OR eventMessage CONTAINS ":8443" OR eventMessage CONTAINS[c] "andvari uitest CA")) OR (eventMessage CONTAINS[c] "andvari" AND NOT process IN {"installcoordinationd", "CoreSimulatorBridge", "runningboardd", "SpringBoard", "backboardd", "lsd", "installd"})' \
               > out/simulator-part.log 2>&1 || true
             gzip -f out/simulator-part.log || true
+            # Part 3's phone has done its work. Left on, it slows the small phone down.
+            xcrun simctl shutdown "$UITEST_UDID" || true
           fi
           dir=out/small-phone
           touch_id=-only-testing:AndvariUITests/N2PicturesTests/test05_LockScreenQuickUnlockTouchID
@@ -590,10 +590,7 @@ jobs:
           xcrun simctl list runtimes
 
       - name: Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        run: bash gradle/java-17.sh
 
       # libsodium, the Safari files and the Kotlin framework as prepare.sh makes them, but the DEBUG framework: the
       # release one hands out no demo, and the test then fails at its first check.
@@ -820,10 +817,7 @@ jobs:
           xcrun simctl list runtimes
 
       - name: Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        run: bash gradle/java-17.sh
 
       # libsodium, the Safari files and the Kotlin framework as prepare.sh makes them, but the DEBUG framework: the
       # release one hands out no made-up kit, and every test then fails at its first check.

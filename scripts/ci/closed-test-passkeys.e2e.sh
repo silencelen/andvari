@@ -40,7 +40,7 @@ BUILD_SCRIPT_ENV="ANDVARI_CLOSED_TEST_PASSKEYS"
 FULL=0
 [ "${1:-}" = "--full" ] && FULL=1
 
-W="$(mktemp -d)"
+W="$(mktemp -d)" && [ -d "$W" ] || { echo "closed-test-passkeys.e2e.sh: mktemp failed" >&2; exit 1; }
 trap 'rm -rf -- "$W"' EXIT
 FAILED=0
 fail() { echo "    FAIL: $*" >&2; FAILED=1; }

@@ -139,10 +139,7 @@ jobs:
 
       # The toolchain every module pins (jvmToolchain(17)).
       - name: Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        run: bash gradle/java-17.sh
 
       # One Node version for every run: 22, the lowest CONTRIBUTING.md allows.
       - name: Node 22

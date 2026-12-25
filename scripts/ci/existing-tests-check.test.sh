@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$HERE/../.." && pwd)"
 CHECK="$HERE/existing-tests-check.sh"
 
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) && [ -d "$WORK" ] || { echo "existing-tests-check.test.sh: mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 R="$WORK/repo"
 

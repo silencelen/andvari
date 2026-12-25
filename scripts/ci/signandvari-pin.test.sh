@@ -65,7 +65,7 @@ REAL_GIT="$(command -v git)"
 FAILED=0
 fail() { echo "    FAIL: $*" >&2; FAILED=1; }
 
-W="$(mktemp -d)"
+W="$(mktemp -d)" && [ -d "$W" ] || { echo "signandvari-pin.test.sh: mktemp failed" >&2; exit 1; }
 SRV_PID=""
 cleanup() { [ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; rm -rf "$W"; }
 trap cleanup EXIT

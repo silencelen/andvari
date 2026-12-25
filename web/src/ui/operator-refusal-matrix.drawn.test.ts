@@ -27,7 +27,7 @@ import { recordSelfIdentityPub } from "../vault/selfidentity";
 import type { VaultStore } from "../vault/store";
 import { App } from "./App";
 import { FORKED_COPY_OPEN, FORKED_COPY_READ_OPERATOR, IDENTITY_FAULT, KIT_RECOVERY_STORED_UNCHECKED, OFFLINE_TRY_SERVER, OPERATOR_KIT_RESET_NOT_ON_WEB, OPERATOR_NOT_ON_WEB, SIGN_IN, SIGN_IN_FORGOT } from "./copy";
-import { buttonsNamed, click, closePage, draw, type Drawn, openPage, pressEnter, settle, type } from "./dom.testkit";
+import { buttonsNamed, click as clickFor, closePage, draw, type Drawn, openPage, pressEnter as pressEnterFor, settle as settleFor, type } from "./dom.testkit";
 import { createWebContext, type WebContext } from "./opensession";
 import { markAt, webStorage } from "./restorestop.testkit";
 import { loadSession, makeClient, REVOKE_UNCONFIRMED, revokeSessionBestEffort, saveSession, type Session, SESSION_STORAGE_KEY } from "./session";
@@ -497,6 +497,16 @@ function storedOperator(ctx: WebContext): string | null {
 
 /** This browser's own record binds alice's address to her account (as an earlier unlock here wrote it). */
 const bindTheAddress = (): void => recordSelfIdentityPub(USER, { identityPub: alice.identityPub } as unknown as Account, FIRST_EMAIL);
+
+/**
+ * How long the wait after one act here may last in all. The roads derive their keys at the product's own cost, and on a
+ * busy host two of those derivations can take longer than a settle's usual total. This total is under each case's own
+ * limit, so an act that never ends still fails with settle's message.
+ */
+const ACT_TOTAL_MS = 90_000;
+const settle = (turns: number): Promise<void> => settleFor(turns, ACT_TOTAL_MS);
+const click = (el: Element): Promise<void> => clickFor(el, ACT_TOTAL_MS);
+const pressEnter = (at: Element): Promise<void> => pressEnterFor(at, ACT_TOTAL_MS);
 
 /** The pair a held session keeps. */
 const HELD_PAIR = { accessToken: "a", refreshToken: "r" };
@@ -1115,7 +1125,7 @@ describe("an open session's event socket, as it is opened", () => {
           nothingAfterTheStore([]);
           expect(server.sockets, "event sockets opened").toEqual([]);
         } else expect(server.sockets, "the event socket opened, as always").toEqual([SOCKET]);
-      }, 30_000);
+      }, 120_000);
     }
   }
 });

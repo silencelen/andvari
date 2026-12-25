@@ -145,6 +145,10 @@ echo "==> CI tripwires: CodeQL Kotlin-emptiness, doc-leak scanner (fixtures + li
 # every rule trips and its near miss passes, on throwaway repositories with no network, and that a pull request
 # editing the scanner is still judged by the base copy.
 (cd "$REPO_DIR" && bash scripts/ci/public-gate.test.sh)
+# The hosted workflows get their Java from gradle/java-17.sh, which unpacks an archive only if it has the SHA-256 pinned
+# there. This checks that every job that runs Gradle takes its Java from that script, and drives the script with
+# archives made here, with no network.
+(cd "$REPO_DIR" && bash scripts/ci/java-17.test.sh)
 # prune-artifacts.sh --downloads DELETES from a public directory on the instance (audit H107), and
 # its retention rule is a handful of regexes plus a keep-set. This drives the whole mode against a
 # fake /downloads on tmpfs (via the mode's test-harness env knobs) and asserts the three rules that
