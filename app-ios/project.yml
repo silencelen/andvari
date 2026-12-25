@@ -52,11 +52,14 @@ targets:
     type: application
     platform: iOS
     sources:
-      # The two entitlements files are only named by CODE_SIGN_ENTITLEMENTS below: never a resource of the app.
-      # The folder also holds the public instance's spec, copied in by scripts/prepare.sh: the app reads it from the
-      # root of its bundle, where Xcode puts a plain file of this folder.
-      - path: Andvari
-        excludes: ["Andvari.entitlements", "Andvari-Debug.entitlements"]
+      # Start look, a test app of its own, never merged. It holds none of andvari's screens.
+      - path: StartLook/App
+      - path: Andvari/Assets.xcassets
+      - path: StartLook/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      # The build's check compares this file with spec/public-instance.json. Nothing here reads it.
+      - path: Andvari/public-instance.json
+        buildPhase: resources
     dependencies:
       - target: AndvariSafari
         embed: true
@@ -65,17 +68,15 @@ targets:
     info:
       path: Andvari/Info.plist
       properties:
-        CFBundleDisplayName: andvari
+        CFBundleDisplayName: Start look
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSFaceIDUsageDescription: andvari uses Face ID to unlock your vault.
-        NSCameraUsageDescription: andvari uses the camera to scan documents into an item, and to scan a household member's code when you check who they are.
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.andvaripass.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.silencelen.look
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_IDENTITY: "Apple Distribution"
         TARGETED_DEVICE_FAMILY: "1"
@@ -83,7 +84,6 @@ targets:
         # lock on leaving (the App Store Connect untick is the owner's release-day step).
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
-        PROVISIONING_PROFILE_SPECIFIER: "com.andvaripass.app AppStore 2026-12-02"
       # The entitlements are two files kept by hand, one per configuration; they differ only in the App Groups.
       # The application groups are shared with both extensions: the non-secret session state, the quick-unlock key,
       # the AutoFill snapshot and the save queue (IosStorageConfig). The session's tokens are never there.
@@ -104,29 +104,27 @@ targets:
     type: app-extension
     platform: iOS
     sources:
-      - path: AndvariSafari/SafariWebExtensionHandler.swift
+      - path: StartLook/Safari
       # Safari loads manifest.json from the root of the .appex, so these are copied flat.
       # Only icons/ keeps its folder. A root folder called "Resources" also breaks codesign.
-      - path: AndvariSafari/web
-        excludes: ["icons/**"]
+      - path: StartLook/web
         buildPhase: resources
       - path: AndvariSafari/web/icons
         type: folder
         buildPhase: resources
       # The extension's privacy manifest, copied to the root of the .appex like the files above.
-      - path: AndvariSafari/PrivacyInfo.xcprivacy
+      - path: StartLook/PrivacyInfo.xcprivacy
         buildPhase: resources
     info:
       path: AndvariSafari/Info.plist
       properties:
-        CFBundleDisplayName: andvari
+        CFBundleDisplayName: Start look
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
-        NSFaceIDUsageDescription: andvari uses Face ID to unlock your vault before it fills a password.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.Safari.web-extension
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).StartLookSafari
     postBuildScripts:
       # The extension's UI-test build (extension/build.mjs, UITEST=1) lists the test site's stand-in payment provider,
       # and its DEBUG=1 build the payment providers' test hosts. A Release build, which is what an archive is, must
@@ -143,14 +141,13 @@ targets:
           fi
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.andvaripass.app.safari
+        PRODUCT_BUNDLE_IDENTIFIER: com.silencelen.look.safari
         # The script above reads the built extension's own files.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         CODE_SIGN_IDENTITY: "Apple Distribution"
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
-        PROVISIONING_PROFILE_SPECIFIER: "com.andvaripass.app.safari AppStore 2026-12-02"
         # The native handler opens the app's snapshot through the Kotlin core (the same read-only vault as AutoFill),
         # so this target links it, as the base settings say.
       # The entitlements are two files kept by hand, one per configuration; neither lies in the sources above.
@@ -167,35 +164,31 @@ targets:
     type: app-extension
     platform: iOS
     sources:
-      # The two entitlements files are only named by CODE_SIGN_ENTITLEMENTS below: never a resource of the extension.
-      - path: AndvariAutoFill
-        excludes: ["AndvariAutoFill.entitlements", "AndvariAutoFill-Debug.entitlements"]
+      - path: StartLook/AutoFill
+      - path: StartLook/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: AndvariAutoFill/Info.plist
       properties:
-        CFBundleDisplayName: andvari
+        CFBundleDisplayName: Start look
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
-        NSFaceIDUsageDescription: andvari uses Face ID to unlock your vault before it fills a password, signs you in with a passkey or creates a passkey.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).StartLookAutoFill
           NSExtensionAttributes:
             ASCredentialProviderExtensionCapabilities:
               ProvidesPasswords: true
-              ProvidesPasskeys: true
-              ProvidesOneTimeCodes: true
-              # iOS 26.2: the system offers to save new logins to andvari (queued for the app to confirm).
-              SupportsSavePasswordCredentials: true
+              # iOS opens this part's page as soon as it's switched on in Settings.
+              ShowsConfigurationUI: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.andvaripass.app.autofill
+        PRODUCT_BUNDLE_IDENTIFIER: com.silencelen.look.autofill
         CODE_SIGN_IDENTITY: "Apple Distribution"
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
-        PROVISIONING_PROFILE_SPECIFIER: "com.andvaripass.app.autofill AppStore 2026-12-02"
       # The entitlements are two files kept by hand, one per configuration. A Release build is granted the app's
       # group only; a Debug build also the old group, which leaves the Debug file together with the old screens'
       # storage code.

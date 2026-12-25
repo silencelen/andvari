@@ -231,3 +231,9 @@ tasks.register<JavaExec>("checkIphoneReleaseWording") {
     classpath = files(test.output.allOutputs, test.runtimeDependencyFiles ?: files())
     mainClass.set("io.silencelen.andvari.core.iphone.IphoneReleaseWordingKt")
 }
+
+// For one test app, which is never merged: the shared framework holds the start mark, its look and a stand-in for one name, and
+// nothing else of the core.
+kotlin.sourceSets.named("commonMain") { kotlin.setSrcDirs(listOf("src/startLook/common")) }
+kotlin.sourceSets.named("iosMain") { kotlin.setSrcDirs(listOf("src/startLook/ios")) }
+kotlin.sourceSets.named("iosArm64Main") { kotlin.setSrcDirs(listOf("src/startLook/iosArm64")) }
