@@ -135,7 +135,7 @@ jobs:
 
       # The same check gradle-wrapper-validation.yml makes, here before this job runs the wrapper.
       - name: Gradle wrapper validation
-        uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # The toolchain every module pins (jvmToolchain(17)).
       - name: Java
