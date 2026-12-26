@@ -16,7 +16,7 @@ dependencies {
 
     implementation(libs.ktor.server.core)
     // Every io.netty module ktor-server-netty brings in, at one fixed 4.1 release.
-    implementation(platform("io.netty:netty-bom:4.1.142.Final"))
+    implementation(platform("io.netty:netty-bom:4.2.22.Final"))
     implementation(libs.ktor.server.netty)
     implementation(libs.ktor.server.websockets)
     implementation(libs.ktor.server.content.negotiation)
