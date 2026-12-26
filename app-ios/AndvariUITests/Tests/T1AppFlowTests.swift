@@ -99,6 +99,9 @@ final class T1AppFlowTests: UITestCase {
             Thread.sleep(forTimeInterval: 2)
         }
         step("locked-on-return") {
+            // activate() starts an app that is not running: a new process opens locked too, so it would pass unseen.
+            let before = app.state
+            if !appProcessStands(before) { failGoneBeforeBroughtBack(before); return }
             app.activate()
             expectScreen(.unlock)
         }

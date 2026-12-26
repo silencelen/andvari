@@ -168,8 +168,8 @@ class IphoneDevicesRevokeTest {
             assertNotNull(screen(), "the bed: the card is open")
         }
 
-        fun back() {
-            assertIs<IphoneRow.Back>(all().single { it.id == BACK }, BACK).tap.press(emptyMap())
+        fun back(id: String = BACK) {
+            assertIs<IphoneRow.Back>(all().single { it.id == id }, id).tap.press(emptyMap())
             seen()
         }
 
@@ -277,7 +277,6 @@ class IphoneDevicesRevokeTest {
         const val TITLE = "vault.settings.devices.title"
         const val REVOKE_LINE = "vault.settings.devices.revokeLine"
         const val ADD = "vault.settings.devices.add"
-        const val CLOSE = "vault.settings.devices.close"
         const val FIELD = "vault.settings.devices.password"
         const val REVOKE = "vault.settings.devices.revoke."
         const val DEVICE = "vault.settings.devices.device."
@@ -304,7 +303,7 @@ class IphoneDevicesRevokeTest {
 
     /** Attack: a press for this device, a press out of place, a field that is not hidden, or a press enabled while it must not be. */
     @Test
-    fun eachOtherDeviceHasItsPressThenOneHiddenFieldTheQuietLineAndClose() {
+    fun eachOtherDeviceHasItsPressThenOneHiddenFieldAndTheQuietLine() {
         val b = Bed()
         b.three()
         val card = b.card()
@@ -312,7 +311,7 @@ class IphoneDevicesRevokeTest {
         val ra = assertNotNull(b.revokeOf("name-a"), "$card")
         val rc = assertNotNull(b.revokeOf("name-c"), "$card")
         val here = b.screens.actions.deviceNumber(b.here())
-        assertEquals(listOf(TITLE, REVOKE_LINE) + b.device(0, here) + b.device(1, numberOf(ra), ra) + b.device(2, numberOf(rc), rc) + listOf(FIELD) + SETTING + listOf(ADD, CLOSE), card)
+        assertEquals(listOf(IphoneDevicesRows.BACK, TITLE, REVOKE_LINE) + b.device(0, here) + b.device(1, numberOf(ra), ra) + b.device(2, numberOf(rc), rc) + listOf(FIELD) + SETTING + listOf(ADD), card)
         assertNotEquals(ra, rc)
 
         for (id in listOf(ra, rc)) {
@@ -504,13 +503,16 @@ class IphoneDevicesRevokeTest {
         b.seen()
 
         // Settings not drawn.
-        b.back()
+        // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+        // leaves Settings while the card stays open.
+        b.m.closeSettings()
+        b.seen()
         b.direct(number)
         assertEquals(0, b.asks.revokes.size, "Settings not drawn")
 
         // The card closed.
         b.open()
-        b.tap(CLOSE)
+        b.back(IphoneDevicesRows.BACK)
         assertNull(b.screen(), "the bed: closed")
         b.direct(number)
         assertEquals(0, b.asks.revokes.size, "the card closed")
@@ -699,7 +701,7 @@ class IphoneDevicesRevokeTest {
             assertFalse(d.deviceId in id || d.clientVersion in id, "$id holds a device's value")
         }
         val emptyRows = IphoneDevicesRows.card(IphoneForm(b.m, null, {}, {}), DevicesScreen(emptyList(), false, false), false, false, false, b.screens.actions)
-        assertEquals(listOf(TITLE, REVOKE_LINE, FIELD) + SETTING + listOf(ADD, CLOSE), emptyRows.map { it.id })
+        assertEquals(listOf(IphoneDevicesRows.BACK, TITLE, REVOKE_LINE, FIELD) + SETTING + listOf(ADD), emptyRows.map { it.id })
 
         // A lock lets the numbers go.
         val old = numberOf(assertNotNull(b.revokeOf("name-a")))

@@ -130,7 +130,6 @@ class IphoneHeldTapTest {
         const val SETTINGS = "vault.settings"
         const val BACK = "vault.settings.back"
         const val OPEN = "vault.settings.twoStep.open"
-        const val CLOSE = "vault.settings.twoStep.close"
         const val TURN_ON_FIELD = "vault.settings.twoStep.turnOnPassword"
         const val TURN_ON = "vault.settings.twoStep.turnOn"
         const val KEY = "vault.settings.twoStep.key"
@@ -140,6 +139,7 @@ class IphoneHeldTapTest {
     fun aHeldTapOfSettingsOpensItAfterATwoStepTripAndThreeIdleSeconds() {
         val b = HeldTapBed()
         b.turnOn()
+        b.pressHeld(IphoneTwoStepRows.BACK)
         b.back()
         b.idle(3)
         b.settingsOpens()
@@ -150,6 +150,7 @@ class IphoneHeldTapTest {
     fun aHeldTapOfSettingsOpensItAfterATwoStepTripAndThirtyFiveIdleSeconds() {
         val b = HeldTapBed()
         b.turnOn()
+        b.pressHeld(IphoneTwoStepRows.BACK)
         b.back()
         b.idle(35)
         b.settingsOpens()
@@ -171,7 +172,7 @@ class IphoneHeldTapTest {
     fun aHeldTapOfSettingsOpensItAfterTheSetUpWasClosedOnTheCard() {
         val b = HeldTapBed()
         b.turnOn()
-        b.pressHeld(CLOSE)
+        b.pressHeld(IphoneTwoStepRows.BACK)
         assertNull(b.api.snapshot.account?.twoStep, "the bed: the card closed")
         b.back()
         b.idle(3)
@@ -183,6 +184,7 @@ class IphoneHeldTapTest {
     fun aHeldTapOfSettingsOpensItAfterATwoStepTripWithNoIdleTime() {
         val b = HeldTapBed()
         b.turnOn()
+        b.pressHeld(IphoneTwoStepRows.BACK)
         b.back()
         b.settingsOpens()
         b.crashes.none()

@@ -40,6 +40,9 @@ enum class FakeScene {
     /** After "it's different" on the account check: the first screen says the recovery stopped. */
     FIRST_RUN_RECOVERY_STOPPED,
 
+    /** After a sign-out its server did not confirm: the first screen says the sign-in may still be live there. */
+    FIRST_RUN_SIGN_OUT_NOT_CONFIRMED,
+
     /** An old store could not be deleted at the first launch (§12.4): the notice is due. */
     OLD_DATA_LEFT,
     INVITE_ENTRY,
@@ -274,6 +277,12 @@ private class Stage(val app: FakeAppApi) {
             FakeScene.FIRST_RUN_RECOVERY_STOPPED -> {
                 helpCheckAccount()
                 entry.rejectRecoveredAccount(on())
+            }
+            FakeScene.FIRST_RUN_SIGN_OUT_NOT_CONFIRMED -> {
+                signedIn()
+                script.signOutNotConfirmed()
+                run { app.signOut() }
+                on<EntryScreen.FirstRun>()
             }
             FakeScene.OLD_DATA_LEFT -> {
                 script.oldStoresThatStay += io.silencelen.andvari.core.app.PreCutoverStore.OFFLINE_CACHE
@@ -921,7 +930,7 @@ private class Stage(val app: FakeAppApi) {
         cy.code = "271828"
         val shared = me.addVault("Family", RoleInVault.OWNER)
         shared.addMember("Bo", RoleInVault.WRITER, bo)
-        shared.addMember("someone the server calls Dan", RoleInVault.READER, null)
+        shared.addMember("Dan", RoleInVault.READER, null)
         val work = me.addVault("Work", RoleInVault.WRITER)
         work.addMember("Bo", RoleInVault.OWNER, bo)
         me.addDevice("MacBook", AppPlatform.MACOS, HowDeviceJoined.LINKED).linkedFrom = "iPhone"

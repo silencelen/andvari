@@ -18,6 +18,7 @@ import io.silencelen.andvari.app.store.ROBOLECTRIC_SDK
 import io.silencelen.andvari.core.client.CardData
 import io.silencelen.andvari.core.client.ItemDoc
 import io.silencelen.andvari.core.client.VaultItem
+import io.silencelen.andvari.core.client.autofill.CardFill
 import io.silencelen.andvari.core.client.autofill.CardNormalize
 import io.silencelen.andvari.core.client.autofill.FieldKind
 import io.silencelen.andvari.core.client.autofill.FormKind
@@ -89,9 +90,9 @@ class CardRowShowsNoExpiryTest {
 
     @Test
     fun theVerifiedBrowsersCardRowShowsNameBrandAndLastFourOnly() {
-        val release = { id: String -> if (id == card.itemId) card else null }
-        val rows = FillPlan.rows(listOf(card), stringForm(), FillPlan.Asker.VerifiedBrowser, release = release) +
-            FillPlan.resultRows(listOf(card), stringForm(), FillPlan.Asker.VerifiedBrowser, release = release)
+        val cardLine = { id: String -> if (id == card.itemId) CardFill.presentationLine(card.doc) else null }
+        val rows = FillPlan.rows(listOf(card), stringForm(), FillPlan.Asker.VerifiedBrowser, cardLine = cardLine) +
+            FillPlan.resultRows(listOf(card), stringForm(), FillPlan.Asker.VerifiedBrowser, cardLine = cardLine)
         assertEquals(2, rows.size, "one card row on each answer")
         for (row in rows) {
             val c = row as FillRow.Card<String>
@@ -154,7 +155,7 @@ class CardRowShowsNoExpiryTest {
     @Test
     fun everyTextOfTheBuiltRowHoldsNoExpiryNoHolderAndNoMoreOfTheNumber() {
         for (throughApp in listOf(false, true)) {
-            val r = DatasetBuilder.buildUnlockedResponse(ctx, listOf(card), parsedForm(), true, inlineRequest(), null, throughApp = throughApp) { if (it == card.itemId) card else null }
+            val r = DatasetBuilder.buildUnlockedResponse(ctx, listOf(card), parsedForm(), true, inlineRequest(), null, throughApp = throughApp) { if (it == card.itemId) CardFill.presentationLine(card.doc) else null }
             val all = datasets(requireNotNull(r))
             assertEquals(1, all.size, "one card row")
             val texts = ArrayList<String>()

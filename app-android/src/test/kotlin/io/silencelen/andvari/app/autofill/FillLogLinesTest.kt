@@ -178,11 +178,11 @@ class FillLogLinesTest {
         trace.setForm(form)
         trace.setTrust(ctx, form)
         runCatching {
-            DatasetBuilder.buildUnlockedResponse(ctx, listOf(item), form, false, null, trace, throughApp = false) { if (it == item.itemId) item else null }
+            DatasetBuilder.buildUnlockedResponse(ctx, listOf(item), form, false, null, trace, throughApp = false) { null }
         }
         trace.finishFromBuild(ctx)
         val unlock = AutofillDebugLog.FillTrace(origin = "unlock")
-        runCatching { DatasetBuilder.responseForUnlocked(ctx, form, listOf(item), null, unlock) { if (it == item.itemId) item else null } }
+        runCatching { DatasetBuilder.responseForUnlocked(ctx, form, listOf(item), null, unlock) { null } }
         unlock.finishFromBuild(ctx)
         FillLog.unlock(FillLog.UnlockResult.OK)
         FillLog.trust(FillLog.TrustResult.TRUSTED_FILLED)

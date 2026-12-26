@@ -21,7 +21,7 @@ const PW_E = "pw-e1";
 const TOTP_E = "JBSWY3DPEHPK3PXP";
 const NUMBER_E = "4242424242424242";
 const CODE_E = "737";
-const TOTP_LABEL = "One-time code setup key (otpauth:// link or text)";
+const TOTP_LABEL = "One-time code setup key";
 
 class FakeApi {
   queue: SyncResponse[] = [];

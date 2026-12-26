@@ -220,6 +220,26 @@ interface AppApi {
      */
     fun signInAgain(screen: LockedScreen)
 
+    /**
+     * The lock screen that says [LockedScreen.editorNotKept] stood on the screen: what it said is told, and the account's
+     * next content does not say it again ([io.silencelen.andvari.core.app.content.ContentState.editorEnds]). Call it once
+     * the line was shown; a second call, or one on any other screen, does nothing. Additive.
+     */
+    fun editorNotKeptShown()
+
+    /**
+     * The app let go an editor that a policy's removal of the copy, or a followed move, closed under it: it did not open
+     * that editor's draft again on the content that followed. The iPhone never opens it again, and calls this whenever an
+     * editor stood; Android opens it again on a content composed in its place, and calls this only where no content
+     * followed, as its screens drop the editor then; the desktop always opens it again. An editor that held typing not
+     * saved, or files added, is said once: the removal's notice gets one more
+     * line ([PolicyWipeNotice.editorDropped], [CopyKey.EDITOR_NOT_KEPT]), or, with no removal notice standing, the
+     * content's notice says that line; a move's is said in the content's notice at the new address
+     * ([io.silencelen.andvari.core.app.content.ContentState.editorEnds], [CopyKey.SERVER_MOVED_EDIT]). Call it once, right
+     * after the editor was dropped; with no such editor it does nothing. Additive.
+     */
+    fun editorLetGoAfterClose()
+
     /** The person dismissed [AppSnapshot.kitWiped] ([notice], the one on show): it is not said again. Additive. */
     fun dismissKitWiped(notice: KitWipedNotice)
 
@@ -417,6 +437,20 @@ interface DesktopAppApi : AppApi {
      * before the files are deleted). The same object while that holds; null otherwise (nothing to ask). Additive.
      */
     fun keepOffCheck(): KeepOffCheck?
+
+    /**
+     * The copy (its file name) of the open vault's account when the platform's consent goes off: before it goes, the one
+     * of the account whose vault is open (not stopped), over its copy at rest or in memory, whose records the platform
+     * carries into the run; after, the one the vault carried into memory. Null otherwise. A read only: nothing is
+     * carried, registered or deleted by it.
+     */
+    fun keepOffCarries(): String?
+
+    /**
+     * The file name of the copy at rest of the account [check] asks about (the question answered yes), so that the
+     * platform's switch-off deletes what that yes names. A read only: nothing is carried, registered or deleted by it.
+     */
+    fun keepOffAskedCopy(check: KeepOffCheck): String?
 
     /**
      * The person's answer to [check] ([keepOffCheck], the question on show): "Turn it off". The stop ends here: the vault
@@ -705,6 +739,14 @@ class LockedScreen internal constructor(
      * Where the session has ended too, [endLine] says that end.
      */
     val keysAtServerLine: CopyLine? = null,
+    /**
+     * With [signedOutByServer]: the end of the sign-in came while an item's editor (or a new item's) held work not saved
+     * yet, and that work was not kept. Names nothing. Say it beside the end's line, whichever it is, until the person
+     * leaves this screen, and report it shown once it stood ([AppApi.editorNotKeptShown]); not reported, the account's
+     * next content says it ([io.silencelen.andvari.core.app.content.ContentState.editorEnds]). A "Sign out" pressed here
+     * takes it away with the account's other notes of editors. Additive.
+     */
+    val editorNotKept: Boolean = false,
 ) {
     /**
      * The line for the session's end, drawn in place of the app's own "signed out by its server" where it is not null:
@@ -1024,8 +1066,9 @@ class SignOutCheck internal constructor(
 
 /**
  * What turning "Keep me signed in" off on a computer would delete that the server may no longer have
- * ([DesktopAppApi.keepOffCheck]): the copy at rest stopped at a jump of the server's change counter. It carries the
- * person's confirmation, so it is made only by the app interface.
+ * ([DesktopAppApi.keepOffCheck]): the copy at rest stopped at a jump of the server's change counter, and unsent work kept
+ * on this computer that the app has not read ([workUnread]). It carries the person's confirmation, so it is made only by
+ * the app interface.
  */
 class KeepOffCheck internal constructor(
     internal val origin: String,
@@ -1036,25 +1079,51 @@ class KeepOffCheck internal constructor(
      */
     val locked: Boolean = false,
     /**
-     * The changes made on this computer that the server does not have and that go with the copy, counted as the sign-out
-     * counts them ([SignOutCheck.unsentChanges]); null where it cannot tell (locked). Additive.
+     * The changes made on this computer that have not synced (the server may not have them) and that go with the copy, counted as the sign-out
+     * counts them ([SignOutCheck.unsentChanges]); null where it cannot tell (locked), and where the copy is not stopped
+     * ([stoppedAtJump] false: nothing is counted then). Additive.
      */
     val unsentChanges: Int? = null,
+    /** The copy at rest is stopped at a jump of the server's counter: the switch-off deletes it with the stop. Additive. */
+    val stoppedAtJump: Boolean = true,
+    /**
+     * Unsent work kept on this computer for the account (kept saves and their files, moves, restores, the offer's sends,
+     * lines not yet shown) that the switch-off would delete unread: while the vault is open, a record of it that cannot be
+     * read; while locked, any record of it at rest, since none can be read then. Additive.
+     */
+    val workUnread: Boolean = false,
 ) {
     /**
-     * The question to show before the switch goes off: [CopyKey.RESTORED_KEEP_OFF_LOCKED] while [locked], else
-     * [CopyKey.RESTORED_KEEP_OFF_OPEN].
+     * The question to show before the switch goes off. With [stoppedAtJump]: [CopyKey.RESTORED_KEEP_OFF_LOCKED] while
+     * [locked], else [CopyKey.RESTORED_KEEP_OFF_OPEN]. Without it (only [workUnread]): [CopyKey.KEEP_OFF_WORK_UNREAD_LOCKED]
+     * while [locked], else [CopyKey.KEEP_OFF_WORK_UNREAD_OPEN].
      */
-    val line: CopyLine get() = CopyLine.of(if (locked) CopyKey.RESTORED_KEEP_OFF_LOCKED else CopyKey.RESTORED_KEEP_OFF_OPEN)
+    val line: CopyLine get() = CopyLine.of(
+        when {
+            stoppedAtJump -> if (locked) CopyKey.RESTORED_KEEP_OFF_LOCKED else CopyKey.RESTORED_KEEP_OFF_OPEN
+            locked -> CopyKey.KEEP_OFF_WORK_UNREAD_LOCKED
+            else -> CopyKey.KEEP_OFF_WORK_UNREAD_OPEN
+        },
+    )
 
-    /** "Export an encrypted backup" is offered under [line], before [countLine]: the vault is open. Additive. */
-    val backupOffered: Boolean get() = !locked
+    /**
+     * The unread work's own paragraph after [line], where [line] is the stopped copy's: [CopyKey.KEEP_OFF_WORK_UNREAD_LOCKED]
+     * while [locked], else [CopyKey.KEEP_OFF_WORK_UNREAD_OPEN]; null without [stoppedAtJump] (then [line] says it) or without
+     * [workUnread]. Additive.
+     */
+    val workLine: CopyLine? get() = if (stoppedAtJump && workUnread) CopyLine.of(if (locked) CopyKey.KEEP_OFF_WORK_UNREAD_LOCKED else CopyKey.KEEP_OFF_WORK_UNREAD_OPEN) else null
+
+    /**
+     * "Export an encrypted backup" is offered under [line], before [countLine]: the vault is open and the copy is stopped
+     * (a backup file holds none of the unread work). Additive.
+     */
+    val backupOffered: Boolean get() = stoppedAtJump && !locked
 
     /**
      * Last: what goes with the copy, as the sign-out's check of a stopped copy says it ([SignOutCheck.line]), or that it
-     * cannot be counted while locked; null where nothing goes. Additive.
+     * cannot be counted while locked; null where nothing goes, and without [stoppedAtJump]. Additive.
      */
-    val countLine: CopyLine? get() = stoppedCopyCountLine(unsentChanges)
+    val countLine: CopyLine? get() = if (stoppedAtJump) stoppedCopyCountLine(unsentChanges) else null
 }
 
 /**

@@ -150,6 +150,43 @@
         filter: saturate(0.3);
         box-shadow: none;
       }
+      /* Who and where, two quiet lines: under the vault line at a password step, above the field at an unlock in place
+         (popup.css's rules, here in rem so the browser's text size reaches them, the icon at the text's size), at the
+         left like the window's other lines. Neither line is ever cut or shortened: the value wraps by addressbreak.ts's
+         rule, and only a part wider than the whole line breaks inside (overflow-wrap). */
+      .quiet-lines {
+        margin: 0 0 0.75rem;
+      }
+      .quiet-line {
+        display: flex;
+        justify-content: flex-start;
+        align-items: flex-start;
+        gap: 0.375rem;
+        margin: 0;
+        font-size: 0.8125rem;
+        line-height: 1.125rem;
+        color: var(--ink-dim);
+      }
+      .quiet-line + .quiet-line {
+        margin-top: 0.25rem;
+      }
+      .quiet-icon {
+        flex: none;
+        width: 0.8125rem;
+        height: 0.8125rem;
+        margin-top: 0.15625rem;
+      }
+      .quiet-value {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        text-align: left;
+      }
+      .quiet-address .quiet-value {
+        font-family: var(--mono);
+      }
+      .addr-hold {
+        white-space: nowrap;
+      }
     </style>
   </head>
   <body>

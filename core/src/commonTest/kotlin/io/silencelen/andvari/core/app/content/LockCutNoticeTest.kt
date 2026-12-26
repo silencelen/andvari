@@ -204,7 +204,8 @@ class LockCutNoticeTest {
         for (kind in LockCutKind.entries) c.raiseLockCut(kind, "N-$kind", "Personal", if (kind == LockCutKind.CSV_IMPORT) 200 else 1, if (kind == LockCutKind.CSV_IMPORT) 203 else 3)
         val next = c.reopened()
         assertEquals(ContentNoticeKind.LOCK, kindOf(next))
-        assertEquals(LockCutKind.entries.toList(), cutsOf(next).map { it.kind })
+        // The offer's waiting line lives only while the vault stays open, so it is never cut at a lock.
+        assertEquals(LockCutKind.entries - LockCutKind.OFFER_WAITING, cutsOf(next).map { it.kind })
         assertTrue(next.state.notice!!.contains(ContentCopy.unsavedAtLock(emptyList(), 200, 3)), next.state.notice)
         // LOCK_CUT_COPY's count, whatever its words: a lower bound, never an exact number.
         assertTrue(next.state.notice!!.contains("at least 1 of 3", ignoreCase = true), next.state.notice)

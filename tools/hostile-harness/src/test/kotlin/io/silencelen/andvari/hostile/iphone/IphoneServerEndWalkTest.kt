@@ -16,7 +16,6 @@ import io.silencelen.andvari.hostile.world
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -49,7 +48,20 @@ class IphoneServerEndWalkTest {
             p.unlock()
             assertTrue(p.copyAtRest.copies().isNotEmpty(), "the bed: the copy is at rest")
         } else {
-            assertTrue(p.copyAtRest.copies().isEmpty(), "the bed: the first opening after a password sign-in keeps its copy in memory")
+            // The first opening after a password sign-in keeps its copy in memory, so none of the vault is at rest.
+            // Reading a stop's mark still makes one empty file under the copy's name: the iPhone's files have no check
+            // that a file exists. The second check pins that file; once that check is given, it turns.
+            assertTrue(
+                p.copyAtRest.copies().all {
+                    it.cursor() == 0L && it.allItems().isEmpty() && it.envelopes().isEmpty() && it.grants().isEmpty() &&
+                        it.vaults().isEmpty() && it.queueInOrder().isEmpty() && it.heldVaults().isEmpty() && it.clientStates("").isEmpty()
+                },
+                "the bed: the first opening after a password sign-in keeps none of the vault at rest",
+            )
+            assertTrue(
+                p.copyAtRest.caches.keys.singleOrNull()?.startsWith("vault-") == true,
+                "the bed today: reading a stop's mark makes one empty file, under the copy's name, and no other: ${p.copyAtRest.caches.keys}",
+            )
         }
         val gate = Gate()
         proxy.on(WireRoute.PUSH, "iphone", times = 1, handler = hold(gate))
@@ -148,7 +160,6 @@ class IphoneServerEndWalkTest {
      * The same, in the first opening after a password sign-in, whose copy the engine keeps in memory only: the change
      * that waited must still reach the server after the next sign-in, as the person was never told it was lost.
      */
-    @Ignore("FINDING IP3: in the first opening after a password sign-in the engine keeps the iPhone's copy in memory only; when the server ends that session the save waiting for its answer is dropped (it answers not done, with no line), nothing waits on the first screen and the next sign-in sends nothing, so a change made on the iPhone is lost without the person being told (EngineAppApi: the server's end of a copy held in memory)")
     @Test fun aSaveTheServersEndOvertookInTheFirstOpeningIsSentAfterTheNextSignIn() = world {
         IphoneWalk(this, "iphone").use { p ->
             endOvertakesASave(p, atRest = false)

@@ -320,6 +320,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
 
     // ---- first screen and entry ----
     NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "You were signed out on this device. This can happen when the device is removed from your account, when your master password is changed or reset on another device, when the server's admin turns your account off, or when the sign-in here has run out. Sign in again to carry on."),
+    NOTICE_SIGN_OUT_NOT_CONFIRMED("notice: you signed out here, but the server did not confirm it ended this device's session; Sign this device out on another device ends it", words = "You're signed out, but andvari couldn't confirm that your server ended this device's sign-in, so it may stay signed in until it runs out. To end it now, open Settings → Your devices on another of your devices, find this device, and choose Sign this device out."),
     NOTICE_OPERATOR_NEEDS_COMPUTER("notice: this account now runs the server, so this phone signed it out; use the desktop app or the command-line tool", words = "This is the server's admin account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone."),
     DISMISS("dismiss", words = "Close"),
     RESUME_OPERATOR_HELP("resume the request for the operator's help", words = "Check on your request for help"),
@@ -463,6 +464,21 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     ITEM_HIDE("hide", words = "Hide"),
     /** A hidden value as a screen reader says it: {0} the field's own name as shown. Never its dots or a count. */
     ITEM_HIDDEN_SPOKEN("a hidden value, read out (the field's name)", words = "{0}, hidden"),
+    /** The item page's copy icon on a field, spoken: {0} the field's label as drawn. */
+    COPY_FIELD_NAMED("copy the value of (field)", words = "Copy {0}"),
+    /** The item page's eye on a hidden field, spoken: {0} the field's label as drawn. */
+    SHOW_FIELD_NAMED("show the hidden value of (field)", words = "Show {0}"),
+    /** The item page's eye on a shown field, spoken: {0} the field's label as drawn. The one-time code has no Hide. */
+    HIDE_FIELD_NAMED("hide the shown value of (field)", words = "Hide {0}"),
+    /** The website row's open icon on the item page, spoken. */
+    ITEM_OPEN_WEBSITE("open the saved website in the phone's browser", words = "Open website"),
+    /** The one-time code's count, drawn only and kept out of what is read aloud: {0} the seconds left. */
+    ITEM_CODE_SECONDS_LEFT("the one-time code's seconds left, drawn only (n)", words = "{0}s"),
+    /** Under a website the item page never opens, in place of Open: a user name or password stands before its host. */
+    ITEM_SITE_WONT_OPEN(
+        "the website row, in place of Open: an address with user info before the host is never opened",
+        words = "andvari won't open this address. It has a user name or password in front of the site's name, which can hide where it really goes.",
+    ),
     /** An editor's secret field held kept (not loaded, drawn as the fixed eight dots), read out: {0} its label as drawn. */
     EDITOR_SECRET_KEPT_HINT("a kept secret field of the editor, read out (the field's label)", words = "{0}, unchanged. Type a new one to replace it."),
     /** In place of an editor's fields when its form could not be opened: nothing is shown and nothing is saved. */
@@ -641,6 +657,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     AUTOFILL_STATE_NOT_SUPPORTED("the autofill page's state line, the phone has no autofill", words = "This phone doesn't support autofill."),
     AUTOFILL_USE("the autofill page's one main press, only while off", words = "Use andvari for autofill"),
     AUTOFILL_NO_SETTING("Android's autofill picker did not open", words = "Couldn't open the setting. Open Android's settings and choose andvari for autofill."),
+    AUTOFILL_CHROME_SETUP("the autofill set-up page: Chrome's one setting, the full path, while Chrome is installed", words = "Chrome uses its own autofill until you change one setting. In Chrome, open Settings, then Autofill and passwords, then Autofill settings. Choose “Autofill using another service”, then restart Chrome when it asks."),
     AUTOFILL_DETAILS("the quiet heading over the autofill diagnostics", words = "Details for troubleshooting"),
     AUTOFILL_DIAG_UNLOCK_FOR_COUNTS("autofill diagnostics: the vault is locked, no counts", words = "Unlock andvari to see how many items it has."),
     AUTOFILL_DIAG_NO_REQUEST("autofill diagnostics: no fill request seen yet", words = "No autofill request yet. Open a sign-in form in your browser or another app, then come back here."),
@@ -653,7 +670,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     AUTOFILL_DIAG_TRUSTED_LIST("autofill diagnostics: the trusted browsers' explanation", words = "These browsers are trusted to fill web logins on this device. Remove one, and andvari stops filling there until you trust it again."),
     AUTOFILL_DIAG_BROWSERS("autofill diagnostics: the browser support explanation", words = "How each browser passes sign-in forms to andvari. Every browser andvari knows is listed, installed or not. If \"Last fill request\" stays empty after you try to fill, the fix for that browser is here."),
     AUTOFILL_DIAG_BRAVE("autofill diagnostics: how Brave reaches andvari", words = "Works as it is. Trust it the first time you fill there."),
-    AUTOFILL_DIAG_CHROME("autofill diagnostics: how Chrome reaches andvari", words = "Needs one Chrome setting, once: in Chrome, open Settings, then Autofill services, choose \"Autofill using another service\", then restart Chrome."),
+    AUTOFILL_DIAG_CHROME("autofill diagnostics: how Chrome reaches andvari", words = "Needs one Chrome setting, once: in Chrome, open Settings, then Autofill and passwords, then Autofill settings. Choose “Autofill using another service”, then restart Chrome when it asks."),
     AUTOFILL_DIAG_COMPAT("autofill diagnostics: how Samsung Internet and Edge reach andvari", words = "Works in compatibility mode: suggestions show in a list under the field, not above the keyboard. Trust it the first time you fill there."),
     AUTOFILL_DIAG_OTHER_BROWSER("autofill diagnostics: how every other browser reaches andvari", words = "Uses Android's autofill. Trust it the first time you fill there."),
     AUTOFILL_DIAG_LOG_LINE("autofill diagnostics: the debug log's explanation (count kept)", words = "Keeps the last {0} fill events on this device: why each one ended, counts, and which apps and sites, never passwords, user names or item names. It turns itself off after 24 hours, and turning it off deletes the log."),
@@ -736,6 +753,9 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     VAULT_CANCEL_OFFER("cancel the offer", words = "Cancel the offer"),
     VAULT_MEMBERS("members", words = "Members"),
     VAULT_MEMBERS_OF("members of", words = "Members of {0}"),
+    VAULT_MEMBER_MANAGE("the click label of another member's row, for an owner (person)", words = "Manage {0}"),
+    VAULT_MEMBERS_SHOW("the Members row's click label while folded", words = "Show members"),
+    VAULT_MEMBERS_HIDE("the Members row's click label while unfolded", words = "Hide members"),
     /** Where a sentence names a vault this phone knows no name for: not a name, so never in the sentence's quotes. */
     VAULT_NAME_IN_LINE_NOT_KNOWN("a vault whose name this phone does not know", words = "a vault whose name this device doesn't know"),
     VAULT_REMOVE_MEMBER("remove", words = "Remove"),

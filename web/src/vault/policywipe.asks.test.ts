@@ -3,6 +3,7 @@
 // personal vault that this browser's own session record names. A change the answer holds back is counted as one that
 // could not be sent. Real VaultStore, SharedLogSession and VaultLogStore against the fake server of
 // fakesyncserver.testkit.ts.
+import { UNTIL_ANSWERED } from "../testing/deletewait.testkit";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mutation, PushResponse } from "../api/types";
 import { initSodium } from "../crypto/sodium";
@@ -85,7 +86,7 @@ describe("the one attempt before a policy's wipe asks mayWrite for every change"
     const mayWrite = policyWipeQuestion(openIn(bob), BOB);
     const send = senderForCopy(client, wireOf(bob) as never, BOB, mayWrite);
     expect(bob.store.pulledInThisSession()).toBe(true);
-    const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite }, { deleteWaitMs: 50 });
+    const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite }, { deleteWaitMs: UNTIL_ANSWERED });
     expect({ writes: server.writes.slice(before), deletedOnServer: server.items.get(bankId)?.deleted, notice }).toEqual({
       writes: [],
       deletedOnServer: false,
@@ -117,7 +118,7 @@ describe("the one attempt before a policy's wipe asks mayWrite for every change"
     const before = server.writes.length;
     const mayWrite = policyWipeQuestion(null, BOB);
     const send = senderForCopy(client, wireOf(bob) as never, BOB, mayWrite);
-    const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite }, { deleteWaitMs: 50 });
+    const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite }, { deleteWaitMs: UNTIL_ANSWERED });
     expect({ writes: server.writes.slice(before), notice }).toEqual({ writes: [`push:${personal}`], notice: { server: "srv", unsent: 1, unsure: 0, held: 0, parked: 0 } });
   });
 
@@ -138,7 +139,7 @@ describe("the one attempt before a policy's wipe asks mayWrite for every change"
     const asked = { store: again.store.mayWrite(old), pulled: again.store.pulledInThisSession(), shared: mayWrite(old), personal: mayWrite(personal) };
     const before = server.writes.length;
     const send = senderForCopy(client, wireOf(again) as never, BOB, mayWrite);
-    const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite }, { deleteWaitMs: 50 });
+    const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite }, { deleteWaitMs: UNTIL_ANSWERED });
     expect({ asked, writes: server.writes.slice(before), notice }).toEqual({
       asked: { store: true, pulled: false, shared: false, personal: true },
       writes: [`push:${personal}`],
@@ -157,7 +158,7 @@ describe("the one attempt before a policy's wipe asks mayWrite for every change"
     const asked = mayWrite(old);
     const before = server.writes.length;
     const send = senderForCopy(client, wireOf(again) as never, BOB, mayWrite);
-    const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite }, { deleteWaitMs: 50 });
+    const notice = await applyOrgOfflineCachePolicy(false, BOB, { send, server: "srv", mayWrite }, { deleteWaitMs: UNTIL_ANSWERED });
     expect({ asked, writes: server.writes.slice(before), deletedOnServer: server.items.get(bank.itemId)?.deleted, notice }).toEqual({
       asked: false,
       writes: [],

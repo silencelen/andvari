@@ -95,6 +95,12 @@ sealed class EntryScreen private constructor(internal val flow: EntryFlow?) {
          * it away. Additive.
          */
         val sessionNotConfirmed: Boolean = false,
+        /**
+         * The person chose Forget this server while an editor held work not saved yet: [CopyKey.FORGOT_SERVER_EDITOR_NOT_KEPT],
+         * said on this screen until [EntryApi.dismissNotice] takes it away with [notice]. Its own field, beside any other
+         * notice (then its second paragraph), never in place of one. Names nothing; memory only. Null otherwise. Additive.
+         */
+        val editorNotKeptAtForget: String? = null,
     ) : EntryScreen(null) {
         /**
          * [CopyKey.SESSION_NOT_CONFIRMED_SIGN_OUT_FIRST] where [sessionNotConfirmed]; null otherwise. Drawn in place of
@@ -755,6 +761,14 @@ enum class FirstRunNotice {
      * ([SignInAnswer.OPERATOR_NEEDS_COMPUTER]), which has no wording yet.
      */
     OPERATOR_NEEDS_COMPUTER,
+
+    /**
+     * The person's own sign-out of a kept session ended on this device, but its server did not confirm it
+     * ([io.silencelen.andvari.core.client.session.SignOutOutcome.unconfirmed]: `NOT_SENT`, `NO_ANSWER` or `REFUSED`), so
+     * the device's sign-in may still be live there, until it lapses or another device signs this one out. Never after an
+     * end the server or the app decided ([SIGNED_OUT_BY_SERVER], [OPERATOR_NEEDS_COMPUTER]), nor when no session was kept.
+     */
+    SIGN_OUT_NOT_CONFIRMED,
 }
 
 /**

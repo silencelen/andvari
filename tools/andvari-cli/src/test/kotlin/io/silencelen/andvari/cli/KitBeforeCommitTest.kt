@@ -37,6 +37,7 @@ import kotlin.test.assertTrue
  * lets the request through, answers it otherwise, or drops it.
  */
 class KitBeforeCommitTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val newPassword = Steps.PASSWORD + " again"
 
     private fun pw(p: String): (String) -> String? = { if (it == "ANDVARI_PASSWORD") p else null }

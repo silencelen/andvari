@@ -36,9 +36,14 @@ extension UITestCase {
     var newServerConnect: XCUIElement { element("signInServer.connect") }
     var newTrustGateOrigin: XCUIElement { element("trustGate.origin") }
     var newTrustGateConfirm: XCUIElement { newElement(beginningWith: "trustGate.confirm.") }
-    var newSignInOrigin: XCUIElement { element("signIn.origin") }
+    /// The sign-in's quiet line of the server it signs in to, heard as "Server, " and the server's full origin.
+    var newSignInOrigin: XCUIElement { element("signIn.naming.server") }
     var newSignInEmailField: XCUIElement { element("signIn.email") }
     var newSignInPasswordField: XCUIElement { element("signIn.password") }
+    /// The sign-in's second step, while two-step sign-in is on: the field for the code from an authenticator app and the
+    /// press that sends it. The step is no screen of its own (the password field has gone, the screen is the sign-in's).
+    var newSignInCodeField: XCUIElement { element("signIn.code") }
+    var newSignInCodeSend: XCUIElement { element("signIn.codeSend") }
     var newLockPasswordField: XCUIElement { element("lock.password") }
     /// The vault list's search: the system's search field under the bar, the only one on the list's screen.
     var newVaultSearchField: XCUIElement { app.searchFields.firstMatch }
@@ -109,12 +114,14 @@ extension UITestCase {
     /// Which new screen is up, or nil while it is loading or showing something else. A sheet's screen is told before the
     /// page under it: that page stays in the tree under the sheet, frozen, with every element disabled. So an item's
     /// editor, told by its way back, and Settings, told by its title, come first, and the vault list counts only while
-    /// its search field is there and enabled. The vault list is told from the vault's other pages by that field; an
-    /// item's page by its own way back; every other page of the open vault has a Lock press of its own.
+    /// its search field is there and enabled. The vault list is told from the vault's other pages by that field; a card's
+    /// page of Settings, which has neither Settings' title nor a Lock, by its Back, looked for only once the list does not
+    /// stand; an item's page by its own way back; every other page of the open vault has a Lock press of its own.
     func currentNewScreen() -> NewScreen? {
         if newEditorBack.exists { return .itemEditor }
         if newSettingsTitle.exists { return .vaultOtherPage }
         if newVaultListStands { return .vaultList }
+        if newSettingsCardBack != nil { return .vaultOtherPage }
         if newItemBack.exists { return .itemPage }
         if newVaultLock.exists || newSettingsLock.exists { return .vaultOtherPage }
         if newLockPasswordField.exists { return .locked }
@@ -126,6 +133,15 @@ extension UITestCase {
         return nil
     }
 
+    /// For a screen that holds still, the same answer as `currentNewScreen() == .vaultList`: the list stands, and neither
+    /// an item's editor nor Settings is up. It asks in another order, the list first. Each question is a query of the
+    /// whole tree; on the lock screen the list's search field is not there, so a look costs one question, where
+    /// currentNewScreen asks one per screen up to the lock's. A loop that waits behind the lock for the list asks that
+    /// much less of an app that is slow to answer.
+    var newVaultListOnTop: Bool {
+        newVaultListStands && !newEditorBack.exists && !newSettingsTitle.exists
+    }
+
     /// Whether the vault list stands on show and takes input: its search field is there and enabled. A frozen list under
     /// a sheet keeps its field in the tree, disabled. The field is read from one snapshot, so one that goes between the
     /// look and the read answers false instead of failing the test.
@@ -134,32 +150,89 @@ extension UITestCase {
         return field.isEnabled
     }
 
-    /// What is on show, for a failure's message: a new screen by name, else an old screen (the app was started without
-    /// the argument), else that the app is not in front, else that none of the known screens is up.
+    /// What is on show, for a failure's message: where the app's process is gone, read first, that it is gone
+    /// ([goneProcessWords]); else a new screen by name, else an old screen (the app was started without the argument),
+    /// else that the app is not in front, else that none of the known screens is up.
     func newScreenOnShow() -> String {
+        let state = app.state
+        if let gone = goneProcessWords(state) { return "no screen of the app, which is not in front (state \(state.rawValue)): \(gone)" }
         if let screen = currentNewScreen() { return "the new screen " + screen.rawValue }
         if let old = currentScreen() { return "the old screen " + old.rawValue + " (the app runs without " + UITestCase.newScreensArgument + ")" }
         if app.state != .runningForeground { return "no screen of the app, which is not in front (state \(app.state.rawValue))" }
+        if newSignInCodeField.exists { return "the sign-in's code step (two-step sign-in is on for the account)" }
         return "none of the known screens"
     }
 
-    /// Wait for any of the new screens. Where none comes, the app is started again once (a page an earlier test left
-    /// half-done goes with its process), and then the test fails, saying what was on show.
+    /// Wait for any of the new screens, for up to [timeout]. Where none comes, the test fails, saying what is on show, and
+    /// the app is not started again: a new start would hide a crash or a hang behind a fresh process. Only a caller whose
+    /// recovery is a new start says why in [relaunchExpected]: there, where none has come within 20 s, the app is started
+    /// again once (a page an earlier test left half-done goes with its process), and the test fails only where none comes
+    /// after that either. The sign-in's code step is told apart and never answered by a new start: it is answered by
+    /// [answerNewSignInCode].
     @discardableResult
-    func waitForNewScreen(_ timeout: TimeInterval = 60, file: StaticString = #filePath, line: UInt = #line) -> NewScreen? {
+    func waitForNewScreen(_ timeout: TimeInterval = 60, relaunchExpected: String? = nil, file: StaticString = #filePath, line: UInt = #line) -> NewScreen? {
         var seen: NewScreen?
+        var askedForCode = false
         let look: () -> Bool = {
             seen = self.currentNewScreen()
-            return seen != nil
+            askedForCode = seen == nil && self.newSignInCodeField.exists
+            return seen != nil || askedForCode
+        }
+        guard let reason = relaunchExpected else {
+            if waitUntil(timeout, look) {
+                return askedForCode ? answerNewSignInCode(file: file, line: line) : seen
+            }
+            dumpTree(app, as: "no-new-screen")
+            XCTFail("none of the new screens came within \(Int(timeout)) s, and the app is not started again here: a new start would hide a crash or a hang; on show: \(newScreenOnShow())", file: file, line: line)
+            return nil
         }
         let first = min(20, timeout)
-        if waitUntil(first, look) { return seen }
+        if waitUntil(first, look) {
+            return askedForCode ? answerNewSignInCode(file: file, line: line) : seen
+        }
         dumpTree(app, as: "no-new-screen-so-relaunched")
+        print("waitForNewScreen: none of the new screens came within \(Int(first)) s, so the app is started again, as its caller expects: \(reason)")
         app.terminate()
         launchNewScreens()
-        if waitUntil(max(timeout - first, 20), look) { return seen }
+        if waitUntil(max(timeout - first, 20), look) {
+            return askedForCode ? answerNewSignInCode(file: file, line: line) : seen
+        }
         dumpTree(app, as: "no-new-screen")
         XCTFail("none of the new screens came within \(Int(timeout)) s, nor after the app was started again; on show: \(newScreenOnShow())", file: file, line: line)
+        return nil
+    }
+
+    /// The sign-in's code step is up: two-step sign-in is on for the account all tests share. Where a test left the
+    /// record of its setup's key ([TwoStepLeftOn]), the code made from that key at the start of a fresh 30-second step is
+    /// typed and sent, once, and the screen that follows is returned; nil after a failure. With no record the test fails
+    /// at once, and the app is not started again: every new sign-in would meet the same step, and each one counts on the
+    /// server's sign-in back-off for the account's address.
+    func answerNewSignInCode(file: StaticString = #filePath, line: UInt = #line) -> NewScreen? {
+        guard let key = TwoStepLeftOn.key else {
+            dumpTree(app, as: "sign-in-asks-for-a-code")
+            XCTFail("the sign-in asks for a code from an authenticator app: two-step sign-in is on for the account all tests share, and no test left the key of its setup, so a test that turned it on was stopped before it could turn it off", file: file, line: line)
+            return nil
+        }
+        let field = newSignInCodeField
+        let press = newSignInCodeSend
+        if !waitUntil(30, { field.exists && press.exists }) {
+            dumpTree(app, as: "no-sign-in-code-send")
+            XCTFail("the sign-in's code field and its Sign in press did not both stand within 30 s; on show: \(newScreenOnShow())", file: file, line: line)
+            return nil
+        }
+        // Made at the start of a fresh step, as on the two-step card: the typing and the press take seconds of their own.
+        Thread.sleep(forTimeInterval: Double(Authenticator.secondsLeft + 1))
+        guard let code = Authenticator.code(base32: key) else {
+            XCTFail("no code can be made from the recorded setup's key (\(key.count) characters)", file: file, line: line)
+            return nil
+        }
+        clearField(field)
+        enter(code, into: field, what: "the sign-in's code field", file: file, line: line)
+        pressNew(press, "the sign-in's Sign in press after the code", file: file, line: line)
+        var seen: NewScreen?
+        if waitUntil(60, { seen = self.currentNewScreen(); return seen != nil }) { return seen }
+        dumpTree(app, as: "sign-in-code-not-taken")
+        XCTFail("no new screen came within 60 s of the sign-in's code \(code), made from the recorded setup's key; on show: \(newScreenOnShow())", file: file, line: line)
         return nil
     }
 
@@ -178,47 +251,75 @@ extension UITestCase {
         }
     }
 
-    /// Bring [element] of the new root's list where it can be tapped: the list is dragged a third of a screen at a time,
-    /// down while the element is above the top fifth of the screen, up while it is below; one not built yet is taken to be
-    /// further down, or further up where [unbuiltAbove]. Each drag waits for the element, not for a time.
+    /// Bring [element] of the new root's list where it can be tapped: the list is dragged by up to half a screen at a
+    /// time, down while the element is above the top fifth of the screen, up while it is below. One that is not built
+    /// yet is taken to be further down, or further up where [unbuiltAbove], and is looked for with drags of a third of
+    /// a screen. Each drag waits for the element, not for a time.
     ///
     /// With a keyboard up, the middle of the window lies on the keys, where a drag moves nothing. Then each drag starts
     /// and ends inside the part of the element's scroll view that shows (below a bar drawn over its top, above the
     /// keyboard), and moves the element toward the middle of that part by as far as its middle lies from there: half of
-    /// that part at most, twenty points at least. Those drags run in the strip of padding at the list's leading edge: a
-    /// drag that starts on a text field stays with the field and moves no list. Where two such drags in a row leave the
+    /// that part at most, twenty points at least. Those drags are planned eight points inside the list's leading edge,
+    /// beside the rows and cards, which stand sixteen points in: a drag that starts on a text field stays with the field
+    /// and moves no list, and one on the edge itself has moved no list on a page of its own. Where a drag leaves the
     /// element where it was, or one brings it back to where an earlier drag of the call left it, the keyboard is put away
-    /// once, by a drag from that strip down into the keys, and the drags go on at the heights used with no keyboard,
-    /// still in that strip. With no keyboard up, a drag that brings the element back to where an earlier drag of the call
-    /// left it ends the drags: more of them would swing it there and back. Each drag in the strip prints a line that
-    /// starts with reachNewRow: to the test log.
+    /// once, by a drag from there down into the keys, and the drags go on at the heights used with no keyboard, still
+    /// beside the rows. With no keyboard up, a drag that brings the element back to where an earlier drag of the call left
+    /// it ends the drags: more of them would swing it there and back. Each drag prints a line that starts with
+    /// reachNewRow: to the test log.
     ///
     /// The element is reached only where a finger can tap it: hittable, and with its frame inside the part of its scroll
     /// view that shows. A press under a bar drawn over the list's top reads as hittable, yet a tap there goes to the bar.
     /// An element taller than that part is reached where its middle lies inside it; where no such part can be measured,
-    /// hittable is enough. Where two drags in a row leave a hittable element where it was, no drag can move it, and it
-    /// counts as reached. With no keyboard up the drags too start in the strip of padding at the list's leading edge, and
-    /// down the middle of the window only where no part of a list can be measured.
+    /// hittable is enough. No drag that leaves the element where it was is made again: with no keyboard up, an element
+    /// that can be tapped where it stands then counts as reached, and any other, or a search field, fails the test at
+    /// once (`leftStill`). With no keyboard up the drags too are planned eight points inside the list's leading edge, and
+    /// down the middle of the window only where no part of a list can be measured. A built element is dragged no further
+    /// than brings it twenty-four points inside the part that shows: a drag that runs the list into its end slides the
+    /// finger on over the rows, where it lifts.
+    ///
+    /// A drag that left the list where it stood may have missed it as well as found it at its end, so one more drag,
+    /// sixty points the other way, tells which (`probeBack`): where it moves the list, the list stands at its end; where
+    /// it does not, no drag of the reach moves the list. Either way the reach ends, and a failure names the element and
+    /// what the drag the other way did.
     ///
     /// Where [tries] is given, that many drags at most. Where it is not, twelve, and past them the drags go on while
     /// each one still brings the element nearer the part that shows, forty at most: a long page needs more of them.
     ///
-    /// Every drag starts where no press can take the touch (`dragNewListClear`): on the line of the part nearest the
-    /// planned start that meets no enabled press, never level with one; where no line does, as on a list whose rows
-    /// stand edge to edge, on one that meets only rows, from the margin beside them. Where no such line leaves room for
-    /// a drag, the test fails with what was read instead of dragging beside a press. Before and after every drag the
-    /// app must be in front; where it is not, the test fails at once, as a press a drag took and not as a row that was
-    /// never reached. Where [trail] is given, it keeps the drag after which the element, there before it, was gone, and
-    /// what stood on show in its place.
+    /// Where the element is not built, its frame cannot tell whether a drag moved the list, so a mark of the list on show
+    /// does: a drag that leaves the mark where it stood fails the test at once (`listLeftStill`), or, where
+    /// [quietWhereTheListStands] and the drag the other way moved the list, ends the drags with no failure, for a caller
+    /// that goes on looking for it itself.
+    ///
+    /// Where it can, a drag starts out of reach of every press (`dragNewListClear`): twenty-four points or more in a
+    /// straight line from each enabled one, rows among them, and thirty from one that leaves the app. Of the points
+    /// that serve it takes one from which the drag runs furthest, as far as planned at most. Where none serves, as on a
+    /// list whose rows stand edge to edge, the drag runs beside them, from one point inside the list's edge, and the
+    /// finger moves as it lands. Where no drag can be made there either, the test fails with "no clear start" and what
+    /// was read. Before and after every drag the app must be in front; where it is not, the test fails at once, as a
+    /// press a drag took and not as a row that was never reached, and so it does where a drag brought an ask, an alert
+    /// or a page's way back on show, or turned a switch. Where [trail] is given, it keeps the drag after which the
+    /// element, there before it, was gone, and what stood on show in its place.
     ///
     /// While a sheet stands (`newSheetOnShow`), no drag runs down past the top of its list, where it would pull the sheet
     /// and the sheet's relay would close it: a press above the part that is hittable, inside the window and below the
     /// bar of the screen on show is tapped where it stands, with no drag; a reach that would need a drag down where the
-    /// list stands at its top fails, and so does one after whose drag the sheet no longer stands (`dragNewListClear`). A
-    /// search field the system draws in the bar at the list's foot is tapped where it stands, with no drag; one that a
-    /// drag leaves where it was fails the test.
+    /// list stands at its top fails, and so does one after whose drag the sheet no longer stands with the page it had
+    /// (`dragNewListClear`). A search field the system draws in a bar, at the list's foot or in the drawer under the bar
+    /// at its top, is waited for and tapped where it stands, with no drag; one that a drag leaves where it was fails the
+    /// test.
+    ///
+    /// The reach has a time of its own: [timeLimit], 240 s where none is given. In a class that turns on
+    /// `reachStopsBeforeTheAllowance`, it also never runs past 90 s before the test's own allowance runs out
+    /// (`executionTimeAllowance`, counted from `testStartedAt`; an allowance that is not finite, or is not over those
+    /// 90 s, is not counted). Past it, with a drag still needed, the test fails with a line that names the element and
+    /// every drag of the call: where it ran and in which part, the element's frame before and after it, and the scroll
+    /// view that part was measured in. So a reach that cannot end fails with its own line, within its time, and in such
+    /// a class before the allowance cuts the test. A reach that ends by its drags with the element out of reach and no
+    /// failure of its own prints the same drags to the test log, for the caller's failure.
     @discardableResult
-    func reachNewRow(_ element: XCUIElement, tries: Int? = nil, unbuiltAbove: Bool = false, trail: NewReachTrail? = nil,
+    func reachNewRow(_ element: XCUIElement, tries: Int? = nil, unbuiltAbove: Bool = false, quietWhereTheListStands: Bool = false,
+                     trail: NewReachTrail? = nil, within timeLimit: TimeInterval = 240,
                      file: StaticString = #filePath, line: UInt = #line) -> Bool {
         let height = app.windows.firstMatch.frame.height
         // The sheet that stood before the reach's first drag, if one did: read once, then.
@@ -251,6 +352,25 @@ extension UITestCase {
             return distance(after, part) < distance(before, part) - 1
         }
         let limit = tries ?? 40
+        // The reach's own time (see above), and each drag of this call, for the line of a reach past it.
+        let reachStarted = Date()
+        let allowance = executionTimeAllowance
+        let margin: TimeInterval = 90
+        let allowanceEnd = type(of: self).reachStopsBeforeTheAllowance && allowance.isFinite && allowance > margin ? testStartedAt.addingTimeInterval(allowance - margin) : Date.distantFuture
+        let deadline = min(reachStarted.addingTimeInterval(timeLimit), allowanceEnd)
+        var drags: [String] = []
+        // The measure of the part a drag ran in, kept once for each drag after which it changed.
+        var toldBefore = ""
+        // [ran] is where the drag ran, as dragNewListClear made it.
+        let noteDrag = { (number: Int, ran: String, part: CGRect?, before: CGRect?, after: CGRect?, told: String) in
+            let framed = { (frame: CGRect?) -> String in frame.map { "\($0)" } ?? "not built" }
+            var noted = "drag \(number) \(ran) in \(part.map { "\($0)" } ?? "the window"), the element at \(framed(before)) before it and at \(framed(after)) after it"
+            if told != toldBefore {
+                noted += " (\(told))"
+                toldBefore = told
+            }
+            drags.append(noted)
+        }
         var broughtNearer = true
         let tapReaches = { (part: CGRect?) -> Bool in
             guard self.safelyHittable(element) else { return false }
@@ -261,7 +381,6 @@ extension UITestCase {
             return frame.minY >= part.minY - 1 && frame.maxY <= part.maxY + 1
         }
         var still = 0
-        var stillWithoutKeys = 0
         var keysPutAway = false
         // Where the drags of this call left the element's middle, since the keyboard was last put away.
         var placesLeft: [CGFloat] = []
@@ -274,13 +393,80 @@ extension UITestCase {
             guard let before else { return back }
             return back && abs(after.midY - before.midY) >= 1
         }
-        // A search field that a drag left where it stood does not move with the list: the test fails, and no other drag
-        // is made. True where it failed.
-        let searchFieldLeftStill = { (number: Int, x: CGFloat, from: CGFloat, to: CGFloat, part: CGRect, told: String,
-                                      before: CGRect?, after: CGRect?) -> Bool in
+        // After a drag that left the list where it stood: one drag the other way, sixty points from the middle of [part],
+        // its start chosen as every drag's (`dragNewListClear`), for telling a drag that missed the list from a list that
+        // stands at its end. Where no part of a list could be measured, [part] is the whole window, and the drag does not
+        // run beside the presses. True where it moved the list (the element, or where the element is not built the list's
+        // [mark], a point or more; a mark gone counts as moved), false where it left the list where it stood too, nil where
+        // no such drag could be made, the test then failed by `dragNewListClear`.
+        let probeBack = { (x: CGFloat, planned: CGFloat, part: CGRect, whole: CGRect, told: String,
+                           mark: (name: String, frame: CGRect)?) -> Bool? in
+            let before = element.exists ? (try? element.snapshot())?.frame : nil
+            let from = part.midY
+            let to = planned < 0 ? from + 60 : from - 60
+            dragged += 1
+            guard let made = self.dragNewListClear(x: x, beside: part == whole ? nil : part.minX + 1, from: from, to: to, in: part, app: whole,
+                                                   keepEnd: false, hold: 0.2, number: dragged, before: before.map { "\($0.midY)" } ?? "not built",
+                                                   holding: element, sheet: sheetBeforeDrags(), told: told, file: file, line: line)
+            else { return nil }
+            Thread.sleep(forTimeInterval: 1)
+            let after = element.exists ? (try? element.snapshot())?.frame : nil
+            print("reachNewRow: drag \(dragged), the other way, midY after: \(after.map { "\($0.midY)" } ?? "not built")")
+            drags.append("drag \(dragged), the other way, \(made.ran) in \(part), the element at \(before.map { "\($0)" } ?? "not built") before it and at \(after.map { "\($0)" } ?? "not built") after it")
+            // The element, built before the drag: moved where it stands elsewhere, or where the list let go of it.
+            if let before {
+                guard let after else { return true }
+                return abs(after.midY - before.midY) >= 1
+            }
+            guard let mark else { return after != nil }
+            guard let now = self.newListMarks(at: CGPoint(x: part.midX, y: part.midY))?[mark.name] else { return true }
+            return abs(now.midY - mark.frame.midY) >= 1
+        }
+        // What the drag the other way told, for a failure's message.
+        let probeTold = { (moved: Bool) -> String in
+            moved
+                ? "a drag the other way, drag \(dragged), moved the list, so the drags reach it and it stands at its end there"
+                : "a drag the other way, drag \(dragged), left the list where it stood too, so no drag of this reach moves it: the drags miss the list, or it does not move at all"
+        }
+        // A drag that left the element where it stood: no other drag but the one the other way is made (`probeBack`). A
+        // search field fails the test so, wherever it stands; any other element only where no tap reaches it where it
+        // stands, as one that can be tapped there is as near as any drag can bring it. True where it failed.
+        let leftStill = { (number: Int, x: CGFloat, from: CGFloat, to: CGFloat, part: CGRect, whole: CGRect, told: String,
+                           before: CGRect?, after: CGRect?, named: String, searchField: Bool) -> Bool in
             guard let before, let after, abs(after.midY - before.midY) < 1 else { return false }
-            self.dumpTree(self.app, as: "reach-search-field-still")
-            XCTFail("drag \(number) of reachNewRow, planned from (\(x), \(from)) to (\(x), \(to)), left the search field where it stood, at \(after): the list does not move it, so no other drag is made; the part that shows: \(part); \(told); on show: \(self.newScreenOnShow())", file: file, line: line)
+            if !searchField && self.safelyHittable(element) { return false }
+            let what = searchField ? "the search field" : named
+            guard let moved = probeBack(x, to - from, part, whole, told, nil) else { return true }
+            self.dumpTree(self.app, as: searchField ? "reach-search-field-still" : "reach-element-still")
+            XCTFail("drag \(number) of reachNewRow, planned from (\(x), \(from)) to (\(x), \(to)), left \(what) where it stood, at \(after), where no tap reaches it; \(probeTold(moved)); no other drag is made; the part that shows: \(part); \(told); its drags as they ran: \(drags.joined(separator: "; ")); on show: \(self.newScreenOnShow())", file: file, line: line)
+            return true
+        }
+        // Where the element is not built, its frame cannot tell whether a drag moved the list, so a mark in the list on
+        // show does (`newListMarks`): of the list's elements wholly inside [part], the one whose middle lies nearest the
+        // part's middle, as a header pinned to the list's top stays where it is while the list moves. Nil where none is
+        // read.
+        let listMark = { (part: CGRect) -> (name: String, frame: CGRect)? in
+            guard let marks = self.newListMarks(at: CGPoint(x: part.midX, y: part.midY)) else { return nil }
+            let inside = marks.filter { part.contains($0.value) }
+            guard let nearest = inside.min(by: { abs($0.value.midY - part.midY) < abs($1.value.midY - part.midY) }) else { return nil }
+            return (name: nearest.key, frame: nearest.value)
+        }
+        // A drag that left that mark where it stood, with the element still not built, left the list where it stood: the
+        // drag the other way tells why (`probeBack`), and no other drag is made. Where it moved the list, the list stands
+        // at its end; there, where [quietWhereTheListStands], the drags end with no failure, as the caller goes on looking
+        // for the element itself. Any other way the test fails. Where no mark was read before the drag, or it is gone
+        // after it, nothing is told. True where the drags end.
+        let listLeftStill = { (number: Int, x: CGFloat, from: CGFloat, to: CGFloat, part: CGRect, whole: CGRect, told: String,
+                               mark: (name: String, frame: CGRect)?, after: CGRect?) -> Bool in
+            guard let mark, after == nil, let now = self.newListMarks(at: CGPoint(x: part.midX, y: part.midY))?[mark.name],
+                  abs(now.midY - mark.frame.midY) < 1 else { return false }
+            guard let moved = probeBack(x, to - from, part, whole, told, mark) else { return true }
+            if moved && quietWhereTheListStands {
+                print("reachNewRow: drag \(number) left the list where it stood, \(mark.name) at \(now), with the element not built, and \(probeTold(moved)); the drags end, and the caller looks on; its drags: \(drags.joined(separator: "; "))")
+                return true
+            }
+            self.dumpTree(self.app, as: "reach-list-still")
+            XCTFail("drag \(number) of reachNewRow, planned from (\(x), \(from)) to (\(x), \(to)), left the list where it stood, with the element it brings not built: \(mark.name), in the list, stayed at \(now), where it stood at \(mark.frame) before the drag; \(probeTold(moved)); no other drag is made; the part that shows: \(part); \(told); its drags as they ran: \(drags.joined(separator: "; ")); on show: \(self.newScreenOnShow())", file: file, line: line)
             return true
         }
         for index in 0..<limit {
@@ -288,6 +474,14 @@ extension UITestCase {
             let measured = shownPartOfScrollViewTold(holding: element, above: keys ?? height)
             let shown = measured.part
             if tapReaches(shown) { return true }
+            // Past the reach's own time, with a drag still needed: the test fails with every drag of the call.
+            if Date() >= deadline {
+                let spent = Int(Date().timeIntervalSince(reachStarted))
+                let seen = element.exists ? (try? element.snapshot())?.frame : nil
+                dumpTree(app, as: "reach-out-of-time")
+                XCTFail("reachNewRow ran out of its time after \(spent) s and \(dragged) drags, with \(element.description) out of reach (\(seen.map { "at \($0)" } ?? "not built") now); a reach stops at \(Int(timeLimit)) s\(allowanceEnd == Date.distantFuture ? "" : ", or \(Int(margin)) s before the test's allowance of \(Int(allowance)) s runs out"); its drags: \(drags.isEmpty ? "none" : drags.joined(separator: "; ")); the part that shows: \(measured.told); on show: \(newScreenOnShow())", file: file, line: line)
+                return false
+            }
             // Past the twelfth drag of a call that set no number, only while the last drag brought it nearer.
             if tries == nil && index >= 12 && !broughtNearer { break }
             let seen = element.exists ? (try? element.snapshot()) : nil
@@ -305,8 +499,20 @@ extension UITestCase {
                 XCTFail("reachNewRow made no drag \(dragged + 1): the search field \(named) stands in the bar at the list's foot, at \(frame), below the part that shows, \(part), where no drag moves it, and no tap could reach it there for 4 s; no drag was planned; \(measured.told); on show: \(newScreenOnShow())", file: file, line: line)
                 return false
             }
+            // A search field the system draws in the drawer under the bar at the list's top stands in that bar, not in
+            // the list, and never moves with it: no drag brings it anywhere. What keeps a tap from it there is something
+            // over it for a moment, as a sheet on its way out, so it is waited for and tapped where it stands, or the
+            // test fails.
+            if searchField, let frame, let bar = measured.bar, bar.insetBy(dx: -1, dy: -1).contains(frame) {
+                if waitUntil(15, { self.safelyHittable(element) }) {
+                    print("reachNewRow: the search field \(named) stands in the bar at the list's top, at \(frame), inside the bar at \(bar); it is tapped there, with no drag")
+                    return true
+                }
+                dumpTree(app, as: "reach-top-field-not-hittable")
+                XCTFail("reachNewRow made no drag \(dragged + 1): the search field \(named) stands in the bar at the list's top, at \(frame), inside the bar at \(bar), where no drag moves it, and no tap could reach it there for 15 s; no drag was planned; \(measured.told); on show: \(newScreenOnShow())", file: file, line: line)
+                return false
+            }
             if keys != nil {
-                stillWithoutKeys = 0
                 guard let part = shown else { break }
                 // Toward the middle of the part that shows, by as far as the element's middle lies from it: half of that
                 // part at most, twenty points at least. A drag of a fixed half carries an element nearly as tall as the
@@ -315,23 +521,29 @@ extension UITestCase {
                 let move = frame.map { min(part.height * 0.5, max(20, abs(part.midY - $0.midY))) } ?? part.height * 0.5
                 // The app's frame is what its normalized offsets measure; the part's points are turned into them.
                 guard let whole = (try? app.snapshot())?.frame, whole.width >= 1, whole.height >= 1 else { break }
-                // Inside the list's padding at its leading edge, where no control lies: the rows and cards stand 16
-                // points in, 8 beside this strip, which dragNewListClear allows for.
+                // The planned start's x, eight points inside the list's leading edge: the rows and cards stand 16 points
+                // in. It is a hint: dragNewListClear runs the drag from a point clear of every press, or, where there is
+                // none, beside the presses, one point inside that edge. A drag on the edge itself has moved no list on a
+                // page of its own.
                 let strip = part.minX + 8
                 let near = part.minY + part.height * 0.3
                 let far = part.minY + part.height * 0.8
                 let from = above ? near : far
                 let to = above ? near + move : far - move
                 let before = frame.map { "\($0.midY)" } ?? "not built"
+                // Where the element is not built, a mark in the list tells whether the drag moved it (`listLeftStill`).
+                let mark = frame == nil ? listMark(part) : nil
                 dragged += 1
-                guard dragNewListClear(x: strip, from: from, to: to, in: part, app: whole, keepEnd: false, hold: 0.2,
-                                       number: dragged, before: before, holding: element, sheet: sheetBeforeDrags(),
-                                       told: measured.told, file: file, line: line) != nil else { return false }
+                guard let made = dragNewListClear(x: strip, beside: part.minX + 1, from: from, to: to, in: part, app: whole, keepEnd: false,
+                                                  hold: 0.2, number: dragged, before: before, holding: element, sheet: sheetBeforeDrags(),
+                                                  told: measured.told, file: file, line: line) else { return false }
                 let reached = waitUntil(2, { tapReaches(part) })
                 let after = element.exists ? (try? element.snapshot())?.frame : nil
                 let moved = after.map { "\($0.midY)" } ?? "not built"
                 print("reachNewRow: midY after: \(moved)")
+                noteDrag(dragged, made.ran, part, frame, after, measured.told)
                 if reached { return true }
+                if listLeftStill(dragged, strip, from, to, part, whole, measured.told, mark, after) { return false }
                 noteLeft(frame, dragged)
                 broughtNearer = nearer(frame, after, part)
                 let swung = swungBack(frame, after)
@@ -340,12 +552,13 @@ extension UITestCase {
                 } else {
                     still = 0
                 }
-                if still >= 2 || swung {
+                // A drag that left the element where it stood is never made again: the keyboard is put away at once.
+                if still >= 1 || swung {
                     if swung {
                         print("reachNewRow: a drag brought it back to where an earlier drag left it")
                     }
                     // No drag moves it: one that can be tapped at all is as near as it can be brought.
-                    if still >= 2 && safelyHittable(element) { return true }
+                    if still >= 1 && safelyHittable(element) { return true }
                     if keysPutAway { break }
                     keysPutAway = true
                     still = 0
@@ -356,12 +569,13 @@ extension UITestCase {
                     guard keyboard.exists, let board = (try? keyboard.snapshot())?.frame, board.height >= 1 else { break }
                     let down = board.minY + board.height * 0.9
                     dragged += 1
-                    guard let started = dragNewListClear(x: strip, from: near, to: down, in: part, app: whole, keepEnd: true,
-                                                         hold: 0, number: dragged, before: moved, holding: element,
+                    guard let putAway = dragNewListClear(x: strip, beside: part.minX + 1, from: near, to: down, in: part, app: whole,
+                                                         keepEnd: true, hold: 0, number: dragged, before: moved, holding: element,
                                                          sheet: sheetBeforeDrags(), told: measured.told,
                                                          file: file, line: line) else { return false }
                     let gone = waitUntil(5) { !self.app.keyboards.firstMatch.exists }
-                    print("reachNewRow: keyboard put away by a drag from (\(strip), \(started)) down to (\(strip), \(down)) in the keys; gone: \(gone)")
+                    print("reachNewRow: keyboard put away by a drag \(putAway.ran), down into the keys; gone: \(gone)")
+                    drags.append("drag \(dragged) \(putAway.ran), down into the keys, to put the keyboard away; gone: \(gone)")
                     if !gone { break }
                     // With the keys away the drags start anew, so the next one is given its chance.
                     broughtNearer = true
@@ -382,9 +596,12 @@ extension UITestCase {
                 print("reachNewRow: \(sheet) stands; \(named) at \(frame), below the bar of the screen on show at \(bar), is tapped where it stands, with no drag")
                 return true
             }
-            // The strip of padding at the list's leading edge, between the heights used with no keyboard; once the
-            // keyboard was put away in this call, a list that cannot be measured ends the drags. Where no part can be
-            // measured, the drag runs down the middle of the window, its start still on a line clear of every press.
+            // The planned start, eight points inside the list's leading edge, beside its rows and cards, which stand sixteen
+            // points in, between the heights used with no keyboard. It is a hint: dragNewListClear runs the drag from a
+            // point clear of every press, or, where there is none, beside the presses, one point inside that edge. A drag
+            // on the edge itself has moved no list on a page of its own. Once the keyboard was put away in this call, a
+            // list that cannot be measured ends the drags. Where no part can be measured, the planned start is the middle
+            // of the window, the start is picked over the whole window, and no drag runs beside the presses.
             var whole = (try? app.snapshot())?.frame
             if let read = whole, read.width < 1 || read.height < 1 { whole = nil }
             var dx: CGFloat = 0.5
@@ -402,67 +619,110 @@ extension UITestCase {
                 XCTFail("reachNewRow made no drag \(dragged + 1): the app's frame could not be read, so no start clear of every press could be chosen; on show: \(newScreenOnShow())", file: file, line: line)
                 return false
             }
+            // Where the element is not built, a mark in the list tells whether the drag moved it (`listLeftStill`).
+            let mark = frame == nil ? listMark(shown ?? appFrame) : nil
             dragged += 1
             let dragX = appFrame.minX + appFrame.width * dx
             let dragFrom = appFrame.minY + appFrame.height * start
-            let dragTo = appFrame.minY + appFrame.height * end
-            guard dragNewListClear(x: dragX, from: dragFrom, to: dragTo, in: shown ?? appFrame, app: appFrame,
-                                   keepEnd: false, hold: 0.2, number: dragged, before: before, holding: element,
-                                   sheet: sheetBeforeDrags(), told: measured.told, file: file, line: line) != nil else { return false }
+            var dragTo = appFrame.minY + appFrame.height * end
+            // A built element is moved no further than brings it twenty-four points inside the part that shows, twenty
+            // points at least, and twelve more for the finger, which the list lags by about ten (the scroll's slop): a
+            // drag that runs the list into its end slides the finger on over the rows, and a row it lifted over has
+            // taken the touch. Toward one that stands far off, a drag runs by up to half the window's height, because
+            // its place is known. The third above is for one that is not built yet, which has to be looked for.
+            if let frame, let part = shown {
+                let need = above ? part.minY + 24 - frame.minY : frame.maxY - (part.maxY - 24)
+                let travel = min(appFrame.height * 0.5, max(20, need) + 12)
+                dragTo = dragFrom + (above ? travel : -travel)
+            }
+            guard let made = dragNewListClear(x: dragX, beside: shown.map { $0.minX + 1 }, from: dragFrom, to: dragTo, in: shown ?? appFrame,
+                                              app: appFrame, keepEnd: false, hold: 0.2, number: dragged, before: before, holding: element,
+                                              sheet: sheetBeforeDrags(), told: measured.told, file: file, line: line) else { return false }
             let reached = waitUntil(2, { tapReaches(shown) })
             let after = element.exists ? (try? element.snapshot())?.frame : nil
             let moved = after.map { "\($0.midY)" } ?? "not built"
             print("reachNewRow: midY after: \(moved)")
+            noteDrag(dragged, made.ran, shown, frame, after, measured.told)
             if reached { return true }
-            if searchField && searchFieldLeftStill(dragged, dragX, dragFrom, dragTo, shown ?? appFrame, measured.told, frame, after) { return false }
+            // Every drag: one that left the element where it stood is never made again (`leftStill`).
+            if leftStill(dragged, dragX, dragFrom, dragTo, shown ?? appFrame, appFrame, measured.told, frame, after, named, searchField) { return false }
+            if listLeftStill(dragged, dragX, dragFrom, dragTo, shown ?? appFrame, appFrame, measured.told, mark, after) { return false }
             noteLeft(frame, dragged)
             // Where no part can be measured, the window's height stands in for it.
             broughtNearer = nearer(frame, after, shown ?? CGRect(x: 0, y: 0, width: 1, height: height))
+            // Left where it stood, and not failed for it: it can be tapped where it stands, as near as it can be brought.
             if let frame, let after, abs(after.midY - frame.midY) < 1 {
-                stillWithoutKeys += 1
-                // No drag moves it: one that can be tapped at all is as near as it can be brought.
-                if stillWithoutKeys >= 2 && safelyHittable(element) { return true }
-            } else {
-                stillWithoutKeys = 0
+                print("reachNewRow: drag \(dragged) left \(named) where it stood, at \(after), where a tap reaches it; it is tapped there")
+                return true
             }
             if swungBack(frame, after) {
                 print("reachNewRow: a drag brought it back to where an earlier drag left it; the drags end")
                 break
             }
         }
-        return tapReaches(shownPartOfScrollView(holding: element, above: keyboardTop() ?? height))
+        let reachedAtLast = tapReaches(shownPartOfScrollView(holding: element, above: keyboardTop() ?? height))
+        if !reachedAtLast && !drags.isEmpty {
+            print("reachNewRow: \(element.description) out of reach after \(dragged) drags; its drags: \(drags.joined(separator: "; "))")
+        }
+        return reachedAtLast
     }
 
-    /// One drag of reachNewRow at [x], in the window's points, planned from the height [from] to [to], started where no
-    /// press can take the touch. The enabled presses that stand in [part] are read first (`newPresses`). The drag starts
-    /// on the line nearest [from] that meets none of them, with points to spare above and below each: thirty from a press
-    /// that leaves the app (`newPressesLeavingTheApp`), eight from a row, and twenty-four from a press that stands on its
-    /// own, or eight where [x] lies sixteen points or more beside it. Where no line does, as on a list whose rows stand
-    /// edge to edge, it starts on the line nearest [from] that meets only rows with [x] eight points or more beside them;
-    /// a row is a press that another meets edge to edge over the same width, and a press that leaves the app is never
-    /// one. A press that stands on its own is never level with a start: a slow drag from the margin beside one has taken
-    /// it, where drags beside rows have not, and so has a drag that started ten points under a card's press and eight
-    /// beside its leading edge. Every drag runs straight up or down, its x fixed, and one beside rows must leave them as
-    /// they stood, or the test fails. Lines lie in the middle of the part and away from the screen's top and bottom, where
-    /// the bars and the system take a drag for themselves. The drag moves as far as planned, or as far as those lines let
-    /// it, twenty points at least; where [keepEnd], it ends at [to] wherever it starts. [app] is the app's frame, which
-    /// its normalized offsets measure.
+    /// One drag of a list, planned from ([x], [from]) to ([x], [to]) in the window's points. It starts where no press
+    /// can take the touch or, where there is no such place, beside the presses. reachNewRow makes its drags here, and
+    /// so do the pictures of a whole page, from one screenful to the next. The log's lines and the failures name
+    /// reachNewRow for both; [told] says which it was. The enabled presses that stand in [part] are read first, from
+    /// one snapshot (`newPresses`), and the start is picked from them with no other read, on a grid four points apart:
+    /// in the middle of the part, away from the screen's top and bottom, where the bars and the system take a drag for
+    /// themselves, and eight points or more inside each of its sides. A start lies twenty-four points or more, in a
+    /// straight line, from every press, a row's among them, and thirty from a press that leaves the app
+    /// (`newPressesLeavingTheApp`). Of the starts that serve, the drag takes the one from which it runs furthest, as
+    /// far as planned at most. Of those as far, it takes one that is as clear of every press where the finger lifts. On
+    /// the list, that is twelve points from the start on the side it drags toward, as the list lags the finger by about
+    /// ten points (the scroll's slop); a list at its end does not move, and there it is where the drag ends. Of those,
+    /// it takes the one whose nearest press lies furthest, in whole points, and of those as far, the one nearest the
+    /// planned start, so there [x] is a hint.
     ///
-    /// [sheet] is the sheet that stood before the reach's first drag (`newSheetOnShow`), if one did. A drag down on it
+    /// Where no start on the grid serves, as on a list whose rows stand edge to edge, the drag runs beside the presses,
+    /// at [beside], where given, one point inside the list's edge: on the line from which it runs furthest, and of those
+    /// as far, the one nearest [from]. The presses an Other or an Image counts by its id are left out there. A press
+    /// fifteen points or more to the side of that line may stand level with the finger. A switch may not: the finger
+    /// lands, lifts and ends its drag eight points or more above or below it. From a press nearer to the line it lands
+    /// and lifts twenty-four points or more above or below, and thirty from one that leaves the app. There the finger
+    /// moves at once. In a sheet, a press that gets the touch before the touch becomes a scroll keeps it, and acts when
+    /// the finger lifts; a finger that rests for about a seventh of a second is enough for that, even on a press up to
+    /// sixteen points away. After the drag, each press with a name of its own that stood level with its start must
+    /// still be there, enabled, and must not have moved sideways, or the test fails. A drag down into the keys can
+    /// carry such a press below the window, so after that one a missing press proves nothing. A press that changed only
+    /// in itself, as when a choice was taken, goes unseen.
+    ///
+    /// Where neither finds a start, no drag is made and the test fails with "no clear start" and what was read. Every
+    /// drag runs straight up or down, its x fixed, as far as planned at most and twenty points at least, its end inside
+    /// the part (one up ends no higher than eight points under the part's top, and below the status bar); where
+    /// [keepEnd], it ends at [to] wherever it starts. [app] is the app's frame, which its normalized offsets measure.
+    ///
+    /// After every drag, an ask, an alert or a page's way back that came on show, or a switch whose value changed
+    /// (`newDragWitness`), fails the test at once: the drag took a press. The app's elements are read for this a full
+    /// second after the drag, so that a page has time to come. One that takes a sheet's place even later is seen before
+    /// the next drag. A read that gives nothing is tried again (`readAnew`), before the drag and after it. Where none
+    /// gives anything, the test fails too, because it could not tell whether the drag took a press.
+    ///
+    /// [sheet] is the sheet that stood before the first of these drags (`newSheetOnShow`), if one did. A drag down on it
     /// runs no further than the topmost row of the list holding [element] lies above the part's top, so that the list
     /// moves at most to its top: past it, the drag pulls the sheet itself, and the sheet's relay presses its way out,
     /// which closes it. Where the list stands at its top or within twenty points of it, or its rows cannot be read, no
-    /// drag is made and the test fails. Where that sheet no longer stands, before the drag or after it, the test fails at
-    /// once.
+    /// drag is made and the test fails. Where that sheet no longer stands with the page it had (`newSheetOnShow` reads
+    /// none, or another), before the drag or after it, the test fails at once.
     ///
-    /// Where the app is not in front before the drag, the presses cannot be read, or no line serves, the test fails with
+    /// Where the app is not in front before the drag, the presses cannot be read, or no start serves, the test fails with
     /// what was read and no drag is made. Where the app is no longer in front after the drag, the test fails at once with
-    /// the drag's points and the press nearest its start. Each failure of a reach on a sheet, or of one that finds no
-    /// line, names the planned drag, the part, and where its top and bottom came from ([told]). The answer is the height
-    /// the drag started at, nil where it failed.
-    func dragNewListClear(x: CGFloat, from: CGFloat, to: CGFloat, in part: CGRect, app whole: CGRect, keepEnd: Bool,
-                          hold: TimeInterval, number: Int, before: String, holding element: XCUIElement, sheet: String?,
-                          told: String, file: StaticString = #filePath, line: UInt = #line) -> CGFloat? {
+    /// the drag's points and the press nearest its start. Where another page stands in the sheet's place after the drag,
+    /// the failure names it as a press the drag took. Each failure of a reach on a sheet, or of one that finds no start,
+    /// names the planned drag, the part, and where its top and bottom came from ([told]). The answer is the height the
+    /// drag started at, with the drag as it ran (its points, and whether it ran beside presses) for a reach's line, nil
+    /// where it failed.
+    func dragNewListClear(x: CGFloat, beside: CGFloat? = nil, from: CGFloat, to: CGFloat, in part: CGRect, app whole: CGRect,
+                          keepEnd: Bool, hold: TimeInterval, number: Int, before: String, holding element: XCUIElement,
+                          sheet: String?, told: String, file: StaticString = #filePath, line: UInt = #line) -> (start: CGFloat, ran: String)? {
         // The planned drag and the part it runs in, for a failure's message.
         let plan = "the drag planned from (\(x), \(from)) to (\(x), \(to)); the part that shows: \(part); \(told)"
         // A press an earlier drag took can send the app away after that drag's own look.
@@ -470,21 +730,26 @@ extension UITestCase {
             let front = settingsApp.state == .runningForeground ? "; the system's Settings app is in front" : ""
             let earlier = number > 1 ? "drag \(number - 1), on the log's drag line before, may have taken a press" : "it was away before the first drag"
             dumpTree(app, as: "reach-not-in-front")
-            XCTFail("reachNewRow made no drag \(number): the app was not in front before it, its state \(app.state.rawValue)\(front); \(earlier)", file: file, line: line)
+            XCTFail("reachNewRow made no drag \(number): the app was not in front before it, its state \(app.state.rawValue)\(front); \(earlier); \(plan)", file: file, line: line)
             return nil
         }
-        // A drag that pulled the sheet can have its relay close it after that drag's own look.
-        if let sheet, newSheetOnShow == nil {
-            let earlier = number > 1 ? "drag \(number - 1), on the log's drag line before, may have pulled it" : "no drag of the reach was made before"
+        // A drag that pulled the sheet can have its relay close it after that drag's own look, and one that a row of it
+        // took can have put another page in its place.
+        let standing = sheet == nil ? nil : newSheetOnShow
+        if let sheet, standing != sheet {
+            let now = standing.map { "\($0) stands in its place" } ?? "no sheet stands"
+            let earlier = number > 1 ? "drag \(number - 1), on the log's drag line before, may have pulled it or pressed a row of it" : "no drag was made before"
             dumpTree(app, as: "reach-sheet-gone")
-            XCTFail("reachNewRow made no drag \(number): \(sheet), which stood before the reach's first drag, no longer stands; \(earlier); \(plan); on show: \(newScreenOnShow())", file: file, line: line)
+            XCTFail("reachNewRow made no drag \(number): \(sheet), which stood before the first drag, no longer stands, \(now); \(earlier); \(plan); on show: \(newScreenOnShow())", file: file, line: line)
             return nil
         }
-        guard let presses = newPresses(in: part) else {
+        guard let read = readAnew({ self.newPresses(in: part) }) else {
             dumpTree(app, as: "reach-presses-not-read")
             XCTFail("reachNewRow made no drag \(number): the presses of the list's part that shows, \(part), could not be read, so no start clear of them could be chosen; \(plan); on show: \(newScreenOnShow())", file: file, line: line)
             return nil
         }
+        // The presses a drag beside them reads: those an Other or an Image counts by its id are left out.
+        let presses = read.filter { !$0.byId }
         // The element the reach brings, for a failure's message.
         let reached = { () -> String in
             guard element.exists, let seen = try? element.snapshot() else { return "the element reached: not built" }
@@ -508,143 +773,340 @@ extension UITestCase {
                 return nil
             }
         }
-        // How far a start keeps from each press, above and below: thirty points from a press that leaves the app, eight
-        // from a row, and twenty-four from a press that stands on its own, or eight where [x] lies sixteen points or more
-        // beside it. The strip of padding the drags run in lies eight points from the cards' leading edge.
-        let leaving = presses.map { self.newPressLeavesTheApp($0.name) }
-        // Which presses are rows: another press meets each edge to edge over the same width. One that leaves the app
-        // never is.
-        let isRow: [Bool] = presses.indices.map { (index) -> Bool in
-            let frame = presses[index].frame
-            return !leaving[index] && presses.contains(where: { other in
-                let sameWidth = abs(other.frame.minX - frame.minX) < 1 && abs(other.frame.width - frame.width) < 1
-                let edgeToEdge = abs(other.frame.minY - frame.maxY) < 1 || abs(other.frame.maxY - frame.minY) < 1
-                return sameWidth && edgeToEdge
-            })
-        }
-        let spares: [CGFloat] = presses.indices.map { (index) -> CGFloat in
-            if leaving[index] { return 30 }
-            if isRow[index] { return 8 }
-            let frame = presses[index].frame
-            return x <= frame.minX - 16 || x >= frame.maxX + 16 ? 8 : 24
-        }
-        // The middle of the part, away from the screen's top and bottom.
+        // The middle of the part, away from the screen's top and bottom, and eight points inside each of its sides.
         let low = max(part.minY + part.height * 0.25, whole.minY + whole.height * 0.2)
         let high = min(part.minY + part.height * 0.85, whole.maxY - whole.height * 0.12)
+        let left = part.minX + 8
+        let right = part.maxX - 8
         // How far [frame] lies above or below the line at [y]: nothing where the line meets it.
         let gap = { (frame: CGRect, y: CGFloat) -> CGFloat in max(frame.minY - y, y - frame.maxY, 0) }
-        let nearest = { (y: CGFloat) -> String in
-            guard let near = presses.min(by: { gap($0.frame, y) < gap($1.frame, y) }) else { return "none was read in the part" }
-            return "\(near.name) at \(near.frame), \(Int(gap(near.frame, y))) points from that line"
+        // How far [spot] lies from [frame], in a straight line: nothing where the frame holds it.
+        let distance = { (frame: CGRect, spot: CGPoint) -> CGFloat in
+            let dx = max(frame.minX - spot.x, spot.x - frame.maxX, 0)
+            let dy = max(frame.minY - spot.y, spot.y - frame.maxY, 0)
+            return (dx * dx + dy * dy).squareRoot()
         }
-        // Which presses are rows beside [x]: [x] lies eight points or more beside the row.
-        let besideRows: [Bool] = presses.indices.map { (index) -> Bool in
-            isRow[index] && (x <= presses[index].frame.minX - 8 || x >= presses[index].frame.maxX + 8)
+        let nearest = { (spot: CGPoint) -> String in
+            guard let near = read.min(by: { distance($0.frame, spot) < distance($1.frame, spot) }) else { return "none was read in the part" }
+            return "\(near.name) at \(near.frame), \(Int(distance(near.frame, spot))) points from (\(spot.x), \(spot.y))"
         }
         let planned = to - from
-        // The line nearest [from] that meets no press or, with [rows], none but rows beside [x]; with where its drag ends.
-        // On a sheet, a drag down ends no further than the room its list has before its top.
-        let pick = { (rows: Bool) -> (start: CGFloat, end: CGFloat)? in
-            var best: (start: CGFloat, end: CGFloat)?
-            var y = low
-            var looked = 0
-            while y <= high && looked < 4000 {
-                looked += 1
-                let meets = presses.indices.contains(where: { gap(presses[$0].frame, y) <= spares[$0] && !(rows && besideRows[$0]) })
-                if !meets {
-                    let ending = keepEnd ? to : min(max(y + planned, low), high, y + roomDown)
-                    let travel = ending - y
-                    if travel * planned > 0 && abs(travel) >= 20 && travel <= roomDown && best.map({ abs(y - from) < abs($0.start - from) }) ?? true {
-                        best = (start: y, end: ending)
+        // Where a drag up may end: inside the part, eight points under its top, and below the status bar. Only a start
+        // keeps to the middle of the part, so a drag up that starts near the middle's top still runs as planned.
+        let ceiling = max(part.minY + 8, whole.minY + whole.height * 0.08)
+        // The line where the finger lifts, on the list, for a drag that starts at [y] and moves the list as planned: the
+        // list lags the finger by about ten points, so twelve points from [y], on the side the drag runs toward.
+        let lift = { (y: CGFloat) -> CGFloat in planned < 0 ? y - 12 : y + 12 }
+        // Where a drag that starts at [y] ends, and how far it runs, in whole points, as far as planned at most. On a
+        // sheet, a drag down ends no further than the room its list has before its top. Nil where it would run less
+        // than twenty points, give or take a hundredth of a point for the rounding of the sums.
+        let running = { (y: CGFloat) -> (end: CGFloat, run: CGFloat)? in
+            let end = keepEnd ? to : min(max(y + planned, ceiling), high, y + roomDown)
+            let travel = end - y
+            guard travel * planned > 0, abs(travel) >= 19.99, travel <= roomDown + 0.01 else { return nil }
+            return (end: end, run: min(abs(travel), abs(planned)).rounded(.down))
+        }
+        // A drag that could be made: where it starts and ends, and what decides between two of them.
+        struct Start {
+            let x: CGFloat
+            let from: CGFloat
+            let to: CGFloat
+            let run: CGFloat
+            let liftsClear: Bool
+            let clearance: CGFloat
+            let off: CGFloat
+
+            // The drag that runs furthest; then one that lifts clear of every press; then the one whose nearest press
+            // lies furthest from its start; then the one nearest the planned start.
+            func beats(_ other: Start) -> Bool {
+                if run != other.run { return run > other.run }
+                if liftsClear != other.liftsClear { return liftsClear }
+                if clearance != other.clearance { return clearance > other.clearance }
+                return off < other.off
+            }
+        }
+        // The start picked first, on a grid four points apart over the middle of the part, from the presses read once
+        // above: the finger lands thirty points or more, in a straight line, from a press that leaves the app, and
+        // twenty-four or more from any other, a row's among them.
+        let keptClear: [CGFloat] = read.map { self.newPressLeavesTheApp($0.name) ? 30 : 24 }
+        var clear: Start?
+        var looked = 0
+        var atY = low
+        while atY <= high && looked < 20000 {
+            if let ran = running(atY) {
+                var atX = left
+                while atX <= right && looked < 20000 {
+                    looked += 1
+                    let lands = CGPoint(x: atX, y: atY)
+                    let lifts = CGPoint(x: atX, y: lift(atY))
+                    let ends = CGPoint(x: atX, y: ran.end)
+                    var serves = true
+                    var liftsClear = true
+                    var clearance = CGFloat.greatestFiniteMagnitude
+                    for index in read.indices where serves {
+                        let frame = read[index].frame
+                        let apart = distance(frame, lands)
+                        if apart < keptClear[index] { serves = false }
+                        if distance(frame, lifts) < keptClear[index] || distance(frame, ends) < keptClear[index] { liftsClear = false }
+                        clearance = min(clearance, apart.rounded(.down))
                     }
+                    if serves {
+                        let off = ((atX - x) * (atX - x) + (atY - from) * (atY - from)).squareRoot()
+                        let start = Start(x: atX, from: atY, to: ran.end, run: ran.run, liftsClear: liftsClear, clearance: clearance, off: off)
+                        if clear.map({ start.beats($0) }) ?? true { clear = start }
+                    }
+                    atX += 4
+                }
+            }
+            atY += 4
+        }
+        // Where no start on the grid serves, one at [beside], where given. `kept` is how far it stays from each press,
+        // above and below; nil for a press it may stand level with, as that one lies fifteen points or more to the
+        // side.
+        var besideThem: Start?
+        if clear == nil, let beside {
+            let kept: [CGFloat?] = presses.map { (press) -> CGFloat? in
+                if self.newPressLeavesTheApp(press.name) { return 30 }
+                if beside > press.frame.minX - 15 && beside < press.frame.maxX + 15 { return 24 }
+                return press.isSwitch ? 8 : nil
+            }
+            let meets = { (level: CGFloat) -> Bool in
+                presses.indices.contains(where: { (index) -> Bool in
+                    guard let spare = kept[index] else { return false }
+                    return gap(presses[index].frame, level) <= spare
+                })
+            }
+            let meetsSwitch = { (level: CGFloat) -> Bool in
+                presses.contains(where: { $0.isSwitch && gap($0.frame, level) <= 8 })
+            }
+            var y = low
+            while y <= high {
+                if let ran = running(y), !meets(y), !meets(lift(y)), !meetsSwitch(ran.end) {
+                    let start = Start(x: beside, from: y, to: ran.end, run: ran.run, liftsClear: true, clearance: 0, off: abs(y - from))
+                    if besideThem.map({ start.beats($0) }) ?? true { besideThem = start }
                 }
                 y += 2
             }
-            return best
         }
-        let clear = pick(false)
-        guard let chosen = clear ?? pick(true) else {
+        guard let picked = clear ?? besideThem else {
             let room = roomDown < .greatestFiniteMagnitude ? ", running down no further than \(Int(roomDown)) points, the room the list of \(sheet ?? "the sheet") has before its top" : ""
+            let besideTold = beside.map { "nor does a line at x \($0), beside the presses, keep 8 points above and below a switch, 30 from a press that leaves the app, and 24 from a press it does not lie 15 points or more beside" }
+                ?? "and no line beside the presses was given"
             dumpTree(app, as: "reach-no-clear-start")
-            XCTFail("reachNewRow made no drag \(number): no line of the list's part that shows, \(part), from \(low) to \(high), passes clear of every press but rows beside \(x) (30 points from a press that leaves the app, 8 from a row, 24 from a press on its own, 8 where \(x) lies 16 points or more beside it) and leaves a drag of twenty points \(planned < 0 ? "up" : "down")\(room), so none was made beside a press; \(presses.count) presses read there, the nearest to the planned start \(from): \(nearest(from)); \(reached()); \(plan); on show: \(newScreenOnShow())", file: file, line: line)
+            XCTFail("reachNewRow made no drag \(number): no clear start: no point of the list's part that shows, \(part), from x \(left) to \(right) and y \(low) to \(high), four points apart, lies 24 points or more in a straight line from every press read there, and 30 from a press that leaves the app; \(besideTold); each with a drag of twenty points \(planned < 0 ? "up" : "down")\(room), so none was made; \(read.count) presses read there, the nearest to the planned start (\(x), \(from)): \(nearest(CGPoint(x: x, y: from))); \(reached()); \(plan); on show: \(newScreenOnShow())", file: file, line: line)
             return nil
         }
-        let start = chosen.start
-        let end = chosen.end
+        let start = picked.from
+        let end = picked.to
+        let dragX = picked.x
+        // Whether the drag runs beside presses that may stand level with its start.
+        let besidePresses = clear == nil
         let point = { (y: CGFloat) in
-            self.app.coordinate(withNormalizedOffset: CGVector(dx: (x - whole.minX) / whole.width, dy: (y - whole.minY) / whole.height))
+            self.app.coordinate(withNormalizedOffset: CGVector(dx: (dragX - whole.minX) / whole.width, dy: (y - whole.minY) / whole.height))
         }
-        print("reachNewRow: drag from (\(x), \(start)) to (\(x), \(end))\(clear == nil ? " beside rows" : ""); midY before: \(before)")
-        point(start).press(forDuration: 0.1, thenDragTo: point(end), withVelocity: .slow, thenHoldForDuration: hold)
+        // What a press the drag took would change, read before it (`newDragWitness`). No drag is made where it cannot be
+        // read: a press the drag took would then go unseen.
+        guard let witnessed = readAnew({ self.newDragWitness() }) else {
+            dumpTree(app, as: "reach-elements-unread")
+            XCTFail("the app's elements could not be read before drag \(number) of reachNewRow, from (\(dragX), \(start)) to (\(dragX), \(end)), in three tries or more, so a press the drag took could not be told; no drag is made; \(reached()); \(plan); on show: \(newScreenOnShow())", file: file, line: line)
+            return nil
+        }
+        // Which rule picked the start, for the log.
+        let how = besidePresses
+            ? "beside presses, moving at once"
+            : picked.clearance < .greatestFiniteMagnitude ? "clear of every press by \(Int(picked.clearance)) pt" : "clear of every press, none read in the part"
+        print("reachNewRow: drag from (\(dragX), \(start)) to (\(dragX), \(end)), \(how); midY before: \(before)")
+        // Beside presses the finger moves as it lands. If it rested first, a press near it would get the touch, and in
+        // a sheet that press keeps the touch while the list scrolls, and acts when the finger lifts.
+        point(start).press(forDuration: besidePresses ? 0 : 0.1, thenDragTo: point(end), withVelocity: .slow, thenHoldForDuration: hold)
+        let lifted = Date()
         if app.state != .runningForeground {
             let state = app.state.rawValue
             let front = settingsApp.state == .runningForeground ? "; the system's Settings app is in front" : ""
-            let level = presses.first { start >= $0.frame.minY && start <= $0.frame.maxY }
-            let pressed = level.map { "the press level with its start: \($0.name) at \($0.frame)" }
-                ?? "no press read lay level with its start; the nearest: \(nearest(start))"
+            let pressed = "the press nearest its start: \(nearest(CGPoint(x: dragX, y: start)))"
             dumpTree(app, as: "reach-left-the-front")
-            XCTFail("the app left the front with drag \(number) of reachNewRow, from (\(x), \(start)) to (\(x), \(end)): its state is \(state)\(front); \(pressed)", file: file, line: line)
+            XCTFail("the app left the front with drag \(number) of reachNewRow, from (\(dragX), \(start)) to (\(dragX), \(end)): its state is \(state)\(front); \(pressed); \(plan)", file: file, line: line)
             return nil
         }
-        // The sheet must still stand: a drag that pulled it has had the sheet's relay close it.
-        if let sheet, newSheetOnShow == nil {
-            dumpTree(app, as: "reach-closed-the-sheet")
-            XCTFail("drag \(number) of reachNewRow, from (\(x), \(start)) to (\(x), \(end)), closed \(sheet): it stood before the drag and no longer stands, so no other drag is made; \(reached()); \(plan); on show: \(newScreenOnShow())", file: file, line: line)
+        // A press the drag took: an ask, an alert or a page's way back that came on show, or a switch turned
+        // (`newDragWitness`). It is read once, a full second after the drag, so that what a press opened has time to
+        // come on show. The system's alerts are not looked for in that second: on a slow runner that look alone takes
+        // longer.
+        Thread.sleep(forTimeInterval: max(0, 1 - Date().timeIntervalSince(lifted)))
+        guard let now = readAnew({ self.newDragWitness() }) else {
+            dumpTree(app, as: "reach-elements-unread")
+            XCTFail("no read of the app's elements came in three tries or more, from one second after drag \(number) of reachNewRow, from (\(dragX), \(start)) to (\(dragX), \(end)), so whether it took a press could not be told; no other drag is made; \(reached()); \(plan); on show: \(newScreenOnShow())", file: file, line: line)
             return nil
         }
-        if clear == nil {
-            // Beside rows the drag runs straight up or down: its x never moves, so no row's swipe actions can open. It
-            // must also leave the rows as they stood: each row level with its start still there and enabled, and no row
-            // slid aside. A row that opened a page or a sheet takes its list away or freezes it, and a swipe action
-            // slides its row aside. They are looked for over a second, for a page still on its way; where one is seen,
-            // the case fails here, and no other drag is made.
+        let came = now.marks.subtracting(witnessed.marks).sorted()
+        var turned: [String] = []
+        for key in witnessed.switches.keys.sorted() {
+            if let value = now.switches[key], value != witnessed.switches[key] {
+                turned.append(key)
+            }
+        }
+        if !came.isEmpty || !turned.isEmpty {
+            let cameTold = came.isEmpty ? "" : "\(came.joined(separator: ", ")) came on show"
+            let turnedTold = turned.isEmpty ? "" : "the switch \(turned.joined(separator: ", ")) turned"
+            let taken = [cameTold, turnedTold].filter { !$0.isEmpty }.joined(separator: ", and ")
+            dumpTree(app, as: "reach-drag-took-a-press")
+            XCTFail("drag \(number) of reachNewRow, from (\(dragX), \(start)) to (\(dragX), \(end)), took a press: after it \(taken), so no other drag is made; \(reached()); \(plan); on show: \(newScreenOnShow())", file: file, line: line)
+            return nil
+        }
+        // The sheet must still stand with the page it had: a drag that pulled it has had the sheet's relay close it, and
+        // one that a press of it took has put another page in its place, a card's page of Settings among them: that drag
+        // is named as one that took a press. This comes after the look above, because that look names a page by its way
+        // back.
+        let standingNow = sheet == nil ? nil : newSheetOnShow
+        if let sheet, standingNow != sheet {
+            let instead = standingNow.map { "\($0) stands in its place" } ?? "no sheet stands"
+            let what = standingNow == nil ? "closed \(sheet)" : "took a press of \(sheet)"
+            dumpTree(app, as: standingNow == nil ? "reach-closed-the-sheet" : "reach-drag-took-a-press")
+            XCTFail("drag \(number) of reachNewRow, from (\(dragX), \(start)) to (\(dragX), \(end)), \(what): it stood before the drag and no longer stands, \(instead), so no other drag is made; \(reached()); \(plan); on show: \(newScreenOnShow())", file: file, line: line)
+            return nil
+        }
+        if besidePresses {
+            // The drag runs straight up or down: its x never moves, so no row's swipe actions can open. It must also
+            // leave the presses level with its start as they stood: each still there and enabled, and none slid aside. A
+            // row that opened a page or a sheet takes its list away or freezes it, and a swipe action slides its row
+            // aside. They are looked for in the whole window, as a drag that puts the keyboard away can move them below
+            // the part, or below the window too: after that drag, a missing press proves nothing. Nor does a name that
+            // two presses share.
             var wrong: String?
-            _ = waitUntil(1) {
-                guard let after = self.newPresses(in: part) else {
-                    wrong = "the presses could not be read after it"
-                    return true
-                }
-                for index in presses.indices where besideRows[index] && !presses[index].name.isEmpty {
-                    let row = presses[index]
-                    let moved = after.first(where: { $0.name == row.name })
-                    if moved == nil && gap(row.frame, start) <= spares[index] {
-                        wrong = "the row \(row.name), level with its start, is gone or frozen, as when a row opens a page or a sheet"
-                        return true
+            if let after = readAnew({ self.newPresses(in: whole) }) {
+                for press in presses where !press.name.isEmpty && gap(press.frame, start) <= 8 {
+                    let named = presses.filter { $0.name == press.name }
+                    let same = after.filter { !$0.byId && $0.name == press.name }
+                    if named.count > 1 || same.count > 1 { continue }
+                    guard let moved = same.first else {
+                        if keepEnd { continue }
+                        wrong = "the press \(press.name), level with its start, is gone or frozen, as when a row opens a page or a sheet"
+                        break
                     }
-                    if let moved, abs(moved.frame.minX - row.frame.minX) >= 1 || abs(moved.frame.width - row.frame.width) >= 1 {
-                        wrong = "the row \(row.name) slid aside, from \(row.frame) to \(moved.frame), as under a swipe action"
-                        return true
+                    if abs(moved.frame.minX - press.frame.minX) >= 1 || abs(moved.frame.width - press.frame.width) >= 1 {
+                        wrong = "the press \(press.name) slid aside, from \(press.frame) to \(moved.frame), as under a swipe action"
+                        break
                     }
                 }
-                return false
+            } else {
+                wrong = "the presses could not be read after it"
             }
             if let wrong {
-                dumpTree(app, as: "reach-beside-rows-changed")
-                XCTFail("drag \(number) of reachNewRow, beside rows from (\(x), \(start)) to (\(x), \(end)), changed them: \(wrong); no other drag is made", file: file, line: line)
+                dumpTree(app, as: "reach-beside-presses-changed")
+                XCTFail("drag \(number) of reachNewRow, beside presses from (\(dragX), \(start)) to (\(dragX), \(end)), changed them: \(wrong); no other drag is made; \(plan)", file: file, line: line)
                 return nil
             }
         }
-        return start
+        return (start, "from (\(dragX), \(start)) to (\(dragX), \(end))\(besidePresses ? " beside presses" : "")")
     }
 
+    /// What [read] gives, tried again every 0.3 s until it gives something, at least three times and for at least ten
+    /// seconds; nil where nothing came. The other waits (`waitUntil`) look for the system's alerts between two tries.
+    /// This one does not: on a slow runner that look alone takes seconds.
+    func readAnew<Value>(_ read: () -> Value?) -> Value? {
+        let started = Date()
+        var tries = 0
+        while true {
+            if let value = read() { return value }
+            tries += 1
+            if tries >= 3 && Date().timeIntervalSince(started) >= 10 { return nil }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+    }
+
+    /// The elements of kind Other or Image with an id that take no touch, each told by the beginning of its id, left out
+    /// of the presses a drag's start keeps clear of (`newPresses`):
+    /// - a tile of the health page is two texts, with no button or gesture (`HealthTile` and `tilesSection` in
+    ///   HealthViews.swift).
+    private static let newElementsTakingNoTouch: [String] = [
+        "vault.health.tile.",
+    ]
+
     /// The enabled presses that stand in [part], from one snapshot of the app: buttons, switches, links, fields and
-    /// cells, each with its frame and its id, or its label where it has no id. A frozen page under a sheet is disabled
-    /// and takes no touch, so it is left out. Nil where no snapshot could be read.
-    func newPresses(in part: CGRect) -> [(frame: CGRect, name: String)]? {
+    /// cells, each with its frame, its id, or its label where it has no id, whether it is a switch, and whether it counts
+    /// by its id ([byId]). A frozen page under a sheet is disabled and takes no touch, so it is left out. An Other or an
+    /// Image with an id is a press too, by its id, but where it takes no touch or is a group: where it or an element over
+    /// it is disabled, frozen with it, as the image in a frozen page's search field is; where a press lies under it, as
+    /// under a list, a card's frame or a bar's way back, whose presses count on their own; and where
+    /// `newElementsTakingNoTouch` names it. Nil where no snapshot could be read.
+    func newPresses(in part: CGRect) -> [(frame: CGRect, name: String, isSwitch: Bool, byId: Bool)]? {
         guard let root = try? app.snapshot() else { return nil }
         let kinds: [XCUIElement.ElementType] = [.button, .switch, .link, .textField, .secureTextField, .searchField, .textView, .cell]
-        var found: [(frame: CGRect, name: String)] = []
-        var pending: [XCUIElementSnapshot] = [root]
+        var found: [(frame: CGRect, name: String, isSwitch: Bool, byId: Bool)] = []
+        // Each Other and Image with an id, and whether a press lies under it; [holders] are those over an element.
+        var marked: [(frame: CGRect, name: String, holdsAPress: Bool)] = []
+        var pending: [(snapshot: XCUIElementSnapshot, frozen: Bool, holders: [Int])] = [(snapshot: root, frozen: false, holders: [])]
         var visited = 0
-        while let next = pending.popLast(), visited < 4000 {
+        while let item = pending.popLast(), visited < 4000 {
             visited += 1
-            pending.append(contentsOf: next.children)
-            guard kinds.contains(next.elementType), next.isEnabled else { continue }
+            let next = item.snapshot
+            let frozen = item.frozen || !next.isEnabled
+            var holders = item.holders
             let frame = next.frame
-            guard frame.width >= 1, frame.height >= 1, frame.intersects(part) else { continue }
-            found.append((frame: frame, name: next.identifier.isEmpty ? next.label : next.identifier))
+            if kinds.contains(next.elementType), next.isEnabled {
+                for holder in holders {
+                    marked[holder].holdsAPress = true
+                }
+                if frame.width >= 1, frame.height >= 1, frame.intersects(part) {
+                    found.append((frame: frame, name: next.identifier.isEmpty ? next.label : next.identifier, isSwitch: next.elementType == .switch, byId: false))
+                }
+            } else if next.elementType == .other || next.elementType == .image, !frozen, !next.identifier.isEmpty,
+                      !UITestCase.newElementsTakingNoTouch.contains(where: { next.identifier.hasPrefix($0) }) {
+                holders.append(marked.count)
+                marked.append((frame: frame, name: next.identifier, holdsAPress: false))
+            }
+            for child in next.children {
+                pending.append((snapshot: child, frozen: frozen, holders: holders))
+            }
         }
-        return found
+        let alsoPresses: [(frame: CGRect, name: String, isSwitch: Bool, byId: Bool)] = marked
+            .filter { !$0.holdsAPress && $0.frame.width >= 1 && $0.frame.height >= 1 && $0.frame.intersects(part) }
+            .map { (frame: $0.frame, name: $0.name, isSwitch: false, byId: true) }
+        return found + alsoPresses
+    }
+
+    /// What a press that a drag of reachNewRow took would change, from one snapshot of the app (`dragNewListClear`):
+    /// as marks, the ids of the asks on show (an id that starts with ask.), each of the app's alerts by its title (the
+    /// system's offer to save a password, with its Not Now, is none: the waits answer it), and the ids of the ways back
+    /// in a navigation bar or a toolbar, where a page or a sheet a press opened brings its own; and the value of each
+    /// switch that has an id. No row of a list is a mark, so one the list builds or lets go of as it moves changes
+    /// nothing, and a switch is compared only where it stands both before and after. Nil where no snapshot could be read.
+    func newDragWitness() -> (marks: Set<String>, switches: [String: String])? {
+        guard let root = try? app.snapshot() else { return nil }
+        // Whether [alert] holds a button labelled Not Now, as the system's offer to save a password does.
+        let offersNotNow = { (alert: XCUIElementSnapshot) -> Bool in
+            var inner: [XCUIElementSnapshot] = alert.children
+            var looked = 0
+            while let next = inner.popLast(), looked < 200 {
+                looked += 1
+                if next.elementType == .button && next.label == "Not Now" { return true }
+                inner.append(contentsOf: next.children)
+            }
+            return false
+        }
+        var marks = Set<String>()
+        var switches: [String: String] = [:]
+        var pending: [(snapshot: XCUIElementSnapshot, inBar: Bool)] = [(snapshot: root, inBar: false)]
+        var visited = 0
+        while let item = pending.popLast(), visited < 4000 {
+            visited += 1
+            let next = item.snapshot
+            let inBar = item.inBar || next.elementType == .navigationBar || next.elementType == .toolbar
+            for child in next.children {
+                pending.append((snapshot: child, inBar: inBar))
+            }
+            let id = next.identifier
+            if next.elementType == .alert {
+                if !offersNotNow(next) { marks.insert("an alert titled \(next.label)") }
+            } else if id.hasPrefix("ask.") {
+                marks.insert(id)
+            } else if inBar && id.hasSuffix(".back") {
+                marks.insert(id)
+            } else if next.elementType == .switch && !id.isEmpty {
+                switches[id] = String(describing: next.value ?? "")
+            }
+        }
+        return (marks: marks, switches: switches)
     }
 
     /// The top of the keyboard on show, with the bar of suggestions over its keys, or nil where no keyboard is up.
@@ -719,10 +1181,12 @@ extension UITestCase {
     }
 
     /// The sheet of the new screens that stands, for the reach's drags, or nil where none does: Settings, told by its
-    /// title, or an item's editor, told by its way back. On either, a drag down while its list stands at its top pulls
-    /// the sheet itself, and the sheet's relay presses its way out (Settings' Done, the editor's Cancel).
+    /// title, a card's page of Settings, told by its Back, or an item's editor, told by its way back. On each, a drag down
+    /// while its list stands at its top pulls the sheet itself; the sheet's relay presses its way out on Settings' own
+    /// page and on the editor (Settings' Done, the editor's Cancel), and nothing on a card's page.
     var newSheetOnShow: String? {
         if newSettingsTitle.exists { return "Settings' sheet" }
+        if let back = newSettingsCardBack { return "a card's page of Settings' sheet (\(back.identifier))" }
         if newEditorBack.exists { return "the sheet of an item's editor" }
         return nil
     }
@@ -750,6 +1214,31 @@ extension UITestCase {
         return topmost
     }
 
+    /// The elements with an id of their own in the list on show at [point], each with its frame, from one snapshot of
+    /// that list, for telling whether a drag moved it while the element a reach brings is not built. The scroll views
+    /// are read as the navigation bars are (`shownPartOfScrollViewTold`): the list is the last of them in the tree that
+    /// is enabled and holds [point], as a frozen page under a sheet keeps its own in the tree before the sheet's. An id
+    /// that two of the list's elements share is left out, so each id names one element. Nil where no such list can be
+    /// read.
+    func newListMarks(at point: CGPoint) -> [String: CGRect]? {
+        let lists = app.scrollViews.allElementsBoundByIndex.compactMap { try? $0.snapshot() }
+        guard let list = lists.last(where: { $0.isEnabled && $0.frame.contains(point) }) else { return nil }
+        var marks: [String: CGRect] = [:]
+        var shared = Set<String>()
+        var pending: [XCUIElementSnapshot] = list.children
+        var visited = 0
+        while let next = pending.popLast(), visited < 4000 {
+            visited += 1
+            pending.append(contentsOf: next.children)
+            let id = next.identifier
+            guard !id.isEmpty, next.frame.width >= 1, next.frame.height >= 1 else { continue }
+            if marks[id] != nil { shared.insert(id) }
+            marks[id] = next.frame
+        }
+        for id in shared { marks[id] = nil }
+        return marks
+    }
+
     /// The presses of the new screens that leave the app, each told by the beginning of its id and, where its id goes on
     /// to an item's own id, a part it holds after that beginning. A drag never starts within thirty points of one
     /// (`dragNewListClear`): a touch it takes sends the app away.
@@ -772,12 +1261,12 @@ extension UITestCase {
     }
 
     /// Bring the vault list's entry [entry] where it can be tapped: the list builds its entries only near the screen, so
-    /// one not built is looked for further down first, then further up. Where [trail] is given, it follows the drags of
-    /// both looks (`reachNewRow`).
+    /// one not built is looked for further down first, then further up; a list that stands ends the look down quietly,
+    /// and the look up too where [waitsAfter], for a caller that then waits for it. [trail] follows both looks' drags.
     @discardableResult
-    func reachNewEntry(_ entry: XCUIElement, trail: NewReachTrail? = nil, file: StaticString = #filePath, line: UInt = #line) -> Bool {
-        reachNewRow(entry, tries: 10, trail: trail, file: file, line: line)
-            || reachNewRow(entry, tries: 20, unbuiltAbove: true, trail: trail, file: file, line: line)
+    func reachNewEntry(_ entry: XCUIElement, waitsAfter: Bool = false, trail: NewReachTrail? = nil, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        reachNewRow(entry, tries: 10, quietWhereTheListStands: true, trail: trail, file: file, line: line)
+            || reachNewRow(entry, tries: 20, unbuiltAbove: true, quietWhereTheListStands: waitsAfter, trail: trail, file: file, line: line)
     }
 
     /// Tap a press of the new screens: once it is there, brought where it can be tapped, enabled, and still where a tap
@@ -896,8 +1385,9 @@ extension UITestCase {
     /// system's Cancel is tapped when it comes (refuseFaceID), until the lock screen is free, for at most 20 s, and a line
     /// that starts with quickUnlock: says so in the test log; a refused face that opens the vault fails the test. A lock
     /// screen free at the first look is shown no face. After a refusal one more look decides, so the whole wait for a free
-    /// lock screen stays 20 s; where no face was refused the wait of 20 s follows as before.
-    func typeNewUnlock(file: StaticString = #filePath, line: UInt = #line) {
+    /// lock screen stays 20 s; where no face was refused the wait of 20 s follows as before. [password] is the account's
+    /// master password, the fixture's unless a made-up account's own is given.
+    func typeNewUnlock(password: String = Fixture.password, file: StaticString = #filePath, line: UInt = #line) {
         let field = newLockPasswordField
         require(field, "the lock screen's password field", file: file, line: line)
         var refused = false
@@ -919,27 +1409,31 @@ extension UITestCase {
             return
         }
         clearField(field)
-        enter(Fixture.password + "\n", into: field, what: "the lock screen's password field", file: file, line: line)
+        enter(password + "\n", into: field, what: "the lock screen's password field", file: file, line: line)
     }
 
     /// Leave the item's editor on show by its own way back, and say yes to the question that asks before nothing is
-    /// saved. The question's answers carry the editor's number, read from the way back's id.
+    /// saved, the system's alert over the editor. The question's answers carry the editor's number, read from the way
+    /// back's id; where the alert does not give its buttons their ids, the yes is found by its words.
     func leaveNewEditor(file: StaticString = #filePath, line: UInt = #line) {
         let back = newEditorBack
         require(back, "the editor's way back", file: file, line: line)
         let root = String(back.identifier.dropLast(".back".count))
         pressNew(back, "the editor's way back", file: file, line: line)
-        pressNew(element(root + ".leave.yes"), "the yes of the editor's question before leaving", file: file, line: line)
+        pressNewOver(root + ".leave.yes", words: "Leave", "the yes of the editor's question before leaving", file: file, line: line)
     }
 
     /// From whichever new screen is up to the open vault list, by typing: the first screen, the sign-in's choice, the
     /// server's address, the Trust Gate, the sign-in, the lock screen, an item's editor or page (left by its own way
-    /// back), or another page of the open vault (locked, then opened again). Each screen is acted on once and must then
+    /// back), or another page of the open vault (locked, then opened again; a card's page of Settings is first left by its
+    /// Back). Each screen is acted on once and must then
     /// go; the road ends at the list with an item of the account in it. Where [afterSignIn] is given, it runs the moment
     /// the sign-in screen has gone, in place of the answer to iOS's offer to keep the password just typed.
-    func reachNewVault(afterSignIn: (() -> Void)? = nil, file: StaticString = #filePath, line: UInt = #line) {
-        for _ in 0..<10 {
-            guard let screen = waitForNewScreen(file: file, line: line) else { return }
+    /// [relaunchExpected] goes to the first wait for a screen only ([waitForNewScreen]): every later wait follows a press
+    /// made here, and a new start there would hide what that press did to the app.
+    func reachNewVault(afterSignIn: (() -> Void)? = nil, relaunchExpected: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        for attempt in 0..<10 {
+            guard let screen = waitForNewScreen(relaunchExpected: attempt == 0 ? relaunchExpected : nil, file: file, line: line) else { return }
             switch screen {
             case .vaultList:
                 settleOnNewVaultList(file: file, line: line)
@@ -951,6 +1445,12 @@ extension UITestCase {
                 pressNew(newItemBack, "the item page's way back", file: file, line: line)
                 waitToLeaveNewScreen(screen, after: "the item page's way back", timeout: 30, file: file, line: line)
             case .vaultOtherPage:
+                // A card's page of Settings has no Lock: its Back first, which leads to Settings' own page.
+                if let cardBack = newSettingsCardBack {
+                    pressNew(cardBack, "the Back of Settings' open card's page", file: file, line: line)
+                    _ = waitUntil(30) { self.newSettingsTitle.exists }
+                    continue
+                }
                 // Settings' own Lock first: the list under its sheet keeps its bar's Lock in the tree, disabled.
                 pressNew(newSettingsLock.exists ? newSettingsLock : newVaultLock, "the Lock press of the open vault", file: file, line: line)
                 waitToLeaveNewScreen(screen, after: "the Lock press", timeout: 30, file: file, line: line)
@@ -1020,9 +1520,10 @@ extension UITestCase {
     }
 
     /// The first screen, from whichever new screen is up: where the new screens are signed in, through the open vault
-    /// and a sign-out.
-    func reachNewFirstRun(file: StaticString = #filePath, line: UInt = #line) {
-        guard let screen = waitForNewScreen(file: file, line: line) else { return }
+    /// and a sign-out. [relaunchExpected] goes to its first wait for a screen ([waitForNewScreen]); the open vault is then
+    /// reached from the screen that wait found.
+    func reachNewFirstRun(relaunchExpected: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        guard let screen = waitForNewScreen(relaunchExpected: relaunchExpected, file: file, line: line) else { return }
         if screen == .firstRun { return }
         reachNewVault(file: file, line: line)
         signOutOfNewVault(file: file, line: line)
@@ -1142,6 +1643,16 @@ extension UITestCase {
         if !waitUntil(30, { self.currentNewScreen() == .locked }) {
             dumpTree(app, as: "settings-lock-not-locked")
             XCTFail("the lock screen did not come within 30 s of the Lock press of Settings; \(newQuickUnlockOnShow())", file: file, line: line)
+        }
+    }
+
+    /// The vault list's own Lock press, in its bar, and the lock screen within 30 s. It runs the same lock as Settings'
+    /// Lock press, with no drag through Settings' page.
+    func lockNewFromList(file: StaticString = #filePath, line: UInt = #line) {
+        pressNew(newVaultLock, "the Lock press of the vault list", file: file, line: line)
+        if !waitUntil(30, { self.currentNewScreen() == .locked }) {
+            dumpTree(app, as: "list-lock-not-locked")
+            XCTFail("the lock screen did not come within 30 s of the Lock press of the vault list; \(newQuickUnlockOnShow())", file: file, line: line)
         }
     }
 
@@ -1513,6 +2024,7 @@ extension UITestCase {
 
     /// Settings, from the open vault list by its Settings press; Settings is told by its own Lock press.
     func openNewSettings(file: StaticString = #filePath, line: UInt = #line) {
+        guard endNewSearchFor(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line) else { return }
         pressNew(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line)
         if !waitUntil(30, { self.newSettingsLock.exists }) {
             dumpTree(app, as: "no-new-settings-for-deletion")
@@ -1710,11 +2222,38 @@ extension UITestCase {
         return parts
     }
 
+    /// The vault list's press [press] of its bar, back on show where a search of the list stands. While a search
+    /// stands, the system takes the bar's presses away (New, Settings, Lock), and a search a test typed into stays
+    /// standing after its check, as `newVaultListShows` leaves it. So where [press] is not in the tree within 2 s and
+    /// the live list stands by its own search field (`newVaultListStands`), the search is ended as a person ends it: by
+    /// the round close press beside iOS 26's search field, or the Cancel of an older iOS (as `endSearch` does on the
+    /// first screens). Only a press the system draws is taken: the app's own presses carry dotted names (a notice's
+    /// Close is its notice's name and ".close"), so none of them is taken for it. Then [press] is waited for, 20 s.
+    /// Where no such search or press stands, nothing is done and true is returned, so the caller's own wait for [press]
+    /// goes on as it did. False, with the tree kept and the test failed, where the search was ended and [press] did not
+    /// come back; [what] names it there.
+    func endNewSearchFor(_ press: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        if waitUntil(2, { press.exists }) { return true }
+        guard newVaultListStands else { return true }
+        let close = app.buttons.matching(NSPredicate(format: "(label == 'close' OR label == 'Close' OR label == 'Cancel') AND NOT (identifier CONTAINS '.')")).firstMatch
+        guard safelyHittable(close) else { return true }
+        // Read before the tap: the press leaves the tree with the search it ends.
+        let label = close.label
+        print("endNewSearchFor: \(what) is not in the tree while a search of the vault list stands; the search is ended by its \(label) press")
+        close.tap()
+        if waitUntil(20, { press.exists }) { return true }
+        dumpTree(app, as: "bar-press-gone-after-search-end")
+        XCTFail("\(what) did not come back within 20 s of the end of the vault list's search by its \(label) press; the search field \(newVaultSearchField.exists ? "stands" : "does not stand"); on show: \(newScreenOnShow())", file: file, line: line)
+        return false
+    }
+
     /// From the open vault list: a new login named [name] with the username [user] and the password [password], typed
-    /// into a new login's editor and saved, back on the vault list. The fields and the save press are waited for before
-    /// anything is typed; the save press is pressed only after the typing, as it is drawn off while the name is empty.
+    /// into a new login's editor and saved, back on the vault list. A search left standing on the list is ended first,
+    /// as it takes the New press away (`endNewSearchFor`). The fields and the save press are waited for before anything
+    /// is typed; the save press is pressed only after the typing, as it is drawn off while the name is empty.
     @discardableResult
     func addNewLogin(named name: String, user: String, password: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        guard endNewSearchFor(element("vault.new"), "the vault list's New press", file: file, line: line) else { return false }
         pressNewInMenu(of: element("vault.new"), "vault.new.login", words: "New login", "the New menu's New login", file: file, line: line)
         expectNewScreen(.itemEditor, file: file, line: line)
         let nameField = app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "vault.item.new.", ".name")).firstMatch
@@ -1815,10 +2354,11 @@ extension UITestCase {
         let came: Bool
         if listed {
             // The list builds its entries only near the part that shows: at the largest text the rows over the items can
-            // fill the room above the keyboard, so an entry the search found is reached (down, then up, the keyboard put
-            // away where no drag moves anything) before it is given up. Where the line of no match stands, it is not.
+            // fill the room above the keyboard, so an entry the search found is reached (down, then up) before it is
+            // waited for; a list that stands ends the reach with no failure, as the entry may still be on its way. Where
+            // the line of no match stands, it is not reached.
             came = waitUntil(min(timeout, 5)) { entry.exists }
-                || (!empty.exists && reachNewEntry(entry))
+                || (!empty.exists && reachNewEntry(entry, waitsAfter: true))
                 || waitUntil(timeout) { entry.exists }
         } else {
             came = waitUntil(timeout) { empty.exists && !entry.exists }
@@ -2133,12 +2673,19 @@ extension UITestCase {
     var newItemMoveSaid: XCUIElement { element("vault.item.move.said") }
     var newSettingsTitle: XCUIElement { element("vault.settings.title") }
     var newSettingsBack: XCUIElement { element("vault.settings.back") }
-    /// The closed two-step card's press that opens it.
+    /// Settings' press of the two-step card's page, a page row with a chevron.
     var newTwoStepOpen: XCUIElement { element("vault.settings.twoStep.open") }
     /// The open card's line that says whether two-step sign-in is on.
     var newTwoStepState: XCUIElement { element("vault.settings.twoStep.state") }
     var newTwoStepSaid: XCUIElement { element("vault.settings.twoStep.said") }
-    var newTwoStepClose: XCUIElement { element("vault.settings.twoStep.close") }
+    var newTwoStepBack: XCUIElement { element("vault.settings.twoStep.back") }
+    var newTwoStepTitle: XCUIElement { element("vault.settings.twoStep.title") }
+    /// The Back of whichever of Settings' four card pages stands, found in one look; nil on Settings' own page.
+    var newSettingsCardBack: XCUIElement? {
+        let ids = ["twoStep", "devices", "passChange", "recovery"].map { "vault.settings.\($0).back" }
+        let back = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", ids as NSArray)).firstMatch
+        return back.exists ? back : nil
+    }
     /// While it is off with no setup under way: the password field and the press that starts a setup.
     var newTwoStepTurnOnField: XCUIElement { element("vault.settings.twoStep.turnOnPassword") }
     var newTwoStepTurnOn: XCUIElement { element("vault.settings.twoStep.turnOn") }
@@ -2165,6 +2712,7 @@ extension UITestCase {
         var parts = [newItemLifeOnShow(waited)]
         if newSharingTitle.exists { parts.append("the page of shared vaults stands") }
         if newSettingsTitle.exists { parts.append("Settings stands") }
+        if let back = newSettingsCardBack { parts.append("a card's page of Settings stands (\(back.identifier))") }
         if newItemMoveBack.exists { parts.append("an item's choices of another vault stand") }
         if newListAllVaults.exists { parts.append("the vault list's choices of a vault stand in the Sort and filter menu") }
         let lines: [(String, XCUIElement)] = [
@@ -2256,6 +2804,7 @@ extension UITestCase {
         if !expectNewVaultListFor("the choice of \(what)", file: file, line: line) { return }
         let choice = element(newListVaultChoicePrefix + vaultId)
         if !choice.exists {
+            guard endNewSearchFor(newListVaultPress, "the vault list's Sort and filter press", file: file, line: line) else { return }
             if !expectNewFeatureRow(newListVaultPress, "the vault list's Sort and filter press", file: file, line: line) { return }
             pressNew(newListVaultPress, "the vault list's Sort and filter press", file: file, line: line)
         }
@@ -2296,6 +2845,7 @@ extension UITestCase {
     func chooseNewListAllVaults(file: StaticString = #filePath, line: UInt = #line) {
         if !expectNewVaultListFor("the choice of every vault", file: file, line: line) { return }
         if !newListAllVaults.exists {
+            guard endNewSearchFor(newListVaultPress, "the vault list's Sort and filter press", file: file, line: line) else { return }
             if !expectNewFeatureRow(newListVaultPress, "the vault list's Sort and filter press", file: file, line: line) { return }
             pressNew(newListVaultPress, "the vault list's Sort and filter press", file: file, line: line)
             if !waitUntil(5, { self.newListAllVaults.exists }) {
@@ -2452,11 +3002,18 @@ extension UITestCase {
         return nil
     }
 
-    /// From the open vault list: its Settings press, and Settings, told by its title.
-    func openNewSettingsPage(file: StaticString = #filePath, line: UInt = #line) {
+    /// From the open vault list: its Settings press, and Settings, told by its title. Where [atResumedTwoStepCard] is
+    /// true, the caller expects Settings to open at the two-step card's page instead, and only that page is taken: see
+    /// expectNewResumedTwoStepCard.
+    func openNewSettingsPage(atResumedTwoStepCard: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         if !expectNewVaultListFor("the Settings press", file: file, line: line) { return }
+        guard endNewSearchFor(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line) else { return }
         if !expectNewFeatureRow(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line) { return }
         pressNew(newVaultSettingsPress, "the vault list's Settings press", file: file, line: line)
+        if atResumedTwoStepCard {
+            expectNewResumedTwoStepCard(file: file, line: line)
+            return
+        }
         let title = newSettingsTitle
         if waitUntil(30, { title.exists }) { return }
         dumpTree(app, as: "missing-the-title-of-Settings")
@@ -2476,6 +3033,23 @@ extension UITestCase {
         XCTFail("the title of Settings did not stand within 30 s; the Settings press reads enabled: \(enabled); a second press opened Settings: \(second); \(shown)", file: file, line: line)
     }
 
+    /// Just after the vault list's Settings press, where a two-step setup was under way when the app locked: the two-step
+    /// card's page, told by its Back and its line of state, as openNewTwoStepCard reads a card that already stands, with
+    /// Settings' own title gone. After the unlock the app puts such a setup back on its confirm step, so Settings opens at
+    /// that page and not at its own rows. Nothing else is taken, neither Settings' own rows nor another card's page: where
+    /// the page does not stand within 30 s, the test fails at the caller's line with the tree kept, and nothing more is
+    /// pressed or dragged. False after a failure.
+    @discardableResult
+    func expectNewResumedTwoStepCard(file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let back = newTwoStepBack
+        let state = newTwoStepState
+        let title = newSettingsTitle
+        if waitUntil(30, { back.exists && state.exists && !title.exists }) { return true }
+        dumpTree(app, as: "no-resumed-two-step-card")
+        XCTFail("Settings did not open at the two-step card's page with its state within 30 s of the vault list's Settings press, where the app puts a setup under way before the lock back on its confirm step; \(newFeatureOnShow(state))", file: file, line: line)
+        return false
+    }
+
     /// From Settings: its way back, and the vault list.
     func leaveNewSettingsPage(file: StaticString = #filePath, line: UInt = #line) {
         if !expectNewFeatureRow(newSettingsBack, "the way back of Settings", file: file, line: line) { return }
@@ -2486,9 +3060,9 @@ extension UITestCase {
         }
     }
 
-    /// In Settings: the two-step card open, by its open press where it is closed, with the rows of its state: the
-    /// setup's key or the line that it ran out, or the press that turns it on, or the one that turns it off. False after
-    /// a failure.
+    /// In Settings: the two-step card's page, by Settings' press of it where Settings' own page stands, with the rows of
+    /// its state: the setup's key or the line that it ran out, or the press that turns it on, or the one that turns it
+    /// off. False after a failure.
     func openNewTwoStepCard(file: StaticString = #filePath, line: UInt = #line) -> Bool {
         let open = newTwoStepOpen
         let state = newTwoStepState
@@ -2567,6 +3141,8 @@ extension UITestCase {
         }
         if !expectNewFeatureRow(newTwoStepVerifyField, "the two-step card's code field \(when)", file: file, line: line) { return nil }
         if !expectNewFeatureRow(newTwoStepVerify, "the two-step card's Verify press \(when)", file: file, line: line) { return nil }
+        // From here a Verify may turn two-step sign-in on: the key is recorded for a later test until it is seen off.
+        TwoStepLeftOn.note(text)
         return text
     }
 
@@ -2642,7 +3218,10 @@ extension UITestCase {
             }
             enter(code, into: codeField, what: "the two-step card's code field of Turn off", file: file, line: line)
             pressNew(press, "the two-step card's Turn off press", file: file, line: line)
-            if waitUntil(60, { offRow.exists }) { return true }
+            if waitUntil(60, { offRow.exists }) {
+                TwoStepLeftOn.clear()
+                return true
+            }
             print("feature: two-step sign-in was still on 60 s after Turn off, try \(attempt) of 2; \(newFeatureOnShow(newTwoStepSaid))")
         }
         dumpTree(app, as: "two-step-not-off")
@@ -2658,8 +3237,8 @@ extension UITestCase {
         continueAfterFailure = true
         print("feature: the test ended with two-step sign-in possibly on; it is turned off here")
         if app.state != .runningForeground { launchNewScreens() }
-        if !newSettingsTitle.exists {
-            reachNewVault()
+        if !newSettingsTitle.exists && !newTwoStepState.exists {
+            reachNewVault(relaunchExpected: "the clean-up after a test cut short starts from whatever that test left on show")
             openNewSettingsPage()
         }
         if !openNewTwoStepCard() {
@@ -2676,6 +3255,7 @@ extension UITestCase {
             // Off is told only by the rows the card draws while it is off with no setup under way: the field of Turn on.
             // A setup's key or its expired line on the card opened again leaves the account's state untold.
             if newTwoStepTurnOnField.exists {
+                TwoStepLeftOn.clear()
                 print("feature: two-step sign-in is off on the card opened again; nothing is left to turn off")
             } else {
                 print("feature: the card opened again still shows a setup under way, so whether two-step sign-in is on cannot be told; it may be left on, with the key \(key)")
@@ -2689,21 +3269,77 @@ extension UITestCase {
         }
     }
 
-    /// In Settings with the two-step card open: the card closed by its Close press, then opened again by its open press,
-    /// so that its rows are drawn anew rather than kept from the answer before. False after a failure, which says what the
-    /// screen showed.
+    /// Before every test ([UITestCase.setUp]): where an earlier test left the record of a two-step setup
+    /// ([TwoStepLeftOn]), two-step sign-in is turned off first, so that no test depends on an earlier test's tear-down,
+    /// which XCTest does not run for a test it stops at its time cap. This is tried once per record: the record is
+    /// dropped whatever came of it, so a state that cannot be turned off fails only the tests that then meet the
+    /// sign-in's code step ([answerNewSignInCode]), each at once and naming the cause, and never every later test here.
+    func turnTwoStepOffWhereAnEarlierTestLeftItOn() {
+        guard let key = TwoStepLeftOn.key else { return }
+        print("feature: an earlier test left the record of a two-step setup; two-step sign-in is turned off before this test")
+        restoreNewTwoStepOff(key: key)
+        continueAfterFailure = false
+        app.terminate()
+        if TwoStepLeftOn.key != nil {
+            TwoStepLeftOn.clear()
+            print("feature: two-step sign-in was not seen off before this test; the record is dropped, and a sign-in that meets the code step fails at once")
+        }
+    }
+
+    /// In Settings with the two-step card open: the card's page left by its Back, then opened again by Settings' press of
+    /// it, so that its rows are drawn anew rather than kept from the answer before. False after a failure, which says what
+    /// the screen showed.
     func reopenNewTwoStepCard(file: StaticString = #filePath, line: UInt = #line) -> Bool {
-        let close = newTwoStepClose
+        let back = newTwoStepBack
         let open = newTwoStepOpen
         let state = newTwoStepState
-        if !expectNewFeatureRow(close, "the two-step card's Close press", file: file, line: line) { return false }
-        pressNew(close, "the two-step card's Close press", file: file, line: line)
+        if !expectNewFeatureRow(back, "the Back of the two-step card's page", file: file, line: line) { return false }
+        pressNew(back, "the Back of the two-step card's page", file: file, line: line)
         if !waitUntil(30, { open.exists && !state.exists }) {
             dumpTree(app, as: "two-step-card-not-closed")
-            XCTFail("the two-step card did not close within 30 s of its Close press; \(newFeatureOnShow(state))", file: file, line: line)
+            XCTFail("the two-step card's page did not go within 30 s of its Back; \(newFeatureOnShow(state))", file: file, line: line)
             return false
         }
         return openNewTwoStepCard(file: file, line: line)
+    }
+}
+
+/// The key of a two-step setup that may have left two-step sign-in on for the account all tests share. It is kept in a
+/// file from the moment a setup shows its key ([readNewTwoStepKey]) until two-step sign-in is seen off, outside out/: in
+/// UITEST_STATE_DIR, a folder the runs of one job share and that is never uploaded, else in this runner's temporary
+/// folder. XCTest runs no tear-down for a test it stops at its time cap, so this file, not a tear-down, is how a later
+/// test learns that the account may ask for a code ([turnTwoStepOffWhereAnEarlierTestLeftItOn]).
+enum TwoStepLeftOn {
+    private static var file: URL {
+        let folder: URL
+        if let path = ProcessInfo.processInfo.environment["UITEST_STATE_DIR"], !path.isEmpty {
+            folder = URL(fileURLWithPath: path, isDirectory: true)
+        } else {
+            folder = FileManager.default.temporaryDirectory
+        }
+        return folder.appendingPathComponent("two-step-left-on.key")
+    }
+
+    /// The recorded key, or nil where none is recorded.
+    static var key: String? {
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return key.isEmpty ? nil : key
+    }
+
+    /// Records [key]. A failure to write is printed, never failed: the test that set it up still turns it off at its end.
+    static func note(_ key: String) {
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try key.write(to: file, atomically: true, encoding: .utf8)
+        } catch {
+            print("feature: the two-step setup's key could not be recorded for a later test (\(error)); a test stopped at its time cap would leave it untold")
+        }
+    }
+
+    /// Two-step sign-in was seen off: nothing is left to tell.
+    static func clear() {
+        try? FileManager.default.removeItem(at: file)
     }
 }
 
@@ -2754,6 +3390,7 @@ extension UITestCase {
     func syncNewVaultNow(file: StaticString = #filePath, line: UInt = #line) -> Bool {
         if !expectNewVaultListFor("the sync press", file: file, line: line) { return false }
         let press = newSyncNowPress
+        guard endNewSearchFor(press, "the vault list's sync press", file: file, line: line) else { return false }
         if !expectNewFeatureRow(press, "the vault list's sync press", file: file, line: line) { return false }
         // The press sends no input: it is drawn off only while the engine is busy or a sync runs, its own sync too.
         if !waitUntil(120, { press.exists && press.isEnabled }) {

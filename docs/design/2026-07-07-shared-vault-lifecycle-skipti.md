@@ -1,5 +1,7 @@
 # Skipti v2 — andvari shared-vault lifecycle (delete / restore / leave / transfer / rename)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status:** final synthesized design (judge output of the 4-way tournament + 12 break reports). Implements F13/F14/F15 + the F19 rider; partially addresses F16 (lifecycle ops), fixes F21/F23-adjacent gaps en route. Target release: server v4 schema + client 0.5.0. All code claims below were re-verified against the repo at HEAD (file:line cited where load-bearing).
 
 ---

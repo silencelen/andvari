@@ -2,7 +2,8 @@ import XCTest
 
 /// Pictures of the new engine's screens drawn over the made-up demo vault, for the app's product page. Each test starts
 /// a new process of a Debug build with the new screens' argument and one of the demo arguments, in English, and takes
-/// its pictures through `step`. No server is used: nothing is signed in to and no address is typed; the passwords
+/// its pictures through `step`. No server is used: nothing is signed in to and no server's address is typed; the one
+/// email typed is the demo account's, into the sign-in page's field, and nothing is sent after it; the passwords
 /// typed are the made-up engine's own: on the recovery kit's page, where the made-up kit asks for one, a wrong one in
 /// the panel that asks before Settings' switch goes off, and the demo vault's own in the ask before its one-time code
 /// is shown or copied.
@@ -97,8 +98,19 @@ final class DemoPicturesTests: UITestCase {
     private static let askConfirmId = "ask.confirm"
     private static let askSaidId = "ask.said"
     private static let lockAskLockedId = "lock.askLocked"
-    /// The lock screen's title, which names the account and its server.
-    private static let lockTitleId = "lock.title"
+    /// The lock screen's two quiet lines under the mark, which name the account and its server, and each line in them.
+    private static let lockNamingId = "lock.naming"
+    private static let lockNamingAccountId = "lock.naming.account"
+    private static let lockNamingServerId = "lock.naming.server"
+    /// The sign-in page's quiet lines, which hold the line of its server alone, and the two lines they could hold.
+    private static let signInNamingId = "signIn.naming"
+    private static let signInNamingAccountId = "signIn.naming.account"
+    private static let signInNamingServerId = "signIn.naming.server"
+    /// The two quiet lines of the kit's step where it was not made, over the field of the master password, and each line
+    /// in them.
+    private static let kitNamingId = "vault.kit.naming"
+    private static let kitNamingAccountId = "vault.kit.naming.account"
+    private static let kitNamingServerId = "vault.kit.naming.server"
     /// The account of the demo vault and the address of its server, the made-up engine's own.
     private static let demoEmail = "jordan@example.com"
     private static let demoOrigin = "https://vault.andvaripass.com"
@@ -488,10 +500,10 @@ final class DemoPicturesTests: UITestCase {
 
     /// The panel that asks for the master password before the switch goes off, empty and after a wrong answer, and the
     /// lock screen after five wrong answers, at the largest text size.
-    /// After the last picture, the lock screen's title is heard with the account and the address whole.
+    /// After the last picture, the lock screen's two quiet lines are heard with the account and the address whole.
     func test29_AskBeforeTurningTheSwitchOffLargestText() {
         pictureAskPanel(adding: Self.largestTextArguments, number: "29", suffix: "-largest-text", all: false) {
-            self.expectLockTitleIdsWhole()
+            self.expectLockNamingIdsWhole()
         }
     }
 
@@ -1032,33 +1044,63 @@ final class DemoPicturesTests: UITestCase {
         }
     }
 
-    /// The rows of the vault list's bar, by their ids, each of which the frozen list under a sheet keeps out of reach:
-    /// its search, its New, its Settings press and its Lock press.
-    private static let vaultListRows = ["vault.search", "vault.new", "vault.settings", "vault.lock"]
-    /// The presses of a page's bar that the accessibility tree still lists under a sheet, though the frozen page hides
-    /// them as it hides the rest: New of the vault list, which is drawn as the system's menu, and the way back of an
-    /// item's page. Each is held to be out of reach of a tap and, where it is listed, disabled; every other row of a
-    /// page under a sheet is held to be out of the tree.
-    private static let barPressesListedUnderASheet = ["vault.new", "vault.item.back"]
+    /// Settings' four card pages, each by the root of its ids and by the name a test's message gives it.
+    private static let settingsCards: [(String, String)] = [
+        ("twoStep", "two-step sign-in"), ("devices", "devices"), ("passChange", "password change"), ("recovery", "recovery"),
+    ]
 
-    /// The vault list under the sheet of [what] is frozen: none of its rows is in reach of a tap, and none is in the
-    /// accessibility tree but New, which is disabled where it is listed, and the search field the system draws in the
-    /// list's bar. That field, found by its type, stays drawn under the sheet on purpose and holds nothing there, so it
-    /// is held to be out of reach of a tap only. No item of the list is in the tree. Where the field or New is listed,
-    /// the tree is kept once, before any check, so that their types and flags can be read.
+    /// Settings' four card pages, each in Settings' sheet over the demo's vault list with its own Back and title and
+    /// no Done, in the four looks.
+    func test88_SettingsCardPages() {
+        for (root, name) in Self.settingsCards {
+            pictureInFourLooks("88-settings-card-\(root)") { extra in
+                guard self.launchOverDemoVault(adding: extra) else { return nil }
+                self.openNewSettingsPage()
+                self.pressNew(self.element("vault.settings.\(root).open"), "Settings' press of the \(name) card's page")
+                return self.element("vault.settings.\(root).back")
+            } check: { _, _ in
+                XCTAssertFalse(self.newSettingsBack.exists, "the Done of Settings stands on the \(name) card's page")
+                XCTAssertTrue(self.element("vault.settings.\(root).title").exists, "the \(name) card's page has no title")
+            }
+        }
+    }
+
+    /// Settings' own page in its sheet over the demo's vault list, brought down to its presses of the four card pages,
+    /// each a row with a chevron, with no card's page standing, in the four looks.
+    func test89_SettingsCardPresses() {
+        pictureInFourLooks("89-settings-card-presses") { extra in
+            guard self.launchOverDemoVault(adding: extra) else { return nil }
+            self.openNewSettingsPage()
+            let twoStep = self.element("vault.settings.twoStep.open")
+            guard self.expectNewFeatureRow(twoStep, "Settings' press of the two-step sign-in card's page"), self.reachNewRow(twoStep) else { return nil }
+            return twoStep
+        } check: { _, _ in
+            for (root, name) in Self.settingsCards {
+                XCTAssertTrue(self.element("vault.settings.\(root).open").exists, "Settings' press of the \(name) card's page does not stand")
+            }
+            XCTAssertFalse(self.element("vault.settings.twoStep.title").exists, "the two-step sign-in card's page stands over Settings' own page")
+        }
+    }
+
+    /// The rows of the vault list's bar, by their ids, each of which the frozen list under a sheet keeps out of the
+    /// accessibility tree: its search, its New, its Settings press, its Lock press and its Sync now.
+    private static let vaultListRows = ["vault.search", "vault.new", "vault.settings", "vault.lock", "vault.syncNow"]
+
+    /// The vault list under the sheet of [what] is frozen: none of its rows, nor the search field the system draws in its
+    /// bar, found by its type, nor any of its items is in the accessibility tree, and so none is in reach of a tap. Where
+    /// the field or a row is listed, the tree is kept once, before any check, so that their types and flags can be read.
     private func listUnderTheSheetIsOutOfReach(_ what: String, file: StaticString = #filePath, line: UInt = #line) {
         let field = newVaultSearchField
-        if field.exists || element("vault.new").exists {
+        if field.exists || Self.vaultListRows.contains(where: { element($0).exists }) {
             dumpTree(app, as: "demo-listed-under-" + String(what.map { $0.isLetter || $0.isNumber ? $0 : "-" }))
         }
-        XCTAssertFalse(field.exists && field.isHittable, "the vault list's search field, found by its type, is in reach of a tap under \(what); on show: \(newScreenOnShow())", file: file, line: line)
+        XCTAssertFalse(field.exists, "the vault list's search field, found by its type, is in the accessibility tree under \(what); on show: \(newScreenOnShow())", file: file, line: line)
         rowsUnderTheSheetAreOutOfReach(Self.vaultListRows, of: "the vault list", under: what, file: file, line: line)
         XCTAssertFalse(newVaultItem.exists, "an item of the vault list is in the accessibility tree under \(what); on show: \(newScreenOnShow())", file: file, line: line)
     }
 
-    /// The item's page under the editor's sheet is frozen: its way back, which the accessibility tree still lists
-    /// under a sheet, is out of reach of a tap and disabled where it is listed. Where it is listed, the tree is kept
-    /// once, before the check, so that its type and flags can be read.
+    /// The item's page under the editor's sheet is frozen: its way back is out of the accessibility tree. Where it is
+    /// listed, the tree is kept once, before the check, so that its type and flags can be read.
     private func itemPageUnderTheSheetIsOutOfReach(file: StaticString = #filePath, line: UInt = #line) {
         if newItemBack.exists {
             dumpTree(app, as: "demo-listed-under-the-editor")
@@ -1066,18 +1108,12 @@ final class DemoPicturesTests: UITestCase {
         rowsUnderTheSheetAreOutOfReach(["vault.item.back"], of: "the item's page", under: "the editor's sheet", file: file, line: line)
     }
 
-    /// The rows [ids] of [page] under the sheet of [what]: none is in reach of a tap, and none is in the accessibility
-    /// tree but a press of [barPressesListedUnderASheet], which is disabled where it is listed.
+    /// The rows [ids] of [page] under the sheet of [what]: none is in the accessibility tree, and so none is in reach of
+    /// a tap.
     private func rowsUnderTheSheetAreOutOfReach(_ ids: [String], of page: String, under what: String, file: StaticString = #filePath, line: UInt = #line) {
         for id in ids {
             let row = element(id)
-            if Self.barPressesListedUnderASheet.contains(id) {
-                if let listed = try? row.snapshot(), listed.isEnabled {
-                    XCTFail("\(id) of \(page) is in the accessibility tree under \(what), and enabled; on show: \(newScreenOnShow())", file: file, line: line)
-                }
-            } else {
-                XCTAssertFalse(row.exists, "\(id) of \(page) is in the accessibility tree under \(what); on show: \(newScreenOnShow())", file: file, line: line)
-            }
+            XCTAssertFalse(row.exists, "\(id) of \(page) is in the accessibility tree under \(what); on show: \(newScreenOnShow())", file: file, line: line)
             XCTAssertFalse(row.exists && row.isHittable, "\(id) of \(page) can be tapped under \(what); on show: \(newScreenOnShow())", file: file, line: line)
         }
     }
@@ -1276,22 +1312,12 @@ final class DemoPicturesTests: UITestCase {
         XCTAssertEqual(heard, id, "\(what) is heard exactly as it is, with no character added", file: file, line: line)
     }
 
-    /// On the lock screen after five wrong answers at the largest text size: its title names the demo's account and its
-    /// server's address, each whole, and holds no mark that is drawn as nothing. The title's other words are not read.
-    private func expectLockTitleIdsWhole() {
-        let title = element(Self.lockTitleId)
-        if !waitUntil(10, { title.exists }) {
-            reachNewRow(title)
-        }
-        if !title.exists {
-            dumpTree(app, as: "demo-no-lock-title")
-            XCTFail("the lock screen shows no title; on show: \(newScreenOnShow())")
-            return
-        }
-        let heard = title.label
-        XCTAssertFalse(Self.holdsInvisibleMark(heard), "the lock screen's title is heard with a mark that is drawn as nothing: \(Self.scalars(heard))")
-        XCTAssertTrue(heard.contains(Self.demoEmail), "the lock screen's title does not hold the account whole: \(heard)")
-        XCTAssertTrue(heard.contains(Self.demoOrigin), "the lock screen's title does not hold the server's address whole: \(heard)")
+    /// On the lock screen: its two quiet lines name the demo's account and its server's address, each line heard exactly
+    /// as its word and the id whole ("Account, " and the account; "Server, " and the address), with no mark that is
+    /// drawn as nothing.
+    private func expectLockNamingIdsWhole() {
+        expectIdHeardWhole(element(Self.lockNamingAccountId), "Account, " + Self.demoEmail, "the lock screen's account line")
+        expectIdHeardWhole(element(Self.lockNamingServerId), "Server, " + Self.demoOrigin, "the lock screen's server line")
     }
 
     /// Whether [text] holds a zero-width space or a word joiner: the marks that let an id's drawn line break, or keep a
@@ -1709,19 +1735,96 @@ final class DemoPicturesTests: UITestCase {
     }
 
     /// The lock screen after the server ended the session: the line of that end above the mark, and the mark directly
-    /// over the title, in the four looks.
+    /// over the two quiet lines that name the account and its server, in the four looks.
     func test77_LockScreenEndLineAboveMark() {
         pictureInFourLooks("77-lock-screen-end-line-above-mark") { extra in
             self.launchDemo(Self.demoVaultArgument, adding: [Self.demoSessionEndedArgument] + extra)
             return self.element("lock.end")
         } check: { end, largest in
             let mark = self.element("lock.mark")
-            let title = self.element(Self.lockTitleId)
-            self.expectNewOrder([end, mark, title], ["the line of the session's end", "the app's mark", "the lock screen's title"])
+            let naming = self.element(Self.lockNamingId)
+            self.expectNewOrder([end, mark, naming], ["the line of the session's end", "the app's mark", "the lock screen's two quiet lines"])
             if mark.exists {
                 self.expectNewBrandMark(mark, full: !largest)
             }
         }
+    }
+
+    // MARK: - The quiet lines of a master-password step
+
+    /// The lock screen reached by the vault list's Lock press: under the mark, the two quiet lines of the demo's account
+    /// and its server, each heard as its word and the id whole, in the four looks.
+    func test90_LockScreenNamingLines() {
+        pictureInFourLooks("90-lock-screen-naming") { extra in
+            guard self.launchOverDemoVault(adding: extra) else { return nil }
+            self.pressNew(self.newVaultLock, "the vault list's Lock press")
+            return self.element(Self.lockNamingId)
+        } check: { naming, _ in
+            self.expectNewOrder([self.element("lock.mark"), naming], ["the app's mark", "the lock screen's two quiet lines"])
+            self.expectLockNamingIdsWhole()
+        }
+    }
+
+    /// The sign-in page before anything is typed: under its title, the quiet line of its server alone, heard as its word
+    /// and the address whole, in the four looks.
+    func test91_SignInServerLine() {
+        pictureInFourLooks("91-sign-in-naming") { extra in
+            self.reachDemoSignIn(adding: extra)
+        } check: { naming, _ in
+            self.expectSignInServerLineAlone(naming)
+        }
+    }
+
+    /// The sign-in page with the demo's account typed into its email field: the quiet line of its server still stands
+    /// alone, as the sign-in never draws a line of an account, in the four looks. Nothing is sent.
+    func test92_SignInServerLineEmailTyped() {
+        pictureInFourLooks("92-sign-in-naming-email-typed") { extra in
+            guard let naming = self.reachDemoSignIn(adding: extra) else { return nil }
+            self.enter(Self.demoEmail, into: self.newSignInEmailField, what: "the sign-in's email field")
+            return naming
+        } check: { naming, _ in
+            XCTAssertEqual(self.newSignInEmailField.value as? String, Self.demoEmail, "the sign-in's email field does not hold the email typed")
+            self.expectSignInServerLineAlone(naming)
+        }
+    }
+
+    /// The kit's step where it was not made, after three wrong entries on its check: under the line that says so, the
+    /// two quiet lines of the kit's account and its server over the field of the master password, each heard as its
+    /// word and the id whole, in the four looks. Nothing is typed into the field.
+    func test93_KitPasswordStepNamingLines() {
+        let picture = "93-kit-password-step-naming"
+        pictureInFourLooks(picture) { extra in
+            guard self.walkKit(adding: extra, wrong: 3, for: picture) else { return nil }
+            return self.element(Self.kitNamingId)
+        } check: { naming, _ in
+            self.expectNewOrder(
+                [self.element(Self.kitNotMadeId), naming, self.element(Self.kitRetryFieldId)],
+                ["the line that no kit was made", "the kit's two quiet lines", "the field of the master password"]
+            )
+            self.expectIdHeardWhole(self.element(Self.kitNamingAccountId), "Account, " + Self.demoKitEmail, "the kit's account line")
+            self.expectIdHeardWhole(self.element(Self.kitNamingServerId), "Server, " + Self.demoOrigin, "the kit's server line")
+        }
+    }
+
+    /// A new process over the made-up first run with the arguments [extra] added, and its sign-in page reached: the first
+    /// screen's sign-in press, the choice of a password, then the server choice's public instance. The sign-in's quiet
+    /// lines, or nil where the first screen did not come within 60 s.
+    private func reachDemoSignIn(adding extra: [String]) -> XCUIElement? {
+        launchDemo(Self.demoFirstRunArgument, adding: extra)
+        guard waitUntil(60, { self.currentNewScreen() == .firstRun }) else { return nil }
+        pressNew(newFirstRunSignIn, "the first screen's sign-in press")
+        pressNew(newSignInChoicePasswordPress, "the choice to sign in with a password")
+        // The choice of a password opens the choice of the server first; the made-up first run offers the public one.
+        pressNew(element("signInServer.public"), "the server choice's public instance")
+        return element(Self.signInNamingId)
+    }
+
+    /// The sign-in's quiet lines [naming] stand under its title and hold the line of its server alone, heard as its word
+    /// and the address whole; no line of an account stands in them.
+    private func expectSignInServerLineAlone(_ naming: XCUIElement) {
+        expectNewOrder([element("signIn.title"), naming], ["the sign-in's title", "the sign-in's quiet lines"])
+        expectIdHeardWhole(element(Self.signInNamingServerId), "Server, " + Self.demoOrigin, "the sign-in's server line")
+        XCTAssertFalse(element(Self.signInNamingAccountId).exists, "the sign-in draws a line of an account")
     }
 
     // MARK: - Entries that say more, and the item page's head

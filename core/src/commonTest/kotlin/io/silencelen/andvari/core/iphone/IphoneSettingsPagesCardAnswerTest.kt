@@ -44,7 +44,10 @@ class IphoneSettingsPagesCardAnswerTest {
         override val settings: AccountSettingsApi get() = held
     }
 
-    /** A card: its open's press, its line, whether its open is awaited, and what of its open screen stands in its card. */
+    /**
+     * A card: its open's press, its line, whether its open is awaited, what of its open screen stands in its card, and
+     * the page of Settings its open card is drawn as, null where it opens inside Settings.
+     */
     private class Card(
         val what: String,
         val open: String,
@@ -52,11 +55,12 @@ class IphoneSettingsPagesCardAnswerTest {
         val awaited: (IphoneTrustModel) -> Boolean,
         val screen: (AccountSnapshot) -> Any?,
         val opened: String,
+        val page: String? = null,
     )
 
     private val cards = listOf(
         Card("the deletion's open", IphoneDeletionRows.OPEN, IphoneDeletionRows.SAID, { it.deletionOpenAwaited }, { it.deletion }, IphoneDeletionRows.CLOSE),
-        Card("two-step's open", IphoneTwoStepRows.OPEN, IphoneTwoStepRows.SAID, { it.twoStepOpenAwaited }, { it.twoStep }, IphoneTwoStepRows.CLOSE),
+        Card("two-step's open", IphoneTwoStepRows.OPEN, IphoneTwoStepRows.SAID, { it.twoStepOpenAwaited }, { it.twoStep }, IphoneTwoStepRows.BACK, "settings.twoStep"),
     )
 
     /** [card]'s open awaited, [page] opened by its press of Settings' first section, then the engine's answer [answer]. */
@@ -95,7 +99,11 @@ class IphoneSettingsPagesCardAnswerTest {
         b.back(page.back)
         assertFalse(page.stands(b.m), "$what: the page left")
         val ids = b.ids()
-        assertTrue(IphoneVaultRows.SETTINGS_TITLE in ids, "$what: Settings again: $ids")
+        if (answer == null && card.page != null) {
+            assertTrue(b.list().pageMark.endsWith("/page:${card.page}"), "$what: the open card's page of Settings: ${b.list().pageMark}")
+        } else {
+            assertTrue(IphoneVaultRows.SETTINGS_TITLE in ids, "$what: Settings again: $ids")
+        }
         if (answer != null) {
             val line = assertIs<IphoneRow.Line>(b.row(card.said), "$what: the answer's line in its card")
             assertTrue(line.text.shown().isNotEmpty(), "$what: the line says something")

@@ -1,9 +1,10 @@
 # A security bug must never arrive as a public issue: the whole product is a promise
 # about confidentiality, and a public report is a disclosure before there is a fix.
-# GitHub shows these links above the template list on the "New issue" screen, which is
-# the one moment a reporter is deciding where to put it — SECURITY.md alone is a file
-# nobody is looking at yet.
-blank_issues_enabled: true
+# The New issue screen offers these links beside the issue forms, at the one moment a
+# reporter is deciding where to put a report. The bug form opens with the same warning
+# and asks the reporter to confirm it is not a security bug. With blank issues off, a
+# reporter outside the project picks a form or one of these links on that screen.
+blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability (private)
     url: https://github.com/silencelen/andvari/security/advisories/new

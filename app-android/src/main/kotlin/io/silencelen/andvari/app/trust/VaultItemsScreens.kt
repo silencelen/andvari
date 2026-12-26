@@ -42,6 +42,7 @@ import io.silencelen.andvari.core.app.VaultChoiceOwner
 import io.silencelen.andvari.core.app.VaultChoiceView
 import io.silencelen.andvari.core.app.content.ContentCopy
 import io.silencelen.andvari.core.app.content.ContentState
+import io.silencelen.andvari.core.app.content.LockCutKind
 import io.silencelen.andvari.core.app.content.emptyLine
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.content.VaultSyncState
@@ -99,14 +100,20 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextButton
+import io.silencelen.andvari.app.andvariCardEdge
 
 /**
  * The open vault's items, read from [TrustModel.content] (a new [VaultContent] at every unlock, none while locked).
@@ -135,6 +142,10 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
     // What vault health's offer of a new password said once its save answered, over the login's detail; of a failed save
     // made while an editor the person had open kept the login's editor from opening, only the fact (no password).
     var offerSaid by remember(opening) { mutableStateOf(first?.offerSaid?.takeUnless { it.step == NewPasswordStep.FAILED }) }
+    // A save the offer made while an editor was on show, which reached the server: no step waits behind that editor for the
+    // login's page (the person may leave by another page, or a lock may come first). The login it was for, and only that:
+    // its end is said once above whichever vault screen is on show, until its Close, in words read as it is drawn.
+    var offerEnd by remember(opening) { mutableStateOf<String?>(null) }
     // The offer's save runs here, not in the health page it is pressed on: that page closes as the offer is taken.
     val offerScope = rememberCoroutineScope()
     // While the offer's save runs, nothing opens an editor (Add, an item's Edit): one opened meanwhile could be replaced by
@@ -149,6 +160,10 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
     // health drawn over the editor loses none of it: a new one for each editor that opens, emptied as it closes.
     val draft = remember(opening, e) { e?.let { EditorDraft() } }
     DisposableEffect(draft) { onDispose { draft?.clear() } }
+    // A road held behind the editor's leave question ([TrustModel.leaveAsked]) waits as long as the editor stands, drawn
+    // or under a page drawn over it, and no longer: as the editor closes, or the vault's screens go (a lock, a page of
+    // their own), it is dropped ([TrustModel.keepEditing]; a link a lock let go stays kept for the unlock).
+    DisposableEffect(draft) { onDispose { if (draft != null) model.keepEditing() } }
     // The open editor's files ([ContentState.attachmentDraft]) live as long as its draft: opened as the editor opens (and
     // on a content composed again under it), given up only as it closes, never when vault health is drawn over it.
     DisposableEffect(c, draft) {
@@ -192,6 +207,26 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
     // The bar's back arrow over an open editor is the editor's Cancel, handed in by the editor as it is drawn; until
     // then it closes the editor. One for each editor that opens, as its draft is.
     val editorCancel = remember(opening, e) { EditorCancel { editing = null } }
+    // A road held behind the open editor's leave question while a page is drawn over the editor (vault health, the
+    // trash, deleted vaults, a lone history): the editor is not drawn to ask it, so its same question is asked here. The
+    // editor asks it itself whenever it is drawn, so it is never asked twice at once. Leave ends the editor as its own
+    // Leave does, then the road goes on; Keep editing, or the question closed, drops the road.
+    val held by model.leaveAsked.collectAsState()
+    if (held != null && e != null && editorOnShow == null) {
+        AlertDialog(
+            onDismissRequest = { model.keepEditing() },
+            title = { Say(Placeholder.ITEM_DISCARD_TITLE, style = MaterialTheme.typography.headlineSmall) },
+            text = { Say(Placeholder.ITEM_DISCARD_BODY) },
+            confirmButton = {
+                TextButton(onClick = {
+                    c.editorUnsaved(false)
+                    editing = null
+                    model.leaveAfterQuestion()
+                }) { Say(Placeholder.ITEM_DISCARD) }
+            },
+            dismissButton = { TextButton(onClick = { model.keepEditing() }) { Say(Placeholder.ITEM_KEEP_EDITING) } },
+        )
+    }
     // The current app's structure: one top bar over every vault screen, the floating Add button over the list only.
     Scaffold(
         topBar = {
@@ -212,6 +247,7 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
             val above: @Composable (Boolean) -> Unit = { told ->
                 header()
                 VaultNotice(model, c, state, told)
+                offerEnd?.let { id -> c.itemDetail(id)?.let { OfferSavedLine(ContentCopy.offerEnd(LockCutKind.OFFER_SAVED, it.name)) { offerEnd = null } } }
                 (barAnswer ?: transfer.answer)?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
             }
             val listState = androidx.compose.runtime.remember(opening) { androidx.compose.foundation.lazy.LazyListState() }
@@ -240,7 +276,11 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
                                                 s.step != NewPasswordStep.FAILED -> {
                                                     // An editor of the login open since before the save: its Save is refused.
                                                     editing?.takeIf { it.itemId == itemId }?.offerLanded = true
-                                                    offerSaid = s
+                                                    // With an editor on show, no page step is set: a save that reached
+                                                    // the server is said above the screen on show ([offerEnd]); one that
+                                                    // waits is the content's own to say.
+                                                    if (editing == null) offerSaid = s
+                                                    else if (s.step == NewPasswordStep.SAVED_THEN_SITE) offerEnd = itemId
                                                     open = itemId
                                                 }
                                                 // An editor the person has open is never replaced, and no password is
@@ -274,7 +314,8 @@ internal fun VaultItemsSection(model: TrustModel, header: @Composable () -> Unit
                 }
             }
             importing?.let { ImportDialog(c, state, it) }
-            exporting?.let { ExportPanel(c, it) }
+            // Once its question is answered ([exportAsked]).
+            if (!exportAsked(model)) exporting?.let { ExportPanel(c, it) }
         }
     }
 }
@@ -318,13 +359,16 @@ internal fun subPageTitle(page: VaultSubPage): UiText = UiText.ph(
 )
 
 /**
- * What [VaultNotice] says: the content's notice; for what a lock cut short (kind LOCK), each thing on its own line, in
- * the shared code's sentence with its name and counts ([ContentState.lockCut]); empty with no notice.
+ * What [VaultNotice] says: the content's notice; with kind LOCK, each thing a lock cut short on its own line, in the
+ * shared code's sentence with its name and counts ([ContentState.lockCut]), then each editor a close other than a lock
+ * ended with work not saved yet on its own line, in the shared code's sentence ([ContentState.editorEnds]; an end with no
+ * line yet says none), as the notice says them; a LOCK notice with no such line is the notice; empty with no notice.
  */
 internal fun noticeLines(state: ContentState): List<UiText> {
     val notice = state.notice ?: return emptyList()
-    if (state.noticeKind == io.silencelen.andvari.core.app.content.ContentNoticeKind.LOCK && state.lockCut.isNotEmpty()) {
-        return state.lockCut.map { UiText.Plain(it.line) }
+    if (state.noticeKind == io.silencelen.andvari.core.app.content.ContentNoticeKind.LOCK) {
+        val lines = state.lockCut.map { it.line } + state.editorEnds.map { it.line }.filter { it.isNotEmpty() }
+        if (lines.isNotEmpty()) return lines.map { UiText.Plain(it) }
     }
     return listOf(UiText.Plain(notice))
 }
@@ -389,7 +433,7 @@ internal fun VaultNotice(model: TrustModel, c: VaultContent, state: ContentState
     }
     val text = if (warn) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.secondary
     val region = if (warn) LiveRegionMode.Assertive else LiveRegionMode.Polite
-    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = region }, colors = colors) {
+    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = region }, colors = colors, border = andvariCardEdge()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 for (line in lines) Say(line, style = MaterialTheme.typography.bodySmall, color = text)
@@ -485,11 +529,21 @@ private class EditorDraft {
         expMonth.value, expYear.value, code.value, postal.value,
     )
 
+    /** The kept fields shown after a yes ([filledAsStored]): what is typed there is compared with [start], as in any other field. */
+    private val shownAsStored = HashSet<SecretField>()
+
+    /**
+     * Whether a field was typed over or cleared while it was kept. The value it stood for is not read here, so that is work
+     * not saved whatever the field holds now, nothing included: a save stores the field as it stands, a cleared one empty.
+     */
+    fun keptFieldChanged(): Boolean = keptFieldsOf(form).any { it !in kept && it !in shownAsStored }
+
     /**
      * The kept field [f] was filled with its stored value after a yes: that value is the item as it opened, so [start]
      * takes it too, and showing it is no work not saved.
      */
     fun filledAsStored(f: SecretField) {
+        shownAsStored += f
         val i = draftIndexOf(f)
         if (i < 0 || i >= start.size) return
         start = start.toMutableList().also { it[i] = fields()[i] }
@@ -501,6 +555,7 @@ private class EditorDraft {
         formOpened = false
         form = null
         kept.clear()
+        shownAsStored.clear()
         lastRead[0] = null
         for (s in listOf(name, username, password, uri, notes, totp, holder, number, expMonth, expYear, code, postal)) s.value = ""
         passwordShown.value = false
@@ -533,9 +588,22 @@ private fun NewPasswordStepLine(s: NewPasswordShown, onClose: () -> Unit) {
         NewPasswordStep.WAITING_THEN_SITE -> Placeholder.HEALTH_NEW_PASSWORD_SITE_STEP
         NewPasswordStep.FAILED -> return
     }
-    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, colors = andvariCardColors()) {
+    StepCard(UiText.ph(line), onClose)
+}
+
+/**
+ * The end of vault health's offer of a new password whose save reached the server while an editor was on show: core's
+ * line for it ([ContentCopy.offerEnd]), above whichever vault screen is on show, in the step's card, with its Close.
+ */
+@Composable
+private fun OfferSavedLine(line: String, onClose: () -> Unit) = StepCard(UiText.Plain(line), onClose)
+
+/** The card a step of the offer is said in, with its Close. */
+@Composable
+private fun StepCard(text: UiText, onClose: () -> Unit) {
+    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, colors = andvariCardColors(), border = andvariCardEdge()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Say(UiText.ph(line), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+            Column(Modifier.weight(1f)) { Say(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
             TextButton(onClick = onClose, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { Say(UiText.ph(Placeholder.CLOSE)) }
         }
     }
@@ -617,9 +685,13 @@ private fun AttachmentsOnDetail(c: VaultContent, d: ItemDetail) {
  * The open editor's files ([ContentState.attachmentDraft]): the kept and the added, each removable, and Add, which reads
  * a file the person picks and hands it to the content (it encrypts and zeroes the bytes). The draft is opened and closed
  * with the editor's own draft ([VaultItemsSection]), not here: vault health drawn over the editor leaves it open.
+ *
+ * Files added in this editor that a content closed under it took with it ([AttachmentDraftView.filesNotKept]: a policy's
+ * removal of the copy, a move, an update the server requires) are said right above the files, in the editor's own ink:
+ * nothing the person did failed. [saveSaysIt]: Save's held answer says it now, above Save, and it is not said twice.
  */
 @Composable
-private fun AttachmentsInEditor(c: VaultContent, state: ContentState, key: String) {
+private fun AttachmentsInEditor(c: VaultContent, state: ContentState, key: String, saveSaysIt: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var answer by remember(c, key) { mutableStateOf<String?>(null) }
@@ -642,6 +714,12 @@ private fun AttachmentsInEditor(c: VaultContent, state: ContentState, key: Strin
     val draft = state.attachmentDraft ?: return
     Say(Placeholder.ATTACHMENTS, style = MaterialTheme.typography.labelMedium)
     answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+    if (draft.filesNotKept && !saveSaysIt) {
+        Say(
+            UiText.Plain(ContentCopy.editorFilesNotKept()), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurface,
+        )
+    }
     (draft.kept + draft.added).forEach { a ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(a.name + "  ·  " + sizeText(a.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -955,10 +1033,15 @@ internal fun actionAnswer(r: ActionResult): String? = when (r) {
  * "Recently deleted" ([ContentState.deletedVaults]): the shared vaults this account deleted, still in their grace, as
  * this device's verified log shows them. Restore brings one back for everyone ([io.silencelen.andvari.core.app.SharedVaultsApi.restoreDeletedVault]);
  * its answer is said above, where every intent's is. Not offered while the server is stopped on this device.
+ *
+ * Back closes this view and then Links. In Sharing's card of rows a Links left open beneath this view (it stays open
+ * there so it keeps reading answers) would otherwise be drawn in its place; closing it too brings the rows back. This
+ * view is also drawn on the vault page, where Back likewise closes a Links left open from Sharing; closing Links does
+ * nothing when it is not open.
  */
 @Composable
 internal fun DeletedVaultsView(model: TrustModel, c: VaultContent, state: ContentState, rows: List<io.silencelen.andvari.core.app.DeletedVaultView>) {
-    Quieter(UiText.ph(Placeholder.ITEM_BACK)) { c.closeDeletedVaults() }
+    Quieter(UiText.ph(Placeholder.ITEM_BACK)) { c.closeDeletedVaults(); model.act { links.closeLinks() } }
     Say(Placeholder.RECENTLY_DELETED, style = MaterialTheme.typography.titleSmall)
     if (rows.isEmpty()) Say(Placeholder.RECENTLY_DELETED_NONE)
     rows.forEach { v ->
@@ -1090,8 +1173,8 @@ private fun ItemEditor(
         draft.postal.value = d?.card?.postalCode ?: ""
         draft.vaultId.value = d?.vaultId ?: choices.firstOrNull { it.personal }?.vaultId ?: choices.firstOrNull()?.vaultId
         draft.answer.value = null
-        // The editor holds work not saved while what is typed differs from these, or a file was added or removed (the
-        // vault picked for a new item is not work).
+        // The editor holds work not saved while what is typed differs from these, a kept secret was typed over or cleared,
+        // or a file was added or removed (the vault picked for a new item is not work).
         draft.start = draft.fields()
         // The offer's new password, kept after its save failed, is work not saved, typed over the kept one.
         generated?.let {
@@ -1121,7 +1204,7 @@ private fun ItemEditor(
     val start = draft.start
     val draftNow = state.attachmentDraft
     val filesChanged = draftNow != null && (draftNow.added.isNotEmpty() || draftNow.kept.size != (d?.attachments?.size ?: 0))
-    val unsaved = filesChanged || listOf(name, username, password, uri, notes, totp, holder, number, expMonth, expYear, code, postal) != start
+    val unsaved = filesChanged || listOf(name, username, password, uri, notes, totp, holder, number, expMonth, expYear, code, postal) != start || draft.keptFieldChanged()
     var confirmDiscard by remember(opening, key) { draft.confirmDiscard }
     // The page bar's back arrow is this editor's Cancel: it asks, as Cancel always did, typed or not.
     barCancel.press = { confirmDiscard = true }
@@ -1130,13 +1213,17 @@ private fun ItemEditor(
 
     // The current app's editor: Cancel (the page bar's back arrow) and Back both ask before typed work is thrown away.
     ActiveBackHandler(model) { confirmDiscard = true }
-    if (confirmDiscard) {
+    // A road that would close this editor (a link from another app, a press above it that opens a page of its own) is
+    // held until this same question is answered: Keep editing drops it, Leave ends the editor as its own Leave does and
+    // then the road goes on.
+    val held by model.leaveAsked.collectAsState()
+    if (confirmDiscard || held != null) {
         AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
+            onDismissRequest = { confirmDiscard = false; model.keepEditing() },
             title = { Say(Placeholder.ITEM_DISCARD_TITLE, style = MaterialTheme.typography.headlineSmall) },
             text = { Say(Placeholder.ITEM_DISCARD_BODY) },
-            confirmButton = { TextButton(onClick = { confirmDiscard = false; onDone() }) { Say(Placeholder.ITEM_DISCARD) } },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Say(Placeholder.ITEM_KEEP_EDITING) } },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; onDone(); model.leaveAfterQuestion() }) { Say(Placeholder.ITEM_DISCARD) } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false; model.keepEditing() }) { Say(Placeholder.ITEM_KEEP_EDITING) } },
         )
     }
     // An editor opened by vault health's offer of a new password, whose save failed: why it opened, first.
@@ -1212,7 +1299,10 @@ private fun ItemEditor(
     CompositionLocalProvider(LocalKeptField provides keptDraw(SecretField.NOTES) { notes = it }) {
         LinesField(UiText.ph(Placeholder.ITEM_NOTES), notes) { notes = it; kept.remove(SecretField.NOTES) }
     }
-    AttachmentsInEditor(c, state, key)
+    // A first Save held once because the files added here were not kept: its answer, above Save, is the same news the line
+    // above the files gave, so that line stands in one place at a time.
+    val saveHeld = answer == ContentCopy.editorFilesNotKeptSaveHeld()
+    AttachmentsInEditor(c, state, key, saveSaysIt = saveHeld)
     // The content hears whether this editor holds work not saved (never what), after the draft above opened it, so that a
     // lock that closes the editor is said at the next unlock.
     DisposableEffect(c, key, unsaved) {
@@ -1220,7 +1310,12 @@ private fun ItemEditor(
         onDispose {}
     }
     Spacer(Modifier.height(16.dp))
-    answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+    // The held Save is no failure (the next press saves): said in the editor's own ink and heard once as it appears. Every
+    // other answer keeps the error color.
+    answer?.let {
+        if (saveHeld) Say(UiText.Plain(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurface)
+        else Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error)
+    }
     Main(UiText.ph(Placeholder.ITEM_SAVE), enabled = canSave(state) && !state.busy && name.isNotBlank(), busy = state.busy) {
         val fav = d?.favorite ?: false
         // The vault chosen, or (where none could be offered when the editor opened) the content's own default now.
@@ -1326,6 +1421,7 @@ private fun OfferFailedLine(text: String) {
     androidx.compose.material3.Card(
         Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Assertive },
         colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        border = andvariCardEdge(),
     ) {
         Say(UiText.Plain(text), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
     }
@@ -1444,7 +1540,9 @@ private fun AutofillSavesSection(c: VaultContent, state: ContentState, ask: AskA
         Say(Placeholder.APPLIED_SAVES, style = MaterialTheme.typography.titleSmall)
         state.appliedSaves.forEach { a ->
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                Text(a.host + (if (a.username.isEmpty()) "" else "  ·  " + a.username), style = MaterialTheme.typography.bodyLarge)
+                (addressWrap(a.host) + (if (a.username.isEmpty()) "" else "  " + Char(0xB7) + "  " + a.username)).let { appliedShown ->
+                    Text(appliedShown, Modifier.heardWithoutBreakMarks(appliedShown), style = MaterialTheme.typography.bodyLarge)
+                }
                 a.replaced?.let { Quiet(UiText.ph(Placeholder.APPLIED_SAVE_REPLACED, it)) }
                 if (a.plainHttp) Quiet(UiText.ph(Placeholder.PENDING_SAVE_HTTP))
                 Quieter(UiText.ph(Placeholder.APPLIED_SAVE_UNDO), enabled = !state.busy) { act { c.undoAppliedSave(a.id) } }
@@ -1462,7 +1560,7 @@ private fun AutofillSavesSection(c: VaultContent, state: ContentState, ask: AskA
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 // An app's package on the first line breaks only before its dots; the line is read aloud as it is.
                 val firstLine = p.host + (if (p.username.isEmpty()) "" else "  " + Char(0xB7) + "  " + p.username)
-                val drawnLine = if (p.app == null) firstLine else packageBreaks(p.host) + firstLine.substring(p.host.length)
+                val drawnLine = (if (p.app == null) addressWrap(p.host) else packageBreaks(p.host)) + firstLine.substring(p.host.length)
                 Text(drawnLine, Modifier.readAloudAs(firstLine, drawnLine), style = MaterialTheme.typography.bodyLarge)
                 // The update step carries no sentence but its own.
                 if (p.app == null) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1515,37 +1613,55 @@ private fun ItemDetailView(model: TrustModel, c: VaultContent, state: ContentSta
     val clearSeconds = maxOf(1, (model.clipboardClearMs() / 1000).toInt())
     fun copy(label: String, value: String) = copyToClipboard(context, label, value, clearSeconds)
 
-    // The current app's detail, under the page bar that holds the way back and the name: a line with its kind and
-    // vault, then one row per field with its label above, its value, and Show and Copy beside it; a copy says so under
-    // its row for a moment.
+    // The current app's detail, under the page bar that holds the way back and the name: a head with the item's tile
+    // beside a line with its kind and vault, then one card of rows, one per field, each with its label above its value
+    // and its icon buttons at the right, a divider between rows; a copy says so under its row for a moment.
     val kindParts = listOfNotNull(kindWords(d.type).shown(), d.card?.summary, c.vaultName(d.vaultId)) +
         listOfNotNull(UiText.ph(Placeholder.ITEM_VIEW_ONLY).shown().takeIf { !d.editable })
-    Text(
-        kindParts.joinToString(" · "),
-        modifier = Modifier.spokenAs(kindLineSpoken(kindParts, d.card?.summary)),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    // The current app's per-item health line, under the kind line of a login with a password.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        // The list's tile at the list's size: decoration only, so a screen reader reads the kind line.
+        ItemTile(tileMark(d.type, d.name))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            kindParts.joinToString(" · "),
+            modifier = Modifier.weight(1f).spokenAs(kindLineSpoken(kindParts, d.card?.summary)),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    // The current app's per-item health line, under the kind line of a login with a password, above the card.
     if (d.type == "login") LoginHealthLine(c, state, d.itemId)
     Spacer(Modifier.height(16.dp))
-    d.username?.let { u -> PlainCopyRow(Placeholder.ITEM_USERNAME, u, clearSeconds) { copy("username", u) } }
-    if (d.hasPassword) SecretRow(Placeholder.ITEM_PASSWORD, SecretField.PASSWORD, c, d, shown, clearSeconds, model.askAgain, ::copy)
-    if (d.hasTotp) OneTimeCodeRow(c, d.itemId, clearSeconds, model.askAgain, ::copy)
-    d.uris.forEach { LabelledValue(Placeholder.ITEM_ADDRESS, it) }
-    // A login's passkey record, in whichever vault it is: after the web addresses, data only (never the key or the handle).
-    passkeyRow(d, state)?.let { PasskeyRow(c, d, it, removable = passkeyRemoveOffered(d, state)) }
-    d.card?.let { card ->
-        card.cardholder?.let { h -> PlainCopyRow(Placeholder.ITEM_CARDHOLDER, h, clearSeconds) { copy("cardholder", h) } }
-        if (card.hasNumber) SecretRow(Placeholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, c, d, shown, clearSeconds, model.askAgain, ::copy)
-        // The current app's ExpiryRow: the expiry, "expired" once its month is over, and Copy of the short form.
-        val expiry = remember(state, d.itemId) { c.cardExpiry(d.itemId) }
-        if (expiry != null) ExpiryRow(expiry, clearSeconds) { copy("expiry", it) }
-        else card.expiry?.let { LabelledValue(Placeholder.ITEM_EXPIRY, it, mono = true) }
-        if (card.hasCode) SecretRow(Placeholder.ITEM_CARD_CODE, SecretField.CARD_CODE, c, d, shown, clearSeconds, model.askAgain, ::copy)
-        // The billing postal code, after the security code, as the current app's card shows it.
-        card.postalCode?.takeIf { it.isNotBlank() }?.let { p -> PlainCopyRow(Placeholder.ITEM_POSTAL_CODE, p, clearSeconds) { copy("postal code", p) } }
+    // The field rows in their order, drawn in the card below with a divider between each two.
+    val rows = buildList<@Composable () -> Unit> {
+        d.username?.let { u -> add { PlainCopyRow(Placeholder.ITEM_USERNAME, u, clearSeconds) { copy("username", u) } } }
+        if (d.hasPassword) add { SecretRow(Placeholder.ITEM_PASSWORD, SecretField.PASSWORD, c, d, shown, clearSeconds, model.askAgain, ::copy) }
+        if (d.hasTotp) add { OneTimeCodeRow(c, d.itemId, clearSeconds, model.askAgain, ::copy) }
+        // One row per stored address: Copy hands out the address as stored, never the drawn text.
+        d.uris.forEach { uri -> add { WebsiteRow(uri, clearSeconds) { copy("website", uri) } } }
+        // A login's passkey record, in whichever vault it is: after the web addresses, data only (never the key or the handle).
+        passkeyRow(d, state)?.let { add { PasskeyRow(c, d, it, removable = passkeyRemoveOffered(d, state)) } }
+        d.card?.let { card ->
+            card.cardholder?.let { h -> add { PlainCopyRow(Placeholder.ITEM_CARDHOLDER, h, clearSeconds) { copy("cardholder", h) } } }
+            if (card.hasNumber) add { SecretRow(Placeholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, c, d, shown, clearSeconds, model.askAgain, ::copy) }
+            // The current app's ExpiryRow: the expiry, "expired" once its month is over, and Copy of the short form.
+            val expiry = remember(state, d.itemId) { c.cardExpiry(d.itemId) }
+            if (expiry != null) add { ExpiryRow(expiry, clearSeconds) { copy("expiry", it) } }
+            else card.expiry?.let { add { LabelledValue(Placeholder.ITEM_EXPIRY, it, mono = true) } }
+            if (card.hasCode) add { SecretRow(Placeholder.ITEM_CARD_CODE, SecretField.CARD_CODE, c, d, shown, clearSeconds, model.askAgain, ::copy) }
+            // The billing postal code, after the security code, as the current app's card shows it.
+            card.postalCode?.takeIf { it.isNotBlank() }?.let { p -> add { PlainCopyRow(Placeholder.ITEM_POSTAL_CODE, p, clearSeconds) { copy("postal code", p) } } }
+        }
+        if (d.hasNotes) add { SecretRow(Placeholder.ITEM_NOTES, SecretField.NOTES, c, d, shown, clearSeconds, model.askAgain, ::copy) }
     }
-    if (d.hasNotes) SecretRow(Placeholder.ITEM_NOTES, SecretField.NOTES, c, d, shown, clearSeconds, model.askAgain, ::copy)
+    if (rows.isNotEmpty()) {
+        Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
+            rows.forEachIndexed { i, row ->
+                if (i > 0) HorizontalDivider()
+                row()
+            }
+        }
+    }
+    // The item's files, under the card, where they followed the fields before.
     AttachmentsOnDetail(c, d)
     Spacer(Modifier.height(16.dp))
     val scope = rememberCoroutineScope()
@@ -1633,7 +1749,7 @@ internal fun cardNumberLabel(c: VaultContent, typed: String): String =
 @Composable
 private fun ExpiryRow(expiry: io.silencelen.andvari.core.app.content.CardExpiryView, clearSeconds: Int, copy: (String) -> Unit) {
     var copied by remember { mutableStateOf(false) }
-    Column(Modifier.padding(vertical = 6.dp)) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(UiText.ph(Placeholder.ITEM_EXPIRY), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(expiry.label, fontFamily = FontFamily.Monospace)
@@ -1643,19 +1759,60 @@ private fun ExpiryRow(expiry: io.silencelen.andvari.core.app.content.CardExpiryV
             }
             expiry.shortExpiry?.let { short ->
                 Spacer(Modifier.weight(1f))
-                CopyButton(copied) { copy(short); copied = true }
+                CopyButton(UiText.ph(Placeholder.ITEM_EXPIRY).shown()) { copy(short); copied = true }
             }
         }
         if (copied) CopiedLine(clearSeconds) { copied = false }
     }
 }
 
-/** A field's label above its value, read only (the current app's ReadOnlyRow). */
+/**
+ * A field's label above its value, read only (the current app's ReadOnlyRow). An [address] (an item's website) is
+ * drawn as [addressWrap] draws it and read aloud as it is held.
+ */
 @Composable
-private fun LabelledValue(label: Placeholder, value: String, mono: Boolean = false) {
-    Column(Modifier.padding(vertical = 6.dp)) {
+internal fun LabelledValue(label: Placeholder, value: String, mono: Boolean = false, address: Boolean = false) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(UiText.ph(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontFamily = if (mono) FontFamily.Monospace else null)
+        if (address) {
+            val drawnValue = addressWrap(value)
+            Text(drawnValue, Modifier.heardWithoutBreakMarks(drawnValue), fontFamily = if (mono) FontFamily.Monospace else null)
+        } else {
+            Text(value, fontFamily = if (mono) FontFamily.Monospace else null)
+        }
+    }
+}
+
+/**
+ * A stored web address as a row: its label above the address, drawn as [LabelledValue] draws an address (as
+ * [addressWrap] draws it, and read aloud as it is held), then Open and Copy at the right. Open takes vault health's one
+ * road: an address with a user name or password before its host has no Open, and the line under it says why; any other
+ * address that road refuses has no Open and no line; the rest open in a Custom Tab. Copy hands out the address as
+ * stored, through [copy].
+ */
+@Composable
+private fun WebsiteRow(site: String, clearSeconds: Int, copy: () -> Unit) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    val name = UiText.ph(Placeholder.ITEM_ADDRESS).shown()
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
+        Say(UiText.ph(Placeholder.ITEM_ADDRESS), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val drawnSite = addressWrap(site)
+            Text(drawnSite, Modifier.weight(1f).heardWithoutBreakMarks(drawnSite))
+            if (!carriesUserInfo(site)) {
+                webAddress(site)?.let { url ->
+                    IconButton(onClick = { openInCustomTab(context, url) }) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, UiText.ph(Placeholder.ITEM_OPEN_WEBSITE).shown(), tint = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+            }
+            CopyButton(name) { copy(); copied = true }
+        }
+        if (carriesUserInfo(site)) {
+            Say(UiText.ph(Placeholder.ITEM_SITE_WONT_OPEN), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (copied) CopiedLine(clearSeconds) { copied = false }
     }
 }
 
@@ -1663,20 +1820,28 @@ private fun LabelledValue(label: Placeholder, value: String, mono: Boolean = fal
 @Composable
 private fun PlainCopyRow(label: Placeholder, value: String, clearSeconds: Int, copy: () -> Unit) {
     var copied by remember { mutableStateOf(false) }
-    Column(Modifier.padding(vertical = 6.dp)) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(UiText.ph(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(value, Modifier.weight(1f), fontFamily = FontFamily.Monospace)
-            CopyButton(copied) { copy(); copied = true }
+            CopyButton(UiText.ph(label).shown()) { copy(); copied = true }
         }
         if (copied) CopiedLine(clearSeconds) { copied = false }
     }
 }
 
-/** The current app's Copy: it reads "copied" once used, until the line under the row goes. */
+/** A field row's room inside the item page's card: 16 dp at the sides, 12 dp above and below. */
+private val FIELD_ROW_PADDING = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+
+/**
+ * Copy as an icon button in the gold, named "Copy" and the row's label as drawn ([name]), as in "Copy Password". That a
+ * copy was made is said by the line under the row ([CopiedLine]).
+ */
 @Composable
-private fun CopyButton(copied: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(UiText.ph(if (copied) Placeholder.ITEM_COPIED else Placeholder.ITEM_COPY).shown()) }
+private fun CopyButton(name: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(Icons.Filled.ContentCopy, UiText.ph(Placeholder.COPY_FIELD_NAMED, name).shown(), tint = MaterialTheme.colorScheme.secondary)
+    }
 }
 
 /**
@@ -1755,7 +1920,7 @@ private fun PasskeyRow(c: VaultContent, d: ItemDetail, row: PasskeyRowView, remo
     // While the item's writes are held ([LocalWritesHeld]), Remove is disabled and asks nothing.
     val held = LocalWritesHeld.current
     val waits = held(d.itemId)
-    Column(Modifier.padding(vertical = 6.dp)) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(row.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(row.site)
         Text(row.user)
@@ -1889,7 +2054,7 @@ internal fun SecretRow(
     var copied by remember { mutableStateOf(false) }
     // A yes given after the row left the screen shows and copies nothing.
     val present = stillDrawn()
-    Column(Modifier.padding(vertical = 6.dp)) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(UiText.ph(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The mask stays on one line: at the largest font it broke into a second line of one dot.
@@ -1908,11 +2073,12 @@ internal fun SecretRow(
             }) {
                 Icon(
                     if (value == null) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    UiText.ph(if (value == null) Placeholder.ITEM_REVEAL else Placeholder.ITEM_HIDE).shown(),
+                    UiText.ph(if (value == null) Placeholder.SHOW_FIELD_NAMED else Placeholder.HIDE_FIELD_NAMED, name).shown(),
+                    tint = MaterialTheme.colorScheme.secondary,
                 )
             }
             // A copy asks for the value afresh and keeps nothing on screen.
-            CopyButton(copied) { copyAsked(ask, d.itemId, field, present) { copy(field.name.lowercase(), it); copied = true } }
+            CopyButton(name) { copyAsked(ask, d.itemId, field, present) { copy(field.name.lowercase(), it); copied = true } }
         }
         if (copied) CopiedLine(clearSeconds) { copied = false }
     }
@@ -2004,7 +2170,7 @@ internal fun OneTimeCodeRow(c: VaultContent, itemId: String, clearSeconds: Int, 
     }
     val code = got?.let { OneTimeCode(it.code, left, it.periodSeconds) }
     val name = UiText.ph(Placeholder.ITEM_CODE).shown()
-    Column(Modifier.padding(vertical = 8.dp)) {
+    Column(Modifier.padding(FIELD_ROW_PADDING)) {
         Say(UiText.ph(Placeholder.ITEM_CODE), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // A stored key that does not make a code says so, with the repair, once a yes has been given.
         if (unreadable) Say(UiText.ph(Placeholder.TOTP_KEY_MAKES_NO_CODE), color = MaterialTheme.colorScheme.error)
@@ -2012,9 +2178,9 @@ internal fun OneTimeCodeRow(c: VaultContent, itemId: String, clearSeconds: Int, 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(MASK, Modifier.weight(1f).hiddenName(true, name), fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Clip)
                 IconButton(onClick = { codeAsked(ask, itemId, SecretUse.SHOW, present, take) }) {
-                    Icon(Icons.Default.Visibility, UiText.ph(Placeholder.ITEM_REVEAL).shown())
+                    Icon(Icons.Default.Visibility, UiText.ph(Placeholder.SHOW_FIELD_NAMED, name).shown(), tint = MaterialTheme.colorScheme.secondary)
                 }
-                CopyButton(copied) {
+                CopyButton(name) {
                     codeAsked(ask, itemId, SecretUse.CLIPBOARD_COPY, present) { answer ->
                         when (answer) {
                             is OneTimeCodeAnswer.Code -> { copy("one-time code", answer.code.code); copied = true }
@@ -2035,7 +2201,11 @@ internal fun OneTimeCodeRow(c: VaultContent, itemId: String, clearSeconds: Int, 
                     Text(groupedCode(otp.code), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.secondary)
                 }
                 // Counted every second; not read out at every tick.
-                Text("${otp.secondsRemaining}s", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {})
+                Text(
+                    UiText.ph(Placeholder.ITEM_CODE_SECONDS_LEFT, otp.secondsRemaining.toString()).shown(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
             }
         }
         if (copied) CopiedLine(clearSeconds) { copied = false }

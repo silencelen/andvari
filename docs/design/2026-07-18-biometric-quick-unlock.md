@@ -1,5 +1,7 @@
 # Spec — biometric quick-unlock (WebAuthn-PRF) for the extension
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 Status: **SPEC / GO-WITH-CAVEATS** (owner idea 2026-07-18). Target: extension **0.17.0**, additive.
 Companion to the 0.16.3 TOTP-unlock-seam fix. Grounded in a WebAuthn-PRF feasibility spike + crypto
 and UX design, both red-teamed. The earlier toggle idea (client-scoped TOTP) is dropped.

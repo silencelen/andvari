@@ -1,3 +1,4 @@
+import { UNTIL_ANSWERED } from "../testing/deletewait.testkit";
 import "fake-indexeddb/auto"; // the browser's IndexedDB, where the offline copy lives
 import { IDBFactory as FakeIDBFactory } from "fake-indexeddb";
 import { createElement } from "react";
@@ -678,14 +679,14 @@ describe("a copy whose cursor row holds something that is not a whole number, un
     await putIntoCopy(control.userId, { key: "cursor", value: 10.5 });
     expect(await readWaiting(control.userId)).toMatchObject({ kind: "read", cursor: null });
     const none = await forbiddingRulesRead();
-    expect(await applyOrgOfflineCachePolicy(none.allowed, control.userId, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: 50 }, null)).not.toBeNull();
+    expect(await applyOrgOfflineCachePolicy(none.allowed, control.userId, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: UNTIL_ANSWERED }, null)).not.toBeNull();
     expect(await copyAsLeft(control.userId), "deleted with no number").toBeNull();
 
     const c = await copyWithItems();
     await putIntoCopy(c.userId, { key: "cursor", value: 10.5 });
     const r = await forbiddingRulesRead();
     expect(r.jump).toBe(JUMP);
-    expect(await applyOrgOfflineCachePolicy(r.allowed, c.userId, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: 50 }, r.jump)).toBeNull();
+    expect(await applyOrgOfflineCachePolicy(r.allowed, c.userId, { send: null, server: "srv", mayWrite: () => true }, { deleteWaitMs: UNTIL_ANSWERED }, r.jump)).toBeNull();
     expect(localStorage.getItem(ORG_CACHE_OFF_KEY), "the rule was applied").not.toBeNull();
     expect(await copyAsLeft(c.userId)).toEqual({ stop: false, waiting: 1 });
     expect(restoreStopped(c.userId)).toBe(false);
@@ -771,7 +772,7 @@ async function rulesApplied(c: Course, store: VaultStore | null): Promise<void> 
   const open = store === null ? null : { userId: c.userId, personalVaultId: c.personalVaultId, pulled: () => store.pulledInThisSession(), mayWrite: (v: string) => store.mayWrite(v) };
   const question = uid === null ? null : policyWipeQuestion(open, uid);
   const sent = allowed || uid === null || question === null ? null : { send: senderForCopy(c.ctx.client, c.ctx.wire, uid, question), server: "srv", mayWrite: question };
-  await applyOrgOfflineCachePolicy(allowed, uid, sent, { deleteWaitMs: 2_000 }, p.lastJumpRev);
+  await applyOrgOfflineCachePolicy(allowed, uid, sent, { deleteWaitMs: UNTIL_ANSWERED }, p.lastJumpRev);
   expect(localStorage.getItem(ORG_CACHE_OFF_KEY) !== null, "the rule was applied").toBe(!allowed);
 }
 

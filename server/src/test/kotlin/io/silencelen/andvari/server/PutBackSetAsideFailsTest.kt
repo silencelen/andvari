@@ -33,6 +33,7 @@ import kotlin.test.assertTrue
  * run as root (root otherwise writes past a folder's mode).
  */
 class PutBackSetAsideFailsTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     /** Every file in [dir] by name, with its bytes. */
     private fun files(dir: File): Map<String, List<Byte>> =
         (dir.listFiles() ?: emptyArray()).filter { it.isFile }.associate { it.name to it.readBytes().toList() }

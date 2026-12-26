@@ -54,10 +54,10 @@ class RenameVaultTest {
     @Test
     fun theControlIsOfferedToTheOwnerOfAWritableVaultAndCallsTheContent() {
         val code = File("src/main/kotlin/io/silencelen/andvari/app/trust/VaultScreens.kt").readText()
-        // Beside the name on the vault's own page, as the current app's Rename (owner, writable, not deleted, open).
+        // In the three-dot menu of the vault card's head, as the current app's Rename (owner, writable, not deleted, open).
         val head = code.substringAfter("private fun VaultSettingsHead(")
         assertTrue(head.contains("val canRename = c != null && v.role == RoleInVault.OWNER && v.writable && !v.deleted"))
-        assertTrue(code.substringAfter("internal fun SharedVaultSettings(").substringBefore("\n}\n").contains("VaultSettingsHead(model, s, v)"))
+        assertTrue(code.substringAfter("private fun SharedVaultCard(").substringBefore("\n}\n").contains("VaultSettingsHead(model, s, v)"))
         assertTrue(code.contains("c.renameSharedVault(v.vaultId, name)"))
     }
 }

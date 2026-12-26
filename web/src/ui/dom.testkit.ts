@@ -1,6 +1,6 @@
-import { Window } from "happy-dom";
+import { type ErrorEvent, Window } from "happy-dom";
 import { act, type ReactElement } from "react";
-import { beforeEach } from "vitest";
+import { afterEach, beforeEach } from "vitest";
 
 /**
  * Drawing a screen inside a test: a page (happy-dom) is put in place as this test's `window` and `document`, the component
@@ -15,6 +15,27 @@ let page: Window | null = null;
 let added: string[] = [];
 
 /**
+ * Errors the page reported that no test has taken yet. happy-dom catches a throw in the page's own timers
+ * (window.setTimeout and the like) and in its event listeners (a click handler too) and reports it only on the page:
+ * on its virtual console and as an "error" event on its window. Nothing else saw it, and the test went on green. The
+ * listener that {@link openPage} puts on the window records each error once (React in development reports a click
+ * handler's error twice, the same error both times), and the test that leaves one here fails after it, with the error.
+ */
+const pageErrors: unknown[] = [];
+
+/** Takes the page errors recorded so far (they are cleared): for a test that makes its page throw on purpose. */
+export function takePageErrors(): unknown[] {
+  return pageErrors.splice(0);
+}
+
+afterEach(() => {
+  const unseen = takePageErrors();
+  if (unseen.length === 0) return;
+  const said = unseen.map((e) => (e instanceof Error ? (e.stack ?? String(e)) : String(e))).join("\n");
+  throw new Error(`the page reported ${unseen.length} error(s) that this test did not take:\n${said}`);
+});
+
+/**
  * Puts a page in place for this test file (before anything is drawn). The page is 1000 × 768, narrower than the vault's
  * two panes (1024 px and wider), so a screen is drawn in the one column these tests were written for; a test of the wide
  * or the phone layout sets its own size (`openPage().happyDOM.setViewport`).
@@ -22,6 +43,11 @@ let added: string[] = [];
 export function openPage(url = "https://vault.example.org/"): Window {
   if (page) return page;
   page = new Window({ url, width: 1000, height: 768 });
+  page.addEventListener("error", (event) => {
+    const { error, message } = event as ErrorEvent;
+    const seen: unknown = error ?? message;
+    if (!pageErrors.includes(seen)) pageErrors.push(seen);
+  });
   added = [];
   for (const k of [...Object.getOwnPropertyNames(page), "window", "document"]) {
     if (k in g && k !== "window" && k !== "document") continue;
@@ -338,7 +364,7 @@ export function focused(): Element | null {
 }
 
 /** The Enter key on the focused element (or [at]), with the browser's default action where the page did not cancel it. */
-export async function pressEnter(at?: Element): Promise<void> {
+export async function pressEnter(at?: Element, totalMs = SETTLE_TOTAL_MS): Promise<void> {
   const w = win();
   const target = (at ?? focused() ?? w.document.body) as HTMLElement;
   await act(async () => {
@@ -356,7 +382,7 @@ export async function pressEnter(at?: Element): Promise<void> {
       } else form.requestSubmit();
     }
   });
-  await settle();
+  await settle(3, totalMs);
 }
 
 /** The buttons whose text is [text]. */

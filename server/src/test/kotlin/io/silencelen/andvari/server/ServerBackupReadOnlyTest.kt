@@ -29,6 +29,7 @@ import kotlin.test.fail
  * merges the write-ahead file into the database at its close.
  */
 class ServerBackupReadOnlyTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private fun readOnly(db: File): Connection =
         DriverManager.getConnection("jdbc:sqlite:${db.path}", SQLiteConfig().apply { setReadOnly(true) }.toProperties())
 

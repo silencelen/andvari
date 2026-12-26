@@ -1,5 +1,7 @@
 # Full-surface audit — every platform at 0.26.3
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: REMEDIATED 2026-09-13 — 102 of the 108 fix-plan rows landed on `main` in four commits after
 this report (not pushed; the owner's release-cadence call), plus one defect the fresh gate found
 (H139); the gate is green on a real execution and every fix was re-read adversarially. §8 is the

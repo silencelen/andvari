@@ -81,7 +81,7 @@ class UnsavedAtLockTest {
     private fun login(name: String) = LoginInput(name, "me", "a-secret-pw", listOf("https://example.com"), "", "", false)
 
     @Test
-    fun aSaveALockOvertookBeforeItsSeal_isNamedAtTheNextUnlock_andNothingOfItIsOnDisk() = runBlocking<Unit> {
+    fun aSaveALockOvertookBeforeItsSeal_isKeptAsItsRecord_andLandsOnceSaidDoneAtTheNextUnlock() = runBlocking<Unit> {
         val r = ItemRig(DurableCache())
         val p = Process(r)
         val first = unlock(r)
@@ -105,16 +105,18 @@ class UnsavedAtLockTest {
         assertEquals(ActionResult.NotDone(null), answer, "a lock is not a failure of the save")
         assertEquals(pushesBefore, r.server.pushes.size, "nothing was sent")
         assertTrue(r.cache.pending().isEmpty(), "nothing was queued")
-        assertEquals(emptyList(), p.disk.holds(), "nothing about it is written in the kept records")
+        assertEquals(listOf(true), p.disk.holds().map { it.endsWith("-kept-saves") }, "only its record is kept at rest, for the finish after the next unlock")
         assertTrue(p.queue.entries().isEmpty())
 
-        // The next unlock says it, once, by name and never with its secret.
+        // The next unlock finishes it from its record: it lands once and is said done, never as not saved.
         val second = unlock(r)
         val engine2 = r.restarted()
         val c2 = content(p, engine2, second)
+        c2.refresh()
         val said = c2.state.notice
-        assertEquals(ContentCopy.unsavedAtLock(listOf("Bank of Springfield"), 0, 0), said)
-        assertTrue(said!!.contains("“Bank of Springfield”") && !said.contains("a-secret-pw"), said)
+        assertEquals(ContentCopy.KEPT_SAVE_DONE, said, "said done for the save its record rescued, never as not saved")
+        assertEquals(1, r.server.pushes.size - pushesBefore, "it lands once")
+        assertEquals(emptyList(), p.disk.holds(), "and its record goes")
         lock(c2, engine2, second)
         val third = unlock(r)
         val c3 = content(p, r.restarted(), third)

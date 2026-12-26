@@ -24,7 +24,7 @@ class IphoneGalleryPlainWordsTest {
         is IphoneRow.Notice -> listOf(r.text)
         is IphoneRow.Press -> listOfNotNull(r.label, r.under)
         is IphoneRow.Back -> listOf(r.label)
-        is IphoneRow.Input -> listOf(r.label)
+        is IphoneRow.Input -> listOfNotNull(r.label, r.described)
         is IphoneRow.Tick -> listOf(r.label)
         is IphoneRow.Pick -> listOfNotNull(r.label, r.detail)
         is IphoneRow.Waiting -> listOf(r.text)
@@ -35,6 +35,7 @@ class IphoneGalleryPlainWordsTest {
         is IphoneRow.Ask -> listOf(r.question)
         is IphoneRow.Many -> r.entries.flatMap { listOfNotNull(it.title, it.detail, it.mark) }
         is IphoneRow.Header -> listOf(r.line)
+        is IphoneRow.Naming -> listOfNotNull(r.spokenAccount, r.spokenServer)
         is IphoneRow.Mark, is IphoneRow.Gap -> emptyList()
     }
 
@@ -89,7 +90,7 @@ class IphoneGalleryPlainWordsTest {
         val EXPECTED: Map<String, List<String>> = linkedMapOf(
             "0" to listOf(
                 "words.mark", "words.mark.compact", "words.empty.mark", "words.empty", "words.title", "words.title.small", "words.title.shrink", "words.line.plain", "words.line.quiet",
-                "words.line.mono", "words.line.error", "words.line.caution", "words.moment", "words.gap", "words.code.numbered", "words.code.large", "words.back",
+                "words.line.mono", "words.line.error", "words.line.caution", "words.naming", "words.naming.server", "words.moment", "words.gap", "words.code.numbered", "words.code.large", "words.back",
             ),
             "1" to listOf(
                 "notices.title", "notices.plain", "notices.plain.dismiss", "notices.plain.action", "notices.caution",

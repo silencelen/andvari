@@ -5,16 +5,22 @@
  *
  * - The first word ([take]) is decided from the request, the browser-set sender and this worker's memory alone, never
  *   the vault, so a locked vault and an open one show the page the same thing up to the prompt: "not mine"
- *   (passkeysite.ts did not take it, or its page already handed it on), "taken", or NotAllowedError for a second
- *   request of a document whose first one waits (as the browser itself refuses it) and for a fourth waiting request
- *   of one tab.
+ *   (passkeysite.ts did not take it, its page already handed it on, it came at or after its page script's deadline,
+ *   or its tab already has too many requests taken but not confirmed: [WAITING_PER_TAB]), "taken" (the worker claimed
+ *   it), or NotAllowedError for a second request of a document whose first one waits (as the browser itself refuses
+ *   it) and for a request of a tab in which WAITING_PER_TAB confirmed requests already wait.
  * - The end goes on the runtime port the relay opened for that request (its name carries the request's token, and its
  *   browser-set sender must be the request's): only the document that asked hears it, with documentIds or without,
- *   and that port closing is the page stopping to wait. No prompt opens for a request before its own port is there,
- *   and a request whose port closed before its message came is not taken.
- * - One prompt at a time: the requests of other documents wait, first in first out. The one prompt call per request
- *   ([PromptCall]); a locked vault first gets a locked call, the request's own call follows in the same window once
- *   the vault is open (the worker believes the vault, never the answer); a sign-in no passkey fits gets no call.
+ *   and that port closing is the page stopping to wait. A request whose port closed before its message came is not
+ *   taken. No prompt opens for a request before its own port is there and has carried the page script's confirm (the
+ *   page script still waited when "taken" came); a request whose confirm does not come within PAIRING_WAIT_MS is
+ *   handed on, and none is shown.
+ * - One prompt at a time: the confirmed requests of other documents wait, served in the order they were taken. A
+ *   request not confirmed yet keeps its place in that order but is passed over until it is confirmed; then it is
+ *   served from that place, or refused with NotAllowedError when WAITING_PER_TAB confirmed requests of its tab
+ *   already wait. The one prompt call per request ([PromptCall]); a locked vault first gets a locked call, the
+ *   request's own call follows in the same window once the vault is open (the worker believes the vault, never the
+ *   answer); a sign-in no passkey fits gets no call.
  * - The answers: deny hands the request on to the browser's own function, in every state; timeout (and a closed
  *   window) refuses it; allow is the consent only on a request's own call, and only under the session that call was
  *   made under. Where the site asks for verification the allow carries the master password, checked through the
@@ -148,6 +154,7 @@ export type RequestPort = {
   sender?: SenderLike;
   postMessage(m: unknown): void;
   disconnect(): void;
+  onMessage: { addListener(f: (m: unknown) => void): void };
   onDisconnect: { addListener(f: () => void): void };
 };
 
@@ -180,7 +187,14 @@ export type FirstWord = { outcome: "notMine" } | { outcome: "taken" } | { outcom
 
 /** How long one half of a request (its message, its port) waits for the other. */
 export const PAIRING_WAIT_MS = 10_000;
-/** How many requests of one tab may wait behind the one in the prompt. */
+/**
+ * How many confirmed requests of one tab may wait for the prompt at one moment, not counting the one in it (of
+ * whichever tab); a request is confirmed once its port carried the page script's confirm. One more is refused with
+ * NotAllowedError: at take() when this many already wait, and at its own confirm when this many wait by then. Requests
+ * of one tab taken but not confirmed yet are bounded apart, at one plus this number; one more is "not mine". The bound
+ * holds at each moment, not over a run: requests are served in the order taken, so a tab whose requests confirm one by
+ * one, each as a place frees, can be served more times than this number ahead of another tab's request taken later.
+ */
 export const WAITING_PER_TAB = 3;
 const TOKEN_RE = /^[0-9a-f]{32}$/;
 
@@ -204,6 +218,8 @@ type Request = {
   wakers: Set<() => void>;
   stopDeadline: () => void;
   stopPairing: () => void;
+  /** Stops the wait for the page script's confirm (PAIRING_WAIT_MS from the first word). */
+  stopConfirm: () => void;
 };
 
 const NONE: Final = { kind: "none" };
@@ -231,6 +247,8 @@ export class PasskeyWorker {
   private readonly unpairedPorts = new Map<string, { port: RequestPort; stop: () => void }>();
   /** Ports that closed before their request came (its page handed it on), by token, for the pairing wait. */
   private readonly closedPorts = new Map<string, () => void>();
+  /** Ports that carried the page script's confirm: it still waited when "taken" came, so the request is andvari's. */
+  private readonly confirmed = new WeakSet<RequestPort>();
 
   constructor(deps: PasskeyWorkerDeps) {
     this.deps = deps;
@@ -243,7 +261,7 @@ export class PasskeyWorker {
   }
 
   /** The first word to the relay's message [msg] from [sender]: from memory only. */
-  take(msg: { kind?: unknown; options?: unknown; token?: unknown }, sender: SenderLike | undefined): FirstWord {
+  take(msg: { kind?: unknown; options?: unknown; token?: unknown; deadline?: unknown }, sender: SenderLike | undefined): FirstWord {
     const site = siteRequestOf(msg.kind, msg.options, sender);
     const token = msg.token;
     if (site === null || typeof token !== "string" || !TOKEN_RE.test(token) || this.unpairedRequests.has(token)) return { outcome: "notMine" };
@@ -254,12 +272,31 @@ export class PasskeyWorker {
       closed();
       return { outcome: "notMine" };
     }
+    // The page script's wait for this word ends at its deadline, read on the page's clock: a request that comes at or
+    // after it is not taken, as its page hands it on, whatever its port says yet. A page clock that is coarse (some
+    // browsers round it) or was changed only moves this request's own deadline: an early one makes this worker say "not
+    // mine", so the browser keeps the request, and a late one leaves it to the page script's confirm.
+    // A deadline that is not a finite number is not one; a request without one is served as before.
+    const deadline = msg.deadline;
+    if (deadline !== undefined && (typeof deadline !== "number" || !Number.isFinite(deadline) || Date.now() >= deadline)) return { outcome: "notMine" };
     const doc = docKey(site.place);
     const live = this.live();
     if (live.some((r) => r.doc === doc)) return { outcome: "refused", name: "NotAllowedError" };
-    if (this.queue.filter((r) => !r.gone && !r.done && r.site.place.tabId === site.place.tabId).length >= WAITING_PER_TAB) return { outcome: "refused", name: "NotAllowedError" };
-    const req: Request = { site, doc, port: null, gone: false, done: false, saving: false, goneListeners: new Set(), lockListeners: new Set(), pressed: false, wakers: new Set(), stopDeadline: () => {}, stopPairing: () => {} };
+    // The tab's places count only confirmed requests: WAITING_PER_TAB of them may wait behind the one in the prompt
+    // (which is not in the queue). A request taken but not confirmed yet is not waiting for a prompt, so it takes none
+    // of these places until its confirm, and it is refused at its confirm when they are full (see connected()). Such
+    // requests are bounded apart, at one plus WAITING_PER_TAB, and past that bound the answer is "not mine" (the
+    // browser keeps the request), not a refusal.
+    const tab = this.queue.filter((r) => !r.gone && !r.done && r.site.place.tabId === site.place.tabId);
+    const confirmed = tab.filter((r) => r.port !== null && this.confirmed.has(r.port)).length;
+    if (confirmed >= WAITING_PER_TAB) return { outcome: "refused", name: "NotAllowedError" };
+    if (tab.length - confirmed >= 1 + WAITING_PER_TAB) return { outcome: "notMine" };
+    const req: Request = { site, doc, port: null, gone: false, done: false, saving: false, goneListeners: new Set(), lockListeners: new Set(), pressed: false, wakers: new Set(), stopDeadline: () => {}, stopPairing: () => {}, stopConfirm: () => {} };
     req.stopDeadline = this.deps.timer(() => this.deadline(req), site.timeoutMs);
+    // The page script's confirm must come within the pairing wait: a page that holds the page script's port can ask and
+    // never confirm. Such a request is never served (pump() skips it), and it is handed on then, so it does not stay
+    // taken, holding its tab's and its document's places, until its own time runs out.
+    req.stopConfirm = this.deps.timer(() => this.unconfirmed(req), PAIRING_WAIT_MS);
     const waitingPort = this.unpairedPorts.get(token);
     if (waitingPort !== undefined) {
       this.unpairedPorts.delete(token);
@@ -287,6 +324,30 @@ export class PasskeyWorker {
       this.drop(port);
       return true;
     }
+    // The page script's confirm is kept for this port from now on, whether its request pairs with it now or later, so a
+    // confirm that comes early is never lost.
+    port.onMessage.addListener((m) => {
+      if (m === null || typeof m !== "object" || (m as { confirm?: unknown }).confirm !== true || this.confirmed.has(port)) return;
+      this.confirmed.add(port);
+      const mine = this.live().filter((r) => r.port === port);
+      for (const r of mine) {
+        r.stopConfirm();
+        this.wake(r);
+      }
+      // Its request, when paired with this port, may be served now: when the prompt is free, pump() makes it the
+      // active one before it returns.
+      void this.pump();
+      // One that waits instead takes one of its tab's places now, under take()'s rule: when WAITING_PER_TAB confirmed
+      // requests of its tab already wait, it is refused as take() refuses one more. The refusal is its end, on this
+      // port; no window was opened for it, its timers stop, and it leaves the queue at pump()'s next call, as every
+      // ended request does.
+      for (const r of mine) {
+        if (r === this.active || r.gone || r.done) continue;
+        const tab = r.site.place.tabId;
+        const waiting = this.queue.filter((o) => o !== r && !o.gone && !o.done && o.site.place.tabId === tab && o.port !== null && this.confirmed.has(o.port)).length;
+        if (waiting >= WAITING_PER_TAB) this.finish(r, NOT_ALLOWED);
+      }
+    });
     const req = this.unpairedRequests.get(token);
     if (req !== undefined) {
       this.unpairedRequests.delete(token);
@@ -352,6 +413,10 @@ export class PasskeyWorker {
       return;
     }
     req.port = port;
+    // A confirm that came on the port before the request did ends the wait for one. Nothing is served from here: take()
+    // pairs a request before it queues it, and queues it and calls pump() next; a port paired as it connects has
+    // carried nothing yet.
+    if (this.confirmed.has(port)) req.stopConfirm();
     port.onDisconnect.addListener(() => this.leave(req));
     this.wake(req);
   }
@@ -380,6 +445,7 @@ export class PasskeyWorker {
     if (req.gone) return;
     req.gone = true;
     req.stopDeadline();
+    req.stopConfirm();
     if (!req.done) for (const f of [...req.goneListeners]) f();
     this.wake(req);
   }
@@ -391,12 +457,23 @@ export class PasskeyWorker {
     for (const f of [...req.goneListeners]) f();
   }
 
+  /**
+   * No confirm came within the pairing wait: the request is handed on, as a page script that handed it on reads it (a
+   * page script with no wait for it left ignores the word). The relay closes the request's port on that word, as it
+   * does on every end. No window was opened for it: only a confirmed request is served.
+   */
+  private unconfirmed(req: Request): void {
+    if (req.done || req.gone || (req.port !== null && this.confirmed.has(req.port))) return;
+    this.finish(req, HAND_ON);
+  }
+
   /** The end, on the request's own port, once. */
   private finish(req: Request, f: Final): void {
     if (req.done || f.kind === "none") return;
     if (req.gone) return;
     req.done = true;
     req.stopDeadline();
+    req.stopConfirm();
     const port = req.port;
     if (port !== null) {
       const m = f.kind === "handOn" ? { outcome: "notMine" } : f.kind === "refused" ? { outcome: "refused", name: f.name } : { outcome: "credential", credential: f.credential };
@@ -409,11 +486,22 @@ export class PasskeyWorker {
     this.wake(req);
   }
 
+  /**
+   * Serves the first request in the queue whose port is paired and carried the page script's confirm, keeping the
+   * queue's order among those. A request not confirmed yet keeps its queue place but is passed over until it is
+   * confirmed: its confirm calls this again (or take() does, as it queues a request whose port carried the confirm
+   * first). One never confirmed is handed on at the pairing wait. Ended requests leave the queue at every call, also
+   * while another is served.
+   */
   private async pump(): Promise<void> {
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      const r = this.queue[i]!;
+      if (r.gone || r.done) this.queue.splice(i, 1);
+    }
     if (this.active !== null) return;
-    let next: Request | undefined;
-    while ((next = this.queue.shift()) !== undefined && (next.gone || next.done));
-    if (next === undefined) return;
+    const at = this.queue.findIndex((r) => r.port !== null && this.confirmed.has(r.port));
+    if (at < 0) return;
+    const next = this.queue.splice(at, 1)[0]!;
     this.active = next;
     try {
       await this.serve(next);
@@ -429,8 +517,10 @@ export class PasskeyWorker {
     } catch {
       /* served as the vault reads now */
     }
-    // No window before the request's own port is there to carry its end.
-    await this.until(req, () => req.port !== null || req.gone || req.done).reached;
+    // No window before the request's own port is there to carry its end, and before that port carried the page script's
+    // confirm: a page script that handed the request on never sends one, and its port's close then ends the request.
+    // pump() serves only a request that holds both; this wait checks it again.
+    await this.until(req, () => (req.port !== null && this.confirmed.has(req.port)) || req.gone || req.done).reached;
     if (req.gone || req.done) return;
     const opened = this.deps.window(req.site);
     // Every last state told to the window clears the person's press: the window then stays for the person to read.

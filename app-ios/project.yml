@@ -213,6 +213,8 @@ targets:
     sources: [AndvariUITests]
     dependencies:
       - target: Andvari
+      # The test host app below: built before the tests, and not embedded in them.
+      - target: AndvariUITestHost
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.andvaripass.app.uitests
@@ -223,6 +225,27 @@ targets:
         CODE_SIGN_IDENTITY: "-"
         # The tests drive the app from outside and link none of it, so not the Kotlin core either.
         OTHER_LDFLAGS: ""
+  # An app for the UI tests to fill from AutoFill, for the iOS Simulator only: one password field, no entitlements and
+  # no web view, so iOS names no website for it. Only AndvariUITests depends on it. Never part of an archive: the
+  # Andvari scheme does not build it, and the Andvari target does not depend on it.
+  AndvariUITestHost:
+    type: application
+    platform: iOS
+    sources: [AndvariUITestHost]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.andvaripass.app.uitesthost
+        GENERATE_INFOPLIST_FILE: YES
+        # A launch screen, as the Andvari target's UILaunchScreen gives it, so the app fills the screen.
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        # The host links none of the app, so not the Kotlin core either.
+        OTHER_LDFLAGS: ""
+        # Like the targets that ship: never offered on an Apple-silicon Mac or a Vision Pro.
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
   # Unit tests hosted in the app, for the Simulator only. Never part of an archive: the Andvari scheme does not build it.
   AndvariTests:
     type: bundle.unit-test

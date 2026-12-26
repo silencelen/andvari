@@ -9,21 +9,21 @@
 import type { CardFieldKind } from "./detect";
 import { drawWordmarks, runeSvg } from "./brand";
 import { CARD_MOVE_NOT_FOLLOWED_TITLE, CARD_RECORD_DAMAGED_TITLE, CARD_REFUSED_KEPT, CARD_WITHHELD, cardRecordDamagedCopy, chooseServerCopy, chooseServerMessage, FORGET_DELETES_COPY, GATE_TITLE_KIND_CHANGE, moveNotFollowedCopy, RECOVER_IN_APP, SERVER_CHANGED_UPDATE, serverEndedNotice, SERVER_FORK, sessionNotConfirmedNotice, SIGN_OUT_NOT_CONFIRMED, unlockErrorMessage } from "./errors";
-import { bioUnlockErrorCopy, CARD_COPY_FAILED, CARD_DUPLICATE_FIELDS, cardFillOffLine, CARD_MIXED_FORMS, CARD_NO_FRAME_ORIGIN, CARD_PAGE_FORM, cardFillErrorCopy, cardProviderNotAllowedCopy, CLIPBOARD_FAILED, CONFIRM_SERVER_FIRST, enrollBioErrorCopy, enrollErrorCopy, fillErrorCopy, lockNoticeCopy, pinUnlockErrorCopy, QUICK_UNLOCK_NOT_CONFIRMED, QUICK_UNLOCK_NOT_UPDATED, revealErrorCopy, SESSION_NOT_SAVED, timerNoticeLine, TOTP_ADDED, totpAddErrorCopy, UNREACHABLE, unlockErrorCopy, waitingGrantsLine } from "./errors";
+import { bioUnlockErrorCopy, CARD_COPY_FAILED, CARD_DUPLICATE_FIELDS, cardFillOffLine, CARD_MIXED_FORMS, CARD_NO_FRAME_ORIGIN, CARD_PAGE_FORM, cardFillErrorCopy, cardProviderNotAllowedCopy, CLIPBOARD_FAILED, enrollBioErrorCopy, enrollErrorCopy, fillErrorCopy, lockNoticeCopy, pinUnlockErrorCopy, QUICK_UNLOCK_NOT_CONFIRMED, QUICK_UNLOCK_NOT_UPDATED, revealErrorCopy, SESSION_NOT_SAVED, timerNoticeLine, TOTP_ADDED, totpAddErrorCopy, unlockErrorCopy, waitingGrantsLine } from "./errors";
 import * as T from "./copy";
 import { fillApproved } from "./errors";
 import { renderVaultRows } from "./vaultrows";
 import { ACCOUNT_REMEMBERED, FORGET_EARLIER_CONFIRM, FORGET_EARLIER_CONFIRM_BUTTON, FORGET_EARLIER_DONE, FORGET_EARLIER_FAILED, FORGET_EARLIER_NOT_OFFERED, FORGET_EARLIER_OFFER, FORGET_EARLIER_OPEN, FORGET_EARLIER_READ_FIRST } from "./errors";
-import { capturesLostLine, COUNT_UNKNOWN, FORGET_SECOND_STEP_AFTER_MS, forgetUnsavedLine, lockCopiesLine, signOutCopiesLine, unsavedArmStep, unsavedCapturesLine } from "./unsavedarm";
+import { capturesLostLine, heldSavesLostLine, COUNT_UNKNOWN, FORGET_SECOND_STEP_AFTER_MS, forgetUnsavedLine, lockCopiesLine, signOutCopiesLine, unsavedArmStep, unsavedCapturesLine } from "./unsavedarm";
 import { copyLeftOutLine, copyNoticeLines, copyStorageFullLine, copyWaitsLine } from "./saveoffer";
 import { wrongVaultLine } from "./itemhome";
 import { type ItemReplayShown, itemReplayShown } from "./itemreplay";
 import { clearLiveMsg, messageBlocks, renderBlocks, setLiveMsg, setLiveMsgBlocks } from "./livemsg";
-import { send, type CardItem, type FillFailCode, type MatchItem, type Req, type Res, type ServerBlockWire, type UnlockNotice } from "./messages";
+import { send, type CardItem, type CopyLeftOutNotice, type FillFailCode, type MatchItem, type Req, type Res, type ServerBlockWire, type UnlockNotice } from "./messages";
 import type { OtherSiteQuestion } from "./othersite";
-import { middleTruncateOrigin, originMatchPattern } from "./serverurl";
+import { originMatchPattern } from "./serverurl";
 import { PUBLIC_INSTANCE } from "./publicinstance";
-import { masterPasswordLabel } from "./trustgate";
+import { addressNodes, addressSentence, emailAsShown, passwordFieldDescription, quietLineElements, serverOriginShown } from "./trustgate";
 import { offerDownloadUrl } from "./updateoffer";
 import { BROAD_ORIGIN_PATTERN, shouldRouteToOptions } from "./grantflow";
 import { BUILD_TARGET, selfUpdateChannelAllowed } from "./buildtarget";
@@ -35,6 +35,13 @@ import { tabPageOf } from "./senderorigin";
 import { reuseWarning } from "./reusealert";
 import { tileFace, type TileKind } from "./tilekind";
 import { createAskPanel, safariRefusal, type AskPanel, type SafariAct } from "./askpanel";
+import type { PendingCardSaveView, PendingSave } from "./messages";
+import { maskedLast4 as cardLast4Mask } from "./card";
+import { saveErrorCopy, SAVE_SENT_TO_APP, SAVED_IN_OTHER_ACCOUNT } from "./errors";
+import { copyToastParts, type OfferAction, type OfferPart, savedToastParts, saveOfferCopy, sharedLoginNotice, slotParts } from "./saveoffer";
+import type { SaveRoad } from "./unsavedarm";
+import { shownVaultName } from "./vaultname";
+import { createVisibilityGuard } from "./visibilityguard";
 
 const FLASH_MS = 1200;
 const TOTP_PERIOD_S = 30; // ring denominator (web Vault parity)
@@ -179,7 +186,21 @@ function announce(text: string): void {
   }, 50);
 }
 
+/** The open vault is read from its first line. Where the popup is short (a large zoom), the locked view's password field
+ *  scrolls it down to itself; the search then takes the focus without scrolling, so without this the popup would stay
+ *  there, with what stands above the list out of view. */
+function backToTop(): void {
+  document.documentElement.scrollTop = 0; // the page itself scrolls where the popup is short
+  const region = document.querySelector(".pop-scroll");
+  if (region !== null) region.scrollTop = 0;
+}
+
+/** Whether the open vault's view was the last one drawn: its list, a login's details, or an ask in their place. */
+let vaultShown = false;
+
 function showView(unlocked: boolean): void {
+  const opens = unlocked && !vaultShown;
+  vaultShown = unlocked;
   askDrop(); // an ask drawn in place of the list goes with any change of view; the next read draws it again if it stands
   // The detail view is a transient overlay of the unlocked list — only openDetail() shows it,
   // so any list/lock transition drops it (and any revealed password rendered inside it).
@@ -192,12 +213,17 @@ function showView(unlocked: boolean): void {
   el("unlocked").hidden = !unlocked;
   el("lock").hidden = !unlocked;
   el("sign-out").hidden = !unlocked; // spec 01 §8.4 — full sign-out, distinct from Lock
-  el("count").hidden = !unlocked;
+  if (opens) backToTop();
+  if (!unlocked) setAllCount(null); // the count belongs to the open vault: it goes with the lock
+  syncHeaderOrigin(); // a change of screen: the header's origin follows it
   if (!unlocked) {
     stopTotp();
     el("grants-waiting").hidden = true; // unlocked-session chrome — refresh() re-derives it
     el("wrong-vault").hidden = true; // A1b: likewise
     renderItemReplay([]); // the item-replay notice is the session's: it goes with the lock
+    renderCopyNotices([]); // these name items; the next unlock draws them again
+    renderHeldSavesLost(undefined); // likewise: the open vault's account alone is told
+    clearTabCapture(); // the section's lines, and any press waiting for its answer, go with the lock
     el("save-vault").hidden = true; // the switch is unlocked-only; its rows go with the lock
     el("save-vault-rows").replaceChildren();
     el("qu-offer").hidden = true; // quick-unlock offer/enroll are unlocked-only chrome (spec 01 §8.4)
@@ -222,7 +248,7 @@ async function refresh(): Promise<void> {
   // A15 review F1: while a server is pending the worker signs in nowhere, so the popup leads with the confirm route
   // INSTEAD of any sign-in form (and opens no server page). Asked first, on every render.
   const info = await ask({ type: "serverInfo" });
-  passwordLabelServer = info && !info.block && typeof info.url === "string" && info.url !== "" ? { name: info.name ?? null, origin: info.url } : null;
+  passwordFieldOrigin = info && !info.block && typeof info.url === "string" ? serverOriginShown(info.url) : "";
   if (info?.block) {
     // §4.4 "A fork stops traffic, not reading": an unlocked vault stays readable under a fork, with the warning and
     // "Forget this server" in view (the card notice below); a locked one cannot be opened (that needs the server).
@@ -243,6 +269,7 @@ async function refresh(): Promise<void> {
   if (s?.unlocked) capturesLostShown = null;
   el("captures-lost").hidden = capturesLostShown === null;
   el("captures-lost").textContent = capturesLostShown ?? "";
+  renderHeldSavesLost(s?.unlocked === true ? s.heldSavesLost : undefined);
   if (!s) {
     showView(false);
     showMsg("err", T.BACKEND_NOT_RESPONDING);
@@ -284,16 +311,13 @@ async function refresh(): Promise<void> {
   const timerLine = s.unlocked ? timerNoticeLine(s.timerNotice) : "";
   el("timer-notice").hidden = timerLine === "";
   el("timer-notice").textContent = timerLine;
-  // A conflict copy that landed without files the server no longer holds, said once on the result line.
+  renderCopyNotices(s.unlocked ? s.copyNotices ?? [] : []);
   // A conflict copy held unsent (in its own form for one held in memory only), said on the result line while it is
   // held, with its item's name (the named forms are the popup's only; the page's toast carries none).
-  const notices = s.unlocked ? s.copyNotices ?? [] : [];
   const copiesHeld = s.unlocked ? s.copiesWaiting ?? [] : [];
-  if (notices.length > 0 || copiesHeld.length > 0) {
+  if (copiesHeld.length > 0) {
     // Under a waiting copy's line, the storage-full line while its last refusal was quota_exceeded.
-    const heldLines = copiesHeld.flatMap((c) => [copyWaitsLine(c), copyStorageFullLine(c)].filter((l): l is string => l !== null));
-    showMsg("info", [...copyNoticeLines(notices), ...heldLines].join("\n"));
-    if (notices.length > 0) void ask({ type: "dismissCopyNotices", copyIds: notices.map((n) => n.copyId) });
+    showMsg("info", copiesHeld.flatMap((c) => [copyWaitsLine(c), copyStorageFullLine(c)].filter((l): l is string => l !== null)).join("\n"));
   }
   if (s.unlocked) {
     await loadUnlocked();
@@ -338,14 +362,29 @@ async function refresh(): Promise<void> {
   (email.value ? el("password") : email).focus();
 }
 
-/** The server the password label names (§4.4), from the last serverInfo; null while none is in effect. */
-let passwordLabelServer: { name: string | null; origin: string } | null = null;
+/** The server the password goes to (§4.4), from the last serverInfo: its origin as the browser serialises it
+ *  (trustgate.ts serverOriginShown), never the name it gives itself; "" while none is in effect. */
+let passwordFieldOrigin = "";
 
-/** §4.4: "Master password for *email* on *name* (*origin*)". */
+/**
+ * §4.4: the field's label is "Master password", always. The email is its own field on this screen, so only the server
+ * is a quiet line, above the email field; the password field is described by one visually hidden element,
+ * "Server, {origin}" while the email is empty and "Account, {email}, Server, {origin}" as it is typed (cleaned:
+ * emailAsShown). With no server known: no line and no description.
+ */
 function renderPasswordLabel(): void {
-  const s = passwordLabelServer;
-  el("password-label").textContent =
-    s === null || s.origin === "" ? T.MASTER_PASSWORD_LABEL : masterPasswordLabel(el<HTMLInputElement>("email").value, s.name, s.origin);
+  const origin = passwordFieldOrigin;
+  el("password-label").textContent = T.MASTER_PASSWORD_LABEL;
+  const quiet = el("master-quiet");
+  quiet.replaceChildren(...quietLineElements(document, "", origin));
+  quiet.hidden = origin === "";
+  quietOrigin = origin;
+  const described = origin === "" ? "" : passwordFieldDescription(emailAsShown(el<HTMLInputElement>("email").value), origin);
+  el("password-desc").textContent = described;
+  const field = el("password");
+  if (described === "") field.removeAttribute("aria-describedby");
+  else field.setAttribute("aria-describedby", "password-desc");
+  syncHeaderOrigin();
 }
 
 /** Render the self-update banner from the SW's SW-validated verdict. `latest` is non-null only
@@ -419,6 +458,7 @@ async function currentServer(): Promise<string | null> {
 function showConfirmServer(block: ServerBlockWire, storeKept: boolean): void {
   showView(false); // drops any unlocked chrome (and the master form's state)
   el("locked").hidden = true;
+  syncHeaderOrigin(); // the sign-in is not shown: the header follows
   el("open-vault").hidden = true; // no server page opens while a server is pending
   const box = el("confirm-server");
   box.hidden = false;
@@ -460,7 +500,7 @@ function showConfirmServer(block: ServerBlockWire, storeKept: boolean): void {
     el("confirm-server-h").textContent = block.kind === "fork" ? T.FORK_TITLE : CARD_RECORD_DAMAGED_TITLE;
     el("confirm-server-lead").hidden = true;
     origin.hidden = false;
-    origin.textContent = block.origin;
+    origin.replaceChildren(...addressNodes(document, block.origin)); // whole, by the address rule
     // The damaged record's two paragraphs stay two paragraphs: one element per line, each set as text.
     if (block.kind === "fork") el("confirm-server-body").textContent = `${SERVER_FORK} ${FORGET_DELETES_COPY}`;
     else renderBlocks(el("confirm-server-body"), messageBlocks(null, cardRecordDamagedCopy(block.origin)));
@@ -477,7 +517,7 @@ function showConfirmServer(block: ServerBlockWire, storeKept: boolean): void {
   el("confirm-server-lead").hidden = false;
   el("confirm-server-lead").textContent = T.PUBLIC_SERVER_LEAD;
   origin.hidden = false;
-  origin.textContent = PUBLIC_INSTANCE.origin;
+  origin.replaceChildren(...addressNodes(document, PUBLIC_INSTANCE.origin)); // whole, by the address rule
   el("confirm-server-body").textContent = T.OWN_SERVER_BODY;
   pub.hidden = false;
   pub.textContent = PUBLIC_INSTANCE.name;
@@ -492,44 +532,111 @@ function showConfirmServer(block: ServerBlockWire, storeKept: boolean): void {
 /** The item-replay notice's lines as last drawn, each with what its Dismiss tells the worker. */
 let itemReplayDrawn: readonly ItemReplayShown[] = [];
 
-/** The item-replay notice's lines in their box, each in its tone: a warning in the danger strip of the lines beside it,
- *  a plain notice in the calm plate. Each is its words, then its Dismiss press (in the link look, as on the web). */
+/** A line that stands until it is dismissed, in its tone: a warning in the danger strip of the lines beside it, a plain
+ *  notice in the calm plate. It is its words, then its Dismiss press (in the link look, as on the web). */
+function standingLine(l: { warn: boolean; text: string }, dismiss: () => void): HTMLElement {
+  const line = document.createElement("div");
+  line.className = l.warn ? "must-change-strip grants-waiting" : "msg info item-replay-note";
+  line.textContent = l.text;
+  const press = document.createElement("button");
+  press.type = "button";
+  press.className = "link item-replay-dismiss";
+  press.textContent = T.ITEM_REPLAY_DISMISS;
+  press.addEventListener("click", dismiss);
+  line.append(press);
+  return line;
+}
+
+/** After the line that stood [at] in [box] was dismissed: the focus goes to the press of the line now in its place, else
+ *  of the line before, else to the search. */
+function focusAfterDismiss(box: HTMLElement, at: number): void {
+  const next = box.children[Math.min(at, box.children.length - 1)]?.children[0] as HTMLElement | undefined;
+  if (next !== undefined) next.focus();
+  else focusSearch();
+}
+
+/** The item-replay notice's lines in their box. */
 function renderItemReplay(lines: readonly ItemReplayShown[]): void {
   itemReplayDrawn = lines;
   const box = el("item-replay");
-  box.replaceChildren(
-    ...lines.map((l) => {
-      const line = document.createElement("div");
-      line.className = l.warn ? "must-change-strip grants-waiting" : "msg info item-replay-note";
-      line.setAttribute("role", "status");
-      line.textContent = l.text;
-      const press = document.createElement("button");
-      press.type = "button";
-      press.className = "link item-replay-dismiss";
-      press.textContent = T.ITEM_REPLAY_DISMISS;
-      press.addEventListener("click", () => void dismissItemReplay(l));
-      line.append(press);
-      return line;
-    }),
-  );
+  const drawn = lines.map((l) => standingLine(l, () => void dismissItemReplay(l)));
+  for (const line of drawn) line.setAttribute("role", "status");
+  box.replaceChildren(...drawn);
   box.hidden = lines.length === 0;
 }
 
 /**
  * The Dismiss of one drawn line: the worker keeps the line dismissed until the lock, for what the line showed only, and
- * the popup stops drawing it. The focus goes to the press of the line now in its place, else of the line before, else to
- * the search. Nothing is sent to the server and no item changes; a dismissal the worker refuses leaves the line as it is.
+ * the popup stops drawing it. Nothing is sent to the server and no item changes; a dismissal the worker refuses leaves
+ * the line as it is.
  */
 async function dismissItemReplay(line: ItemReplayShown): Promise<void> {
   const r = await ask({ type: "dismissItemReplay", ...line.dismiss });
   if (r?.ok !== true) return;
   const at = itemReplayDrawn.indexOf(line);
   if (at < 0) return; // drawn again meanwhile, from a status answer that already says the dismissal
-  const rest = itemReplayDrawn.filter((l) => l !== line);
-  renderItemReplay(rest);
-  const next = rest.length === 0 ? undefined : (el("item-replay").children[Math.min(at, rest.length - 1)]?.children[0] as HTMLElement | undefined);
-  if (next !== undefined) next.focus();
-  else focusSearch();
+  renderItemReplay(itemReplayDrawn.filter((l) => l !== line));
+  focusAfterDismiss(el("item-replay"), at);
+}
+
+/** The copy notices as drawn now: the copy each is about, its words and its line. */
+let copyNoticesDrawn: { copyId: string; text: string; line: HTMLElement }[] = [];
+
+/** What became of a version that a save replaced, beside "saved" (saveoffer.ts copyNoticeLine): a warning where
+ *  no copy of it was made, else a plain notice. Each stands at every opening until it is dismissed. On the
+ *  result line the next message would write over it, often in the same moment. A line that stands is left where it is: a
+ *  screen reader reads out each one that is put into the box. */
+function renderCopyNotices(notices: readonly CopyLeftOutNotice[]): void {
+  const box = el("copy-notices");
+  const says = notices.flatMap((n) => copyNoticeLines([n]).map((text) => ({ copyId: n.copyId, text, warn: n.dropped !== undefined })));
+  const isSaid = (l: { copyId: string; text: string }) => says.some((s) => s.copyId === l.copyId && s.text === l.text);
+  const isDrawn = (s: { copyId: string; text: string }) => copyNoticesDrawn.some((l) => l.copyId === s.copyId && l.text === s.text);
+  const come = says.filter((s) => !isDrawn(s)).map((s) => ({ ...s, line: standingLine(s, () => void dismissCopyNotice(s.copyId)) }));
+  for (const l of copyNoticesDrawn) if (!isSaid(l)) box.removeChild(l.line);
+  box.append(...come.map((l) => l.line));
+  copyNoticesDrawn = [...copyNoticesDrawn.filter(isSaid), ...come];
+}
+
+/** Its Dismiss: the worker lets that notice go for good, and the popup stops drawing its line. */
+async function dismissCopyNotice(copyId: string): Promise<void> {
+  const r = await ask({ type: "dismissCopyNotices", copyIds: [copyId] });
+  if (r?.ok !== true) return; // the line stays, and can be dismissed again
+  const at = copyNoticesDrawn.findIndex((l) => l.copyId === copyId);
+  if (at < 0) return; // drawn again meanwhile, from a status answer that already says the dismissal
+  const box = el("copy-notices");
+  box.removeChild(copyNoticesDrawn[at]!.line); // only that one: a line put back would be read out again
+  copyNoticesDrawn = copyNoticesDrawn.filter((_, i) => i !== at);
+  focusAfterDismiss(box, at);
+}
+
+/** What the line of the lost Saves says now, by its number and mark; "" where none is drawn. */
+let heldSavesDrawn = "";
+/** The Saves pressed while locked and then lost, in the open vault's popup: the line, then its Dismiss. It stands at every
+ *  opening until it is dismissed, since a popup closes at the first click outside and the line sends the person to a site.
+ *  The same line is not written twice: a screen reader reads out every write. */
+function renderHeldSavesLost(lost: Res<"status">["heldSavesLost"]): void {
+  const box = el("held-saves-lost");
+  const text = heldSavesLostLine(lost?.count ?? 0);
+  const says = lost === undefined || text === null ? "" : `${lost.count} ${lost.tell}`;
+  if (says === heldSavesDrawn && box.hidden === (text === null)) return;
+  heldSavesDrawn = says;
+  box.hidden = text === null;
+  box.textContent = text ?? "";
+  if (lost === undefined || text === null) return;
+  const press = document.createElement("button");
+  press.type = "button";
+  press.className = "link item-replay-dismiss";
+  press.textContent = T.ITEM_REPLAY_DISMISS;
+  press.addEventListener("click", () => void dismissHeldSavesLost(lost));
+  box.append(press);
+}
+
+/** Its Dismiss: that many less are told from now on. A login lost since the line was drawn is told at the next opening. */
+async function dismissHeldSavesLost(lost: { count: number; tell: string }): Promise<void> {
+  const r = await ask({ type: "dismissHeldSavesLost", count: lost.count, tell: lost.tell });
+  if (r?.ok !== true) return; // the line stays, and can be dismissed again
+  renderHeldSavesLost(undefined);
+  focusSearch();
 }
 
 /** §4.4: the card notice beside a working server. Names are plain text, always beside their origin. */
@@ -742,8 +849,7 @@ async function loadUnlocked(): Promise<void> {
   void renderSaveVault();
   const all = await ask({ type: "allItems" });
   if (!all || all.locked) return relocked();
-  const n = all.items.length;
-  el("count").textContent = fillApproved(n === 1 ? T.LOGINS_IN_HOARD_ONE : T.LOGINS_IN_HOARD, String(n));
+  setAllCount(all.items.length); // every login the open vault lists, unfiltered: a search does not change it
   renderList(el("all-list"), all.items, T.HOARD_EMPTY);
   const cards = await ask({ type: "cardItems" });
   if (!cards || cards.locked) return relocked();
@@ -780,18 +886,572 @@ async function loadUnlocked(): Promise<void> {
 }
 
 /**
- * The search field takes the focus as the list opens, so typing searches at once. While an item-replay notice stands it
- * takes it without scrolling: the popup stays at its top, so every notice is read from its first line. Safari on iOS: no
- * focus on the search field. It would raise the keyboard over the list the moment it appears.
+ * The search field takes the focus as the list opens, so typing searches at once. It takes it without scrolling: the popup
+ * stays at its top, so whatever stands above the list is read from its first line (a notice, the server's warning, the
+ * login caught on this tab). Safari on iOS: no focus on the search field. It would raise the keyboard over the list the
+ * moment it appears.
  */
 function focusSearch(): void {
   if (BUILD_TARGET === "safari") return;
-  el<HTMLInputElement>("search").focus({ preventScroll: !el("item-replay").hidden });
+  el<HTMLInputElement>("search").focus({ preventScroll: true });
+}
+
+/* ---- the active tab's capture, saved from the popup ---- */
+
+/** The popup's own window, read once: the worker reads and resolves the capture of that window's active tab. Undefined
+ *  where the windows API is missing or fails; the requests then name no window. Asked only where the section is built. */
+let ownWindowRead: Promise<number | undefined> | null = null;
+function ownWindowId(): Promise<number | undefined> {
+  if (ownWindowRead === null) {
+    ownWindowRead = (async () => {
+      try {
+        const w = await chrome.windows?.getCurrent?.();
+        return typeof w?.id === "number" ? w.id : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+  }
+  return ownWindowRead;
+}
+/** What every read and resolve of the tab's capture carries: the popup's own window, where it is known. */
+async function ownWindow(): Promise<{ windowId?: number }> {
+  const windowId = await ownWindowId();
+  return windowId === undefined ? {} : { windowId };
+}
+
+/**
+ * Whether this popup's own engine has IntersectionObserver v2, which an in-page Save press needs to confirm that nothing
+ * covers it. Where it does not (Firefox, Safari on iOS below 26.2), the page builds no Save press, and the active tab's
+ * capture is offered in the popup instead. Asked once, at first use. A supported engine never builds the section and
+ * never reads the tab's capture.
+ */
+let ownEngineSupported: boolean | null = null;
+function inPageSaveSupported(): boolean {
+  if (ownEngineSupported === null) {
+    const io = typeof IntersectionObserver === "function" ? (IntersectionObserver as unknown as Parameters<typeof createVisibilityGuard>[0]) : undefined;
+    ownEngineSupported = createVisibilityGuard(io, Date.now).supported;
+  }
+  return ownEngineSupported;
+}
+
+/** Where the lock's and the sign-out's save-first line sends a capture (unsavedarm.ts). */
+function tabCaptureRoad(): SaveRoad {
+  return inPageSaveSupported() ? "page" : "toolbar";
+}
+
+/** A kind of capture the section offers. Each has its own card in the section, the login's first. */
+type TabCaptureKind = "login" | "card";
+const TAB_CAPTURE_KINDS: readonly TabCaptureKind[] = ["login", "card"];
+/** The section, made once and placed once, first in the unlocked view; its label and its two cards are kept, and only
+ *  what a card holds is drawn again. */
+let tabCapture: { box: HTMLElement; slots: Record<TabCaptureKind, HTMLElement> } | null = null;
+/** Each card's two live lines, made once with the section and never made already filled: the offer's sentence, and the
+ *  result line (saved, refused, or a capture lost before it was saved), which takes the focus after a press. A change
+ *  is said through the live-message helper (livemsg.ts), so it is spoken once. */
+const tabCaptureLines: Record<TabCaptureKind, { sentence: HTMLElement; result: HTMLElement } | null> = { login: null, card: null };
+/** The words each live line says now: the same words drawn again are not written, and so not spoken, again. */
+const tabCaptureSaid = new Map<HTMLElement, string>();
+/** A line that stands in its card until the popup closes, or a lock or sign-out clears it (saved, refused with nothing
+ *  held, or a capture lost before it was saved). It stands against the capture it was about: no press answer and no
+ *  draw of an offer already shown in this life replace it. Only a read that finds a held capture of that kind, never
+ *  shown in this life, draws that capture's offer in its place. */
+const tabCaptureStands: Record<TabCaptureKind, boolean> = { login: false, card: false };
+/** The number (a login's offerSeq, a card's seq) of every offer drawn, with the section's life it was drawn in. */
+const tabCaptureSeen: Record<TabCaptureKind, Map<number, number>> = { login: new Map(), card: new Map() };
+/** Whether the offer numbered [seq] of [kind] was drawn in the section's life now. */
+const tabCaptureWasShown = (kind: TabCaptureKind, seq: number): boolean => tabCaptureSeen[kind].get(seq) === tabCaptureLife;
+/** The red line of a refused press under the held offer it refused, with that offer's number and the section's life: a
+ *  later draw of the same offer keeps it, so a redraw takes neither the line nor the focus on it away. */
+const tabCaptureRefused: Record<TabCaptureKind, { text: string; seq: number; life: number } | null> = { login: null, card: null };
+/** The words still to be written into each live line, by the number of that write: a later write, or a hush, of the line
+ *  takes its place. */
+const tabCaptureWrites = new Map<HTMLElement, number>();
+let tabCaptureWriteSeq = 0;
+/** How long a live line stays live and empty before its words are written, as announce() waits. */
+const TAB_CAPTURE_SPEAK_MS = 50;
+/** The draw in force, per kind: an answer read for an earlier draw of that kind is not drawn. */
+const tabCaptureTurns: Record<TabCaptureKind, number> = { login: 0, card: 0 };
+/** The section's life: a lock or a sign-out ends it, so any answer read or pressed before it is dropped. */
+let tabCaptureLife = 0;
+/** The kind whose press waits for its answer, or null. One press in the whole section at a time: while it waits, every
+ *  press drawn is disabled, and a redraw is only noted, to be drawn once from fresh reads when the press ends. */
+let tabCapturePressing: TabCaptureKind | null = null;
+let tabCaptureRedrawNoted = false;
+/** The presses drawn in each card now. */
+const tabCaptureButtons: Record<TabCaptureKind, HTMLButtonElement[]> = { login: [], card: [] };
+/** What each card's offer was last drawn from: a read with no answer leaves the card as drawn. */
+const tabCaptureShown: { login: PendingSave | null; card: (PendingCardSaveView & { seq: number }) | null } = { login: null, card: null };
+
+function tabCaptureSection(): { box: HTMLElement; slots: Record<TabCaptureKind, HTMLElement> } {
+  if (tabCapture !== null) return tabCapture;
+  const box = document.createElement("div");
+  box.id = "captured-tab";
+  box.hidden = true;
+  const label = document.createElement("div");
+  label.id = "captured-tab-label";
+  label.className = "section-label";
+  label.textContent = T.CAPTURED_ON_TAB;
+  // One calm card per kind, as the quick unlock offer's, each a group named by the section's label. A card takes the
+  // focus by script only, when it is drawn again after a press.
+  const slot = (): HTMLElement => {
+    const card = document.createElement("div");
+    card.className = "qu-offer";
+    card.hidden = true;
+    card.tabIndex = -1;
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-labelledby", label.id);
+    return card;
+  };
+  const slots = { login: slot(), card: slot() };
+  // The live lines, empty and hidden until they first say something. The result line takes the focus by script only.
+  const line = (): HTMLElement => {
+    const node = document.createElement("p");
+    node.hidden = true;
+    return node;
+  };
+  for (const kind of TAB_CAPTURE_KINDS) {
+    const result = line();
+    result.tabIndex = -1;
+    tabCaptureLines[kind] = { sentence: line(), result };
+  }
+  box.replaceChildren(label, slots.login, slots.card);
+  el("qu-offer").insertAdjacentElement("beforebegin", box);
+  tabCapture = { box, slots };
+  return tabCapture;
+}
+
+/** The live lines of [kind]'s card (the section is made first, where it is not yet). */
+function tabCaptureLinesOf(kind: TabCaptureKind): { sentence: HTMLElement; result: HTMLElement } {
+  tabCaptureSection();
+  return tabCaptureLines[kind]!;
+}
+
+/** Empties the card of [kind]. The section hides once neither card holds anything. */
+function clearTabCaptureSlot(kind: TabCaptureKind): void {
+  tabCaptureButtons[kind] = [];
+  tabCaptureShown[kind] = null;
+  if (tabCapture === null) return;
+  const { sentence, result } = tabCaptureLinesOf(kind);
+  hushTabCapture(sentence);
+  hushTabCapture(result);
+  tabCapture.slots[kind].replaceChildren();
+  tabCapture.slots[kind].hidden = true;
+  tabCapture.box.hidden = tabCapture.slots.login.hidden && tabCapture.slots.card.hidden;
+}
+
+/** A lock or a sign-out: the section's life ends. A press waiting for its answer is over, and its answer, as any read's,
+ *  is dropped; no line stands; the next unlock reads afresh. */
+function clearTabCapture(): void {
+  tabCaptureLife++;
+  tabCapturePressing = null;
+  tabCaptureRedrawNoted = false;
+  for (const kind of TAB_CAPTURE_KINDS) {
+    tabCaptureTurns[kind]++;
+    tabCaptureStands[kind] = false;
+    clearTabCaptureSlot(kind);
+  }
+}
+
+/** The card of [kind] to draw in, on the calm ground, or on the warning plate for a capture lost before it was saved. */
+function tabCaptureDraw(kind: TabCaptureKind, plate: "calm" | "warn" = "calm"): { box: HTMLElement; card: HTMLElement } {
+  const s = tabCaptureSection();
+  tabCaptureButtons[kind] = [];
+  const card = s.slots[kind];
+  card.className = plate === "warn" ? "msg err" : "qu-offer";
+  card.hidden = false;
+  return { box: s.box, card };
+}
+
+/** Every press drawn in the section, disabled, or live again. */
+function tabCapturePressesDisabled(disabled: boolean): void {
+  for (const kind of TAB_CAPTURE_KINDS) for (const b of tabCaptureButtons[kind]) b.disabled = disabled;
+}
+
+const tabCapturePlain = (text: string): OfferPart[] => [{ text, hl: false }];
+
+/** [parts] as nodes, each highlighted run (the site, the username, a vault, a card) in its own span, as text. A part
+ *  marked as an address (the site's host) is drawn in its span as the page's banner draws it (content-ui.ts
+ *  appendParts): by the address rule (trustgate.ts addressNodes: text, held pairs, break points), which adds no
+ *  character, so no line of the host ends with a "-" or starts with a ".". */
+function tabCaptureRuns(parts: readonly OfferPart[]): Node[] {
+  return parts.map((part) => {
+    if (!part.hl) return document.createTextNode(part.text);
+    const run = document.createElement("span");
+    run.className = "hl";
+    if (part.address !== true) {
+      run.textContent = part.text;
+      return run;
+    }
+    // Any quotation marks of the slot stay text on either side of the address; an empty one adds no node.
+    const s = part.slot ?? { open: "", value: part.text, close: "" };
+    run.append(...[s.open, ...addressNodes(document, s.value), s.close].filter((n) => n !== ""));
+    return run;
+  });
+}
+
+/** A paragraph of [parts], as text. */
+function tabCaptureParagraph(parts: readonly OfferPart[], className = ""): HTMLElement {
+  const p = document.createElement("p");
+  if (className !== "") p.className = className;
+  p.append(...tabCaptureRuns(parts));
+  return p;
+}
+
+/** Says [parts] in [line], a live line already in its card, in the order livemsg.ts sets out and announce() keeps: the
+ *  class, the unhide and the role first, with the line empty, and the words in one write after a short wait. The region
+ *  is live before its text changes, so the change is spoken once, politely, and not read as a region already filled.
+ *  The same words drawn again are not written again unless [again] (a new answer to a press), so a redraw does not
+ *  speak them twice. */
+function speakTabCapture(line: HTMLElement, className: string, parts: readonly OfferPart[], again = false): void {
+  const text = parts.map((part) => part.text).join("");
+  if (!again && !line.hidden && tabCaptureSaid.get(line) === text) {
+    line.className = className;
+    return;
+  }
+  setLiveMsg(line, className, "status", "");
+  line.replaceChildren();
+  tabCaptureSaid.set(line, text);
+  const write = ++tabCaptureWriteSeq;
+  tabCaptureWrites.set(line, write);
+  window.setTimeout(() => {
+    // A later write or a hush of this line took its place: these words are not written.
+    if (tabCaptureWrites.get(line) !== write) return;
+    tabCaptureWrites.delete(line);
+    line.replaceChildren(...tabCaptureRuns(parts));
+  }, TAB_CAPTURE_SPEAK_MS);
+}
+
+/** Empties [line] while it is still live, then hides it (livemsg.ts clearLiveMsg). Words still to be written into it
+ *  are dropped. */
+function hushTabCapture(line: HTMLElement): void {
+  tabCaptureWrites.delete(line);
+  clearLiveMsg(line);
+  line.replaceChildren();
+  tabCaptureSaid.delete(line);
+}
+
+/** Puts [kids] in [card]. A node kept from the draw before that had the focus keeps it: a node taken out of the
+ *  document loses the focus, even when it is put back at once. */
+function tabCaptureFill(card: HTMLElement, kids: readonly HTMLElement[]): void {
+  const had = document.activeElement;
+  card.replaceChildren(...kids);
+  if (had !== null && had !== document.activeElement && (kids as readonly Element[]).includes(had)) (had as HTMLElement).focus();
+}
+
+/** The red line to draw under the offer numbered [seq] of [kind]: [refused] where a press was just refused (fresh, so
+ *  spoken), else the refusal already standing under that same offer in this life, else none. It is kept for the next
+ *  draw of that offer. */
+function tabCaptureRefusal(kind: TabCaptureKind, seq: number | undefined, refused: string | null): { text: string; fresh: boolean } | null {
+  const held = tabCaptureRefused[kind];
+  const kept = refused === null && held !== null && held.life === tabCaptureLife && typeof seq === "number" && held.seq === seq ? held.text : null;
+  const text = refused ?? kept;
+  tabCaptureRefused[kind] = text !== null && typeof seq === "number" ? { text, seq, life: tabCaptureLife } : null;
+  return text === null ? null : { text, fresh: refused !== null };
+}
+
+/** The class of a press's result line: green when saved, red when refused. */
+const tabCaptureResultClass = (ok: boolean): string => `captured-result ${ok ? "ok" : "err"}`;
+
+/** Save (or Update) as the primary press, then Not now as the ghost, on one row of the card of [kind]. A press waits for
+ *  its answer before any press of the section works again, so one press is one request. [run] gets the section's life
+ *  at the press, so that an answer after a lock or a sign-out is dropped, and ends the press (endTabCapturePress). */
+function tabCapturePresses(kind: TabCaptureKind, primary: { text: string; run: (life: number) => Promise<void> } | null, notNow: (life: number) => Promise<void>): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "qu-acts";
+  const press = (text: string, isPrimary: boolean, run: (life: number) => Promise<void>): void => {
+    const b = document.createElement("button");
+    b.className = isPrimary ? "primary sm" : "ghost sm";
+    b.textContent = text;
+    b.disabled = tabCapturePressing !== null;
+    b.addEventListener("click", async () => {
+      if (tabCapturePressing !== null) return;
+      const life = tabCaptureLife;
+      tabCapturePressing = kind;
+      tabCaptureRedrawNoted = false;
+      // A read of this kind begun before the press is not drawn: the press's end reads it again where it must.
+      tabCaptureTurns[kind]++;
+      tabCapturePressesDisabled(true);
+      try {
+        await run(life);
+      } finally {
+        // Where the press did not reach its end (a throw), its state still ends, in the same life only.
+        if (life === tabCaptureLife && tabCapturePressing === kind) {
+          tabCapturePressing = null;
+          tabCapturePressesDisabled(false);
+        }
+      }
+    });
+    tabCaptureButtons[kind].push(b);
+    row.append(b);
+  };
+  if (primary !== null) press(primary.text, true, primary.run);
+  press(T.NOT_NOW, false, notNow);
+  return row;
+}
+
+/** The offer's sentence: a new login names its username beside the site, and the vault the switch chose by the vault's
+ *  kind, as the page offer's sentence does (saveoffer.ts). An update, the shared vault's notice, a vault the write gate
+ *  refuses, a login with no username and one with no vault named take the page's own sentence. */
+function tabCaptureLoginParts(p: PendingSave): OfferPart[] {
+  if (sharedLoginNotice(p) || p.updatesItemId || p.vaultRefused === true || !p.username) return saveOfferCopy(p).parts;
+  const site = { address: p.host };
+  const named = p.vaultName ?? null;
+  if (p.vaultShared === true) {
+    const sharedName = named === null ? null : shownVaultName(named, false);
+    return sharedName !== null ? slotParts(T.POPUP_SAVE_LOGIN_OFFER_USER_IN_SHARED, site, p.username, sharedName) : slotParts(T.POPUP_SAVE_LOGIN_OFFER_USER_IN_SHARED_UNNAMED, site, p.username);
+  }
+  return named !== null && named !== "" ? slotParts(T.POPUP_SAVE_LOGIN_OFFER_USER_IN, site, p.username, T.VAULT_ROW_PERSONAL) : saveOfferCopy(p).parts;
+}
+
+/**
+ * The "Captured on this tab" section, where this popup's engine lets the page build no Save press: the active tab's login
+ * and card captures, read from the worker (pendingSave, then pendingCardSaveView), each in its own card with Save and Not
+ * now, the login's first. Drawn with the unlocked view only, so a locked vault shows it after the popup's own unlock. No
+ * password, card number or CVC is read from the answer or drawn.
+ */
+async function renderTabCapture(): Promise<void> {
+  if (inPageSaveSupported()) return;
+  // No redraw while a press waits for its answer: it is noted, and drawn once from fresh reads when the press ends.
+  if (tabCapturePressing !== null) {
+    tabCaptureRedrawNoted = true;
+    return;
+  }
+  await readTabCapture(null);
+}
+
+/** Reads every kind with no standing line and draws what the worker holds, the login's first. [after] is the kind of a
+ *  press just answered other than ok, with the red line of its refusal (null for a Not now not answered yes). */
+async function readTabCapture(after: { kind: TabCaptureKind; refused: string | null } | null): Promise<void> {
+  const life = tabCaptureLife;
+  const turns = { login: ++tabCaptureTurns.login, card: ++tabCaptureTurns.card };
+  const win = await ownWindow();
+  for (const kind of TAB_CAPTURE_KINDS) {
+    // A kind that a later draw has taken over is not read; nothing is, after a lock. A kind whose line stands is read
+    // too: only a held capture never shown in this life replaces its line (readTabLogin, readTabCard).
+    if (life !== tabCaptureLife || turns[kind] !== tabCaptureTurns[kind]) continue;
+    const refused = after !== null && after.kind === kind ? after.refused : null;
+    if (kind === "login") await readTabLogin(win, life, turns.login, refused);
+    else await readTabCard(win, life, turns.card, refused);
+  }
+}
+
+/** Reads the tab's login capture and draws what is held in the login card, where the section's [life] still holds, no
+ *  later draw of the login started since [turn] and no line of it stands: the offer (with [refused] under it), or the
+ *  red line alone where nothing is held and a press was refused. The worker says a lost capture once: its line is drawn
+ *  even so. A read with no answer leaves the card as drawn. */
+async function readTabLogin(win: { windowId?: number }, life: number, turn: number, refused: string | null): Promise<void> {
+  const r = await ask({ type: "pendingSave", ...win });
+  if (life !== tabCaptureLife) return;
+  if (r?.notKept === "login") return standTabCaptureNotKept("login", T.POPUP_LOGIN_NOT_KEPT);
+  if (turn !== tabCaptureTurns.login) return;
+  if (tabCaptureStands.login) {
+    // The standing line is about an earlier capture: a held one never shown in this life is drawn in its place, and an
+    // offer already shown never is.
+    const held = r?.pending;
+    if (held && typeof held.offerSeq === "number" && !tabCaptureWasShown("login", held.offerSeq)) drawTabCaptureLogin(held);
+    return;
+  }
+  if (!r) return keepTabCapture("login", refused);
+  if (r.pending) return drawTabCaptureLogin(r.pending, refused);
+  if (refused !== null) return standTabCapture("login", tabCapturePlain(refused), false);
+  clearTabCaptureSlot("login");
+}
+
+/** A read of [kind] with no answer: the card stays as drawn, with [refused] under it where a press was refused, or, where
+ *  no offer of it is drawn, the red line alone. */
+function keepTabCapture(kind: TabCaptureKind, refused: string | null): void {
+  if (refused === null) return;
+  if (kind === "login" && tabCaptureShown.login !== null) return drawTabCaptureLogin(tabCaptureShown.login, refused);
+  if (kind === "card" && tabCaptureShown.card !== null) return drawTabCaptureCard(tabCaptureShown.card, refused);
+  standTabCapture(kind, tabCapturePlain(refused), false);
+}
+
+/** A capture the worker lost before it was saved (a stop of the background while idle): its line on the warning plate,
+ *  with no press, since nothing is left to save. The worker says it once, so the line stands while the popup is open. */
+function standTabCaptureNotKept(kind: TabCaptureKind, words: string): void {
+  const { box, card } = tabCaptureDraw(kind, "warn");
+  tabCaptureStands[kind] = true;
+  tabCaptureShown[kind] = null;
+  const { sentence, result } = tabCaptureLinesOf(kind);
+  hushTabCapture(sentence);
+  card.replaceChildren(result);
+  box.hidden = false;
+  speakTabCapture(result, "captured-result", tabCapturePlain(words), true);
+}
+
+function drawTabCaptureLogin(p: PendingSave, refused: string | null = null): void {
+  const { box, card } = tabCaptureDraw("login");
+  tabCaptureStands.login = false;
+  tabCaptureShown.login = p;
+  if (typeof p.offerSeq === "number") tabCaptureSeen.login.set(p.offerSeq, tabCaptureLife);
+  const copy = saveOfferCopy(p);
+  const { sentence, result } = tabCaptureLinesOf("login");
+  const red = tabCaptureRefusal("login", p.offerSeq, refused);
+  const kids: HTMLElement[] = [sentence];
+  if (red !== null) kids.push(result);
+  else hushTabCapture(result);
+  // The shared vault's notice changes nothing from here: it has Not now alone.
+  const primary = sharedLoginNotice(p) ? null : { text: copy.primary, run: (life: number) => saveTabCaptureLogin(p, copy.action, life) };
+  kids.push(
+    tabCapturePresses("login", primary, async (life) => {
+      // Not now names the offer drawn too: a press of one no longer standing drops nothing. Only a yes empties the card:
+      // with a refusal, or no answer at all, the login held now is read again and shown.
+      const r = await ask({ type: "resolvePendingSave", action: "dismiss", offerSeq: p.offerSeq, ...(await ownWindow()) });
+      await endTabCapturePress("login", life, r?.ok === true ? "empty" : { reread: null });
+    }),
+  );
+  tabCaptureFill(card, kids);
+  box.hidden = false;
+  speakTabCapture(sentence, "", tabCaptureLoginParts(p));
+  if (red !== null) speakTabCapture(result, tabCaptureResultClass(false), tabCapturePlain(red.text), red.fresh);
+}
+
+/** Save or Update, carrying the offerSeq of the offer drawn, as the page's press does: the worker saves only that offer. */
+async function saveTabCaptureLogin(p: PendingSave, action: OfferAction, life: number): Promise<void> {
+  const r = await ask({ type: "resolvePendingSave", action, offerSeq: p.offerSeq, ...(await ownWindow()) });
+  if (r?.ok) {
+    // Safari hands the login to the andvari app. When the app next comes to the front with its vault open, it saves the
+    // login by itself where its rules allow; anything else stays listed in the app, to be saved or discarded by hand.
+    const parts = r.viaApp === true || BUILD_TARGET === "safari" ? tabCapturePlain(SAVE_SENT_TO_APP) : r.otherAccount === true ? tabCapturePlain(SAVED_IN_OTHER_ACCOUNT) : r.copyToast !== undefined ? copyToastParts(r.copyToast) : savedToastParts(r);
+    return endTabCapturePress("login", life, { stand: parts });
+  }
+  if (r?.code === "locked") return endTabCapturePress("login", life, "locked");
+  // Any other answer, or none: nothing was saved. The worker's answer is the truth, so the login is read again and the
+  // card is drawn from that read: the offer held now with the red line under it, or the red line alone.
+  await endTabCapturePress("login", life, { reread: saveErrorCopy(r?.code, r?.reason, r?.storageFull) });
+}
+
+/** A line that stands alone in the card of [kind], nothing left to press: saved (green), or refused with no capture held
+ *  (red). The other kind's card stays as it is. */
+function standTabCapture(kind: TabCaptureKind, parts: readonly OfferPart[], ok = true): void {
+  const { box, card } = tabCaptureDraw(kind);
+  tabCaptureStands[kind] = true;
+  tabCaptureShown[kind] = null;
+  const { sentence, result } = tabCaptureLinesOf(kind);
+  hushTabCapture(sentence);
+  card.replaceChildren(result);
+  box.hidden = false;
+  speakTabCapture(result, tabCaptureResultClass(ok), parts, true);
+}
+
+/** How a press ended, by the worker's answer: a lock, a yes to Not now, a saved line, or any other answer (with the red
+ *  line of a refused Save, or none for a Not now). */
+type TabCapturePressEnd = "locked" | "empty" | { stand: readonly OfferPart[] } | { reread: string | null };
+
+/**
+ * The end of a press of [kind] made in the section's [life]. After a lock or a sign-out it draws nothing. A lock answer
+ * ends the section, and the popup reads its state again. A line of [kind] that stood meanwhile (a capture lost before
+ * it was saved) is never replaced by the answer. Otherwise a yes to Not now empties the card, a save stands, and any
+ * other answer reads [kind] again and draws from that read. A redraw noted during the press is drawn with it, once,
+ * from fresh reads. Then the presses are live again, and the focus goes to the result line, or to the card drawn again.
+ */
+async function endTabCapturePress(kind: TabCaptureKind, life: number, end: TabCapturePressEnd): Promise<void> {
+  if (life !== tabCaptureLife) return;
+  // A lock answer takes the popup's relock road, as every other locked answer does: the locked view (which ends the
+  // section's life), the lock message, and the focus on the unlock field.
+  if (end === "locked") return relocked();
+  // The press's own answer is drawn now: a refusal standing from before the press is not kept under it.
+  tabCaptureRefused[kind] = null;
+  let after: { kind: TabCaptureKind; refused: string | null } | null = null;
+  if (!tabCaptureStands[kind]) {
+    if (end === "empty") clearTabCaptureSlot(kind);
+    else if ("stand" in end) standTabCapture(kind, end.stand, true);
+    else after = { kind, refused: end.reread };
+  }
+  if (after !== null || tabCaptureRedrawNoted) {
+    tabCaptureRedrawNoted = false;
+    await readTabCapture(after);
+    if (life !== tabCaptureLife) return;
+  }
+  tabCapturePressing = null;
+  tabCapturePressesDisabled(false);
+  focusTabCaptureAfterPress(kind);
+  // A redraw asked for during the read just made is drawn now, from fresh reads.
+  if (tabCaptureRedrawNoted) {
+    tabCaptureRedrawNoted = false;
+    void readTabCapture(null);
+  }
+}
+
+/** After a press, the focus goes to [kind]'s result line where one is drawn, else to its card drawn again, else to the
+ *  other card on show, else to the search field. */
+function focusTabCaptureAfterPress(kind: TabCaptureKind): void {
+  const s = tabCapture;
+  if (s === null) return;
+  const { result } = tabCaptureLinesOf(kind);
+  if (!s.slots[kind].hidden && !result.hidden) return result.focus();
+  if (!s.slots[kind].hidden) return s.slots[kind].focus();
+  const other = TAB_CAPTURE_KINDS.find((k) => !s.slots[k].hidden);
+  if (other !== undefined) return s.slots[other].focus();
+  focusSearch();
+}
+
+/** Reads the tab's card capture and draws what is held in the card capture's own card, as readTabLogin does the login's:
+ *  the offer (with [refused] under it), the red line alone where nothing is held and a press was refused, never an empty
+ *  card after a refusal. The worker says a lost card once: its line is drawn even so. A read with no answer leaves the
+ *  card as drawn. */
+async function readTabCard(win: { windowId?: number }, life: number, turn: number, refused: string | null): Promise<void> {
+  const r = await ask({ type: "pendingCardSaveView", ...win });
+  if (life !== tabCaptureLife) return;
+  if (r?.notKept === "card") return standTabCaptureNotKept("card", T.POPUP_CARD_NOT_KEPT);
+  if (turn !== tabCaptureTurns.card) return;
+  if (tabCaptureStands.card) {
+    // As for the login: only a held card never shown in this life is drawn in place of the standing line.
+    const held = r?.pending;
+    if (held && !tabCaptureWasShown("card", held.seq)) drawTabCaptureCard(held);
+    return;
+  }
+  if (!r) return keepTabCapture("card", refused);
+  if (r.pending) return drawTabCaptureCard(r.pending, refused);
+  if (refused !== null) return standTabCapture("card", tabCapturePlain(refused), false);
+  clearTabCaptureSlot("card");
+}
+
+/** A card capture: the card offer's sentence (the card's network and its last four digits only), the line that says how
+ *  long it is kept, and Save or Update with Not now. */
+function drawTabCaptureCard(v: PendingCardSaveView & { seq: number }, refused: string | null = null): void {
+  const { box, card } = tabCaptureDraw("card");
+  tabCaptureStands.card = false;
+  tabCaptureShown.card = v;
+  tabCaptureSeen.card.set(v.seq, tabCaptureLife);
+  const shown = `${v.brand || T.CARD_FALLBACK_NAME} ${cardLast4Mask(v.last4)}`;
+  // An update names the saved card item first, by the name the view carries (itemName, declared on PendingCardSaveView in
+  // messages.ts), where it has one. Without it the masked card stands in both places.
+  const named = typeof v.itemName === "string" && v.itemName !== "" ? v.itemName : shown;
+  const { sentence, result } = tabCaptureLinesOf("card");
+  const red = tabCaptureRefusal("card", v.seq, refused);
+  const kids: HTMLElement[] = [sentence, tabCaptureParagraph(tabCapturePlain(T.POPUP_CARD_KEPT_UNTIL_LEAVE))];
+  if (red !== null) kids.push(result);
+  else hushTabCapture(result);
+  kids.push(
+    tabCapturePresses("card", { text: v.update ? T.UPDATE : T.SAVE, run: (life: number) => saveTabCaptureCard(v, life) }, async (life) => {
+      // Not now carries the seq of the card drawn: a press of one no longer held drops nothing. Only a yes empties the
+      // card: with a refusal, or no answer at all, the card held now is read again and shown.
+      const r = await ask({ type: "resolvePendingCardSave", action: "dismiss", seq: v.seq, ...(await ownWindow()) });
+      await endTabCapturePress("card", life, r?.ok === true ? "empty" : { reread: null });
+    }),
+  );
+  tabCaptureFill(card, kids);
+  box.hidden = false;
+  speakTabCapture(sentence, "", v.update ? slotParts(T.UPDATE_CARD_OFFER, named, shown) : slotParts(T.SAVE_CARD_OFFER, shown));
+  if (red !== null) speakTabCapture(result, tabCaptureResultClass(false), tabCapturePlain(red.text), red.fresh);
+}
+
+async function saveTabCaptureCard(v: PendingCardSaveView & { seq: number }, life: number): Promise<void> {
+  const r = await ask({ type: "resolvePendingCardSave", action: "save", seq: v.seq, ...(await ownWindow()) });
+  if (r?.ok) return endTabCapturePress("card", life, { stand: r.copyToast !== undefined ? copyToastParts(r.copyToast) : tabCapturePlain(T.CARD_SAVED) });
+  if (r?.code === "locked") return endTabCapturePress("card", life, "locked");
+  // Any other answer, or none: nothing was saved, and the card held now may not be the one shown. As for the login, it
+  // is read again and the card is drawn from that read, with the red line under the offer, or the red line alone.
+  await endTabCapturePress("card", life, { reread: saveErrorCopy(r?.code, r?.reason, r?.storageFull) });
 }
 
 /** The switch of the vault a new login is saved in (savevault.ts): the rows, the chosen one, and the note when the write
  *  gate refuses the switch's vault or the default, by that vault's own name. Hidden where saves go through the app. */
 async function renderSaveVault(): Promise<void> {
+  // The tab's capture names the switch's vault: its section is drawn again with every draw of the switch.
+  void renderTabCapture();
   const box = el("save-vault");
   const r = await ask({ type: "saveVaults" });
   if (!r || r.locked || !r.offered) {
@@ -1318,12 +1978,30 @@ function fillFailCode(code: FillFailCode | "master_password_only" | undefined): 
 }
 
 /**
+ * [template] as nodes with the other-site question's [values] in its slots: each host or origin drawn whole by the
+ * address rule (trustgate.ts addressSentence), the words around it as text. The page, at [values][pageSlot], is the
+ * worker's (othersite.ts): a host, an origin, or an origin marked as not secure (FILL_PAGE_NOT_SECURE), whose own words
+ * stay text too. The text read from the nodes is fillApproved(template, ...values).
+ */
+function otherSiteNodes(template: string, pageSlot: number, ...values: string[]): Node[] {
+  const page = values[pageSlot] ?? "";
+  const [before = "", after = ""] = T.FILL_PAGE_NOT_SECURE.split("{0}");
+  if (page.length > before.length + after.length && page.startsWith(before) && page.endsWith(after)) {
+    const marked = template.replace(`{${pageSlot}}`, T.FILL_PAGE_NOT_SECURE.replace("{0}", `{${pageSlot}}`));
+    const address = page.slice(before.length, page.length - after.length);
+    return addressSentence(document, marked, ...values.map((v, i) => (i === pageSlot ? address : v)));
+  }
+  return addressSentence(document, template, ...values);
+}
+
+/**
  * Every build: a login saved for one site is about to be filled on another. Nothing has been filled yet; this names both
  * sites as the worker named them (the schemes where the hosts are the same, a plain-http page as not secure) and, under a
- * long host, the site the page belongs to, and fills only on a second, explicit tap. Every string is textContent; the
- * box lets a host with no break point wrap (popup.css). The question is named by its own words, Tab stays on its two
- * presses while it is open, and Fill, Cancel or Escape gives the focus back to the press that asked. Closing the login's
- * view removes the question with it.
+ * long host, the site the page belongs to, and fills only on a second, explicit tap. Every string is text: each host or
+ * origin is drawn whole by the address rule (otherSiteNodes) and the words around it are text nodes; the box lets a part
+ * wider than the line wrap (popup.css). The question is named by its own words, Tab stays on its two presses while it is
+ * open, and Fill, Cancel or Escape gives the focus back to the press that asked. Closing the login's view removes the
+ * question with it.
  */
 function confirmOtherSite(itemId: string, q: OtherSiteQuestion): void {
   document.getElementById("other-site-confirm")?.remove();
@@ -1336,18 +2014,18 @@ function confirmOtherSite(itemId: string, q: OtherSiteQuestion): void {
   const text = document.createElement("p");
   text.id = "other-site-question";
   text.style.margin = "0 0 8px";
-  text.textContent = fillApproved(T.FILL_OTHER_SITE, q.savedFor, q.page);
+  text.replaceChildren(...otherSiteNodes(T.FILL_OTHER_SITE, 1, q.savedFor, q.page));
   const lines: HTMLElement[] = [text];
   if (q.domain !== null) {
     const site = document.createElement("p");
     site.style.margin = "0 0 8px";
-    site.textContent = fillApproved(T.FILL_OTHER_SITE_DOMAIN, q.domain);
+    site.replaceChildren(...addressSentence(document, T.FILL_OTHER_SITE_DOMAIN, q.domain));
     lines.push(site);
   }
   const fill = document.createElement("button");
   fill.type = "button";
   fill.className = "primary";
-  fill.textContent = fillApproved(T.FILL_ON, q.page);
+  fill.replaceChildren(...otherSiteNodes(T.FILL_ON, 0, q.page));
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.className = "link dim";
@@ -1954,6 +2632,15 @@ function askDrop(): void {
   panel.root.remove();
 }
 
+/** The vault login count after the All logins heading: drawn as a middle dot and the number, hidden from screen
+ *  readers, and spoken in words. None at zero, while locked, or before the list has answered. Text only. */
+function setAllCount(n: number | null): void {
+  const shown = n !== null && n > 0;
+  el("all-count-shown").textContent = shown ? fillApproved(T.ALL_LOGINS_COUNT, String(n)) : "";
+  el("all-count-spoken").textContent = shown ? fillApproved(n === 1 ? T.ALL_LOGINS_COUNT_SPOKEN_ONE : T.ALL_LOGINS_COUNT_SPOKEN, String(n)) : "";
+  el("all-count").hidden = !shown;
+}
+
 /* ---- search-all (debounced; out-of-order responses dropped) ---- */
 
 async function runSearch(): Promise<void> {
@@ -1968,6 +2655,7 @@ async function runSearch(): Promise<void> {
 }
 
 el<HTMLInputElement>("search").addEventListener("input", () => {
+  el("search").scrollIntoView({ block: "nearest" }); // the whole field: by itself the browser brings only the caret into view
   window.clearTimeout(searchTimer);
   searchTimer = window.setTimeout(() => void runSearch(), 150);
 });
@@ -2179,6 +2867,7 @@ function enterTotpChallenge(withInstruction: boolean): void {
   el("totp-challenge").hidden = false;
   el("qu-master-form").hidden = true;
   el("qu-locked").hidden = true;
+  syncHeaderOrigin(); // the code step shows no origin: the header's shows
   setTotpKeepalive(true);
   const code = el<HTMLInputElement>("totp-code");
   code.value = "";
@@ -2295,6 +2984,7 @@ function renderQuickUnlock(qu: Res<"status">["quickUnlock"], unlocked: boolean):
   el("qu-locked").hidden = !pinView;
   el("qu-bio-locked").hidden = !bioView;
   el("qu-master-form").hidden = armedView;
+  syncHeaderOrigin(); // the master form shown or not: the header's origin follows (shown wherever the form is not)
   if (!unlocked) return; // showView already hid the unlocked-only offer/enroll/settings chrome
 
   el("qu-settings").hidden = false;
@@ -2344,6 +3034,7 @@ el("qu-use-master").addEventListener("click", () => {
   pinFallback = true;
   el("qu-locked").hidden = true;
   el("qu-master-form").hidden = false;
+  renderPasswordLabel(); // the master form with its server line, as on every sign-in; the header follows (syncHeaderOrigin)
   const email = el<HTMLInputElement>("email");
   (email.value ? el("password") : email).focus();
 });
@@ -2385,6 +3076,7 @@ el("qu-bio-use-master").addEventListener("click", () => {
   pinFallback = true;
   el("qu-bio-locked").hidden = true;
   el("qu-master-form").hidden = false;
+  renderPasswordLabel(); // the master form with its server line, as on every sign-in; the header follows (syncHeaderOrigin)
   const email = el<HTMLInputElement>("email");
   (email.value ? el("password") : email).focus();
 });
@@ -2478,6 +3170,8 @@ el("qu-toggle").addEventListener("click", async () => {
 // Design §4.4: both say first how many captured logins and cards were not saved, which they
 // delete (unsavedarm.ts), and a count that moved between the two clicks arms again with the new number.
 let signOutArmed: number | null = null;
+/** How many captured logins and cards the first click's line named (0: it named none). */
+let signOutShown = 0;
 const signOutLabel = T.SIGN_OUT;
 function disarmSignOut(): void {
   if (signOutArmed === null) return;
@@ -2488,25 +3182,31 @@ function disarmSignOut(): void {
 // A conflict copy held unsent counts as one unsent change at a sign-out, which removes it (the captures line below counts
 // only captures; the sign-out's own line for the copies, sealed or in memory only, is beside it). A lock
 // keeps a sealed copy and loses one held in memory only: [lockCount] counts only those (their line is the lock's own).
-async function unsavedNow(): Promise<{ count: number; lockCount: number; captures: number; copies: number; memoryOnlyCopies: number; canSave: boolean }> {
+async function unsavedNow(): Promise<{ count: number; lockCount: number; captures: number; lockCaptures: number; copies: number; memoryOnlyCopies: number; canSave: boolean }> {
   const st = await ask({ type: "status" });
   const captures = st?.unsavedCaptures ?? 0;
+  // The Safari build's lock closes the app's vault and keeps every capture: its arm counts none of them and says nothing
+  // of them. The status count itself stays as the worker gives it.
+  const lockCaptures = BUILD_TARGET === "safari" ? 0 : captures;
   const copies = st?.unlocked === true ? (st.conflictCopiesWaiting ?? 0) : 0;
   const memoryOnlyCopies = st?.unlocked === true ? (st.copiesWaiting ?? []).filter((c) => c.inMemoryOnly === true).length : 0;
-  return { count: captures + copies, lockCount: captures + memoryOnlyCopies, captures, copies, memoryOnlyCopies, canSave: st?.unlocked === true && st.serverEnded !== true };
+  return { count: captures + copies, lockCount: lockCaptures + memoryOnlyCopies, captures, lockCaptures, copies, memoryOnlyCopies, canSave: st?.unlocked === true && st.serverEnded !== true };
 }
 el("sign-out").addEventListener("click", async () => {
   const now = await unsavedNow();
   const step = unsavedArmStep(signOutArmed, now.count, true);
   if (!step.act) {
     signOutArmed = step.armed;
+    signOutShown = now.captures;
     el("sign-out").textContent = T.SIGN_OUT_CONFIRM;
-    const lines = [T.SIGN_OUT_EXPLAINED, unsavedCapturesLine("signout", now.captures, now.canSave), signOutCopiesLine(now.copies)];
+    const lines = [T.SIGN_OUT_EXPLAINED, unsavedCapturesLine("signout", now.captures, now.canSave, tabCaptureRoad()), signOutCopiesLine(now.copies)];
     showMsg("info", lines.filter((l): l is string => l !== null).join(" "));
     return;
   }
   disarmSignOut();
-  const out = await ask({ type: "signOut" }); // full wipe: blob + co-key + tokens + session (spec 01 §8.4)
+  const shown = now.captures > 0 && now.captures === signOutShown; // the first click's line named them: the person lets them go
+  const out = await (shown ? ask({ type: "signOut", unsavedShown: true }) : ask({ type: "signOut" })); // full wipe: blob + co-key + tokens + session (spec 01 section 8.4)
+  clearTabCapture(); // what the section drew goes with the sign-out, as with a lock
   clearMsg();
   pinFallback = false;
   await refresh();
@@ -2518,6 +3218,7 @@ el("sign-out").addEventListener("blur", disarmSignOut); // any move away cancels
 /* ---- footer ---- */
 
 let lockArmed: number | null = null;
+let lockShown = 0; // as signOutShown
 function disarmLock(): void {
   if (lockArmed === null) return;
   lockArmed = null;
@@ -2530,13 +3231,16 @@ el("lock").addEventListener("click", async () => {
   const step = unsavedArmStep(lockArmed, now.lockCount, false);
   if (!step.act) {
     lockArmed = step.armed;
+    lockShown = now.lockCaptures;
     el("lock").textContent = T.LOCK_CONFIRM;
-    const lines = [unsavedCapturesLine("lock", now.captures, now.canSave), lockCopiesLine(now.memoryOnlyCopies)];
+    const lines = [unsavedCapturesLine("lock", now.lockCaptures, now.canSave, tabCaptureRoad()), lockCopiesLine(now.memoryOnlyCopies)];
     showMsg("info", lines.filter((l): l is string => l !== null).join(" "));
     return;
   }
   disarmLock();
-  await ask({ type: "lock" });
+  const shown = now.lockCaptures > 0 && now.lockCaptures === lockShown; // as at Sign out
+  await (shown ? ask({ type: "lock", unsavedShown: true }) : ask({ type: "lock" }));
+  clearTabCapture(); // what the section drew goes with the lock
   clearMsg();
   await refresh();
 });
@@ -2568,19 +3272,6 @@ el("open-vault").addEventListener("click", () => void openServerPage());
 // of opening the web app's old recovery route.
 el("forgot").addEventListener("click", () => showMsg("info", RECOVER_IN_APP));
 
-el("ping").addEventListener("click", async () => {
-  showMsg("info", "…");
-  const r = await ask({ type: "ping" });
-  setConn(r?.ok === true, r?.code === "confirm_server");
-  // #23: the conn-status twin's sentence — the old line leaked a raw epoch (`t=1752…`).
-  if (r?.ok) showMsg("info", T.SERVER_REACHABLE_DONE);
-  else if (r?.code === "confirm_server") showMsg("err", CONFIRM_SERVER_FIRST); // A15 review F1: nothing was dialed
-  // E1-3/extux-05: the one canonical unreachable sentence — never the raw exception text. (A
-  // mid-restart SW → undefined shares this copy, mildly conflating SW death with the network;
-  // accepted per design.)
-  else showMsg("err", UNREACHABLE);
-});
-
 el("detail-back").addEventListener("click", closeDetail);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !el("detail").hidden) {
@@ -2589,9 +3280,27 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/** Persistent anti-phishing origin display (design §5.1): render the RAW configured origin in the
- *  header, middle-truncated to fit, with the FULL origin on title + aria-label (hover/focus). Asked
- *  of the worker every open — never cached — so it shows the origin the worker actually dials. */
+/** The origin the header shows now; "" while it shows the words for none, a stopped or an unknown one. */
+let headerOrigin = "";
+/** The origin the master form's server line (#master-quiet) was last drawn with; "" when it shows none. */
+let quietOrigin = "";
+
+/**
+ * The header's origin is hidden exactly where the screen shows that same origin itself: the sign-in and the lock, where
+ * the master form is shown with its server line (#master-quiet) drawn with the very origin the header holds, character
+ * for character. There the header is the name mark and its connection dot only. Every other screen keeps the origin,
+ * and so does a form whose line shows another origin or none (the two come from two asks of the worker, which can
+ * differ); the words for no server, a stopped or an unknown one always show. The one rule both renderServerOrigin and
+ * renderPasswordLabel use, and each change of screen, so the two stay in step.
+ */
+function syncHeaderOrigin(): void {
+  const screenShowsOrigin = !el("locked").hidden && !el("qu-master-form").hidden && !el("master-quiet").hidden;
+  el("server-origin").hidden = headerOrigin !== "" && screenShowsOrigin && quietOrigin === headerOrigin;
+}
+
+/** Persistent anti-phishing origin display (design §5.1): render the RAW configured origin in the header, whole (never
+ *  cut or shortened), drawn by the address rule (trustgate.ts addressNodes), with the same full origin on title +
+ *  aria-label. Asked of the worker every open — never cached — so it shows the origin the worker actually dials. */
 async function renderServerOrigin(): Promise<void> {
   const info = await ask({ type: "serverInfo" });
   const node = el("server-origin");
@@ -2610,6 +3319,8 @@ async function renderServerOrigin(): Promise<void> {
     node.title = why;
     node.setAttribute("role", "note");
     node.setAttribute("aria-label", why);
+    headerOrigin = "";
+    syncHeaderOrigin();
     if (BUILD_TARGET === "safari") void renderServerDetails(node, info === undefined);
     return;
   }
@@ -2617,7 +3328,9 @@ async function renderServerOrigin(): Promise<void> {
   // whether the native handler's process survived between the unlock and a fill.
   if (BUILD_TARGET === "safari") void renderServerDetails(node, false);
   else document.getElementById("server-details")?.remove();
-  node.textContent = middleTruncateOrigin(origin);
+  node.replaceChildren(...addressNodes(document, origin));
+  headerOrigin = origin;
+  syncHeaderOrigin();
   node.title = origin;
   // a11y-webext--5: the element is a bare <span> (role=generic), and aria-label is PROHIBITED on a
   // generic role — some AT drops it, which would silently defeat the whole point of exposing the
@@ -2641,7 +3354,7 @@ async function renderServerDetails(after: HTMLElement, serverInfoSilent: boolean
   const box = document.createElement("details");
   box.id = "server-details";
   box.dataset["silent"] = String(serverInfoSilent);
-  box.style.cssText = "font-size:11px;margin-top:4px;word-break:break-word";
+  box.style.cssText = "font-size:11px;margin-top:4px;overflow-wrap:anywhere";
   const summary = document.createElement("summary");
   summary.textContent = T.DETAILS;
   const body = document.createElement("div");
@@ -2653,11 +3366,18 @@ async function renderServerDetails(after: HTMLElement, serverInfoSilent: boolean
   });
 }
 
-/** The Details' lines, gathered when the disclosure is opened (and again each time it is reopened). */
+/** The Details' lines, gathered when the disclosure is opened (and again each time it is reopened). A line that ends in
+ *  an address (a server's URL, a page's or a frame's origin) is [its words, the address]: the words are text and the
+ *  address is drawn whole by the address rule (trustgate.ts addressNodes); the text read is the lines joined by "\n". */
 async function fillServerDetails(body: HTMLElement, serverInfoSilent: boolean): Promise<void> {
-  const lines: string[] = [`Worker answered serverInfo: ${serverInfoSilent ? "no" : "yes"}`];
+  const lines: (string | readonly [string, string])[] = [`Worker answered serverInfo: ${serverInfoSilent ? "no" : "yes"}`];
   const show = (): void => {
-    body.textContent = lines.join("\n");
+    body.replaceChildren(
+      ...lines.flatMap((line, i) => [
+        ...(i > 0 ? [document.createTextNode("\n")] : []),
+        ...(typeof line === "string" ? [document.createTextNode(line)] : [document.createTextNode(line[0]), ...addressNodes(document, line[1])]),
+      ]),
+    );
   };
   show();
   const d = await ask({ type: "serverDiag" });
@@ -2669,14 +3389,14 @@ async function fillServerDetails(body: HTMLElement, serverInfoSilent: boolean): 
       `Worker start: ${d.stage}${d.migration ? ` (migration: ${d.migration})` : ""}`,
       `Block: ${d.block ?? "none"}`,
       `Store opened: ${d.store ? "yes" : "no"}`,
-      `Worker's server: ${d.url}`,
+      ["Worker's server: ", `${d.url}`],
       `App ask (worker): ${d.native}${d.nativeError ? ` — ${d.nativeError}` : ""}`,
       `App answered: ${d.app ?? "–"}`,
       `Adoption: ${d.adopt ?? "–"}`,
       `Handler at unlock: ${d.vaultOpen ?? "–"}`,
       `Handler at last fill or copy: ${d.vaultSecret ?? "–"}`,
-      `Page origin: ${d.pageOrigin ?? "no page has asked yet"}`,
-      `Payment frame origin: ${d.providerFrame ?? "no payment frame has reported yet"}`,
+      typeof d.pageOrigin === "string" ? ["Page origin: ", d.pageOrigin] : "Page origin: no page has asked yet",
+      typeof d.providerFrame === "string" ? ["Payment frame origin: ", d.providerFrame] : "Payment frame origin: no payment frame has reported yet",
     );
     // A run where the worker answers shows the recorded senders too, and nothing else of the background record.
     show();
@@ -2684,8 +3404,8 @@ async function fillServerDetails(body: HTMLElement, serverInfoSilent: boolean): 
   }
   show();
   const own = await askAppServerDetailed(nativeSender(globalThis as Parameters<typeof nativeSender>[0], IOS_APP_BUNDLE_ID));
-  const said = own.answer.kind === "set" ? own.answer.url : own.answer.kind;
-  lines.push(`App ask (popup): ${own.call}${own.error ? ` — ${own.error}` : ""}; answer: ${said}`);
+  const asked = `App ask (popup): ${own.call}${own.error ? ` — ${own.error}` : ""}; answer: `;
+  lines.push(own.answer.kind === "set" ? [asked, own.answer.url] : `${asked}${own.answer.kind}`);
   show();
 }
 
@@ -2813,6 +3533,7 @@ function renderAppLocked(unlocked: boolean): void {
   for (const id of ["qu-locked", "qu-bio-locked", "qu-master-form"]) el(id).hidden = true;
   el("app-locked").hidden = unlocked;
   el("sign-out").hidden = true;
+  syncHeaderOrigin(); // no master form here: the header keeps its origin
 }
 
 /** An unlock is in flight: Face ID is up, or its answer is on its way. */
@@ -2891,6 +3612,7 @@ if (BUILD_TARGET === "safari") {
     try {
       el("locked").hidden = false;
       el("app-locked").hidden = false;
+      syncHeaderOrigin();
       showMsg("err", fillApproved(T.UNEXPECTED_PROBLEM, String(what instanceof Error ? `${what.name}: ${what.message}` : what).slice(0, 300)));
     } catch {
       /* the page is too broken to say so */
@@ -2952,7 +3674,6 @@ void adoptAppServer().then((appHasNone) => {
     // andvari app explains (Settings › Safari): the all-sites banner would offer a grant the page cannot make here.
     el("conn").hidden = true;
     el("conn-status").textContent = "";
-    el("ping").hidden = true;
     return;
   }
   // Passive connectivity dot — quiet ping on open, result only in the header dot.

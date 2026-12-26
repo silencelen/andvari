@@ -3,13 +3,14 @@ import XCTest
 /// The new engine's first screen, drawn by a Debug build started with `-AndvariNewEngine`. It needs no server and no
 /// seeded account: a fresh install shows the first screen. The root draws the rows the shared code hands for the screen
 /// on show; the first screen's first row is its invite choice. When it fails, it prints what the app shows, so the
-/// job's log says why.
+/// job's log says why. Its end is checked as every UI test's is: the app it started must still run as the test ends.
 final class BridgeUITests: XCTestCase {
-    private let app = XCUIApplication(bundleIdentifier: "com.andvaripass.app")
+    private let app = AppUnderTest(bundleIdentifier: UITestCase.bundleID)
 
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
+        checkThatTheAppRunsAtTheEnd(app, unlessClosedBecause: { nil })
     }
 
     func testNewEngineDrawsTheFirstScreen() {

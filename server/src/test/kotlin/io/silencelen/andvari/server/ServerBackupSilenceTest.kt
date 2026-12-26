@@ -16,6 +16,7 @@ import kotlin.test.assertTrue
  * path rather than the image's jar.
  */
 class ServerBackupSilenceTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val plainHttp = "[andvari] WARNING: a plain-http origin is for development only"
     private val unknown = "[andvari] env WARNING: unknown env var ANDVARI_NO_SUCH_SETTING (typo? renamed?)"
 
@@ -52,7 +53,18 @@ class ServerBackupSilenceTest {
     fun aRunThatFails_printsExactlyItsOneLine_andNoSettingsWarning() {
         val s = outsideTestMode()
         val started = startServer(s)
+        // The listen line alone does not show the lock held: a start that cannot take it prints its warning, then still
+        // listens and runs. So the start must also have printed no lock warning, and server.lock must hold a whole line
+        // naming this database file. The kill then leaves the lock file of a holder that is gone, and that is what the run
+        // is refused for. Everything is read before the kill and checked after it, so the server never outlives a check.
+        val listened = started.process.isAlive && started.lines().any { it.contains(BackupFixture.LISTENING) }
+        val lockWarnings = started.lines().filter { it.startsWith("[andvari] WARNING: the server could not take the lock") }
+        val lockLine = if (s.serverLock.exists()) s.serverLock.readText() else ""
         assertEquals(137, started.kill())
+        assertTrue(listened, "the server ran and listened before the kill: ${started.lines()}")
+        assertEquals(emptyList(), lockWarnings, "the server took the lock: ${started.lines()}")
+        val named = ServerLock.keyIn(lockLine)
+        assertTrue(named != null && named == ServerLock.keyOf(s.db.path), "server.lock holds the server's line for this database: <$lockLine>")
         val r = process("admin", "backup", "--env-file", s.env.path)
         assertEquals(1, r.code, r.err)
         assertEquals("", r.out)

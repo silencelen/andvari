@@ -130,7 +130,7 @@ internal object BrowserTrustSeam {
         val trusted = TrustedBrowsers.isTrusted(context, form.appPackage)
         return DatasetBuilder.buildUnlockedResponse(
             context, ContentFill.offersFor(content, form, trusted), form, trusted, inlineRequest = null, throughApp = false,
-        ) { id -> ContentFill.release(content, id) }
+        ) { id -> ContentFill.cardLine(content, id) }
     }
 
     /**
@@ -142,7 +142,7 @@ internal object BrowserTrustSeam {
     fun unlockResult(context: Context, content: VaultContent, form: ParsedForm): FillResponse? {
         val trusted = TrustedBrowsers.isTrusted(context, form.appPackage)
         return DatasetBuilder.responseForUnlocked(context, form, ContentFill.offersFor(content, form, trusted), null, null) { id ->
-            ContentFill.release(content, id)
+            ContentFill.cardLine(content, id)
         }
     }
 

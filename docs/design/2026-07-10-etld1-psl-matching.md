@@ -1,5 +1,7 @@
 # eTLD+1 / PSL matching (cycle 6) — design
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status:** breaker-passed (2 breakers: 1 FATAL / 8 SERIOUS / 4 MINOR → amendments A1–A12
 below; §"Amendments" is NORMATIVE and overrides the original text where they conflict) → build. **Surfaces:** core `UriMatch.kt` (Android autofill), web
 `urimatch.ts` (CSV import name-fallback + future web fill), extension `urimatch.ts` (the live

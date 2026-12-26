@@ -103,7 +103,7 @@ import {
   LINK_REQUIRED_WEB,
   LINK_REQUIRED_WEB_TITLE,
   MAIL_UNAVAILABLE,
-  MASTER_PASSWORD_FOR,
+  MASTER_PASSWORD,
   OPERATOR_KIT_RESET_NOT_ON_WEB,
   RECOVERY_CHOICE_REFUSED,
   NAME_TOO_LONG,
@@ -150,6 +150,7 @@ import {
 import { answerLimitText, NetworkError, POLICY_UNAVAILABLE, UNREACHABLE } from "./errors";
 import { nameText } from "./nametext";
 import { Field } from "./Field";
+import { emailAsShown, PasswordFieldDescription, QuietLines, useDescriptionId } from "./QuietLines";
 import { fmtDate, fmtDayYear } from "./format";
 import { IdleLimit, instanceLabel, KitGate, StoredKitCard } from "./KitCard";
 import { Announcer, Msg } from "./Msg";
@@ -1044,10 +1045,11 @@ export function FreshStart({ ctx, policy, policyError, policyErrorMessage, onRet
   const create = canCreateAccount(policy);
   const line = cardNoticeText(cardNotice);
   const back = <button type="button" className="link" onClick={() => setScreen("home")}>Back</button>;
-  const { origin } = instanceLabel(pin);
   return (
     <>
-      <p className="muted" style={{ textAlign: "center" }}>{shownName(pin)} · {origin}</p>
+      {/* The server this page sends to, by its full address alone (never the name it gives itself), at the top of every
+          first-run screen; on the sign-in it stands above the email field, so the account needs no line of its own. */}
+      <QuietLines origin={ctx.origin} />
       {line && <Msg kind="info">{line}</Msg>}
       {screen === "home" && (
         <div className="stack">
@@ -1070,8 +1072,10 @@ export function FreshStart({ ctx, policy, policyError, policyErrorMessage, onRet
       {screen === "signin" && (
         <>
           <SignIn ctx={ctx} pin={pin} cardNotice={cardNotice} onReady={onReady} onForget={onForget} initialEmail={knownEmail} />
-          <button type="button" className="link" onClick={() => setScreen("forgot")}>{SIGN_IN_FORGOT}</button>
-          {back}
+          <div className="signin-links">
+            <button type="button" className="link" onClick={() => setScreen("forgot")}>{SIGN_IN_FORGOT}</button>
+            {back}
+          </div>
         </>
       )}
       {screen === "signup" && (
@@ -1451,6 +1455,12 @@ export function useEnter(ctx: WebContext, onReady: Ready, onForget: (notice?: st
  */
 function SignIn({ ctx, pin, cardNotice, onReady, onForget, lockedEmail, initialEmail }: { ctx: WebContext; pin: WebPin; cardNotice: CardStatus | null; onReady: Ready; onForget: (notice?: string) => void; lockedEmail?: string; initialEmail?: string }) {
   const [email, setEmail] = useState(lockedEmail ?? initialEmail ?? "");
+  // The password field is described by "Account, {email}, Server, {origin}" in one element (or the server alone while
+  // no email is typed), so a screen reader hears whose password and which server on the field itself.
+  const describedBy = useDescriptionId();
+  // A sign-in with its email fixed is drawn by the unlock card, where no first-run screen stands above it with the
+  // server line: this form draws that line itself, above its email field.
+  const serverLineAbove = lockedEmail !== undefined;
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
   const [needTotp, setNeedTotp] = useState(false);
@@ -1664,10 +1674,11 @@ function SignIn({ ctx, pin, cardNotice, onReady, onForget, lockedEmail, initialE
 
   if (capture) return <CaptureGate ctx={ctx} capture={capture} enter={enter} onForget={onForget} onGone={() => setCapture(null)} />;
 
-  const shownEmail = email.trim() || "your account";
   return (
     <>
     <form onSubmit={submit}>
+      {/* Where no first-run screen stands above this form (a sign-in from the unlock card): the server line of its own. */}
+      {serverLineAbove && <QuietLines origin={ctx.origin} />}
       {/* The 2026-11-16 walk: with the server gone the notice and the failed sign-in said the same sentence twice. */}
       {cardNoticeText(cardNotice) && lockedEmail && cardNoticeText(cardNotice) !== err && <Msg kind="info">{cardNoticeText(cardNotice)}</Msg>}
       {err && <Msg kind="err">{errTitle && <><strong>{errTitle}</strong><br /></>}{err}</Msg>}
@@ -1676,9 +1687,10 @@ function SignIn({ ctx, pin, cardNotice, onReady, onForget, lockedEmail, initialE
       <Field label="Email">
         <input type="email" autoComplete="username" value={email} disabled={!!lockedEmail || needTotp} autoFocus={!lockedEmail} onChange={(e) => { setEmail(e.target.value); setEarlier(null); }} />
       </Field>
-      <Field label={fill(MASTER_PASSWORD_FOR, shownEmail, shownName(pin), origin)} prompt>
-        <input type="password" autoComplete="current-password" value={password} disabled={needTotp} autoFocus={!!lockedEmail} onChange={(e) => setPassword(e.target.value)} />
+      <Field label={MASTER_PASSWORD}>
+        <input type="password" autoComplete="current-password" value={password} disabled={needTotp} autoFocus={!!lockedEmail} aria-describedby={describedBy} onChange={(e) => setPassword(e.target.value)} />
       </Field>
+      <PasswordFieldDescription id={describedBy} email={emailAsShown(email)} origin={ctx.origin} />
       {needTotp && (
         <Field label="One-time code">
           <input inputMode="numeric" autoComplete="one-time-code" value={totp} autoFocus onChange={(e) => setTotp(e.target.value)} />
@@ -1724,6 +1736,7 @@ function OperatorHeldCard({ session, onForget }: { session: Session; onForget: (
 
 function Unlock({ ctx, policy, pin, cardNotice, session, onReady, onForget, onSessionEnded, endedByBrowser = false }: { ctx: WebContext; policy: ClientPolicyV2 | null; pin: WebPin; cardNotice: CardStatus | null; session: Session; onReady: Ready; onForget: (notice?: string) => void; onSessionEnded: () => void; endedByBrowser?: boolean }) {
   const [password, setPassword] = useState("");
+  const describedBy = useDescriptionId();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [capture, setCapture] = useState<Capture | null>(null);
@@ -1993,9 +2006,12 @@ function Unlock({ ctx, policy, pin, cardNotice, session, onReady, onForget, onSe
         </>
       )}
       <Announcer text={busy ? UNSEALING_NOTICE : ""} />
-      <Field label={fill(MASTER_PASSWORD_FOR, session.email, shownName(pin), origin)} prompt>
-        <input type="password" autoComplete="off" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+      {/* Whose password and which server, in two quiet lines above the field (the email is no field here). */}
+      <QuietLines email={emailAsShown(session.email)} origin={ctx.origin} />
+      <Field label={MASTER_PASSWORD}>
+        <input type="password" autoComplete="off" autoFocus value={password} aria-describedby={describedBy} onChange={(e) => setPassword(e.target.value)} />
       </Field>
+      <PasswordFieldDescription id={describedBy} email={emailAsShown(session.email)} origin={ctx.origin} />
       <button className="primary" disabled={busy || !password}>{busy ? <Busy>Unsealing…</Busy> : "Unlock"}</button>
       <SignOutLink userId={session.userId} onSignOut={() => onForget()} sendFirst={UNSENT_SEND_FIRST_UNLOCK} />
     </form>

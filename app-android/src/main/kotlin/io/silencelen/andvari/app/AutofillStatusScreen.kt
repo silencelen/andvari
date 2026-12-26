@@ -105,7 +105,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
         Column(Modifier.padding(pad).fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
             // ---- the state, and the one main press ----
             var noPicker by remember { mutableStateOf(false) }
-            AutofillSetUp(service, noPicker) { noPicker = !openAutofillPicker(ctx) }
+            AutofillSetUp(service, noPicker, rememberChromeHelp(tick)) { noPicker = !openAutofillPicker(ctx) }
             Spacer(Modifier.height(24.dp))
 
             // ---- details for troubleshooting: quiet, for support ----
@@ -113,7 +113,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
             Spacer(Modifier.height(8.dp))
 
             // ---- section 1: service + vault state ----
-            Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+            Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Service", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(8.dp))
@@ -126,7 +126,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
             Spacer(Modifier.height(16.dp))
 
             // ---- section 2: last fill request ----
-            Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+            Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Last fill request", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(8.dp))
@@ -176,7 +176,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
             // ---- section 2b: browsers trusted on this device (self-service pins) ----
             val trusted = remember(tick) { ApprovedBrowsers.all(ctx) }
             if (trusted.isNotEmpty()) {
-                Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+                Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Trusted browsers", style = MaterialTheme.typography.titleSmall)
                         Text(UiText.ph(Placeholder.AUTOFILL_DIAG_TRUSTED_LIST).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -193,7 +193,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
             }
 
             // ---- section 2c: per-browser reach (2026-07-11 Fold triage: only Brave dispatched natively) ----
-            Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+            Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Browser support", style = MaterialTheme.typography.titleSmall)
                     Text(UiText.ph(Placeholder.AUTOFILL_DIAG_BROWSERS).shown(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -209,7 +209,7 @@ fun AutofillStatusScreen(onBack: () -> Unit, docs: List<io.silencelen.andvari.co
             Spacer(Modifier.height(16.dp))
 
             // ---- section 3: debug ring buffer ----
-            Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+            Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Debug log", style = MaterialTheme.typography.titleSmall)
                     Text(
@@ -325,11 +325,22 @@ internal fun autofillRowLine(state: AutofillServiceState): UiText = UiText.ph(
  * The top of the page: the state in plain ink, then, only while andvari isn't the service on a phone that has autofill,
  * the one main press ([onUse] opens Android's picker), and under it, when the picker did not open ([pickerFailed]), the
  * line that says where to go instead, said once, politely. Off is never red; a phone with no autofill gets no press.
+ * While a Chrome is installed ([chrome]), Chrome's one setting follows: under the state line when andvari is the
+ * service, after the press when it isn't, and never on a phone with no autofill.
  */
 @Composable
-internal fun AutofillSetUp(state: AutofillServiceState, pickerFailed: Boolean, onUse: () -> Unit) {
+internal fun AutofillSetUp(
+    state: AutofillServiceState,
+    pickerFailed: Boolean,
+    chrome: ChromeHelp = rememberChromeHelp(),
+    onUse: () -> Unit,
+) {
     Text(autofillStateLine(state).shown(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-    if (state != AutofillServiceState.OFF) return
+    if (state == AutofillServiceState.NOT_SUPPORTED) return
+    if (state == AutofillServiceState.ON) {
+        AutofillChromeSetUp(chrome)
+        return
+    }
     Spacer(Modifier.height(12.dp))
     Button(onClick = onUse, modifier = Modifier.fillMaxWidth()) { Text(UiText.ph(Placeholder.AUTOFILL_USE).shown()) }
     if (pickerFailed) {
@@ -342,6 +353,54 @@ internal fun AutofillSetUp(state: AutofillServiceState, pickerFailed: Boolean, o
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
         )
     }
+    AutofillChromeSetUp(chrome)
+}
+
+/** Whether the set-up page says Chrome's one setting: [LINE] while a Chrome is installed. */
+internal enum class ChromeHelp { NONE, LINE }
+
+/**
+ * Display only: whether any Chrome is on the phone, by a plain presence read over the known browsers' Chrome ids
+ * ([BrowserCertPins.TABLE], named Chrome by [browserLabel]). It feeds no fill or trust decision and asks nothing of
+ * [TrustedBrowsers]; a package the phone does not show counts as absent.
+ */
+@Suppress("DEPRECATION") // getPackageInfo(String, Int): a presence read needs no flags
+internal fun chromeHelpHere(context: Context): ChromeHelp {
+    val pm = context.packageManager
+    val installed = BrowserCertPins.TABLE.keys.filter { browserLabel(it) == "Chrome" }
+        .any { pkg -> runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess }
+    return if (installed) ChromeHelp.LINE else ChromeHelp.NONE
+}
+
+/**
+ * The page's Chrome help, first read in the same composition as the state line, then read again each time the window
+ * comes back (a Chrome may have been installed or removed meanwhile) and whenever [tick] changes.
+ */
+@Composable
+internal fun rememberChromeHelp(tick: Int = 0): ChromeHelp {
+    val context = LocalContext.current
+    var help by remember { mutableStateOf(chromeHelpHere(context)) }
+    LaunchedEffect(tick) { help = chromeHelpHere(context) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) help = chromeHelpHere(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return help
+}
+
+/**
+ * Chrome's one setting, in plain ink, while a Chrome is installed: Chrome uses its own autofill until the person
+ * chooses another service there, so andvari being the phone's service is not enough for Chrome.
+ */
+@Composable
+private fun AutofillChromeSetUp(chrome: ChromeHelp) {
+    if (chrome != ChromeHelp.LINE) return
+    Spacer(Modifier.height(12.dp))
+    Text(UiText.ph(Placeholder.AUTOFILL_CHROME_SETUP).shown(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /**

@@ -1,5 +1,7 @@
 # Spike — andvari browser extension (PC autofill)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status:** go/no-go feasibility spike (owner-requested 2026-07-07). **Verdict: GO**, with one real
 blocker that has a clean resolution (crypto-in-MV3). Chromium (MV3) first; Firefox (MV3) second.
 This doc resolves the four unknowns, recommends an architecture, and lists what must be verified on

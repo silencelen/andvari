@@ -104,7 +104,7 @@ test("a worker built with the switch off bundles no passkey registration, only t
 
 test("the two passkey scripts bundle as plain content scripts: no export, no import left", async () => {
   for (const entry of ["passkey-page.ts", "passkey-relay.ts"]) {
-    const out = await esbuild.build({ entryPoints: [new URL(`./${entry}`, import.meta.url).pathname], bundle: true, format: "esm", target: "es2022", minify: true, write: false, logLevel: "silent" });
+    const out = await esbuild.build({ entryPoints: [new URL(`./${entry}`, import.meta.url).pathname], bundle: true, format: "iife", target: "es2022", minify: true, write: false, logLevel: "silent" });
     const text = out.outputFiles[0]!.text;
     assert.doesNotMatch(text, /(^|[;}\s])(export|import)\s*[{*]/, `${entry} bundles with a module statement`);
     assert.ok(text.includes("andvari-passkey-port"), `${entry} holds the handover`);

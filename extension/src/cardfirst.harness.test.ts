@@ -6,7 +6,7 @@
 import { strict as assert } from "node:assert";
 import { afterEach, test } from "node:test";
 import { AndvariApi } from "./api.ts";
-import { Chain, signedInWorld } from "./testing/bgharness.ts";
+import { Chain, expectWorkerErrors, signedInWorld } from "./testing/bgharness.ts";
 import { nsKey, originKeyFor } from "./serverurl.ts";
 import { PIN_KEY } from "./pinstore.ts";
 
@@ -87,6 +87,7 @@ for (const [what, instance] of [
 test("an empty chain at the pinned address: a sign-in sends nothing derived from the password", async () => {
   const { world, server, acct, w } = await signedInWorld({ signIn: false });
   server.override = (_m: string, path: string) => (path === "/api/v1/instance" ? json(200, { cards: [] }) : null);
+  expectWorkerErrors("TypeError", 1, "an empty chain fails the sign-in with the worker's own TypeError", /^TypeError: the server serves no identity card$/);
   const before = world.log.length;
   const r = await w.popup({ type: "unlock", email: acct.email, password: acct.password });
   assert.equal(r.ok, false);

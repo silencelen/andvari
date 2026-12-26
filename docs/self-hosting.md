@@ -40,14 +40,10 @@ downloadable copies of `docker-compose.yml`, `docker-compose.caddy.yml` and `and
   reports healthy, but every snapshot run ends with status 1 (in the trial, each with a
   line that begins `andvari: backup stopped at the dated name:`), and no snapshot is kept:
   the server looks healthy while no night's snapshot is kept.
-- **Memory and disk**, each measured once on one machine, which is no promise: the
-  server's container, holding two accounts and 200 items, used about 0.3 GB of memory by
-  `docker stats`. Holding 108 items, its peak (the container's `memory.peak`, which counts
-  cached files too) was about 0.4 GB a minute after a start, and about 0.5 GB once a
-  snapshot run had run in it; the run is a second process in the same container. Building
-  the image from its source with an empty Docker cache, on that machine (4 cores, 8 GB of
-  memory), took 4 min 21 s, with about 4 GB of the machine's memory in use at the highest
-  of the samples taken, and the disk in use grew by about 3 GB.
+- **Memory**, measured once on one machine, which is no promise: holding 108 items, the
+  peak of the server's container (its `memory.peak`, which counts cached files too) was
+  about 0.4 GB a minute after a start, and about 0.5 GB once a snapshot run had run in it;
+  the run is a second process in the same container.
 - A **domain name** for the server (e.g. `vault.example.org`) and an **https front**
   that answers for it. The server's address is `https://` and that name: a name of at
   least two parts, in lowercase, with no path and no IP address, and a port only when it
@@ -89,7 +85,8 @@ Two variables, and they work together:
   priority order. **Default `X-Forwarded-For`** (spec 03 §8's sole default trusted
   header); set it to override the list, or to an *empty* value to trust no forwarded
   header at all. Only a peer inside `ANDVARI_TRUSTED_PROXY_CIDRS` is ever asked for one,
-  so the default is inert until you widen the CIDRs.
+  and the default CIDRs already hold loopback, so the default header is read from any
+  loopback peer without widening anything.
 
 The catch that makes this a real setting rather than paperwork: **inside the shipped
 container your host-side proxy is not loopback.** `docker-compose.yml` *publishes*
@@ -117,6 +114,8 @@ $proxy_add_x_forwarded_for`, stock nginx adds nothing), or append its own header
 The server reads the rightmost entry of the **last** line, which is the one your proxy
 wrote in every one of those shapes. A front that leaves the client's header untouched
 and adds nothing is not a trusted proxy and must not be named in the CIDR list.
+It must also pass on the `Content-Length` of a file upload: without it, the server
+refuses the file with `400 attachment_truncated`.
 
 `docker network inspect andvari_default -f '{{(index .IPAM.Config 0).Gateway}}'`
 prints the address to put there (for a server you gave another `COMPOSE_PROJECT_NAME`,
@@ -124,8 +123,10 @@ the network is `<that name>_default`). Name **only** the peer(s) that are actual
 proxy: widening the CIDR to a range real clients can reach from hands those clients
 their own header, and with it their own rate-limit key and their own audit row. The
 trust boundary is "this exact peer address is my proxy", nothing weaker — a `/32` is
-the right shape. `/metrics` is unaffected: it stays gated on the **raw** loopback peer
-and never consults this setting.
+the right shape. `/metrics` ignores the CIDR list: it stays gated on the **raw** loopback
+peer, and it answers 403 to any request that carries a forwarded header (a fixed list,
+plus every name in `ANDVARI_TRUSTED_IP_HEADERS`), so it answers 403 through any front
+that adds one of them, the caddy overlay included.
 
 ## Install
 
@@ -246,18 +247,33 @@ member who has lost both their master password and their recovery kit. Decide be
 setup: the setup link and the server's signed identity record whether it has operator
 recovery. Make the key first:
 
+In the server's folder, make a folder `recovery-key` that the container's user (uid 10001)
+can write, and make the key in it:
+
 ```sh
-docker run --rm --network none --log-driver none ghcr.io/silencelen/andvari-server:1.0.0 recovery-cli keygen
+mkdir -m 755 recovery-key && chown 10001:10001 recovery-key
+docker run --rm --network none --log-driver none -v "$PWD/recovery-key:/work" -w /work \
+    ghcr.io/silencelen/andvari-server:1.0.0 recovery-cli keygen
 ```
 
-This prints the recovery sheet. Its seed can open every recovery copy the server will
+The command first writes the recovery key's two-part text to a new file in that folder,
+`recovery-key/recovery-key.txt` (mode 600), which setup needs, and only then prints the
+recovery sheet. Where the container can't write the file, it stops with
+`REFUSED (cannot_write)` and prints no sheet; where `recovery-key.txt` is already there, it
+stops with `REFUSED (file_exists)`. The sheet's seed
+can open every recovery copy the server will
 keep, and `--log-driver none` keeps it out of Docker's logs. Run it on a computer with no
 network if you can (`--network none` keeps the container itself off it), print the sheet
 twice, keep the copies in separate safe places, and clear your terminal's scrollback.
-Then give setup the sheet's public key with `--recovery-pubkey`, together with the mail
-settings: the code of a request for help is sent by mail. The sheet's own closing lines, a
+Then give setup the key from that file; the sheet prints none that setup takes. Add
+`--recovery-pubkey "$(cat recovery-key/recovery-key.txt)"` to the setup line (if you made
+the key on another computer, copy its `recovery-key` folder here first). Setup needs both
+of the key's parts, `<x25519>.<mlkem>` (1,623 characters), and refuses a single part. Give
+it together with the mail
+settings: the code of a request for help is sent by mail. The sheet's own lines near its end, a
 "Config snippet for /etc/andvari/andvari.env" and a "Next" list with `canary`, are not
-steps of this guide: setup writes the key into `andvari.env` itself.
+steps of this guide: setup writes the key into `andvari.env` itself. After them the sheet
+ends with an "Assisted recovery" block, the `recovery-cli assist` lines.
 
 **The setup line.** Put your server's address after `--origin`, and the options you chose
 after it:
@@ -365,8 +381,7 @@ Keep `--log-driver none` on every line that prints a link or a secret, and on ev
 that runs `admin accounts`, `admin operator` or `admin audit`: the first two print account
 ids and email addresses, and `admin audit` prints account ids, device ids and IP
 addresses. Docker copies what a container prints to its log driver (a file on disk, the
-journal, or a log shipper) even while you watch it in your terminal, and
-`docker compose run` cannot turn that off for one run.
+journal, or a log shipper) even while you watch it in your terminal.
 
 **Changing `andvari.env` later.** Edit it as root, then give it back to the container's
 user and apply it:
@@ -426,7 +441,7 @@ given, and setup's test mode `ANDVARI_CLI`.
 | `ANDVARI_SELFHOST_DOCS_URL` | Where clients link "run your own server". Defaults to `<canonical-origin>/selfhost` — this very page, served by your own instance. |
 | `ANDVARI_FORCE_HSTS` | `1` ⇒ every answer carries `Strict-Transport-Security: max-age=31536000; includeSubDomains`. Required for an https address: setup writes `1`, and the server refuses to start with an https address without it. |
 | `ANDVARI_LOGIN_RATE_PER_MIN` | Per-IP login attempts/min (default 5; an IPv6 caller counts by its /64). An email-keyed exponential backoff after repeated failures is always on. |
-| `ANDVARI_AUDIT_LOG_IDS` | Off by default, so each security record (sign-ins, device changes and the like) is printed to the log output without its IP address, account id and device id: only the database copy keeps them, for 365 days at most, and it replaces the account with a random identifier when the account is deleted. `1` (or `true`) ⇒ the printed lines carry all three again, and they're kept for as long as your own logs keep them. Errors are printed either way. |
+| `ANDVARI_AUDIT_LOG_IDS` | Off by default, so each security record (sign-ins, device changes and the like) is printed to the log output without its IP address, account id and device id: only the database copy keeps them, for 365 days at most (the `totp_lock` and `totp_unlock` records have no such limit), and it replaces the account with a random identifier when the account is deleted. `1` (or `true`) ⇒ the printed lines carry all three again, and they're kept for as long as your own logs keep them. Errors are printed either way. |
 | `ANDVARI_STRICT_ENV` | `1` ⇒ the start also stops on an `ANDVARI_*` name the server does not know, and on a number, switch or choice left blank, instead of printing a warning and going on. Setup writes `1`. In a settings file without this line, the start only warns about them. |
 
 **A wrong value stops the start, and under `ANDVARI_STRICT_ENV=1` a wrong name does
@@ -726,10 +741,10 @@ restore does to the people who use your server:
   answer comes first, it stops before it sends anything. It stops whether or not it holds
   anything newer than the backup: it cannot tell.
 - **After `andvari admin restored`, no device misses other people's saves, unless the host's
-  clock was wrong at a run of the command, or two runs came within five minutes of each
+  clock was wrong at a run of the command, or two runs came within about 4 min 10 s of each
   other.** `andvari admin
   restored` moves the server's change counter far past every number it handed out. If the
-  host's clock was wrong at a run of the command, or two runs came within five minutes of
+  host's clock was wrong at a run of the command, or two runs came within about 4 min 10 s of
   each other, a device that synced after an earlier run can refuse the older state at a
   later run instead of stopping, and can later miss other people's saves without a word,
   as without the command. Until that command has run, the server refuses to start on the put-back snapshot, and says which command to run.
@@ -834,7 +849,7 @@ command again. Open the database with the journal still beside it (for example w
 the one that a stopped run of `andvari admin restored` left beside that same file. Check
 the host's clock: the times the command writes are the host's, and the clock also sets the
 change counter's new number. If the host's clock was wrong at a run of the command, or two
-runs came within five minutes of each other, a device that synced after an earlier run can
+runs came within about 4 min 10 s of each other, a device that synced after an earlier run can
 refuse what the server shows at a later run instead of stopping, and can later miss other
 people's saves without a word. Then put `blobs/` back and
 run the server's own command on the put-back database (`docker compose run --rm -v
@@ -851,9 +866,9 @@ what it did and keeps that record in the server's own settings, where `andvari a
 status` shows it. Run it once per restore: a later run signs everyone out again, and
 stops again every Android phone, computer with **Keep me signed in** on and browser with
 its offline copy that synced since, unless the host's clock was wrong at a run of the
-command, or two runs came within five minutes of each other. Leave five minutes between
+command, or two runs came within about 4 min 10 s of each other. Leave five minutes between
 two runs of the command, also where you put another backup back in between: a run within
-five minutes of the one before can leave the change counter ahead of the host's clock, and
+about 4 min 10 s of the one before can leave the change counter ahead of the host's clock, and
 a run soon after it can then fail to stop the devices that synced in between.
 Run it before the first start: once the server has run on the put-back database, the
 command refuses while the server's write-ahead file lies beside the database, and its line
@@ -898,14 +913,14 @@ then says to run `andvari admin status` once and the command again, which loses 
   a device that the restore should have stopped shows the red notice "The server sent an
   older copy of your vault than this device has already seen, so andvari kept what it has.
   Tell your admin — the server may be misbehaving." and, beside the vault's status, "The
-  server sent an older version of your vault. andvari didn't use it, and kept what it
-  has."; a browser with its offline copy says only "Last sync failed — will retry", at
+  server sent an older version of your vault, so andvari kept the one it has."; a browser
+  with its offline copy says only "Last sync failed — will retry", at
   every try. A device shows this after the command where the change counter's new number
   was not above what that device had seen: the host's clock was wrong at a run of the
-  command, or two runs came within five minutes of each other. Put no backup back, and
+  command, or two runs came within about 4 min 10 s of each other. Put no backup back, and
   move no file that lies beside the database. Set the host's clock right first, and let
   five minutes pass since the last run of the command (five for each run that came within
-  five minutes of the one before it). Stop the server (`docker compose stop`). Run
+  about 4 min 10 s of the one before it). Stop the server (`docker compose stop`). Run
   `andvari admin status` once (`docker compose run --rm -v
   "$PWD/andvari.env:/andvari.env:ro" andvari admin status --env-file /andvari.env`): with
   the server stopped, it takes the server's write-ahead file into the database and loses
@@ -915,7 +930,8 @@ then says to run `andvari admin status` once and the command again, which loses 
   signs everyone out again and moves the change counter above every number the database
   holds and, with the clock right, above what such a device has seen, unless the host's
   clock was ahead at an earlier run: then those devices can keep refusing until a run made
-  more than five minutes after the time that earlier run printed. Each such Android phone,
+  more than about 4 min 10 s after the time that earlier run printed (about 4 min 10 s more
+  for each run that came within that of the one before it). Each such Android phone,
   computer with **Keep me signed in** on and browser with its offline copy then stops and
   keeps its copy, as after any restore, and so does every other such device that synced
   since the restore. What was saved on such a device in the meantime reached your server,
@@ -932,7 +948,7 @@ copy keep their copy through a restore. After the sign-in the restore forces, ea
 sends your server what waited on it and its conflict copies, then stops: it keeps what it
 holds, takes nothing from your server and sends it none of its changes until its person
 signs out and signs in again. Where the host's clock was wrong at a run of the command, or
-two runs came within five minutes of each other, such a device can refuse what your server
+two runs came within about 4 min 10 s of each other, such a device can refuse what your server
 shows instead of stopping, and can later miss other people's saves without a word (**If
 members report an older copy after a restore**, above). Where your server's rules forbid
 an offline copy and their answer comes first, it stops before it sends anything. A browser without its offline copy
@@ -1221,14 +1237,14 @@ docker compose up -d
 cp -p andvari.env andvari.env.before-move
 ```
 
-**2. Make the new public key, offline.** On the offline computer, run 1.0.0's recovery-cli, and type the seed from your printed recovery sheet when it asks (it isn't shown as you type):
+**2. Make the new public key, offline.** On the offline computer, in a folder that the container's user (uid 10001) can write, run 1.0.0's recovery-cli, and type the seed from your printed recovery sheet when it asks (it isn't shown as you type):
 
 ```sh
 docker run --rm -it --network none --log-driver none -v "$PWD:/work" \
     ghcr.io/silencelen/andvari-server:1.0.0 recovery-cli pubkey --out /work/recovery-key.txt
 ```
 
-It writes the public key to `recovery-key.txt` and prints its fingerprint, which covers both parts. The file holds no secret. Take only `recovery-key.txt` to the server; the sheet stays offline.
+It writes the public key to `recovery-key.txt`, a new file that belongs to uid 10001 with mode 600, and prints its fingerprint, which covers both parts; where uid 10001 can't write the folder, it stops with `REFUSED (cannot_write)`. The file holds no secret. Take only `recovery-key.txt` to the server; the sheet stays offline.
 
 **3. Sign two identity cards, on the version you run now.** In the andvari desktop app, signed in as the operator account, one straight after the other: first **Stop offering operator recovery on** your server, then **Use this recovery key for** your server with the fingerprint from step 2, leaving the rotation statement empty. (With andvari-cli: `andvari-cli card sign --recovery-fp none`, then `andvari-cli card sign --recovery-fp <the fingerprint>`.) Don't restart the server between the two. If it restarts anyway, it refuses to start: take `ANDVARI_RECOVERY_PUBKEY` and `ANDVARI_RECOVERY_FINGERPRINT` out of `andvari.env`, run `docker compose up -d`, sign the second card, then go on.
 
@@ -1275,12 +1291,14 @@ It writes the public key to `recovery-key.txt` and prints its fingerprint, which
   (the tool asks for the recovery seed at its prompt and prints the answer, so the log
   driver stays off here too). It runs as the container's user (uid 10001), so mount the
   recovery copy into the container with `-v` where that user can read it.
-- **Members' self-service recovery** works out of the box (`/recovery/self/*`): a member
-  who still has their recovery kit sets a new master password with it. The two that take
-  the kit, `/recovery/self/verify` and `/recovery/self/commit`, are reachable by anyone who
-  can reach your server — they are rate-limited **per-IP only (5/min fixed window),
-  deliberately with NO per-account backoff** (the third, `/recovery/self/confirm`, needs a
-  signed-in device and is limited per device), because a per-account throttle on the
+- **Members' self-service recovery** works out of the box (`/api/v1/recovery/self/*`): a
+  member who still has their recovery kit sets a new master password with it. The two that
+  take the kit, `POST /api/v1/recovery/self/verify` and `POST /api/v1/recovery/self/commit`,
+  are reachable by anyone who can reach your server — they are rate-limited **per-IP only
+  (5/min fixed window), deliberately with NO per-account backoff** (the third,
+  `POST /api/v1/recovery/self/confirm`, needs a signed-in device and is limited per device;
+  a member's kit is set up through a fourth, `PUT /api/v1/recovery/self-setup`), because a
+  per-account throttle on the
   last-resort recovery path is an easy way for an attacker to lock a victim out of their
   own account with a handful of wrong guesses (spec 05 T11, design 2026-07-12 §F.8). What
   makes per-IP sufficient is the kit itself: its secret is a full-entropy 256-bit key, not

@@ -1,5 +1,7 @@
 # Extension live change-push (WebSocket dirty-bell) — BUILD CONTRACT
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 2026-07-13 · Status: SHIPPED 2026-07-14 (0.17.0, extension 0.14.0) — implemented, find→refute reviewed, gates green. (Was: BINDING.)
 Base: HEAD `6e0d638`. Scope: `extension/` only + read-only references. **Zero server changes.**
 

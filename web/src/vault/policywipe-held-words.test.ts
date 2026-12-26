@@ -1,3 +1,4 @@
+import { UNTIL_ANSWERED } from "../testing/deletewait.testkit";
 import "fake-indexeddb/auto"; // the browser's IndexedDB, where the offline copy and the held store live
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { change, copyAtRest, freshBrowser, heldCopy, PERSONAL, ruleForbids, SERVER, SHARED, SHARED_LIVE, tabOfU, takesAll, U, vaultRow } from "../ui/offline-copy-held.testkit";
@@ -50,7 +51,7 @@ describe("a change made while the removal waits to hear from the server", () => 
     await copyAtRest({ vaults: [vaultRow(PERSONAL, "personal"), vaultRow(SHARED, "shared"), vaultRow(SHARED_LIVE, "shared")], cursor: 7, queued: [change("w1", PERSONAL)] });
     const notice = await ruleForbids(
       tabOfU(takesAll, async () => Promise.reject(new TypeError("Failed to fetch"))),
-      { deleteWaitMs: 50, requestMs: 50 },
+      { deleteWaitMs: UNTIL_ANSWERED, requestMs: 50 },
     );
     expect(notice, "rig: the removal is held, nothing said").toBeNull();
     expect(copyRemovalText(copyRemovalRefusal(U))).toBe(SAVE_COPY_REMOVAL_WAITS);

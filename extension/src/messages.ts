@@ -252,6 +252,23 @@ export interface PendingSave {
   updatesPersonal?: boolean;
   /** A number that changes at each offer of this login: a press sends back the one its banner was drawn with. */
   offerSeq?: number;
+  /** In-page Save: the capturing page built no Save press (its engine has no IntersectionObserver v2), so the capture
+   *  waits for the toolbar popup's road. Kept with the capture in the sealed tab record, so that where there is a key
+   *  store the road outlives a stop of the worker. */
+  toolbarOnly?: boolean;
+}
+
+/** In-page Save: the popup's view of the active tab's held card capture, only what the card offer shows; a Save saves
+ *  the worker's held capture, never anything the popup sends. `brand` is the brand's label ("Visa"), "" for a brand
+ *  not known (the reader picks its own fallback, as for brandLabel); `vaultName` the vault it would be saved in, null
+ *  when that name cannot be read; `itemName` the saved card an update writes over, by the name the page's update offer
+ *  shows, null for a new card. */
+export interface PendingCardSaveView {
+  brand: string;
+  itemName: string | null;
+  last4: string;
+  vaultName: string | null;
+  update: boolean;
 }
 
 /** Unlock outcome code — set by background.ts's unlock mapper, rendered as canonical copy by the
@@ -341,9 +358,10 @@ export type ChooseServerCode =
   | "not_allowed";
 
 /** Save-failure code for a resolved pending save — mapped to copy by the surface (never the raw
- *  SW error string, which used to leak "locked"/"save failed (conflict)" into the banner). `cannot_tell`: a new item's
- *  answer was lost, so it may be stored; a second try sends the same item, taken once. */
-export type SaveErrorCode = "locked" | "no_personal_vault" | "conflict" | "rejected" | "failed" | "app_no_account" | "app_unavailable" | "shared_vault" | "server_fork" | "server_ended" | "cannot_tell" | "app_refused";
+ *  SW error string, which used to leak "locked"/"save failed (conflict)" into the banner). `cannot_tell`: the save's
+ *  answer was lost, so it may be stored; a second try sends the same save, taken once. Its `reason` is `update` for a save
+ *  over an item that exists, which has a line of its own. */
+export type SaveErrorCode = "locked" | "locked_not_kept" | "no_personal_vault" | "conflict" | "rejected" | "failed" | "app_no_account" | "app_unavailable" | "shared_vault" | "server_fork" | "server_ended" | "cannot_tell" | "app_refused";
 
 /** TOTP-add failure code (setTotp, design 2026-08-12) — mapped to copy by the
  *  surface. `exists` = the add-only contract refused a replace; `not_allowed` = a tab sender (the
@@ -433,9 +451,17 @@ export interface CopyLeftOut {
   kind: "save" | "totp";
   itemName: string;
   fileNames: (string | null)[];
+  /** The copy was made later than any save's answer: at an unlock, a sign-in, a sync, or before the item's next save. Its
+   *  line then says why. */
+  later?: CopyLate;
 }
+/** Why a conflict copy came late. "answer": the answer to a save made in this browser was lost, or came after a lock, or a
+ *  sign-out deleted its copy while that waited, and it is made again.
+ *  "mark": the server's mark on an item said that one change to it had replaced another, wherever the two were made. */
+export type CopyLate = "answer" | "mark";
+export const isCopyLate = (v: unknown): v is CopyLate => v === "answer" || v === "mark";
 /**
- * A {@link CopyLeftOut} still to be shown on the popup's result line, by the copy's id. With [unopened]: the copy landed
+ * A {@link CopyLeftOut} to be shown in the popup until it is dismissed, by the copy's id. With [unopened]: the copy landed
  * without those files too, each of which downloaded but would not open on 3 separate syncs, named as
  * [fileNames] are. With [dropped]: no copy was made after all, and its held record is removed: the
  * vault is now reader-only for this account, it is no longer open to this account (gone), or the held record no longer
@@ -446,16 +472,19 @@ export interface CopyLeftOut {
 export interface CopyLeftOutNotice extends CopyLeftOut {
   copyId: string;
   unopened?: (string | null)[];
-  dropped?: "reader" | "gone" | "unreadable" | "refused";
+  /** The last three: a change was replaced, by a save made here or by one that the server marked, and there is no copy of
+   *  it to make: the item's history no longer holds it, or it doesn't open here; or nobody can tell whether one was
+   *  replaced. */
+  dropped?: "reader" | "gone" | "unreadable" | "refused" | "replacedGone" | "replacedUnopened" | "replacedUnknown";
   /** A line of its own kind (then [fileNames] is empty): see {@link CopySavedOver}. [itemName] is the item's name as
    *  saved, its copy mark included, for one item whose name reads here; blank otherwise. */
   savedOver?: CopySavedOver;
 }
 /**
- * The saved-over line, one per vault with a count, said once: a kept value's, a moved copy's or a put back's own put was
+ * The saved-over line, one per vault with a count: a kept value's, a moved copy's or a put back's own put was
  * answered conflict (spec 03 §5: the server applied it over a value under the same id, which stays in the item's
  * history), and what it displaced differs from what was saved and opens here. Such a put is never kept or moved again.
- * [itemIds]: the items saved so in [vaultId], each counted once, until the popup has said the line. [vaultName]: in the
+ * [itemIds]: the items saved so in [vaultId], each counted once, until its line is dismissed. [vaultName]: in the
  * status answer only, the vault's shown name (shownVaultName), absent where it has none to show.
  */
 export interface CopySavedOver {
@@ -472,6 +501,8 @@ export interface CopyWaits {
   kind: "save" | "totp";
   itemName: string;
   inMemoryOnly: boolean;
+  /** As {@link CopyLeftOut}'s. */
+  later?: CopyLate;
   /** The copy's last refusal was quota_exceeded: the storage it goes into is full. "yours": the personal vault or a vault
    *  this account owns; "theirs": a vault someone else owns. In the status answer only, for the popup's second line. */
   storageFull?: "yours" | "theirs";
@@ -483,6 +514,14 @@ export interface CopyWaits {
  * savedOver: the save's copy run saved [count] items over changes made elsewhere ({@link CopySavedOver}).
  */
 export type CopyToast = { state: "leftOut"; count: number } | { state: "waits"; inMemoryOnly: boolean } | { state: "savedOver"; count: number };
+
+/** In-page Save: the page built no Save press, because its engine cannot confirm that nothing on the page covers
+ *  andvari's buttons (no IntersectionObserver v2: Firefox desktop, Safari on iOS). The worker keeps the mark with the
+ *  capture (the sealed tab record) and shows the toolbar badge while it is held. False or absent where the engine is
+ *  supported. */
+export interface ToolbarOnlyMark {
+  toolbarOnly?: boolean;
+}
 
 export type Req =
   /** [takeLost]: the popup's own render, which says the captures a lock deleted unsaved (Res<"status">.capturesLost);
@@ -516,10 +555,11 @@ export type Req =
   | { type: "unlockTotp"; code: string }
   /** Popup: abandon a pending TOTP challenge ("start over" / bad-code cap) — drops the in-memory keys. */
   | { type: "cancelTotp" }
-  | { type: "lock" }
+  /** [unsavedShown]: the popup showed how many captured logins this lock deletes, and the person pressed again. */
+  | { type: "lock"; unsavedShown?: boolean }
   /** Explicit full sign-out (a new popup action) — clears everything INCLUDING the quick-unlock blob
    *  + co-key + retained tokens (spec 01 §8.4; distinct from `lock`, which may arm quick unlock). */
-  | { type: "signOut" }
+  | { type: "signOut"; /** As for `lock`. */ unsavedShown?: boolean }
   /** Popup: redeem an armed quick-unlock with the PIN (spec 01 §8.4). Renders ONLY in the popup
    *  (chrome-extension://), never a page — breaker B7. */
   | { type: "unlockWithPin"; pin: string }
@@ -539,8 +579,11 @@ export type Req =
   | { type: "disableQuickUnlock" }
   /** Popup: the one-time post-unlock offer card was dismissed (durable, the worker's trusted store — breaker B7). */
   | { type: "dismissQuickUnlockOffer" }
-  /** Popup: the copy notices (Res<"status">.copyNotices) it has shown on its result line, by copy id: each is said once. */
+  /** Popup: the copy notices (Res<"status">.copyNotices) whose lines the person dismissed, by copy id; or one it said as the
+   *  answer to the person's own press. */
   | { type: "dismissCopyNotices"; copyIds: string[] }
+  /** The person dismissed the line of Res<"status">.heldSavesLost: the number it showed, and its mark. */
+  | { type: "dismissHeldSavesLost"; count: number; tell: string }
   /** Popup: the person dismissed one line of the item-replay notice, the line of [vaultId] and its case ([reason], and
    *  [setAside]), which showed [count] items. The worker hides that line until the lock while it counts no more items;
    *  nothing is sent to the server and no item changes. */
@@ -648,25 +691,36 @@ export type Req =
    *  click/Enter, or the SW's own `fillItem` delivery — a popup fill is a user click this document
    *  cannot see, and the sites that auto-submit on fill are exactly the ones that would lose the
    *  banner without it. */
-  | { type: "capturedCredential"; username: string; password: string }
+  | { type: "capturedCredential"; username: string; password: string } & ToolbarOnlyMark
   /** Content (G2 [X2-A3]): a card form was submitted under a trusted gesture — the frame's OWN card
    *  inputs, Luhn-gated content-side, NEVER the CVV. The SW re-Luhns, discards any capture whose
    *  `sender.origin !== topOrigin(tabId)` ([X2-A2] same-origin gate — a cross-origin/PSP frame never
    *  drives a save), and offers a save/update against the tab's `pendingCardSave` slot. Carries the
-   *  PAN (the reverse of `reveal`); the answer is the MASKED PendingCardSave, never the number. */
-  | { type: "captureCard"; fields: CaptureCardFields }
+   *  PAN (the reverse of `reveal`); the answer is the MASKED PendingCardSave, never the number.
+   *  `toolbarOnly`: as capturedCredential's, but the worker keeps it with the card in its memory only, not in the
+   *  sealed tab record. */
+  | { type: "captureCard"; fields: CaptureCardFields; toolbarOnly?: boolean }
   /** Content: resolve the tab's pending card save (G2). Frame-gated like the login twin: only
    *  the frame captureCard recorded (or the popup) may save/dismiss — any other frame is
-   *  answered "nothing pending" ([X2-A2] resolve half). */
-  | { type: "resolvePendingCardSave"; action: "save" | "dismiss" }
+   *  answered "nothing pending" ([X2-A2] resolve half). The popup acts on the ACTIVE tab's card only
+   *  while that tab still shows the origin it was caught on. `seq`: the popup's Save or Not now sends back the seq of
+   *  the view it showed (pendingCardSaveView); a missing or other one saves nothing and keeps the capture.
+   *  `windowId`: the popup's own window, whose active tab it acts on. */
+  | { type: "resolvePendingCardSave"; action: "save" | "dismiss"; seq?: number; windowId?: number }
+  /** Popup ONLY: the active tab's held card capture, as the card offer shows it: its network name, last four digits, the
+   *  vault and whether it updates a saved card. Never the number, the CVC, the expiry or the holder's name.
+   *  Answered only while the tab still shows the origin the card was caught on; a page is refused. `windowId`: the
+   *  popup's own window (chrome.windows.getCurrent), whose active tab it reads; absent, the current window's. */
+  | { type: "pendingCardSaveView"; windowId?: number }
   /** Content (on load, TOP FRAME) / popup: is there a pending save to (re-)offer for this tab?
    *  The SW answers sub-frames `{pending:null}` — the metadata (host/username/vault-item names)
    *  belongs to the top frame that captured it. [K13]-adjacent: PASSIVE (fires on every load, so
    *  an auto-refreshing tab must not defer the idle autolock). */
-  | { type: "pendingSave" }
+  | { type: "pendingSave"; /** The popup's own window, whose active tab it reads; absent, the current window's. */ windowId?: number }
   /** Content/popup: resolve the tab's pending save. Resolvable ONLY by the frame that captured
-   *  it (or the popup) — the card entry's frame rule, mirrored. */
-  | { type: "resolvePendingSave"; action: "save" | "savePersonal" | "dismiss"; offerSeq?: number }
+   *  it (or the popup): the card entry's frame rule, mirrored. The popup's carries the offerSeq of the offer it
+   *  showed: a missing or other one saves nothing and keeps the capture. `windowId`: as pendingSave's. */
+  | { type: "resolvePendingSave"; action: "save" | "savePersonal" | "dismiss"; offerSeq?: number; windowId?: number }
   /** Content (unlock-prompt, design 2026-08-12): the banner's Save click answered `locked`, so
    *  the banner asks the SW to SUMMON the unlock screen via `chrome.action.openPopup()` instead
    *  of only naming it. EXACTLY this literal — no members ([A2]-adjacent: the SW reads only
@@ -719,10 +773,12 @@ export type Req =
   /** Content (passkey-relay.ts, only in a build with passkeys switched on): a page called navigator.credentials
    *  create or get with a publicKey request. The site is the browser-set `sender.origin`; `options` are the page's own
    *  words (passkeywire.ts), checked against that origin; `token` names the runtime port the relay opened for this
-   *  request (passkeywire.ts REQUEST_PORT_PREFIX), on which the end comes. The answer is the worker's first word, from
-   *  its memory alone: "taken" (andvari's prompt has it), a refusal, or "not mine" (the browser's own function). A build
+   *  request (passkeywire.ts REQUEST_PORT_PREFIX), on which the end comes; `deadline` is the page script's clock at
+   *  which its wait for the first word ends (a request that comes at or after it is "not mine"). The answer is the
+   *  worker's first word, from its memory alone: "taken" (the worker claimed it; andvari's prompt opens only once the
+   *  page script's confirm came on the request's port), a refusal, or "not mine" (the browser's own function). A build
    *  with the switch off answers "not mine" to every one. */
-  | { type: "passkeyRequest"; kind: "create" | "get"; options?: unknown; token?: string }
+  | { type: "passkeyRequest"; kind: "create" | "get"; options?: unknown; token?: string; deadline?: number }
   | {
       type: "cardFormInfo";
       forms: CardFieldKind[][];
@@ -860,14 +916,17 @@ export type Res<T extends Req["type"]> = T extends "status"
        *  as the operator) deleted unsaved, since the popup last said so. Taken by a `takeLost` read while locked; 0
        *  otherwise. Only the number is kept: never a page's password. */
       capturesLost: number;
-      /** Conflict copies this browser holds unsent (spec 03 §5): a save here clashed with a change made elsewhere over
-       *  an item with files, and the other version's copy has not reached the server yet. Kept sealed in this browser
+      /** Saves this account pressed on a page while andvari was locked, and that were then lost: how many, and the mark a
+       *  Dismiss of that line sends back. Only on the popup's own render (`takeLost`) with the vault open, at every
+       *  opening until it is dismissed; absent when there are none. Never a site or a username. */
+      heldSavesLost?: { count: number; tell: string };
+      /** Conflict copies this browser holds unsent (spec 03 §5): a save replaced another version of the
+       *  item, and that version's copy has not reached the server yet. Kept sealed in this browser
        *  and sent again on its own; never a save failure, and nothing was dropped. 0 or absent while locked. */
       conflictCopiesWaiting?: number;
       /** Conflict copies that landed without files the server no longer holds for this account, or
-       *  without files that would not open, and held copies given up, not yet shown on the popup's result
-       *  line. Shown once, then dismissed (dismissCopyNotices). A copy that left out files for both reasons is said with
-       *  the joined form. */
+       *  without files that would not open, and held copies given up: a line each in the popup, until it is dismissed
+       *  (dismissCopyNotices). A copy that left out files for both reasons is said with the joined form. */
       copyNotices?: CopyLeftOutNotice[];
       /** The conflict copies held unsent now, for the popup's result line (the waiting line, or its form for one held in memory
        *  only). Absent or empty while locked. */
@@ -925,6 +984,8 @@ export type Res<T extends Req["type"]> = T extends "status"
                 ? { ok: boolean }
               : T extends "dismissCopyNotices"
                 ? { ok: boolean }
+              : T extends "dismissHeldSavesLost"
+                ? { ok: boolean }
                 : T extends "dismissItemReplay"
                   ? { ok: boolean }
                   : T extends "ping"
@@ -957,9 +1018,11 @@ export type Res<T extends Req["type"]> = T extends "status"
                        *  discarded (cross-origin frame, non-Luhn, dedupe, locked). */
                       { ok: boolean; pending?: PendingCardSave }
                   : T extends "resolvePendingCardSave"
-                    ? { ok: boolean; code?: SaveErrorCode; error?: string; /** `rejected`: the server's own reason for the refusal (its wire code), carried to the sentence. */ reason?: string; /** A refusal for space: whose space it is, by the vault ("yours": the personal vault or one this account owns). */ storageFull?: "yours" | "theirs"; /** Saved, and the other version's conflict copy landed without some files or waits unsent: the toast says so in place of its success words, with no name. */ copyToast?: CopyToast }
+                    ? { ok: boolean; code?: SaveErrorCode; error?: string; /** `rejected`: the server's own reason for the refusal (its wire code), carried to the sentence. */ reason?: string; /** A refusal for space: whose space it is, by the vault ("yours": the personal vault or one this account owns). */ storageFull?: "yours" | "theirs"; /** Saved, and the other version's conflict copy landed without some files or waits unsent: the toast says so in place of its success words, with no name. */ copyToast?: CopyToast; /** Popup only, a Save or Not now of a view no longer standing: nothing was saved and the capture is kept; the view standing now (or null), to show again. */ pending?: (PendingCardSaveView & { seq: number }) | null }
+                  : T extends "pendingCardSaveView"
+                    ? { pending: (PendingCardSaveView & { /** The held card capture's number: the popup's resolve sends it back. */ seq: number }) | null; /** Popup only: the tab's toolbar card capture was lost in a stop of the worker (said once). */ notKept?: "card" }
                   : T extends "pendingSave"
-                    ? { pending: PendingSave | null }
+                    ? { pending: PendingSave | null; /** Popup only: the tab's toolbar login capture was lost in a stop of the worker (said once). */ notKept?: "login" }
                     : T extends "resolvePendingSave"
                       ? {
                           ok: boolean;
@@ -1124,6 +1187,14 @@ export type TabMsg =
   | { type: "fillItem"; itemId: string }
   /** SW → content: (re-)offer the tab's pending save banner (e.g. after navigation). */
   | { type: "offerPendingSave"; pending: PendingSave }
+  /** SW to content (tabs.sendMessage to the tab, best effort): the capture of [kind] this tab's page could not offer as a
+   *  press is gone, lost in a stop of the worker before it was saved. Only a frame that drew the toolbar line acts on
+   *  it. It carries nothing else. */
+  | { type: "toolbarCaptureNotKept"; kind: "login" | "card" }
+  /** SW to content (tabs.sendMessage to the tab, best effort): the popup saved or dismissed this tab's capture of
+   *  [kind]. Only a frame whose toolbar line of that kind still waits acts on it, by closing that line. It carries
+   *  nothing else. */
+  | { type: "toolbarCaptureDone"; kind: "login" | "card" }
   /** SW → content frame 0 (unlock-prompt, 2026-08-12): the approved pending save the user
    *  clicked Save on while locked just LANDED on unlock — show the confirmation toast. Sent
    *  ONLY when a write actually happened (a 2a-suppress commits silently: toasting "saved"

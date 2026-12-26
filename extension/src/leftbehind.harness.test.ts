@@ -4,7 +4,8 @@
 // Each end's whole set of keys is pinned, so a key added later fails here until someone decides whether it stays.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { settle, signedInWorld, type World } from "./testing/bgharness.ts";
+import { passTime, settle, signedInWorld, type World } from "./testing/bgharness.ts";
+import { pressOf } from "./testing/lockedsaveseam.ts";
 
 const SITE = "https://shop.example";
 
@@ -80,6 +81,31 @@ test("(b) a sign-out keeps the trust records and nothing of the session or of qu
   await w.popup({ type: "signOut" });
   await settle();
   assert.deepEqual(dump(world, acct), sorted([...TRUST, "session:tabs"]));
+});
+
+test("a Save pressed while locked, and never landed: its count stays at a lock, a sign-out and \"Remove data for this server\", and names nobody in its value; \"Forget this server\" removes it", async () => {
+  const COUNT = "idb:andvari-trusted/kv:ns.<origin>.answeredSaves:<userId>";
+  const { world, acct, w } = await enrolledWithAPage();
+  await w.popup({ type: "lock" });
+  const caught = await w.page({ type: "capturedCredential", username: "sam", password: "made-up-pw-1" }, 4, SITE);
+  assert.equal((await w.page(pressOf(caught.pending), 4, SITE)).code, "locked", "rig: the press is kept for the unlock");
+  await settle();
+  assert.deepEqual(dump(world, acct), sorted([...TRUST, ...QUICK, COUNT, "session:tabs"]), "locked");
+
+  passTime(15 * 60_000); // past the time the press counts by itself: the unlock asks instead of saving
+  assert.equal((await w.popup({ type: "unlock", email: acct.email, password: acct.password })).ok, true, "rig: the vault is open");
+  await settle();
+  await w.popup({ type: "signOut" });
+  await settle();
+  assert.deepEqual(dump(world, acct), sorted([...TRUST, COUNT, "session:tabs"]), "signed out");
+
+  assert.equal((await w.popup({ type: "purgeServerData", origin: (await w.popup({ type: "serverInfo" })).url })).ok, true);
+  await settle();
+  assert.ok(dump(world, acct).includes(COUNT), "after \"Remove data for this server\"");
+
+  assert.equal((await w.popup({ type: "forgetServer" })).ok, true);
+  await settle();
+  assert.deepEqual(dump(world, acct), sorted(["idb:andvari-session-seal/kv:sealKey", "idb:andvari-trusted/kv:storeFormat", "session:tabs"]), "after \"Forget this server\"");
 });
 
 test("(c) forget this server removes everything of that server, the remembered email with it: nothing names the account", async () => {

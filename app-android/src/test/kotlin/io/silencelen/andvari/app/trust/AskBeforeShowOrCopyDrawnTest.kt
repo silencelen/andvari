@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import io.silencelen.andvari.app.ComposeLiveness
 import io.silencelen.andvari.app.store.ROBOLECTRIC_SDK
 import io.silencelen.andvari.core.app.AppPlatform
 import io.silencelen.andvari.core.app.AskState
@@ -32,6 +33,7 @@ import io.silencelen.andvari.core.app.fake.FakeScenes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -99,6 +101,12 @@ class AskBeforeShowOrCopyDrawnTest {
     /** Every window this test drew. */
     private val opened = mutableListOf<ActivityController<ComponentActivity>>()
 
+    @Before
+    fun rearm() {
+        ComposeLiveness.rearm()
+        ComposeLiveness.assertNoDialogShowing("before the test")
+    }
+
     /**
      * Each window is closed before the test ends, so its rows' effects end with it. A copy's line waits on a clock of
      * its own (not the test's main thread); left drawn, that wait ends during a later test of the same process, after
@@ -144,8 +152,8 @@ class AskBeforeShowOrCopyDrawnTest {
     private fun World.press(text: String): Boolean =
         pressAt(nodes().firstOrNull { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text } })
 
-    private val showName = UiText.ph(Placeholder.ITEM_REVEAL).shown()
-    private val copyWord = UiText.ph(Placeholder.ITEM_COPY).shown()
+    private val showName = UiText.ph(Placeholder.SHOW_FIELD_NAMED, UiText.ph(Placeholder.ITEM_PASSWORD).shown()).shown()
+    private val copyWord = UiText.ph(Placeholder.COPY_FIELD_NAMED, UiText.ph(Placeholder.ITEM_PASSWORD).shown()).shown()
 
     private fun World.asking(): AskState.Asking = assertIs<AskState.Asking>(api.snapshot.ask, "the ask is on show")
 
@@ -172,12 +180,16 @@ class AskBeforeShowOrCopyDrawnTest {
     @Test
     fun copyAsksAndCopiesOnlyAfterAYes() {
         val w = world()
-        assertTrue(w.press(copyWord), "Copy is drawn")
+        assertTrue(w.pressNamed(copyWord), "Copy is drawn")
         assertEquals(SecretUse.CLIPBOARD_COPY, w.asking().use)
         assertEquals(emptyList(), w.copied, "nothing is copied before the yes")
         w.yes()
         assertEquals(listOf(w.value), w.copied, "the value is copied once after the yes")
         assertFalse(w.value in w.drawnTexts(), "a copy draws nothing")
+        w.onScreen.value = false
+        idle()
+        assertFalse(copyWord in w.drawnTexts(), "the row's leaving is drawn, so this window recomposes after the copy")
+        ComposeLiveness.assertLive("copyAsksAndCopiesOnlyAfterAYes")
     }
 
     @Test
@@ -186,13 +198,17 @@ class AskBeforeShowOrCopyDrawnTest {
         assertTrue(w.pressNamed(showName))
         w.asking()
         w.api.cancelAsk()
-        assertTrue(w.press(copyWord))
+        assertTrue(w.pressNamed(copyWord))
         assertEquals(SecretUse.CLIPBOARD_COPY, w.asking().use)
         w.api.cancelAsk()
         assertNull(w.api.snapshot.ask)
         assertEquals(emptyList(), w.copied, "nothing is copied")
         assertEquals(emptyMap(), w.shown.toMap(), "nothing is kept")
         assertFalse(w.value in w.drawnTexts(), "nothing is drawn")
+        w.onScreen.value = false
+        idle()
+        assertFalse(copyWord in w.drawnTexts(), "the row's leaving is drawn, so this window recomposes after the cancel")
+        ComposeLiveness.assertLive("aCancelDrawsAndCopiesNothing")
     }
 
     @Test
@@ -205,14 +221,18 @@ class AskBeforeShowOrCopyDrawnTest {
         assertNull(w.api.snapshot.ask, "the lock ends the ask")
         assertEquals(emptyMap(), w.shown.toMap(), "nothing is kept")
         assertFalse(w.value in w.drawnTexts(), "nothing is drawn")
+        w.onScreen.value = false
+        idle()
+        assertFalse(copyWord in w.drawnTexts(), "the row's leaving is drawn, so this window recomposes after the lock")
 
         val v = world()
-        assertTrue(v.press(copyWord))
+        assertTrue(v.pressNamed(copyWord))
         v.asking()
         v.api.lock()
         idle()
         assertNull(v.api.snapshot.ask, "the lock ends the ask")
         assertEquals(emptyList(), v.copied, "nothing is copied")
+        ComposeLiveness.assertLive("aLockWhileAskingDrawsAndCopiesNothing")
     }
 
     @Test
@@ -226,7 +246,7 @@ class AskBeforeShowOrCopyDrawnTest {
         assertEquals(emptyMap(), w.shown.toMap(), "a row no longer on screen keeps nothing")
 
         val v = world()
-        assertTrue(v.press(copyWord))
+        assertTrue(v.pressNamed(copyWord))
         v.asking()
         v.onScreen.value = false
         idle()

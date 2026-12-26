@@ -44,6 +44,7 @@ import { KindTile } from "./KindTile";
 import { Field } from "./Field";
 import { fmtDay, fmtDayYear, humanSize } from "./format";
 import { shownName } from "./itemtext";
+import { Address } from "./QuietLines";
 import { vaultLabel, vaultLabels } from "./vaultlabel";
 import { optionWithOwner, ownerOf } from "./vaultowner";
 import { applyListView, type SortMode, type TypeFilter } from "./listview";
@@ -134,7 +135,7 @@ const SYNC_FAILED_LINE = "Last sync failed — will retry";
 const VIEW_TITLES: Record<View, string> = {
   vault: "Vault",
   sharing: "Sharing",
-  health: "Vault health",
+  health: "Password health",
   settings: "Settings",
   admin: "Administration",
   trash: "Trash",
@@ -1308,12 +1309,13 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
                 />
               ) : (
                 <>
-              {/* Import/Export shrank to icons in the trash cluster so
-                  the + buttons are the toolbar's only labeled actions; Health moved to the nav. */}
+              {/* Import, Export and Trash: each an icon, its word beside it from 1024 px wide (.tool-word); narrower, the
+                  icon alone, its word the tooltip and the spoken name. Health is in the nav. */}
               {!readOnlyCopy && <button type="button" className="ghost" aria-label="Import" title="Import" onClick={() => { if (leaveEditorFirst()) return; closeLayers(); setImportOpen(true); }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: "-2px" }}>
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="3" x2="12" y2="15" />
                 </svg>
+                <span className="tool-word">Import</span>
               </button>}
               {/* The two export destinations live under one menu so the toolbar can't crush the
                   search box. Rendered whenever unlocked (§5.4.2 — the origin gate is gone). */}
@@ -1333,6 +1335,7 @@ export function Vault({ account, store, client, email, policy, readOnlyCopy: rea
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: "-2px" }}>
                   <path d="M3 6h18" /><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M10 11v6M14 11v6" />
                 </svg>
+                <span className="tool-word">Trash</span>
               </button>
                 </>
               )}
@@ -2014,9 +2017,12 @@ function ExportMenu({ onBackup, onCsv }: { onBackup: () => void; onCsv: () => vo
     <ToolMenu
       label="Export"
       trigger={
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: "-2px" }}>
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
-        </svg>
+        <>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: "-2px" }}>
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          <span className="tool-word">Export</span>
+        </>
       }
       items={[
         { text: "Back up vault…", run: onBackup },
@@ -2305,9 +2311,9 @@ export function Detail({ item, client, store, policy, readOnly, copyOut, vaultNa
                 return (
                   <div className="secret-row" key={`${i}:${uri}`} style={{ marginBottom: 6 }}>
                     {href ? (
-                      <a className="link site-uri" href={href} target="_blank" rel="noreferrer" onClick={onUsed}>{uri} ↗</a>
+                      <a className="link site-uri" href={href} target="_blank" rel="noreferrer" onClick={onUsed}><Address value={uri} /> ↗</a>
                     ) : (
-                      <span className="site-uri">{uri}</span>
+                      <span className="site-uri"><Address value={uri} /></span>
                     )}
                     <button className="ghost" onClick={() => copy("website", uri)}>Copy</button>
                   </div>
@@ -3367,7 +3373,7 @@ export function Editor({ initial, policy, vaultChoices, startPassword, onSave, o
     <>
     {/* The ask is drawn beside the form, never inside it: its own form must not submit the editor's. */}
     {asking.dialog}
-    <form className="sheet" autoComplete="off" onSubmit={submit}>
+    <form className="sheet item-editor" autoComplete="off" onSubmit={submit}>
       <button type="button" className="link" onClick={cancel}>
         {/* H133: the two-state twin of BackLink — same glyph and casing, but the label flips to
             the armed discard confirm, so it composes BACK_GLYPH instead of taking the component. */}
@@ -3393,7 +3399,7 @@ export function Editor({ initial, policy, vaultChoices, startPassword, onSave, o
       {isLogin && (
         <>
           <Field label="Username">
-            <input className="mono" value={login.username ?? ""} onChange={(e) => setLogin({ username: e.target.value })} />
+            <input value={login.username ?? ""} onChange={(e) => setLogin({ username: e.target.value })} />
           </Field>
           <div className="field">
             {/* BL-2: multi-child block (secret-row + confirm + StrengthBar) — Field can't wrap
@@ -3414,17 +3420,17 @@ export function Editor({ initial, policy, vaultChoices, startPassword, onSave, o
             {/* Edits uris[0] only; the tail (extra URIs written by other clients) is preserved. */}
             <input value={login.uris?.[0] ?? ""} onChange={(e) => setLogin({ uris: e.target.value ? [e.target.value, ...(login.uris ?? []).slice(1)] : (login.uris ?? []).slice(1) })} placeholder="https://" />
           </Field>
-          <Field label="One-time code setup key (otpauth:// link or text)" prompt>
+          <Field label="One-time code setup key">
             {/* RAW text while typing — normalizing per keystroke rewrote the field to an
                 otpauth:// URI on the first character. Normalized once, in submit. */}
             {closedAtOpen.includes("totp") ? (
               <div className="secret-row">
-                <input className={keptClass("totp", "mono")} aria-label="One-time code setup key (otpauth:// link or text)" aria-describedby={keptSaid("totp")} type={open.totp ? "text" : "password"} autoComplete="new-password" spellCheck={false} autoCorrect="off" autoCapitalize="off" data-print-secret value={fieldValue("totp", login.totp)} onChange={(e) => typed({ ...doc, login: { ...login, totp: e.target.value } }, "totp")} placeholder={kept.includes("totp") ? undefined : "optional"} />
-                {keptUntouched("totp") && <KeptMask id={keptSaid("totp")!} name="One-time code setup key (otpauth:// link or text)" />}
-                <button type="button" className="ghost" aria-label={pressName(open.totp === true, "One-time code setup key (otpauth:// link or text)")} onClick={() => toggleShown("totp")}>{open.totp ? "Hide" : "Show"}</button>
+                <input className={keptClass("totp", "mono")} aria-label="One-time code setup key" aria-describedby={keptSaid("totp")} type={open.totp ? "text" : "password"} autoComplete="new-password" spellCheck={false} autoCorrect="off" autoCapitalize="off" data-print-secret value={fieldValue("totp", login.totp)} onChange={(e) => typed({ ...doc, login: { ...login, totp: e.target.value } }, "totp")} placeholder={kept.includes("totp") ? undefined : "otpauth:// link or text (optional)"} />
+                {keptUntouched("totp") && <KeptMask id={keptSaid("totp")!} name="One-time code setup key" />}
+                <button type="button" className="ghost" aria-label={pressName(open.totp === true, "One-time code setup key")} onClick={() => toggleShown("totp")}>{open.totp ? "Hide" : "Show"}</button>
               </div>
             ) : (
-              <input className={keptClass("totp", "mono")} spellCheck={false} autoCorrect="off" autoCapitalize="off" data-print-secret value={login.totp ?? ""} onChange={(e) => typed({ ...doc, login: { ...login, totp: e.target.value } }, "totp")} placeholder={keptMask("totp") ?? "optional"} />
+              <input className={keptClass("totp", "mono")} spellCheck={false} autoCorrect="off" autoCapitalize="off" data-print-secret value={login.totp ?? ""} onChange={(e) => typed({ ...doc, login: { ...login, totp: e.target.value } }, "totp")} placeholder={keptMask("totp") ?? "otpauth:// link or text (optional)"} />
             )}
           </Field>
         </>
@@ -3462,13 +3468,13 @@ export function Editor({ initial, policy, vaultChoices, startPassword, onSave, o
                 VALUE renders through padMonth so a foreign-written "1" displays as "01".
                 BL-2: two selects under one label — name each directly. */}
             <div className="row">
-              <select value={padMonth(card.expMonth ?? "") ?? ""} aria-label="Expiry month" onChange={(e) => setCard({ expMonth: e.target.value })} style={{ width: "auto" }}>
+              <select className="mono" value={padMonth(card.expMonth ?? "") ?? ""} aria-label="Expiry month" onChange={(e) => setCard({ expMonth: e.target.value })} style={{ width: "auto" }}>
                 <option value="">month</option>
                 {MONTH_CHOICES.map((m) => (
                   <option key={m} value={m}>{m}</option>
                 ))}
               </select>
-              <select value={card.expYear ?? ""} aria-label="Expiry year" onChange={(e) => setCard({ expYear: e.target.value })} style={{ width: "auto" }}>
+              <select className="mono" value={card.expYear ?? ""} aria-label="Expiry year" onChange={(e) => setCard({ expYear: e.target.value })} style={{ width: "auto" }}>
                 <option value="">year</option>
                 {yearChoices.map((y) => (
                   <option key={y} value={y}>{y}</option>

@@ -45,6 +45,7 @@ private suspend fun registerAtTheFloor(http: HttpClient, s: Services, me: Me, au
 }
 
 class SetupTestHeadlessTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
     private fun portIsFree(port: Int): Boolean = runCatching { ServerSocket(port, 1, InetAddress.getByName("127.0.0.1")).close() }.isSuccess

@@ -1,5 +1,7 @@
 # Login health — staleness ranking + guided verification
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status:** DESIGN, owner-ratified 2026-08-22 (three forks answered inline below).
 **Asks it answers (owner, 2026-08-22):**
 1. Rank logins by how long since they were used / changed, and surface the oldest and stalest.

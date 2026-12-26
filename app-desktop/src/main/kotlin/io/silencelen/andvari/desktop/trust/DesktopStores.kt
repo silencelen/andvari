@@ -2,6 +2,9 @@ package io.silencelen.andvari.desktop.trust
 
 import io.silencelen.andvari.core.app.PreCutoverStore
 import io.silencelen.andvari.core.app.PreCutoverStores
+import io.silencelen.andvari.core.app.content.ContentStores
+import io.silencelen.andvari.core.app.content.KeptSwitch
+import io.silencelen.andvari.core.app.content.SwitchAsk
 import io.silencelen.andvari.core.app.engine.SqliteVaultCacheFiles
 import io.silencelen.andvari.core.app.engine.VaultCacheFiles
 import io.silencelen.andvari.core.client.DeviceStateFile
@@ -120,8 +123,11 @@ class DesktopHome(
      * What a lock cuts short, under the same opt-in ([DesktopContentStores]). A start with the switch off keeps the
      * records of the copies that stay ([OptInCacheFiles.spared]); an opening with it off carries its own account's.
      */
+    /** What a start with the switch off may delete ([deletesAtStart]): read before the content's records are wiped. */
+    private val startDeletes: Set<String> = if (keepAtStart == Keep.OFF) deletesAtStart() else emptySet()
+
     val content = DesktopContentStores(
-        contentDir, wipeAtStart = keepAtStart == Keep.OFF, within = root,
+        contentDir, wipeAtStart = keepAtStart == Keep.OFF, within = root, deletesAtStart = { startDeletes },
         spareAtStart = { if (keepAtStart == Keep.OFF) cacheFiles.spared() else emptySet() },
         carryAllowed = { keepNow() == Keep.OFF },
     ) { keepNow() == Keep.ON }
@@ -145,7 +151,7 @@ class DesktopHome(
 
     init {
         if (keepAtStart == Keep.OFF) {
-            cacheFiles.deleteAll(cacheFiles.spared())
+            cacheFiles.deleteExactly(startDeletes)
             secureFile.deleteUnread()
         }
     }
@@ -156,6 +162,7 @@ class DesktopHome(
      * only their account can read, because this computer has no key store (note N2).
      */
     fun setKeepSignIn(on: Boolean, account: String? = null, plainFile: Boolean = false) {
+        if (!on) return setKeepOff(SwitchAsk.NONE, null, spareStopped = false) { null }
         // A copy at rest stopped at a jump of the server's change counter goes only by its person's own end, after its
         // question was answered (core's keepOffConfirmed deletes it then): while one is here,
         // the switch cannot go off without deleting it, so it stays as it is, and nothing is written or deleted.
@@ -175,15 +182,78 @@ class DesktopHome(
         val spared = if (on) emptySet() else cacheFiles.spared()
         content.keepChanged(on, spared)
         if (!on) cacheFiles.deleteAll(spared)
+        // Switching on: the records now lie on disk, so core is told again, and an open vault's lock note stops counting
+        // the lines of loss that moved there (a stale count would set them aside at the next opening).
+        if (on) consentWithdrawn()
     }
 
     /**
-     * Called once the switch reads as off and before any file is deleted: the app interface's
-     * `atRestConsentChanged()` ([TrustSeam] sets it). The engine reads the switch as its at-rest consent
-     * ([io.silencelen.andvari.core.app.engine.AppEngine.keepsAtRest]).
+     * Called once the switch reads as off and before any file is deleted, and once the switch reads as on and the
+     * records have moved to disk: the app interface's `atRestConsentChanged()` ([TrustSeam] sets it), which re-marks the
+     * open vault's unshown lines either way and does the rest only for a switch that is off. The engine reads the
+     * switch as its at-rest consent ([io.silencelen.andvari.core.app.engine.AppEngine.keepsAtRest]).
      */
     @Volatile
     var consentWithdrawn: () -> Unit = {}
+
+    /**
+     * The names the last switch-off was allowed to delete ([KeptSwitch.mayDelete]): every path it removed is one of them.
+     * Kept for the tests to read.
+     */
+    @Volatile
+    internal var switchDeletes: Set<String> = emptySet()
+        private set
+
+
+    /**
+     * The switch goes off. The one may-delete set ([KeptSwitch.mayDelete]) decides what goes; every other record and copy
+     * stays at rest until its account's next opening reads it. [ask]: the yes in force, for the account whose copy is [askedCopy]
+     * (core's [io.silencelen.andvari.core.app.DesktopAppApi.keepOffAskedCopy]) where it names one. [spareStopped]: no stopped
+     * line was shown, so a stopped copy stays with its stop and
+     * the switch goes off all the same. [carries]: core's answer of the copy the open vault carries
+     * ([io.silencelen.andvari.core.app.DesktopAppApi.keepOffCarries]).
+     */
+    fun setKeepOff(ask: SwitchAsk, askedCopy: String?, spareStopped: Boolean, carries: () -> String?) {
+        // A copy at rest stopped at a jump goes only by its person's own end (core's keepOffConfirmed deletes it then); on
+        // a road that showed no stopped line it is spared with its stop instead.
+        if (stoppedCopyAtRest() && !spareStopped) return
+        // What lies at rest before core is told: core deletes the copy it carries itself, and that copy is in the set too.
+        val before = content.namesAtRest() + cacheFiles.namesAtRest()
+        // Before the switch reads as off: the copy the open vault will carry, and that account's records copied to memory
+        // (READ), so that core, composing the vault again, finds them there.
+        // Not on the stopped line's yes: core's end of the stop already composed the vault in memory over no copy at rest,
+        // and that line names the copy and its records, not the loss lines, which stay at rest.
+        val carryingKey = if (ask == SwitchAsk.STOPPED_COPY) null else runCatching { carries() }.getOrNull()?.let { KeptSwitch.keyOf(it) }
+        val read = content.carryToMemory(carryingKey).toMutableSet()
+        prefs.write(false, null, false)
+        // Core is told before any file is deleted: an open vault moves to memory with what is queued.
+        consentWithdrawn()
+        // The kept session goes at once.
+        secureFile.keepChanged(false)
+        runCatching { carries() }.getOrNull()?.let { read += it }
+        val askedKey = askedCopy?.let { KeptSwitch.keyOf(it) } ?: if (ask == SwitchAsk.OPEN_WORK) carryingKey else null
+        val atRest = before + content.namesAtRest() + cacheFiles.namesAtRest()
+        val set = KeptSwitch.mayDelete(atRest, read, ask, askedKey, cacheFiles::holdsWork, emptySet())
+        switchDeletes = set
+        content.keepOff(set, read)
+        // The locked and the open line name the loss lines ("messages"): with their record gone, the asked account's
+        // lock note keeps no mark of them, so the next start says nothing of lines no longer there. The note stays.
+        // Lines this run read are in memory still, to be shown: the note's mark of them, set again when core was told,
+        // stays as it is.
+        if (askedKey != null && (ask == SwitchAsk.LOCKED_WORK || ask == SwitchAsk.OPEN_WORK)) {
+            atRest.filter { it.endsWith(ContentStores.UNSAVED) && KeptSwitch.keyOf(it) == askedKey }
+                .map { it.removeSuffix(ContentStores.UNSAVED) }
+                .filter { prefix -> prefix + ContentStores.UNSHOWN_LINES !in read }
+                .forEach { content.stores.unshownLinesAsked(it) }
+        }
+        cacheFiles.deleteExactly(set)
+    }
+
+    /** At a start with the switch off: the same set with nothing read and nothing asked, read before any file goes. */
+    private fun deletesAtStart(): Set<String> {
+        val atRest = SafeDelete.entries(contentDir).map { it.name }.toSet() + cacheFiles.namesAtRest()
+        return KeptSwitch.mayDelete(atRest, emptySet(), SwitchAsk.NONE, null, cacheFiles::holdsWork, emptySet())
+    }
 
     /**
      * A copy at rest on this computer says that it is stopped at a jump of the server's change counter, or its mark cannot
@@ -200,13 +270,15 @@ class DesktopHome(
 
     /**
      * The person answered the question an unreadable settings file raised. The file is kept under a new name first
-     * (never deleted for not being readable), then the answer is written as a new one.
+     * (never deleted for not being readable), then the answer is written as a new one. Off, the switch goes with the
+     * yes in force [offAsk]: "Remove it from this computer" names every copy; "Keep it on this computer" under a policy
+     * that forbids a copy names none.
      */
-    fun answerUnreadablePrefs(on: Boolean, account: String? = null, plainFile: Boolean = false) {
+    fun answerUnreadablePrefs(on: Boolean, account: String? = null, plainFile: Boolean = false, offAsk: SwitchAsk = SwitchAsk.EVERY_COPY) {
         // "No" would switch off over a stopped copy at rest ([setKeepSignIn]): the settings stay as they are, unread.
         if (!on && stoppedCopyAtRest()) return
         prefs.setAside()
-        setKeepSignIn(on, account, plainFile)
+        if (on) setKeepSignIn(true, account, plainFile) else setKeepOff(offAsk, null, spareStopped = false) { null }
     }
 
     companion object {
@@ -430,12 +502,30 @@ class OptInCacheFiles(
     /** The switch now belongs to another account, or another account is open: no copy opened so far is its own. */
     fun newOwner() = synchronized(own) { own.clear() }
 
+    /** The names in this folder a switch may delete: every entry but an account's held store and the files beside it. */
+    fun namesAtRest(): Set<String> =
+        SafeDelete.entries(dir).map { it.name }.filterNot { n -> isHeldStore(JOURNALS.firstOrNull { n.endsWith(it) }?.let { n.removeSuffix(it) } ?: n) }.toSet()
+
+    /**
+     * Whether the copy [fileName] holds work: changes never sent or that cannot be told ([holdsUnsent]), kept records with
+     * something to finish ([keptHolds]), or a stop, or a mark that cannot be read.
+     */
+    fun holdsWork(fileName: String): Boolean = markOf(fileName) != false || holdsUnsent(fileName, "") != false || keptHolds(fileName)
+
+    /** Deletes exactly the entries [names] names here, each by its own path; never a held store. */
+    fun deleteExactly(names: Set<String>) {
+        SafeDelete.entries(dir).forEach { f ->
+            val base = JOURNALS.firstOrNull { f.name.endsWith(it) }?.let { f.name.removeSuffix(it) } ?: f.name
+            if (f.name in names && !isHeldStore(base)) SafeDelete.tree(f, within)
+        }
+    }
+
     /**
      * Whether this computer's own deletion leaves the copy [fileName]: it is not the switch's account's own ([own]) and
      * holds changes that were never sent, or that cannot be told ([holdsUnsent]). Such a copy stays, as it is, until
      * its own account signs out or forgets its server here (the shared code's [delete]).
      */
-    private fun spares(fileName: String): Boolean = synchronized(own) { fileName !in own } && (holdsUnsent(fileName, "") != false || keptHolds(fileName))
+    private fun spares(fileName: String): Boolean = holdsUnsent(fileName, "") != false || keptHolds(fileName)
 
     /** Read from the database as it is, without its account's key; nothing is opened as a cache, made or deleted. */
     override fun holdsUnsent(fileName: String, userId: String): Boolean? {
@@ -838,3 +928,9 @@ internal fun ownerOnlyFileAttrs(dir: File): Array<java.nio.file.attribute.FileAt
 internal fun ownerOnlyFile(f: File) {
     if (f.isFile && posix(f.absoluteFile.parentFile)) runCatching { Files.setPosixFilePermissions(f.toPath(), PosixFilePermissions.fromString("rw-------")) }
 }
+
+/**
+ * The copy's file name for [key] ([KeptSwitch.cacheFileOf]), under the desktop's own word for it. Core's name for it
+ * stays clear of the words the Swift export reads as a method family; the desktop has no such export.
+ */
+internal fun KeptSwitch.copyName(key: String): String = cacheFileOf(key)

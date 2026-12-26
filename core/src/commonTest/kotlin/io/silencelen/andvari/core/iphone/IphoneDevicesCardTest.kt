@@ -28,7 +28,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Settings' card Your devices in its first form: the press, the list it opens, its Close, and every road that ends an open. */
+/** Settings' card Your devices in its first form: the press, the list it opens, its Back, and every road that ends an open. */
 class IphoneDevicesCardTest {
     /** The engine's devices, counting every call and able to hold or fail the open. */
     private class Counted(val inner: DevicesApi) : DevicesApi by inner {
@@ -156,10 +156,12 @@ class IphoneDevicesCardTest {
             assertTrue(m.settingsOnShow(), "the bed: the page")
         }
 
-        fun back() {
-            assertIs<IphoneRow.Back>(all().single { it.id == BACK }, BACK).tap.press(emptyMap())
+        fun back(id: String = BACK) {
+            assertIs<IphoneRow.Back>(all().single { it.id == id }, id).tap.press(emptyMap())
             seen()
         }
+
+        fun backRow(id: String, list: IphoneRowList = screens.rows): IphoneRow.Back = assertIs<IphoneRow.Back>(all(list).single { it.id == id }, id)
 
         fun lock() {
             screens.actions.lock()
@@ -199,14 +201,12 @@ class IphoneDevicesCardTest {
         const val SETTINGS = "vault.settings"
         const val BACK = "vault.settings.back"
         const val TWO_STEP_ROOT = "vault.settings.twoStep."
-        const val TWO_STEP_OPEN = "vault.settings.twoStep.open"
         const val DELETION_ROOT = "vault.settings.deletion."
         const val DELETION_OPEN = "vault.settings.deletion.open"
         const val OPEN = "vault.settings.devices.open"
         const val TITLE = "vault.settings.devices.title"
         const val REVOKE_LINE = "vault.settings.devices.revokeLine"
         const val ADD = "vault.settings.devices.add"
-        const val CLOSE = "vault.settings.devices.close"
         const val PASSWORD_FIELD = "vault.settings.devices.password"
         const val REVOKE = "vault.settings.devices.revoke."
 
@@ -244,6 +244,7 @@ class IphoneDevicesCardTest {
         is IphoneRow.Line -> r.text
         is IphoneRow.Title -> r.text
         is IphoneRow.Press -> r.label
+        is IphoneRow.Back -> r.label
         else -> throw AssertionError(id)
     }
 
@@ -356,7 +357,7 @@ class IphoneDevicesCardTest {
         b.noOtherAsked()
     }
 
-    /** Attack: this device not first, a device out of the engine's order, a line with another entry or values, or a row past Close. */
+    /** Attack: this device not first, a device out of the engine's order, a line with another entry or values, or a row before its Back or a Close. */
     @Test
     fun threeDevicesAreDrawnThisOneFirstThenTheEnginesOrder() {
         val b = Bed()
@@ -365,12 +366,12 @@ class IphoneDevicesCardTest {
         val c = row("id-c", "name-c", HowDeviceJoined.LINKED, live = false, current = false, linkedFrom = "name-a")
         val rows = b.built(screen(listOf(a, here, c)))
         assertEquals(
-            listOf(TITLE, REVOKE_LINE, "device", state(0), "device", state(1), "device", state(2), PASSWORD_FIELD) + SETTING + listOf(ADD, CLOSE),
+            listOf(IphoneDevicesRows.BACK, TITLE, REVOKE_LINE, "device", state(0), "device", state(1), "device", state(2), PASSWORD_FIELD) + SETTING + listOf(ADD),
             numberless(rows.map { it.id }),
         )
         assertEquals(3, devices(rows).size, "one row of one entry per device")
 
-        assertIs<IphoneRow.Title>(rows.single { it.id == TITLE })
+        assertFalse(assertIs<IphoneRow.Title>(rows.single { it.id == TITLE }).small, "the page's title")
         assertEquals(IphonePlaceholder.DEVICES, entry(rows, TITLE).first)
         assertEquals(IphoneSentences.line(screen(emptyList()).revokeLine).shown(), textOf(rows, REVOKE_LINE).shown())
         assertEquals(IphoneLineLook.QUIET, look(rows, REVOKE_LINE))
@@ -397,9 +398,9 @@ class IphoneDevicesCardTest {
         assertEquals(1, devices(twice).flatMap { it.entries }.flatMap { it.menu }.count { it.id.startsWith(REVOKE) }, "one press for one id")
         val ids = twice.map { it.id } + devices(twice).flatMap { it.entries }.flatMap { it.menu }.map { it.id }
         assertEquals(ids.size, ids.toSet().size, "no id twice: $ids")
-        val close = assertIs<IphoneRow.Press>(rows.single { it.id == CLOSE })
-        assertEquals(IphonePlaceholder.CLOSE, ph(close.label, "close").placeholder)
-        assertTrue(close.enabled)
+        val back = assertIs<IphoneRow.Back>(rows.single { it.id == IphoneDevicesRows.BACK })
+        assertEquals(IphonePlaceholder.ITEM_BACK, ph(back.label, "back").placeholder)
+        assertTrue(back.enabled)
 
         // The other ways of joining take their own entries.
         val more = b.built(screen(listOf(row("id-d", "name-d", HowDeviceJoined.RECOVERED, true, false), row("id-e", "name-e", HowDeviceJoined.NOT_KNOWN, true, false))))
@@ -435,7 +436,7 @@ class IphoneDevicesCardTest {
         }
         assertEquals(listOf(ItemText.label(broken())), joined(device(rows, 0)).second)
         assertEquals(listOf(ItemText.label(long())), joined(device(rows, 2)).second)
-        for (id in listOf(TITLE, REVOKE_LINE, ADD, CLOSE)) assertEquals(textOf(calm, id).shown(), textOf(rows, id).shown(), id)
+        for (id in listOf(TITLE, REVOKE_LINE, ADD, IphoneDevicesRows.BACK)) assertEquals(textOf(calm, id).shown(), textOf(rows, id).shown(), id)
         assertEquals(joined(device(calm, 1)), joined(device(rows, 1)))
         val ids = rows.map { it.id } + devices(rows).flatMap { it.entries }.flatMap { e -> listOf(e.id) + e.menu.map { it.id } }
         assertEquals(ids.size, ids.toSet().size, "distinct: $ids")
@@ -443,12 +444,12 @@ class IphoneDevicesCardTest {
         for (id in ids) for (h in held) assertFalse(h in id, "$id holds a device's value")
 
         val empty = b.built(screen(emptyList()))
-        assertEquals(listOf(TITLE, REVOKE_LINE, PASSWORD_FIELD) + SETTING + listOf(ADD, CLOSE), empty.map { it.id })
+        assertEquals(listOf(IphoneDevicesRows.BACK, TITLE, REVOKE_LINE, PASSWORD_FIELD) + SETTING + listOf(ADD), empty.map { it.id })
         b.noOtherAsked()
         b.crashes.none()
     }
 
-    /** Attack: Close asks nothing, or a way off the page leaves the list hidden or asks the engine what Android does not. */
+    /** Attack: Back asks nothing, or a way off the page leaves the list hidden or asks the engine what Android does not. */
     @Test
     fun closeAndEveryWayOffDoAsTheTwoStepCardAndTheListIsDrawnAfter() {
         val b = Bed()
@@ -456,24 +457,27 @@ class IphoneDevicesCardTest {
         b.tap(OPEN)
         assertNotNull(b.screen(), "the bed: open")
         val card = b.card()
-        assertEquals(TITLE, card.first())
-        assertEquals(CLOSE, card.last())
+        assertEquals(listOf(IphoneDevicesRows.BACK, TITLE), card.take(2), "$card")
+        assertFalse("${ROOT}close" in card, "no Close: $card")
         assertFalse(OPEN in card, "$card")
-        assertTrue(b.press(CLOSE).enabled)
+        assertTrue(b.backRow(IphoneDevicesRows.BACK).enabled)
 
-        b.tap(CLOSE)
+        b.back(IphoneDevicesRows.BACK)
         assertEquals(1, b.asks.closes)
         assertNull(b.screen(), "closed")
         assertEquals(listOf(OPEN), b.card())
 
         // The way back asks nothing; the list stands, and the card stands open again in Settings.
         b.tap(OPEN)
-        b.back()
+        // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+        // leaves Settings while the card stays open.
+        b.m.closeSettings()
+        b.seen()
         assertFalse(b.m.settingsOnShow())
         assertEquals(1, b.asks.closes, "the way back asks nothing")
         b.listDrawn()
         b.open()
-        assertEquals(TITLE, b.card().first(), "still open")
+        assertEquals(TITLE, b.card()[1], "still open")
 
         // A lock asks nothing; the list stands after the unlock.
         b.lock()
@@ -505,7 +509,10 @@ class IphoneDevicesCardTest {
         b.open()
         b.tap(OPEN)
         assertNotNull(b.screen())
-        b.back()
+        // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+        // leaves Settings while the card stays open.
+        b.m.closeSettings()
+        b.seen()
         b.screens.actions.closeDevices()
         b.seen()
         assertEquals(0, b.asks.closes, "the list stands: no close")
@@ -523,7 +530,7 @@ class IphoneDevicesCardTest {
         b.screens.actions.closeExport()
         b.seen()
         assertTrue(TITLE in b.ids(), "the page again")
-        b.tap(CLOSE)
+        b.back(IphoneDevicesRows.BACK)
         assertEquals(1, b.asks.closes)
         b.screens.actions.openExport(ExportKind.CSV) {}
         b.seen()
@@ -536,7 +543,7 @@ class IphoneDevicesCardTest {
         b.crashes.none()
     }
 
-    /** Attack: an id outside the card, or one that stands twice beside the other cards of Settings, all three open. */
+    /** Attack: an id outside the card, one that stands twice, or another card of Settings drawn beside it while open too. */
     @Test
     fun everyIdIsTheCardsOnceBesideTheOtherOpenCards() {
         val b = Bed()
@@ -545,17 +552,17 @@ class IphoneDevicesCardTest {
         for (id in all.map { it.id }) assertTrue(id.startsWith(ROOT), id)
 
         b.open()
-        b.tap(TWO_STEP_OPEN)
+        // A card's page draws that card alone, and an open Two-step's page would stand in its place: the deletion card,
+        // which unfolds inside Settings, opens first, then this card, whose page draws no other card beside it.
         b.tap(DELETION_OPEN)
         b.tap(OPEN)
         val account = assertNotNull(b.api.snapshot.account)
-        assertNotNull(account.twoStep, "the bed: two-step open")
         assertNotNull(account.deletion, "the bed: deletion open")
         assertNotNull(account.devices, "the bed: devices open")
         val ids = b.ids()
         assertEquals(ids.size, ids.toSet().size, "distinct: $ids")
-        assertTrue(ids.any { it.startsWith(TWO_STEP_ROOT) } && ids.any { it.startsWith(DELETION_ROOT) })
-        assertTrue(TITLE in ids && CLOSE in ids, "$ids")
+        assertFalse(ids.any { it.startsWith(TWO_STEP_ROOT) } || ids.any { it.startsWith(DELETION_ROOT) }, "no other card beside the card's page: $ids")
+        assertTrue(TITLE in ids && IphoneDevicesRows.BACK in ids, "$ids")
         b.noOtherAsked()
         b.crashes.none()
     }

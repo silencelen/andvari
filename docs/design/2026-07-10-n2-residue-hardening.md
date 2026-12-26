@@ -1,5 +1,7 @@
 # N2 — residue hardening batch (design, 2026-07-10)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 Seven filed residue items, one cycle, one review, cut as **0.13.1** (hardening/honesty; no wire
 change, no new feature surface). Ground truth for every item was re-verified against HEAD
 `bd798b9` by a read-only survey before this design; file:line refs below are from that survey.

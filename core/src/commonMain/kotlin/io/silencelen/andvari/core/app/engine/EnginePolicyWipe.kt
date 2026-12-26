@@ -127,6 +127,12 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
     private fun <T> marking(body: PolicyWipeMarks.() -> T): T = kotlinx.atomicfu.locks.synchronized(marksLock) { marks.body() }
 
     /**
+     * The app let go the editor the removal closed with work not saved yet: the notice that stands for [userId] at
+     * [origin] says so ([PolicyWipeMarks.editorDropped]), under [marksLock]. False where none stands.
+     */
+    internal fun editorDropped(origin: String, userId: String): Boolean = marking { this.editorDropped(origin, userId) }
+
+    /**
      * Per account, as (origin, user id): the kept moves and own departures that were there when this process's start put
      * the wipe of a copy counted earlier aside to wait for the server's answer. That wipe takes only those; what an
      * opening beside the counted copy began since stays. Held under [marksLock]; gone once that mark ends or is counted
@@ -455,7 +461,9 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         app.vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId && it.keptAtRest && it.wipeOwed } ?: return
         if (runCatching { app.engine.cacheFiles?.stopMarked(EngineVault.cacheName(app, origin, userId), userId) }.getOrNull() != false) return
         if (jumpFirst(origin, userId, app.policies.get(origin)?.lastJumpRev) != JumpFirst.NOT_ABOVE) return
-        val fault = app.closeVaultForWipe()
+        // The close notes an open editor on the wipe's road ([CloseRoad.WIPE]) as pending only, for the app that keeps it
+        // across the composition again: nothing was removed, so no notice is marked for it.
+        val fault = app.closeVaultForWipe(io.silencelen.andvari.core.app.content.CloseRoad.WIPE)
         app.afterClose({ fault }) {
             app.reopenAfterWipe()
             app.publish()
@@ -869,7 +877,8 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         if (app.policies.get(origin)?.offlineCacheAllowed == true) {
             marking { end(origin, userId) }
             val v = app.vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId && it.wipeOwed }
-            val fault = if (v != null) app.closeVaultForWipe() else null
+            // An open editor is noted as pending only ([CloseRoad.WIPE]), as at [openLifted]: no notice is marked for it.
+            val fault = if (v != null) app.closeVaultForWipe(io.silencelen.andvari.core.app.content.CloseRoad.WIPE) else null
             app.afterClose({ fault }) {
                 if (v != null && app.phase == AppPhase.UNLOCKED) {
                     app.reopenAfterWipe()
@@ -1094,13 +1103,22 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
     private fun wipe(origin: String, userId: String, said: List<ItemNotice>, givenUp: List<ItemNotice>) {
         val v = app.vault?.takeIf { !it.closed && it.origin == origin && it.userId == userId && (it.keptAtRest || it.wipeOwed) }
         // The wipe completes whatever the vault's close threw (the forbidden copy goes in this run), then throws it on.
-        val fault = if (v != null) app.closeVaultForWipe() else null
+        // The close notes an open editor on the wipe's road ([CloseRoad.WIPE]), for the app that keeps that editor.
+        val fault = if (v != null) app.closeVaultForWipe(io.silencelen.andvari.core.app.content.CloseRoad.WIPE) else null
+        // That editor held typing not saved, or files added: the notice never says nothing was lost. Kept with the notice's
+        // own record, in the same write, so its first draw and every draw after a restart say so
+        // ([PolicyWipeMarks.Count.editorWent]). Where the deletion refuses, it is kept with the counted mark instead.
+        val editorNoted = v?.editorNotedAtClose == io.silencelen.andvari.core.app.content.CloseRoad.WIPE
         app.afterClose({ fault }) {
             val gone = app.dropCopyLocked(origin, userId)
             val count = marks.mark(origin, userId)?.count
             if (gone && count != null) {
-                marks.gone(origin, userId, count)
+                marks.gone(origin, userId, if (editorNoted) count.withEditorWent() else count)
                 marking { end(origin, userId) }
+            } else if (!gone && editorNoted) {
+                // The copy stays at rest, counted: the notice a later start, opening or verified card makes when it removes
+                // the copy is made from that count alone ([wipeCounted]), so the count keeps the editor's note.
+                marking { mark(origin, userId)?.count?.takeIf { !it.editorWent }?.let { counted(origin, userId, it.withEditorWent()) } }
             }
             // A deletion that refused (a stop that cannot be read at the deletion) leaves the copy at rest with its count:
             // the opening is composed in memory beside it, as after a wipe, and does not read that copy's stop again.
@@ -1214,7 +1232,10 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
             // kept none, and the notice must never say that nothing was lost while it keeps some.
             val held = EngineHeldStore.counts(app, m.origin, m.userId).first
             val told = if (held > count.held) {
-                PolicyWipeMarks.Count(count.notSent, count.unsure, count.cannotTell, count.captures, count.unopened, count.moves, held, count.parked)
+                PolicyWipeMarks.Count(
+                    count.notSent, count.unsure, count.cannotTell, count.captures, count.unopened, count.moves, held, count.parked,
+                    editorWent = count.editorWent,
+                )
             } else count
             marks.gone(m.origin, m.userId, told)
             forget(m.origin, m.userId)
@@ -1311,12 +1332,14 @@ internal class EnginePolicyWipe(private val app: EngineAppApi) {
         val name = app.labelFor(g.origin)?.name?.takeIf { it.isNotBlank() } ?: g.origin
         val s = shown
         val c = g.count
+        // The wipe closed an open editor that held work ([wipe]): only every change saved had synced.
+        val went = c.editorWent
         if (s != null && shownFor == g.origin to g.userId && s.serverName == name && s.notSent == c.notSent && s.unsure == c.unsure &&
             s.cannotTell == c.cannotTell && s.unopened == c.unopened && s.unfinishedMoves == c.moves &&
-            s.held == c.held && s.parked == c.parked
+            s.held == c.held && s.parked == c.parked && s.editorWorkWent == went && s.editorDropped == c.editorDropped
         ) return s
         shownFor = g.origin to g.userId
-        return PolicyWipeNotice(g.origin, name, c.notSent, c.unsure, c.cannotTell, c.unopened, c.moves, c.held, c.parked).also { shown = it }
+        return PolicyWipeNotice(g.origin, name, c.notSent, c.unsure, c.cannotTell, c.unopened, c.moves, c.held, c.parked, went, c.editorDropped).also { shown = it }
     }
 
     /** The account whose notice [shown] is. */

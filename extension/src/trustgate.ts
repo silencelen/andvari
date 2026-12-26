@@ -6,8 +6,14 @@
  * and the operator key's 32-hex short form for anyone who wants to check. This module owns the exact strings so
  * trustgate.test.ts pins them and a wording drift breaks the test before it ships.
  *
- * LEAF module (no chrome import): the host parse uses WHATWG `URL`, so `node --test` loads it directly.
+ * It also draws the quiet lines (§4.4: every screen that asks for an existing account's master password names
+ * the account and the instance), for the popup and the passkey prompt alike.
+ *
+ * LEAF module (no chrome import): the host parse uses WHATWG `URL`, so `node --test` loads it directly. Its two imports
+ * are leaves too (copy.ts, addressbreak.ts).
  */
+import { addressParts } from "./addressbreak.ts";
+import { ACCOUNT_LINE_SPOKEN, PASSWORD_FIELD_DESCRIBED, SERVER_LINE_SPOKEN } from "./copy.ts";
 
 /** Approved wording (the design's own words, §12.3): the title at first use. */
 export const TRUST_GATE_HEADING = "Connect to this server?";
@@ -36,11 +42,6 @@ export function quotedCardName(name: string): string {
  */
 export const TRUST_GATE_CARD_LINE = "It calls itself “{0}” — nobody you know has vouched for it.";
 
-/** Approved wording (the design's own words, §4.4): the password label; {0} the email, {1} the server. */
-export const MASTER_PASSWORD_FOR_ON = "Master password for {0} on {1}";
-/** Approved wording: the password label while no email is typed yet; {0} the server. */
-export const MASTER_PASSWORD_ON = "Master password on {0}";
-
 /** Approved wording: the operator key's short form, for anyone who wants to check it; {0} the key in groups of eight. */
 export const OPERATOR_KEY_LINE = "Operator key: {0}";
 
@@ -54,14 +55,144 @@ export function trustGateCardLine(name: string): string {
   return fill(TRUST_GATE_CARD_LINE, quotedCardName(name));
 }
 
+/** Characters an email is shown and spoken without beside a master-password field: format characters (the direction
+ *  embeddings, overrides, isolates and marks, zero-width spaces and joiners, the word joiner, the byte order mark),
+ *  control characters (line feed, carriage return, next line and the rest) and the line and paragraph separators. */
+const EMAIL_DROPPED = /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/gu;
+
+/** [raw] as an email is shown and spoken beside a master-password field: the characters above dropped, the ends
+ *  trimmed, never cut (web/src/ui/QuietLines.tsx emailAsShown's twin). */
+export function emailAsShown(raw: string): string {
+  return raw.replace(EMAIL_DROPPED, "").trim();
+}
+
+/** The server a master password goes to, as the browser serialises it
+ *  (`new URL(url).origin`: the scheme, the host in ASCII, a port that is not the default, no path), never a name the
+ *  server gives itself and never the string as typed; "" when [url] is empty, does not parse or has no origin. */
+export function serverOriginShown(url: string): string {
+  if (url === "") return "";
+  try {
+    const origin = new URL(url).origin;
+    return origin === "null" ? "" : origin;
+  } catch {
+    return "";
+  }
+}
+
 /**
- * §4.4: "Every screen that asks for an existing account's master password names the account and the instance: Master
- * password for *email* on *name* (*origin*)." The popup's password label. The name is shown beside its origin (T-R8);
- * with no email typed yet the account part is left out, and with no card name the origin alone names the server.
+ * §4.4: the master-password field's description, one string for one visually hidden element:
+ * "Account, {email}, Server, {origin}"; "Server, {origin}" while no email is known or typed; "Account, {email}" while
+ * no server is known; "" with neither. [email] is already cleaned (emailAsShown).
  */
-export function masterPasswordLabel(email: string, name: string | null, origin: string): string {
-  const server = name === null || name === "" ? origin : `${name} (${origin})`;
-  return email.trim() === "" ? fill(MASTER_PASSWORD_ON, server) : fill(MASTER_PASSWORD_FOR_ON, email.trim(), server);
+export function passwordFieldDescription(email: string, origin: string): string {
+  if (origin === "") return email === "" ? "" : fill(ACCOUNT_LINE_SPOKEN, email);
+  return email === "" ? fill(SERVER_LINE_SPOKEN, origin) : fill(PASSWORD_FIELD_DESCRIBED, email, origin);
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+/** An icon's shapes, as the web draws them (web/src/ui/QuietLines.tsx). */
+type IconShape = readonly (readonly [tag: string, attrs: Readonly<Record<string, string>>])[];
+const PERSON_ICON: IconShape = [
+  ["path", { d: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" }],
+  ["circle", { cx: "12", cy: "7", r: "4" }],
+];
+const SERVER_ICON: IconShape = [
+  ["rect", { x: "2", y: "2", width: "20", height: "8", rx: "2", ry: "2" }],
+  ["rect", { x: "2", y: "14", width: "20", height: "8", rx: "2", ry: "2" }],
+  ["line", { x1: "6", y1: "6", x2: "6.01", y2: "6" }],
+  ["line", { x1: "6", y1: "18", x2: "6.01", y2: "18" }],
+];
+/** Inline, at the text's size and colour, never read out. */
+const ICON_ATTRS: Readonly<Record<string, string>> = {
+  class: "quiet-icon",
+  width: "13",
+  height: "13",
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  "stroke-width": "2",
+  "stroke-linecap": "round",
+  "stroke-linejoin": "round",
+  "aria-hidden": "true",
+  focusable: "false",
+};
+
+/** An SVG element [tag] with [attrs], made in the SVG namespace. */
+function svgElement(doc: Document, tag: string, attrs: Readonly<Record<string, string>>): Element {
+  const e = doc.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) e.setAttribute(name, value);
+  return e;
+}
+
+function icon(doc: Document, shape: IconShape): Element {
+  const svg = svgElement(doc, "svg", ICON_ATTRS);
+  for (const [tag, attrs] of shape) svg.append(svgElement(doc, tag, attrs));
+  return svg;
+}
+
+/** [value] drawn by addressbreak.ts's rule: a "text" part as a text node, a "hold" part as span.addr-hold (one line
+ *  whatever the width), a "break" part as a <wbr>. The parts add no character to what is shown, read out or copied. */
+export function addressNodes(doc: Document, value: string): Node[] {
+  return addressParts(value).map((p) => {
+    if (p.kind === "break") return doc.createElement("wbr");
+    if (p.kind === "text") return doc.createTextNode(p.text);
+    const hold = doc.createElement("span");
+    hold.className = "addr-hold";
+    hold.textContent = p.text;
+    return hold;
+  });
+}
+
+/** [template] as nodes: its words as text nodes, and each "{n}" slot filled with [values][n] drawn by addressNodes, so an
+ *  address inside a sentence is never cut and breaks only where addressbreak.ts allows. A slot with no value stays as
+ *  written (as fillApproved leaves it). The text read from the nodes is fillApproved(template, ...values). */
+export function addressSentence(doc: Document, template: string, ...values: string[]): Node[] {
+  const out: Node[] = [];
+  const re = /\{(\d+)\}/g;
+  let at = 0;
+  for (let m = re.exec(template); m !== null; m = re.exec(template)) {
+    const n = Number(m[1]);
+    if (n >= values.length) continue;
+    if (m.index > at) out.push(doc.createTextNode(template.slice(at, m.index)));
+    out.push(...addressNodes(doc, values[n]!));
+    at = m.index + m[0].length;
+  }
+  if (at < template.length) out.push(doc.createTextNode(template.slice(at)));
+  return out;
+}
+
+/** One quiet line: the icon, then the value after its visually hidden label, read as [spoken] with [value] in its slot. */
+function quietLine(doc: Document, shape: IconShape, spoken: string, value: string, address: boolean): HTMLParagraphElement {
+  const at = spoken.indexOf("{0}");
+  const [before, after] = at < 0 ? [spoken, ""] : [spoken.slice(0, at), spoken.slice(at + 3)];
+  const hidden = (text: string): HTMLSpanElement => {
+    const s = doc.createElement("span");
+    s.className = "visually-hidden";
+    s.textContent = text;
+    return s;
+  };
+  const v = doc.createElement("span");
+  v.className = "quiet-value";
+  v.append(hidden(before), ...addressNodes(doc, value));
+  if (after !== "") v.append(hidden(after));
+  const p = doc.createElement("p");
+  p.className = address ? "quiet-line quiet-address" : "quiet-line";
+  p.append(icon(doc, shape), v);
+  return p;
+}
+
+/**
+ * The quiet lines, for a container of class "quiet-lines" above a master-password field: the account line
+ * (person icon, "Account, {email}") when [email] is not empty, then the server line (server icon, the
+ * origin in the fixed-width face, "Server, {origin}") when [origin] is not empty. [email] is already cleaned
+ * (emailAsShown) and [origin] is serverOriginShown's. Where the email is a field of its own on the same screen, the
+ * caller gives "" for it: the server line alone. Neither line is ever cut or shortened.
+ */
+export function quietLineElements(doc: Document, email: string, origin: string): HTMLParagraphElement[] {
+  const lines: HTMLParagraphElement[] = [];
+  if (email !== "") lines.push(quietLine(doc, PERSON_ICON, ACCOUNT_LINE_SPOKEN, email, false));
+  if (origin !== "") lines.push(quietLine(doc, SERVER_ICON, SERVER_LINE_SPOKEN, origin, true));
+  return lines;
 }
 
 /** §4.4: the operator key's short form, for anyone who wants to check it with the operator. */
@@ -87,22 +218,6 @@ export function hasPunycodeLabel(canonicalOrigin: string): boolean {
     return false;
   }
   return host.split(".").some((label) => label.startsWith("xn--"));
-}
-
-/** The origin cut into the pieces a line may break between, so that on a narrow screen it wraps after `://` and before
- *  a `.`, `-` or `:` of its own, never inside a label (seen rendered at phone width: the gate showed
- *  "https://vault.smith.exampl" over "e", which is harder to check letter by letter). Joined, the pieces are the origin
- *  exactly; the page puts a `<wbr>` between them, which adds no character to what is shown or copied. */
-export function originBreakPieces(origin: string): string[] {
-  const out: string[] = [];
-  const scheme = origin.indexOf("://");
-  let rest = origin;
-  if (scheme >= 0) {
-    out.push(origin.slice(0, scheme + 3));
-    rest = origin.slice(scheme + 3);
-  }
-  for (const piece of rest.split(/(?=[.:-])/)) if (piece !== "") out.push(piece);
-  return out;
 }
 
 /** True for a plain-http origin (canonical origins are lowercase, so a prefix test is exact). */

@@ -9,9 +9,10 @@
 # The tasks are the ones scripts/verify.sh runs for these modules, unchanged, so a run here and a local run of the
 # gate test the same thing. Keep the two in step when either moves.
 #
-# Nothing stored is handed to these jobs, and there is no cache: each run starts from a fresh runner and downloads the
-# Gradle distribution and the dependencies the build pins (the wrapper's checksum and the Bouncy Castle jar's SHA-256
-# are both checked). Pull requests run as plain pull_request events, in the context of their own head.
+# Nothing stored is handed to these jobs, and there is no cache: each run starts from a fresh runner and downloads Java,
+# the Gradle distribution and the dependencies the build pins (Java's SHA-256, the wrapper's checksum and the Bouncy
+# Castle jar's SHA-256 are all checked). Pull requests run as plain pull_request events, in the context of their own
+# head.
 name: Kotlin
 
 on:
@@ -47,10 +48,7 @@ jobs:
 
       # The toolchain every module pins (jvmToolchain(17)).
       - name: Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        run: bash gradle/java-17.sh
 
       # :core has an Android target, so Gradle needs an Android SDK to configure the build at all, the JVM suites
       # included (CONTRIBUTING.md). The hosted image ships one and names it in ANDROID_HOME.
@@ -61,8 +59,10 @@ jobs:
 
       # :core:compileCommonMainKotlinMetadata compiles the shared code as the iPhone targets see it: a JVM-only call
       # in common code passes every JVM suite and breaks only the iPhone build.
+      # gradle.properties gives the Kotlin compiler 1536m, sized for 8-12 GB build hosts. Here the shared and the JVM
+      # compiles run side by side in that one compiler and ran out of memory at 1536m, so this job asks for 4g.
       - name: Tests
-        run: ./gradlew --no-daemon --console=plain --stacktrace :core:compileCommonMainKotlinMetadata :core:jvmTest
+        run: ./gradlew --no-daemon --console=plain --stacktrace -Pkotlin.daemon.jvmargs=-Xmx4g :core:compileCommonMainKotlinMetadata :core:jvmTest
 
       - name: Keep the test report
         if: failure()
@@ -88,10 +88,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
 
       - name: Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        run: bash gradle/java-17.sh
 
       - name: Android SDK
         run: |
@@ -126,10 +123,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
 
       - name: Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        run: bash gradle/java-17.sh
 
       - name: Android SDK
         run: |

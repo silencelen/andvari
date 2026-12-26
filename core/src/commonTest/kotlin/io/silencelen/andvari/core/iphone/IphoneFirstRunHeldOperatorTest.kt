@@ -89,6 +89,7 @@ class IphoneFirstRunHeldOperatorTest {
         assertEquals(IphonePlaceholder.OPERATOR_HELD_REMOVE, assertIs<IphoneText.Ph>(action.label).placeholder, "its label")
         assertTrue(action.enabled, "enabled while the engine is not busy")
 
+        b.now += 1_000
         assertNotNull(b.row<IphoneRow.Notice>(l, notConfirmed).dismiss).tap.press(emptyMap())
         b.m.onSnapshot(b.api.snapshot)
         assertEquals(listOf(held), notices(b.screens.rows), "the other notices' close leaves the held account")

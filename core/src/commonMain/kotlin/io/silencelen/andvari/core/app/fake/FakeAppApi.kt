@@ -482,6 +482,12 @@ open class FakeAppApi(
 
     override fun setAskAgain(on: Boolean) = askGate.setOn(on)
 
+    /** This fake's lock screen never says [io.silencelen.andvari.core.app.LockedScreen.editorNotKept], so nothing is told. */
+    override fun editorNotKeptShown() {}
+
+    /** This fake never drops an editor at a policy's removal of the copy or a followed move, so there is none to let go. */
+    override fun editorLetGoAfterClose() {}
+
     override fun dismissSignInNotice() {
         if (signInNotice == null) return
         signInNotice = null
@@ -1051,9 +1057,11 @@ open class FakeAppApi(
         if (!signOutPossible()) return PlainResult.STALE
         checkShown = null
         unopenableShown = false
-        // The server is told, best effort; the session is gone from this device whatever it answered.
-        stored.second.devices.firstOrNull { it.deviceId == deviceId }?.live = false
-        endSession(null)
+        // The server is told, best effort; the session is gone from this device whatever it answered. An outcome its
+        // server did not confirm leaves the device signed in at the server, and the first screen says so.
+        val outcome = script.signOutEnds
+        if (!outcome.unconfirmed) stored.second.devices.firstOrNull { it.deviceId == deviceId }?.live = false
+        endSession(if (outcome.unconfirmed) FirstRunNotice.SIGN_OUT_NOT_CONFIRMED else null)
         return PlainResult.DONE
     }
 
@@ -1862,8 +1870,12 @@ open class FakeAppApi(
         }
         val kitScreen = s.kit?.takeIf { !it.inEntry }?.let { kitScreen(it) }
         val deletion = if (s.deletionOpen) {
-            val sig = "${s.deletionPlanned}:${s.deletionRetrying}:${s.deletionUnknown}:" + a.vaults.joinToString { "${it.vaultId}:${it.role}:${it.members.size}:${it.purgeAtMs}" } + a.twoStepCode + a.isOperator
-            keep("deletion", sig) { DeletionScreen(a.email, if (s.deletionPlanned) deletionPlan(a) else null, s.deletionRetrying, s.deletionUnknown) }
+            // What goes unsent, as the script says ([FakeScript.deletionTakes]); another count is another question, as the engine's.
+            val sig = "${s.deletionPlanned}:${s.deletionRetrying}:${s.deletionUnknown}:${script.deletionUnsent}:${script.deletionHeld}:" +
+                a.vaults.joinToString { "${it.vaultId}:${it.role}:${it.members.size}:${it.purgeAtMs}" } + a.twoStepCode + a.isOperator
+            keep("deletion", sig) {
+                DeletionScreen(a.email, if (s.deletionPlanned) deletionPlan(a) else null, s.deletionRetrying, s.deletionUnknown, script.deletionUnsent, script.deletionHeld)
+            }
         } else {
             null
         }
@@ -2142,6 +2154,12 @@ class FakeDesktopAppApi(
         keepOffShown?.takeIf { it.origin == server.origin && it.userId == account.userId && it.locked == locked && it.unsentChanges == count }?.let { return it }
         return io.silencelen.andvari.core.app.KeepOffCheck(server.origin, account.userId, locked, count).also { keepOffShown = it }
     }
+
+    /** This fake keeps no copy at rest: none is carried. */
+    override fun keepOffCarries(): String? = null
+
+    /** This fake keeps no copy at rest: none is asked about. */
+    override fun keepOffAskedCopy(check: io.silencelen.andvari.core.app.KeepOffCheck): String? = null
 
     /**
      * As the engine: the answer to the question on show ends the stop (the copy at rest goes), open or locked; STALE for

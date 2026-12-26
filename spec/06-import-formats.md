@@ -38,8 +38,9 @@ retired password *value* exists to put in an entry. `guid` is NOT preserved as i
 - Encoding: UTF-8 (one leading BOM accepted). A file that is not valid UTF-8 is refused
   whole with `not_utf8`; nothing is imported. Reject files > 10 MiB or > 10 000 rows
   with a clear error.
-- **Dedup rule:** exact duplicate rows (same url+username+password+totp) collapse to
-  one (totp joined the key in 0.4.0 alongside the `totp` CSV column).
+- **Dedup rule:** exact duplicate rows (same url+username+password+totp, and the same
+  name and notes) collapse to one (totp joined the key in 0.4.0 alongside the `totp` CSV
+  column).
   Same url+username with DIFFERENT passwords imports both, second and later named
   "<name> (2)", "<name> (3)"…, and the import report flags them for manual cleanup.
 - Import report (shown, not stored): imported / skipped-empty / collapsed /
@@ -64,8 +65,10 @@ Both impls MUST follow this exactly (checked order), so they agree byte-for-byte
    end) -> reject `not_utf8`. Checked after step 1's size limit and before header
    detection; a literal U+FFFD (`EF BF BD`) is valid.
 3. **RFC 4180 state machine:** records end at `CRLF`, bare `LF`, **or a lone `CR`**
-   (a `CR` not followed by `LF` is a record terminator, equivalent to `LF`); one
-   trailing newline is ignored. `"` opens a quoted field only at field start; `""`
+   (a `CR` not followed by `LF` is a record terminator, equivalent to `LF`); every
+   blank record (one empty field) is dropped before rows are checked, anywhere in the
+   file and however many, so a blank line never becomes a `wrong_field_count` row.
+   `"` opens a quoted field only at field start; `""`
    inside quotes is a literal quote; quoted fields may contain commas/CR/LF.
    **Lenient rules:** a `"` inside an *unquoted* field is a literal character; content
    after a closing quote before the next delimiter → per-row error `bad_quote` (row
@@ -89,9 +92,11 @@ Both impls MUST follow this exactly (checked order), so they agree byte-for-byte
    else strip a trailing `:digits` → lowercase. Empty → the trimmed raw url → else
    `"Imported login"`. Chrome: only when `name` is empty; Firefox: always.
 8. **Dedupe / rename** (file-internal, in row order after skips/errors): an exact
-   `(url, username, password)` repeat is dropped (`collapsed++`); the same
+   `(url, username, password)` repeat with the same name and notes is dropped (`collapsed++`); the same
    `(url, username)` with a *different* password imports with name `"<name> (n)"`
-   (n = the 2-based index of the distinct password within the group) and is recorded in
+   (n counts every imported row of the raw `(url, username)` group, whatever its password, and
+   is seeded from the vault: a same-password row with different notes gets `"<name> (2)"`, and the
+   next distinct password then gets `"<name> (3)"`) and is recorded in
    `flagged`.
 9. **Report:** `imported`, `skippedEmpty`, `collapsed`, `flagged: [names]`,
    `errors: [{line, code}]`, `skipped: [{line, reason}]`. Firefox `timePasswordChanged` is parsed but NOT
@@ -127,14 +132,15 @@ Per file row, in checked order, **kind-scoped**:
   `skippedEmpty` (as section 4.6); for a note row those are its name and body (unchanged).
 - **Vault rule 1 — exact match → skip,** enumerate the row's parsed name under
   `alreadyInVault` (repeated matching rows are listed each time; vault rules run before
-  the in-file collapse). Login key = (url, username, password, totp); note key =
+  the in-file collapse). Login key = (url, username, password, totp), with the same name (the
+  item's name or its stripped "base (k)" name) and the same notes; note key =
   (name, notes) with VAULT-side notes CRLF/lone-CR→LF normalized first (the CSV reader
   already yields LF on the file side).
 - **Vault rule 2 (logins only) — same site+user, different secret → import as a NEW
   item,** renamed per the rename rule below, enumerated under `passwordDiffers`, or
   under `totpDiffers` when some existing item matches (url, username, password) and
   only the TOTP differs. A row differing in BOTH goes to `passwordDiffers` only.
-- **In-file exact collapse** (as §4.8, key now includes the full `uris` list and `totp`)
+- **In-file exact collapse** (as §4.8, key now includes the full `uris` list, `totp`, the name and the notes)
   and note-exact collapse on (name, notes) — `collapsed`.
 - **In-file grouping / rename:** login groups key on the raw (url, username) as §4.8,
   but the group counter is SEEDED from the vault's matching (url, username) item count

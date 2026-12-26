@@ -85,8 +85,9 @@ private fun wordsOfRow(r: IphoneRow): List<String> = when (r) {
     is IphoneRow.Press -> listOf(r.label.shown())
     is IphoneRow.Code -> listOf(r.label.shown()) + r.groups
     is IphoneRow.Waiting -> listOf(r.text.shown())
-    is IphoneRow.Input -> listOf(r.label.shown())
+    is IphoneRow.Input -> listOfNotNull(r.label.shown(), r.described?.shown())
     is IphoneRow.Picture -> listOfNotNull(r.label?.shown())
+    is IphoneRow.Naming -> listOfNotNull(r.account, r.origin, r.spokenAccount?.shown(), r.spokenServer.shown())
     else -> emptyList()
 } + r.id
 

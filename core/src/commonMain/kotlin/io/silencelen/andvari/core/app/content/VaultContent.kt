@@ -199,6 +199,27 @@ interface VaultContent {
     fun editorUnsaved(unsaved: Boolean)
 
     /**
+     * The item the open editor shows is no longer available here, and the app is about to let the editor go (the iPhone:
+     * the item's detail turned null under the editor, before it lets the editor's draft go). An editor that holds work not
+     * saved yet ([editorUnsaved] true, no save of it running) is said at once in this content's notice
+     * ([ContentState.editorEnds]: [io.silencelen.andvari.core.app.CopyKey.ITEM_GONE_EDITOR_NOT_KEPT], no name), and told
+     * once [noticeShown] reports it. While that editor's own save runs, it is said when the save ends, and only where the
+     * save failed before its change was queued, the record kept at the press went, and no kept save of its files stands:
+     * where nothing of the change survives. A refused change, a kept save or a queued row tells itself. Anything else:
+     * nothing. Additive.
+     */
+    fun editorItemGone()
+
+    /**
+     * A link from another app opened (the account's opened link went from none to one) while the open editor holds work
+     * not saved yet, and the app leaves the editor for the link's page: said at once in this content's notice
+     * ([io.silencelen.andvari.core.app.CopyKey.LINK_OPENED_EDIT] with the item's name as this content holds it,
+     * [io.silencelen.andvari.core.app.CopyKey.LINK_OPENED_NEW_ITEM] for a new item), and told once [noticeShown] reports
+     * it. Gated as [editorItemGone]. Anything else: nothing. Additive.
+     */
+    fun editorLinkOpened()
+
+    /**
      * Add a file to the open editor's item. [name] is what it is called (a path is cut to its last part). The file is
      * held to [attachmentLimits], encrypted under a key of its own and kept in memory, encrypted, until the item's
      * save sends it; [bytes] is zeroed. [ActionResult.NotDone] when no editor is open or its save runs.
@@ -453,7 +474,8 @@ interface VaultContent {
     /**
      * Open the export screen for [kind] ([ContentState.exporting]): a sync first (offline, the vault as of the last
      * sync, which the screen says), then what the export would hold, by vault. Nothing is made until the person has
-     * chosen a folder ([csvFile], [backupFile]).
+     * chosen a folder ([csvFile], [backupFile]). Where an export asks first, its question comes on show at once; if it
+     * goes without a yes, the export closes, or does not open.
      */
     suspend fun openExport(kind: ExportKind): ActionResult
 
@@ -494,7 +516,8 @@ interface VaultContent {
      * zeroed; the backup is written into [places]' container file and opened again from what was written, every file
      * part checked against the file as fetched. The checked container is returned: the caller moves or copies it to the
      * place chosen, then deletes it. Null when nothing is to be written (the screen says why); every file made on the
-     * way is then deleted. Both arrays are zeroed before this returns, whatever happens.
+     * way is then deleted. Without a yes that covers this export ([openExport]) no file of [places] is made at all. Both
+     * arrays are zeroed before this returns, whatever happens.
      */
     suspend fun backupInto(passphrase: CharArray, confirm: CharArray, places: io.silencelen.andvari.core.client.BackupPlaces): io.silencelen.andvari.core.client.BackupScratch?
 
@@ -715,6 +738,11 @@ interface VaultContent {
 
     fun dismissError()
 
+    /**
+     * The person closed the notice: the one [state] holds goes, with the lines of loss it carries. One said since that
+     * state went out is on no screen yet: it stays, and is published at once, with the lines of loss it carries itself.
+     * So a line that the closed one already told can come up once more.
+     */
     fun dismissNotice()
 
     /**
@@ -822,6 +850,14 @@ class ContentState internal constructor(
     val restoreFilesLeftOut: Int = 0,
     /** The restore [restoreFilesLeftOut] counts for; null exactly when it is 0. Additive. */
     val restoreFilesLeftOutKind: RestoreKind? = null,
+    /**
+     * With [ContentNoticeKind.LOCK]: each editor that a close other than a lock ([EditorEnd.road], the server's end of the
+     * sign-in among them) ended with work not saved yet, and that no screen said before this content: by the item's name,
+     * the editors of new items by their count with none, or from the record at rest by a count alone. Empty otherwise,
+     * and whenever [notice] is null. [notice] says each one ([EditorEnd.line]), after the lines of [lockCut], and the
+     * report of [noticeToken] ([VaultContent.noticeShown]) marks them told, as it marks [lockCut]. Additive.
+     */
+    val editorEnds: List<EditorEnd> = emptyList(),
 ) {
     /** [restoreFilesLeftOut] of a version restore ([RestoreKind.VERSION]); 0 for any other. */
     val versionFilesLeftOut: Int get() = if (restoreFilesLeftOutKind == RestoreKind.VERSION) restoreFilesLeftOut else 0
@@ -858,6 +894,11 @@ class HeldVaultRow internal constructor(
      * shown as one. It stays until they are saved elsewhere or the person removes it.
      */
     val keepsUnsaved: Boolean = false,
+    /**
+     * The person was added to this vault again and has not answered yet. Until they answer, the copy does not open.
+     * [line] says so, with the day the copy goes from this device unless it [keepsUnsaved]. Additive.
+     */
+    val addedAgain: Boolean = false,
 )
 
 /** One login's health on its row or in its view ([VaultContent.itemHealth]): what the Health screen says of it. */

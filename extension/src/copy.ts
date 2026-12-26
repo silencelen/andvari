@@ -30,8 +30,14 @@ export const SERVER_NONE_CONFIRMED = "No server confirmed";
 export const SERVER_UNREACHABLE = "Server unreachable";
 /** Approved wording (the released extension's own words): the popup's background worker did not answer. */
 export const BACKEND_NOT_RESPONDING = "Extension backend not responding — try reloading the extension.";
-/** Approved wording (the released extension's own words): the password field's label while no server is known. */
+/** Approved wording (the released extension's own words): the master-password field's label, always (the account and the server are the quiet lines above the field, never words in its label). */
 export const MASTER_PASSWORD_LABEL = "Master password";
+/** Approved wording: the account line above a master-password field, as it is read; {0} the account's email. */
+export const ACCOUNT_LINE_SPOKEN = "Account, {0}";
+/** Approved wording: the server line above a master-password field, as it is read, and the field's description while no email is known or typed; {0} the server's origin. */
+export const SERVER_LINE_SPOKEN = "Server, {0}";
+/** Approved wording: the master-password field's description; {0} the account's email, {1} the server's origin. */
+export const PASSWORD_FIELD_DESCRIBED = "Account, {0}, Server, {1}";
 /** Approved wording (the released extension's own words): the update banner; {0} the newer version. Its button follows. */
 export const UPDATE_AVAILABLE = "Update available — andvari {0}. ";
 /** Approved wording (the released extension's own words): the update banner's button. */
@@ -89,10 +95,12 @@ export const SESSION_LOCKED = "Session locked — unlock to continue.";
 export const THIS_SITE_FOR = "This site — {0}";
 /** Approved wording (the released extension's own words): no login saved for the open site; {0} the site's host. */
 export const NO_LOGIN_FOR = "No login saved for {0}.";
-/** Approved wording: the count of logins, one. */
-export const LOGINS_IN_HOARD_ONE = "{0} login in your vault";
-/** Approved wording: the count of logins, {0} of them. */
-export const LOGINS_IN_HOARD = "{0} logins in your vault";
+/** Approved wording: the count drawn right after the All logins heading, hidden from screen readers; {0} the count. */
+export const ALL_LOGINS_COUNT = " · {0}";
+/** Approved wording: the count a screen reader hears after All logins, more than one; {0} the count. */
+export const ALL_LOGINS_COUNT_SPOKEN = "{0} logins";
+/** Approved wording: the same, for one; {0} the count. */
+export const ALL_LOGINS_COUNT_SPOKEN_ONE = "{0} login";
 /** Approved wording (the released extension's own words): the list when the vault holds no login. */
 export const HOARD_EMPTY = "No logins yet.";
 /** Approved wording (the released extension's own words): a search that matched nothing; {0} what was typed. */
@@ -105,14 +113,14 @@ export const NO_USERNAME = "no username";
 export const BTN_USER = "Username";
 /** Approved wording (the released extension's own words): a row's terse button text, copy the password. */
 export const BTN_PASS = "Password";
-/** Approved wording (the released extension's own words): the detail's terse button text, copy. */
-export const BTN_COPY = "copy";
-/** Approved wording (the released extension's own words): the detail's terse button text, show the password. */
-export const BTN_SHOW = "show";
-/** Approved wording (the released extension's own words): the detail's terse button text, hide the password. */
-export const BTN_HIDE = "hide";
-/** Approved wording (the released extension's own words): the detail's terse button text, add a one-time code. */
-export const BTN_ADD = "add";
+/** Approved wording: the detail's terse button text, copy. */
+export const BTN_COPY = "Copy";
+/** Approved wording: the detail's terse button text, show the password. */
+export const BTN_SHOW = "Show";
+/** Approved wording: the detail's terse button text, hide the password. */
+export const BTN_HIDE = "Hide";
+/** Approved wording: the detail's terse button text, add a one-time code. */
+export const BTN_ADD = "Add";
 /** Approved wording (the released extension's own words): a card row's terse button text, fill the card into the page. */
 export const BTN_FILL = "Fill";
 /** Approved wording (the released extension's own words): a card detail's short name in a partial fill's line: the number. */
@@ -308,9 +316,9 @@ export const SIGN_OUT_UNSAVED_MANY = "{0} logins or cards this browser captured 
 // Beside SIGN_OUT_UNSAVED_ONE/MANY at the sign-out's first click, for the conflict copies held unsent in this browser
 // (sealed or in memory only): a sign-out deletes them.
 /** Approved wording: at the sign-out's first click, when one conflict copy is still held unsent. */
-export const SIGN_OUT_COPIES_ONE = "andvari is still sending 1 copy of a change made elsewhere. Signing out deletes the copy; that change is still in the item's history in the web vault and the andvari apps.";
+export const SIGN_OUT_COPIES_ONE = "andvari is still sending 1 copy of a replaced change. Signing out deletes the copy; that change may still be in the item's history in the web vault and the andvari apps.";
 /** Approved wording: as above, more than one. {0} the count. */
-export const SIGN_OUT_COPIES_MANY = "andvari is still sending {0} copies of changes made elsewhere. Signing out deletes the copies; those changes are still in the items' history in the web vault and the andvari apps.";
+export const SIGN_OUT_COPIES_MANY = "andvari is still sending {0} copies of replaced changes. Signing out deletes the copies; those changes may still be in the items' history in the web vault and the andvari apps.";
 /** Approved wording: at the lock's first click, when one capture was not saved (a page's password is not kept past a lock). */
 export const LOCK_UNSAVED_ONE = "1 login or card this browser captured on a page hasn't been saved to your vault yet. Locking deletes it.";
 /** Approved wording: as above, more than one. {0} the count. */
@@ -318,9 +326,9 @@ export const LOCK_UNSAVED_MANY = "{0} logins or cards this browser captured on p
 // Beside LOCK_UNSAVED_ONE/MANY at the lock's first click, for the conflict copies held unsent in this worker's memory
 // only (a sealed copy outlives a lock and is never counted here).
 /** Approved wording: at the lock's first click, when one conflict copy is held unsent in memory only. */
-export const LOCK_COPIES_ONE = "andvari is still sending 1 copy of a change made elsewhere, and can't store it in this browser. Locking deletes the copy; that change is still in the item's history in the web vault and the andvari apps.";
+export const LOCK_COPIES_ONE = "andvari is still sending 1 copy of a replaced change, and can't store it in this browser. Locking deletes the copy; that change may still be in the item's history in the web vault and the andvari apps.";
 /** Approved wording: as above, more than one. {0} the count. */
-export const LOCK_COPIES_MANY = "andvari is still sending {0} copies of changes made elsewhere, and can't store them in this browser. Locking deletes the copies; those changes are still in the items' history in the web vault and the andvari apps.";
+export const LOCK_COPIES_MANY = "andvari is still sending {0} copies of replaced changes, and can't store them in this browser. Locking deletes the copies; those changes may still be in the items' history in the web vault and the andvari apps.";
 /**
  * Approved wording: above the unlock form, the next time the popup opens (once), when a lock or sign-out nobody was asked
  * about (the idle lock; the full sign-out after the server ended the session for good) deleted one capture unsaved.
@@ -328,6 +336,11 @@ export const LOCK_COPIES_MANY = "andvari is still sending {0} copies of changes 
 export const CAPTURES_LOST_ONE = "1 login or card this browser captured on a page wasn't saved to your vault before andvari locked or was signed out, so it was deleted.";
 /** Approved wording: as above, more than one. {0} the count. */
 export const CAPTURES_LOST_MANY = "{0} logins or cards this browser captured on pages weren't saved to your vault before andvari locked or was signed out, so they were deleted.";
+/** Approved wording: in the open vault's popup until it is dismissed, when one login whose Save was pressed on a page while andvari was locked
+ *  was lost before the unlock could land it. It names no site and no cause: only the number is kept. */
+export const HELD_SAVES_LOST_ONE = "1 login you asked andvari to save while it was locked wasn't saved, and it has been deleted. Sign in on the site again with andvari unlocked, and press Save.";
+/** Approved wording: as above, more than one. {0} the count. */
+export const HELD_SAVES_LOST_MANY = "{0} logins you asked andvari to save while it was locked weren't saved, and they have been deleted. Sign in on each site again with andvari unlocked, and press Save.";
 /** Approved wording: at the first click of "Forget this server" on the options page, when one capture was not saved. */
 export const FORGET_UNSAVED_ONE = "1 login or card captured on a page hasn't been saved to your vault yet. If you continue, it's lost.";
 /** Approved wording: as above, more than one. {0} the count. */
@@ -344,6 +357,52 @@ export const SWITCH_CONFIRM = "Switch anyway";
 export const FORGET_SERVER_READ_FIRST = "Read the line below first, then choose Forget anyway.";
 /** Approved wording: under those lines while the vault is open and its session live: how to save them first. */
 export const UNSAVED_SAVE_FIRST = "To keep them, choose Save on the page where each one was captured.";
+/** Approved wording (saving from the toolbar): UNSAVED_SAVE_FIRST where the engine cannot confirm that nothing on the page
+ *  covers andvari's buttons (no IntersectionObserver v2), after the same sign-out or lock line. */
+export const UNSAVED_SAVE_FIRST_TOOLBAR = "To keep a capture, go to the tab where it was captured and save it from andvari on the toolbar or in the Extensions menu (the puzzle piece).";
+/** Approved wording (saving from the toolbar): the page line for a new login where the engine cannot confirm that nothing
+ *  on the page covers andvari's buttons, so no Save press is built. */
+export const TOOLBAR_SAVE_LOGIN_LINE = "To save this login, click andvari on the toolbar or in the Extensions menu (the puzzle piece). This browser can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.";
+/** Approved wording (saving from the toolbar): the page line for a password change of a saved login, there. */
+export const TOOLBAR_UPDATE_LOGIN_LINE = "To update this password, click andvari on the toolbar or in the Extensions menu (the puzzle piece). This browser can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.";
+/** Approved wording (saving from the toolbar, the iOS form): TOOLBAR_SAVE_LOGIN_LINE on the Safari build. */
+export const TOOLBAR_SAVE_LOGIN_LINE_SAFARI = "To save this login, tap the menu button in Safari's address bar, then andvari. Safari can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.";
+/** Approved wording (saving from the toolbar, the iOS form): TOOLBAR_UPDATE_LOGIN_LINE on the Safari build. */
+export const TOOLBAR_UPDATE_LOGIN_LINE_SAFARI = "To update this password, tap the menu button in Safari's address bar, then andvari. Safari can't confirm that nothing on the page covers andvari's buttons, so they aren't shown here.";
+/** Approved wording (saving from the toolbar): the page line for a new card there (no line on Safari, which never
+ *  captures a card). */
+export const TOOLBAR_SAVE_CARD_LINE = "To save this card, click andvari on the toolbar or in the Extensions menu (the puzzle piece) before you leave or reload this page: once you do, andvari deletes it.";
+/** Approved wording (saving from the toolbar): the page line for a change to a saved card there. */
+export const TOOLBAR_UPDATE_CARD_LINE = "To update this card, click andvari on the toolbar or in the Extensions menu (the puzzle piece) before you leave or reload this page: once you do, the change isn't kept.";
+/** Approved wording (saving from the toolbar): the page line in place of TOOLBAR_SAVE_LOGIN_LINE or
+ *  TOOLBAR_UPDATE_LOGIN_LINE once the worker no longer holds the login, with only Not now. */
+export const TOOLBAR_LOGIN_NOT_KEPT_LINE = "andvari no longer has this login, so it wasn't saved. To save it, sign in on the site again and save it from andvari right away, or add it to your vault by hand.";
+/** Approved wording (saving from the toolbar): as above, for a card. */
+export const TOOLBAR_CARD_NOT_KEPT_LINE = "andvari no longer has this card, so it wasn't saved. To save it, add it to your vault by hand.";
+/** Approved wording (saving from the toolbar): the popup section's heading, above the offer of the active tab's
+ *  capture. */
+export const CAPTURED_ON_TAB = "Captured on this tab";
+/** Approved wording (saving from the toolbar): the popup section, a new login with a username, for the personal
+ *  vault; {0} the site's host, {1} the username, {2} always VAULT_ROW_PERSONAL. */
+export const POPUP_SAVE_LOGIN_OFFER_USER_IN = "Save this login for {0} ({1}) in “{2}”?";
+/** Approved wording (saving from the toolbar): as above, for a shared vault whose name reads; {2} the vault's name. */
+export const POPUP_SAVE_LOGIN_OFFER_USER_IN_SHARED = "Save this login for {0} ({1}) in the shared vault “{2}”?";
+/** Approved wording (saving from the toolbar): as above, for a shared vault whose name cannot be read here. */
+export const POPUP_SAVE_LOGIN_OFFER_USER_IN_SHARED_UNNAMED = "Save this login for {0} ({1}) in the shared vault you chose?";
+/** Approved wording (saving from the toolbar): the popup section, under a card's offer. A lock or a stop of the
+ *  background can end the stay sooner, so it says "at most". */
+export const POPUP_CARD_KEPT_UNTIL_LEAVE = "It's kept here at most until you leave or reload the page in this tab.";
+/** Approved wording (saving from the toolbar): the popup section in place of the offer, when the login captured on the
+ *  active tab is no longer held (gone before it was saved), with no press. Names no site and no username. */
+export const POPUP_LOGIN_NOT_KEPT = "andvari no longer has the login captured on this tab, so it wasn't saved. This can happen when the browser stops andvari while it's idle. To save it, sign in on the site again and save it from andvari right away, or add it to your vault by hand.";
+/** Approved wording (saving from the toolbar): as above, for a card. Names no card digits. */
+export const POPUP_CARD_NOT_KEPT = "andvari no longer has the card captured on this tab, so it wasn't saved. This can happen when the browser stops andvari while it's idle. To save it, add it to your vault by hand.";
+/** Approved wording (saving from the toolbar): the toolbar button's title while the capture badge shows (a screen
+ *  reader says it). No site and no count. */
+export const TOOLBAR_CAPTURE_TITLE = "andvari: a login or card captured on this tab is waiting to be saved";
+/** Approved wording (saving from the toolbar, the iOS form): TOOLBAR_CAPTURE_TITLE on the Safari build, only where
+ *  Safari shows the action's title. */
+export const TOOLBAR_CAPTURE_TITLE_SAFARI = "andvari: a login captured on this tab is waiting to be saved";
 /** Approved wording (the released extension's own words): the lock button (popup.html carries the same word until the page's words are filled at load). */
 export const LOCK = "Lock";
 /** Approved wording: the lock button after its first click, when captures would be lost. */
@@ -400,7 +459,7 @@ export const PURGE_NOT_ANSWERING = "andvari isn't answering, so nothing was remo
 /** Approved wording: the remove button after its first click; {0} the server's address. */
 export const PURGE_CONFIRM = "Remove this browser's data for {0} now";
 /** Approved wording: what removing the data does. */
-export const PURGE_NOTE = "This removes this browser's PIN and quick unlock, and what it keeps for that server. andvari's record of the server's identity stays: Forget this server removes that too. Your vault on the server is not affected.";
+export const PURGE_NOTE = "This removes this browser's PIN and quick unlock, and what it keeps for that server, such as a copy of a replaced change that hasn't been sent yet. andvari's record of the server's identity stays, and so does any login or card captured on a page and not saved yet: Forget this server removes those too. Your vault on the server is not affected.";
 /** Approved wording (the released extension's own words): the remove button. */
 export const PURGE_BUTTON = "Remove data for this server…";
 /** Approved wording (the released extension's own words): the data was removed; {0} the server's address. */
@@ -467,6 +526,18 @@ export const COPY_LEFT_OUT_CODE_ADDED = "One-time code added.";
 export const COPY_LEFT_OUT_NAMED = " “{0}” also changed elsewhere";
 /** Approved wording: in place of COPY_LEFT_OUT_NAMED when the item has no name to show. */
 export const COPY_LEFT_OUT_BLANK = " It also changed elsewhere";
+/** Approved wording: in place of COPY_LEFT_OUT_SAVED and COPY_LEFT_OUT_CODE_ADDED for a copy made later than its save's answer
+ *  (at an unlock, a sign-in, a sync, or before the item's next save), in the left-out and the waiting lines alike. */
+export const COPY_LATER_SAVED = "Your earlier change was saved.";
+/** Approved wording: in place of COPY_LEFT_OUT_BLANK for a copy made later. */
+export const COPY_LATER_BLANK = " The item also changed elsewhere";
+// In place of the whole beginning of the left-out and the waiting lines, up to ", so andvari", for a copy that the server's
+// mark on the item led to: one change replaced another, and neither has to be made in this browser. The save just pressed
+// replaced neither, and it may have failed.
+/** Approved wording: the beginning of a line about a copy that the server's mark led to. */
+export const COPY_TWO_PLACES = "\u201c{0}\u201d was changed in two places";
+/** Approved wording: as COPY_TWO_PLACES, for an item with no name to show. */
+export const COPY_TWO_PLACES_BLANK = "An item was changed in two places";
 /** Approved wording: the word before the last name of a list of file names. */
 export const COPY_LEFT_OUT_LIST_AND = " and ";
 // The save's result line while the other version's copy is held unsent in this browser's store: andvari keeps trying
@@ -486,47 +557,76 @@ export const COPY_WAITS_MEMORY_ONLY_POINTER = "The other version is still in “
 export const COPY_WAITS_STORAGE_FULL_YOURS = "The copy is waiting because you're out of space on this server. To make room, delete items you no longer need and then delete them forever from the trash in the web vault or the andvari apps, or ask the operator for more space.";
 /** Approved wording: the storage-full line under a waiting copy, in the popup, for a vault someone else owns. */
 export const COPY_WAITS_STORAGE_FULL_THEIRS = "The copy is waiting because the vault's owner is out of space on this server: ask them to free up space.";
-// A popup notice, said once, when a held copy landed without source files that downloaded but would not open on 3
+// A popup notice, until it is dismissed, when a held copy landed without source files that downloaded but would not open on 3
 // separate syncs. {0} the saved item's name, {1} the file's name (one file) or the count (several), {2} the names, each
 // in curly quotes, joined as the left-out line joins them. The form for an item with no name to show by the swap below.
 /** Approved wording: one file would not open, its name known. */
-export const COPY_UNOPENED_ONE = "The copy of the change made elsewhere to “{0}” is saved, but its attached file “{1}” was left out: andvari couldn't open it.";
+export const COPY_UNOPENED_ONE = "The copy of the replaced version of “{0}” is saved, but its attached file “{1}” was left out: andvari couldn't open it.";
 /** Approved wording: one file would not open, its name not known. */
-export const COPY_UNOPENED_ONE_UNNAMED = "The copy of the change made elsewhere to “{0}” is saved, but 1 attached file was left out: andvari couldn't open it.";
+export const COPY_UNOPENED_ONE_UNNAMED = "The copy of the replaced version of “{0}” is saved, but 1 attached file was left out: andvari couldn't open it.";
 /** Approved wording: several files would not open, every name known. */
-export const COPY_UNOPENED_MANY = "The copy of the change made elsewhere to “{0}” is saved, but {1} attached files were left out because andvari couldn't open them: {2}.";
+export const COPY_UNOPENED_MANY = "The copy of the replaced version of “{0}” is saved, but {1} attached files were left out because andvari couldn't open them: {2}.";
 /** Approved wording: several files would not open, not every name known. */
-export const COPY_UNOPENED_MANY_UNNAMED = "The copy of the change made elsewhere to “{0}” is saved, but {1} attached files were left out: andvari couldn't open them.";
+export const COPY_UNOPENED_MANY_UNNAMED = "The copy of the replaced version of “{0}” is saved, but {1} attached files were left out: andvari couldn't open them.";
 /** Approved wording: the part of each not-opened form that names the item. */
-export const COPY_UNOPENED_NAMED = "The copy of the change made elsewhere to “{0}” is saved, but";
+export const COPY_UNOPENED_NAMED = "The copy of the replaced version of “{0}” is saved, but";
 /** Approved wording: in place of COPY_UNOPENED_NAMED when the item has no name to show. */
-export const COPY_UNOPENED_BLANK = "A copy of a change made elsewhere is saved, but";
-// A popup notice, said once, when a held copy is given up: the vault is now reader-only for this account or the held
+export const COPY_UNOPENED_BLANK = "A copy of a replaced change is saved, but";
+// A popup notice, until it is dismissed, when a held copy is given up: the vault is now reader-only for this account or the held
 // copy can't be read (with the pointer to the item's history), or the vault is no longer open to this account (no
 // pointer). The forms for an item with no name to show by the swaps below.
 /** Approved wording: the vault turned reader-only for this account, or the held copy can't be read. */
-export const COPY_DROPPED_READER = "andvari couldn't save the copy of the change made elsewhere to “{0}”. That change is still in the item's history in the web vault and the andvari apps.";
+export const COPY_DROPPED_READER = "andvari couldn't save the copy of the replaced version of “{0}”. That version may still be in the item's history in the web vault and the andvari apps.";
 /** Approved wording: the vault is no longer open to this account. */
-export const COPY_DROPPED_GONE = "andvari couldn't save the copy of the change made elsewhere to “{0}”: you no longer have access to the vault it was in.";
+export const COPY_DROPPED_GONE = "andvari couldn't save the copy of the replaced version of “{0}”: you no longer have access to the vault it was in.";
 /** Approved wording: the part of each given-up form that names the item. */
-export const COPY_DROPPED_NAMED = "the copy of the change made elsewhere to “{0}”";
+export const COPY_DROPPED_NAMED = "the copy of the replaced version of “{0}”";
 /** Approved wording: in place of COPY_DROPPED_NAMED when the item has no name to show. */
-export const COPY_DROPPED_BLANK = "a copy of a change made elsewhere";
+export const COPY_DROPPED_BLANK = "a copy of a replaced change";
 /** Approved wording: the reader form's pointer to the item's history. */
-export const COPY_DROPPED_POINTER = "That change is still in the item's history in the web vault and the andvari apps.";
+export const COPY_DROPPED_POINTER = "That version may still be in the item's history in the web vault and the andvari apps.";
 /** Approved wording: in place of COPY_DROPPED_POINTER when the item has no name to show. */
-export const COPY_DROPPED_POINTER_BLANK = "That change is still in its item's history in the web vault and the andvari apps.";
-// In place of the left-out and the not-opened lines, a popup notice said once, when one copy landed without files for
+export const COPY_DROPPED_POINTER_BLANK = "That change may still be in its item's history in the web vault and the andvari apps.";
+// A popup notice, until it is dismissed, when a save made in this browser replaced a change made elsewhere and no copy of that change
+// can be made, or when nobody can tell any more whether it replaced one. {0} the item's name; each line has a form for an
+// item with no name to show.
+/** Approved wording: the item's history no longer holds the change. */
+export const COPY_REPLACED_GONE = "A change made elsewhere to \u201c{0}\u201d was replaced when you saved it in this browser. andvari has no copy of that change, and it's no longer in the item's history. Open the item and check that it's right.";
+/** Approved wording: as COPY_REPLACED_GONE, for an item with no name to show. */
+export const COPY_REPLACED_GONE_BLANK = "A change made elsewhere to an item was replaced when you saved the item in this browser. andvari has no copy of that change, and it's no longer in the item's history.";
+/** Approved wording: the item's history holds the change, and it doesn't open here. */
+export const COPY_REPLACED_UNOPENED = "A change made elsewhere to \u201c{0}\u201d was replaced when you saved it in this browser. andvari couldn't open that change here, so it has no copy of it. Look in the item's history in the web vault or an andvari app: it may open there.";
+/** Approved wording: as COPY_REPLACED_UNOPENED, for an item with no name to show. */
+export const COPY_REPLACED_UNOPENED_BLANK = "A change made elsewhere to an item was replaced when you saved the item in this browser. andvari couldn't open that change here, so it has no copy of it. It may still open from the item's history in the web vault or an andvari app.";
+/** Approved wording: the save's answer was lost, and the item's history no longer goes back far enough to tell. */
+export const COPY_REPLACED_UNKNOWN = "A change made elsewhere to \u201c{0}\u201d may have been replaced when you saved it in this browser. andvari can't tell, because the item's history no longer goes back that far. Open the item and check that it's right.";
+/** Approved wording: as COPY_REPLACED_UNKNOWN, for an item with no name to show. */
+export const COPY_REPLACED_UNKNOWN_BLANK = "A change made elsewhere to an item may have been replaced when you saved the item in this browser. andvari can't tell, because the item's history no longer goes back that far.";
+// In place of the six lines above where the server's mark on the item led to the missing copy: one change replaced another,
+// and neither has to be made in this browser.
+/** Approved wording: as COPY_REPLACED_GONE, for a change that the server's mark names. */
+export const COPY_TWO_PLACES_GONE = "\u201c{0}\u201d was changed in two places, and one change replaced the other. andvari has no copy of the replaced change, and it's no longer in the item's history. Open the item and check that it's right.";
+/** Approved wording: as COPY_TWO_PLACES_GONE, for an item with no name to show. */
+export const COPY_TWO_PLACES_GONE_BLANK = "An item was changed in two places, and one change replaced the other. andvari has no copy of the replaced change, and it's no longer in the item's history.";
+/** Approved wording: as COPY_REPLACED_UNOPENED, for a change that the server's mark names. */
+export const COPY_TWO_PLACES_UNOPENED = "\u201c{0}\u201d was changed in two places, and one change replaced the other. andvari couldn't open the replaced change, so it has no copy of it. Look in the item's history in the web vault or an andvari app: it may open there.";
+/** Approved wording: as COPY_TWO_PLACES_UNOPENED, for an item with no name to show. */
+export const COPY_TWO_PLACES_UNOPENED_BLANK = "An item was changed in two places, and one change replaced the other. andvari couldn't open the replaced change, so it has no copy of it. It may still open from the item's history in the web vault or an andvari app.";
+/** Approved wording: as COPY_REPLACED_UNKNOWN, for a change that the server's mark names. */
+export const COPY_TWO_PLACES_UNKNOWN = "\u201c{0}\u201d may have been changed in two places, with one change replacing the other. andvari can't tell, because the item's history no longer goes back that far. Open the item and check that it's right.";
+/** Approved wording: as COPY_TWO_PLACES_UNKNOWN, for an item with no name to show. */
+export const COPY_TWO_PLACES_UNKNOWN_BLANK = "An item may have been changed in two places, with one change replacing the other. andvari can't tell, because the item's history no longer goes back that far.";
+// In place of the left-out and the not-opened lines, a popup notice, until it is dismissed, when one copy landed without files for
 // both reasons (the server no longer holds some; others would not open). {0} the saved item's name, {1} the total left
 // out (2 or more), {2} the names the server no longer holds, {3} the names that would not open, each list in curly
 // quotes joined as the left-out line joins them. Never on the page's toast.
 /** Approved wording: in the popup, every file name known. */
-export const COPY_JOINED = "The copy of the change made elsewhere to “{0}” is saved, but {1} attached files were left out. The server no longer holds {2} for you, and andvari couldn't open {3}.";
+export const COPY_JOINED = "The copy of the replaced version of “{0}” is saved, but {1} attached files were left out. The server no longer holds {2} for you, and andvari couldn't open {3}.";
 /** Approved wording: in the popup, not every name known. */
-export const COPY_JOINED_UNNAMED = "The copy of the change made elsewhere to “{0}” is saved, but {1} attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.";
+export const COPY_JOINED_UNNAMED = "The copy of the replaced version of “{0}” is saved, but {1} attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.";
 /** Approved wording: for an item with no name to show: no item name and no file names. */
-export const COPY_JOINED_BLANK = "A copy of a change made elsewhere is saved, but {1} attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.";
-// A popup notice, said once per vault, when a kept value's, a moved copy's or a put back's own save met a change made
+export const COPY_JOINED_BLANK = "A copy of a replaced change is saved, but {1} attached files were left out: the server no longer holds some for you, and andvari couldn't open the rest.";
+// A popup notice, one per vault, until it is dismissed, when a kept value's, a moved copy's or a put back's own save met a change made
 // elsewhere under the same item, and that change differs from what andvari saved and opens here: andvari's save stands
 // and the change stays in the item's history. {0} the item's name as saved, its copy mark included, {1} the vault's
 // shown name (the personal vault's is VAULT_ROW_PERSONAL); a vault with no name to show takes the forms without it.
@@ -758,18 +858,16 @@ export const ASK_SAFARI_FILL_MASTER_PASSWORD_ONLY = "andvari asks for your maste
 export const PASSKEY_PROMPT_CREATE_TITLE = "Create a passkey for {0}?";
 /** Approved wording: the label before the account name the site gave, at a create and at a sign-in; {1} that name, drawn apart as one safe line. */
 export const PASSKEY_PROMPT_SITE_ACCOUNT = "Account on the site: {1}";
-/** Approved wording: where a new passkey goes; {2} the andvari account, as PASSKEY_PROMPT_ACCOUNT_ON names it. */
-export const PASSKEY_PROMPT_CREATE_VAULT = "Will be saved in your personal vault: {2}";
+/** Approved wording: where a new passkey goes, which vault only (the account and its server are the quiet lines above the master-password field). */
+export const PASSKEY_PROMPT_CREATE_VAULT = "Will be saved in your personal vault";
 /** Approved wording: the consent press of a create. */
 export const PASSKEY_PROMPT_CREATE_PRESS = "Create passkey";
 /** Approved wording: the press beside every question, the locked one included, that hands the request on to the browser's own passkey dialog. */
 export const PASSKEY_PROMPT_OTHER_OPTIONS = "Other options";
 /** Approved wording: the question when a site asks to sign in with a passkey; {0} the site. */
 export const PASSKEY_PROMPT_SIGNIN_TITLE = "Sign in to {0} with a passkey?";
-/** Approved wording: where the passkey of a sign-in comes from; {2} the andvari account, as PASSKEY_PROMPT_ACCOUNT_ON names it. */
-export const PASSKEY_PROMPT_SIGNIN_VAULT = "From your personal vault: {2}";
-/** Approved wording: the andvari account in the prompt's vault lines; {0} the account's email, {1} its server as the master-password label names it. */
-export const PASSKEY_PROMPT_ACCOUNT_ON = "{0} on {1}";
+/** Approved wording: where the passkey of a sign-in comes from, which vault only (the account and its server are the quiet lines above the master-password field). */
+export const PASSKEY_PROMPT_SIGNIN_VAULT = "From your personal vault";
 /** Approved wording: the consent press of a sign-in. */
 export const PASSKEY_PROMPT_SIGNIN_PRESS = "Sign in";
 /** Approved wording: above the rows when several passkeys fit a sign-in. */

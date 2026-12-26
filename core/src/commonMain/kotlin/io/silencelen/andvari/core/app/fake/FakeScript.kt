@@ -908,6 +908,39 @@ class FakeScript internal constructor(private val app: FakeAppApi) {
         private set
 
     /**
+     * What the account's deletion takes from this device and never sends, as its question counts it from now on:
+     * [unsent] changes ([io.silencelen.andvari.core.app.DeletionScreen.unsentChanges]) and [held] vaults kept under
+     * Recently removed ([io.silencelen.andvari.core.app.DeletionScreen.heldCopies]); null: this device cannot tell. Both
+     * 0 until set.
+     */
+    fun deletionTakes(unsent: Int?, held: Int?) {
+        deletionUnsent = unsent
+        deletionHeld = held
+    }
+
+    /** [deletionTakes]'s count of changes. */
+    internal var deletionUnsent: Int? = 0
+        private set
+
+    /** [deletionTakes]'s count of vaults. */
+    internal var deletionHeld: Int? = 0
+        private set
+
+    /**
+     * The fake's sign-outs from now on end with [outcome] at the server, as the engine's session keeper answers it. One
+     * that is [io.silencelen.andvari.core.client.session.SignOutOutcome.unconfirmed] ends the session on this device only:
+     * the device stays signed in at the server, and the first screen says so
+     * ([io.silencelen.andvari.core.app.FirstRunNotice.SIGN_OUT_NOT_CONFIRMED]). Until set, the server ends it.
+     */
+    fun signOutNotConfirmed(outcome: io.silencelen.andvari.core.client.session.SignOutOutcome = io.silencelen.andvari.core.client.session.SignOutOutcome.NO_ANSWER) {
+        signOutEnds = outcome
+    }
+
+    /** [signOutNotConfirmed]'s outcome. */
+    internal var signOutEnds: io.silencelen.andvari.core.client.session.SignOutOutcome = io.silencelen.andvari.core.client.session.SignOutOutcome.ENDED
+        private set
+
+    /**
      * On a computer, "Keep me signed in" was turned off while the vault is open: the copy goes on in memory, and a stop
      * at a jump of the server's counter ([jumpStopsTheCopy]) ends with the copy at rest.
      */

@@ -1,5 +1,7 @@
 # Full-surface audit — every platform at 0.26.1
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: REMEDIATED — 60 clear-defect fixes applied and the gate is green; the §5 "Plan" column
 records intent and §7 records the closure. Three findings are left for the owner (§4) and three low
 findings deferred; one extra bug (`csvBegin`, the G10 twin) was fixed in passing during the

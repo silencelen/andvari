@@ -63,15 +63,13 @@ private class SignInBed(scene: FakeScene = FakeScene.SIGN_IN) {
 }
 
 /**
- * The password screen of a sign-in drawn as rows while no code is needed: the phone's rows in its order, the title that
- * follows the typed address, the address sent trimmed and the password as typed, the password forgotten at the answer,
- * nothing pressable while the engine is busy, and the password in no row.
+ * The password screen of a sign-in drawn as rows while no code is needed: the phone's rows in its order, the password's
+ * description that follows the typed address, the address sent trimmed and the password as typed, the password
+ * forgotten at the answer, nothing pressable while the engine is busy, and the password in no row.
  */
 class IphoneSignInRowsTest {
     private val title = "signIn.title"
-    private val instance = "signIn.instance"
-    private val origin = "signIn.origin"
-    private val selfNamed = "signIn.selfNamed"
+    private val naming = "signIn.naming"
     private val email = "signIn.email"
     private val password = "signIn.password"
     private val send = "signIn.send"
@@ -81,23 +79,7 @@ class IphoneSignInRowsTest {
     private val secret = "  correct horse  "
     private val address = "  ada@example.com \t"
 
-    private val breakMark: Char = Char(0x200B)
-
-    private fun expectedIds(screen: EntryScreen.SignIn): List<String> {
-        val label = screen.prompt.instance
-        return listOfNotNull(
-            "signIn.mark",
-            title,
-            instance.takeIf { label.name.isNotEmpty() },
-            origin,
-            selfNamed.takeIf { label.selfNamed },
-            email,
-            password,
-            send,
-            gap,
-            back,
-        )
-    }
+    private val expectedIds: List<String> = listOf("signIn.mark", title, naming, email, password, send, gap, back)
 
     /** Every text a row carries, its id too, as shown. */
     private fun words(r: IphoneRow): List<String> = listOf(r.id) + when (r) {
@@ -106,7 +88,8 @@ class IphoneSignInRowsTest {
         is IphoneRow.Notice -> listOf(r.text.shown())
         is IphoneRow.Press -> listOfNotNull(r.label.shown(), r.under?.shown())
         is IphoneRow.Back -> listOf(r.label.shown())
-        is IphoneRow.Input -> listOf(r.label.shown())
+        is IphoneRow.Input -> listOfNotNull(r.label.shown(), r.described?.shown())
+        is IphoneRow.Naming -> listOfNotNull(r.account, r.origin, r.spokenAccount?.shown(), r.spokenServer.shown())
         else -> emptyList()
     }
 
@@ -122,23 +105,29 @@ class IphoneSignInRowsTest {
         assertTrue(IphonePlaceholder.entries.none { it.name == "SIGN_IN_BUTTON" }, "no entry of that name")
     }
 
-    /** Attack: a row missing or out of the phone's order, the title not following the typed address, or the instance unnamed. */
+    /**
+     * Attack: a row missing or out of the phone's order, the title following the typed address, the password's
+     * description not following it, the server's name drawn, or the server line's address changed.
+     */
     @Test
-    fun theRowsAreThePhonesInItsOrderAndTheTitleFollowsTheAddress() {
+    fun theRowsAreThePhonesInItsOrderAndThePasswordsDescriptionFollowsTheAddress() {
         val b = SignInBed()
         val screen = b.signIn()
         assertFalse(screen.codeNeeded, "the bed: no code is needed")
         val l = b.screens.rows
         assertEquals(IphoneScreenRows.keyOf(b.screens.form, b.m.placeOf(b.api.snapshot), b.api.snapshot), l.screenKey, "the screen's key")
         assertFalse(l.backRefused, "the screen can be left")
-        assertEquals(expectedIds(screen), b.ids(l), "the phone's rows in its order")
+        assertEquals(expectedIds, b.ids(l), "the phone's rows in its order")
 
         val label = screen.prompt.instance
         assertEquals(IphoneText.of(CopyKey.SIGN_IN_PASSWORD).shown(), b.row<IphoneRow.Title>(l, title).text.shown(), "the plain title before an address")
-        if (label.name.isNotEmpty()) assertEquals(label.name, b.row<IphoneRow.Line>(l, instance).text.shown(), "the instance's name, as it is")
-        val o = b.row<IphoneRow.Line>(l, origin)
-        assertEquals(IphoneLineLook.MONO, o.look, "the origin: monospaced")
-        assertEquals(label.origin, o.text.shown().filter { it != breakMark }, "the origin, with break marks only")
+        // A server may be named inside its own address, which the server line and the password's description hold: the
+        // address, with its break marks, is taken out of each text before the name is looked for.
+        if (label.name.isNotEmpty()) assertTrue(b.all(l).none { r -> words(r).any { it.filter { c -> c != Char(0x200B) }.replace(label.origin, "").contains(label.name) } }, "the server's name in no row: ${b.ids(l)}")
+        val lines = b.row<IphoneRow.Naming>(l, naming)
+        assertEquals(null, lines.account, "the server line alone: no account line")
+        assertEquals(label.origin, lines.origin, "the origin, exactly as held")
+        assertEquals("Server, ${label.origin}", b.row<IphoneRow.Input>(l, password).described?.shown(), "before an address: the password described by the server alone")
 
         val e = b.row<IphoneRow.Input>(l, email)
         assertEquals(IphonePlaceholder.EMAIL_FIELD, assertIs<IphoneText.Ph>(e.label, "the email field's label").placeholder, "the email field's words")
@@ -161,10 +150,10 @@ class IphoneSignInRowsTest {
         assertTrue(b.row<IphoneRow.Back>(l, back).enabled, "the back: enabled")
 
         b.screens.typed(email, address)
-        val typed = b.row<IphoneRow.Title>(b.screens.rows, title).text.shown()
-        assertEquals(IphoneText.of(screen.prompt.titleFor(address.trim())).shown(), typed, "the prompt's title for the trimmed address")
+        assertEquals(IphoneText.of(CopyKey.SIGN_IN_PASSWORD).shown(), b.row<IphoneRow.Title>(b.screens.rows, title).text.shown(), "the title stays the plain one")
+        assertEquals("Account, ${address.trim()}, Server, ${label.origin}", b.row<IphoneRow.Input>(b.screens.rows, password).described?.shown(), "the password described by the trimmed address")
         b.screens.typed(email, "   ")
-        assertEquals(IphoneText.of(CopyKey.SIGN_IN_PASSWORD).shown(), b.row<IphoneRow.Title>(b.screens.rows, title).text.shown(), "a blank address: the plain title")
+        assertEquals("Server, ${label.origin}", b.row<IphoneRow.Input>(b.screens.rows, password).described?.shown(), "a blank address: the password described by the server alone")
         b.crashes.none()
     }
 

@@ -587,13 +587,24 @@ class Commands(private val c: Ctx) {
         TrustGrammar.emailNorm(email)?.let { norm ->
             // Through the dialer: a stopped origin (a fork, a damaged pin, no pin in force) is sent nothing, not even the
             // logout; the device ends the session anyway (design §4.4).
-            c.saved.accessToken(origin, norm)?.let { token ->
-                val r = host.withToken(origin, token).call(WireRoute.LOGOUT, decode = { })
-                told = when {
-                    r is WireResult.Ok -> "the server ended the session too"
-                    r.originStopped -> "the server was not told: nothing is sent to it from this device"
-                    r is WireResult.NoAnswer -> "the server did not answer, so it was not told"
-                    else -> "the server had already ended the session"
+            // A saved access token that lapsed is renewed once first, under the host's own refresh rules.
+            c.saved.logout(host, origin, norm)?.let { r ->
+                told = when (r) {
+                    SavedSessions.Logout.ENDED -> "the server ended the session too"
+                    SavedSessions.Logout.STOPPED ->
+                        "the server was not told: nothing is sent to it from this device; " +
+                            "the session may still be active there, and signing this device out on another device ends it"
+                    SavedSessions.Logout.NO_ANSWER ->
+                        "the server did not answer, so it may not have been told; " +
+                            "the session may still be active there, and signing this device out on another device ends it"
+                    // Only where the server refused the renewal: it holds no live session for this device's tokens.
+                    SavedSessions.Logout.ALREADY_ENDED -> "the server had already ended the session"
+                    SavedSessions.Logout.NO_TRY_LEFT ->
+                        "the server was not told: an earlier renewal got no answer and is not sent again; " +
+                            "the session may still be active there, and signing this device out on another device ends it"
+                    SavedSessions.Logout.REFUSED ->
+                        "the server refused the sign-out; " +
+                            "the session may still be active there, and signing this device out on another device ends it"
                 }
             }
             c.saved.forget(origin, norm)

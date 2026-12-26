@@ -1,6 +1,6 @@
 SIGN_IN_SERVER_KEYS_NOT_KNOWN_HERE	This server's security details for your account don't match what this device knows, so nothing was opened or changed. Ask the server's admin what changed. If you're sure the server is right, sign out here and sign in again. Sign-out shows first how many unsent changes would be lost.
-SIGN_OUT_UNSENT_LOST	{0} changes on this device haven't synced yet. If you continue, they're lost.
-SIGN_OUT_UNSENT_LOST_ONE	1 change made on this device hasn't been sent yet. Signing out deletes this device's copy, and it is lost. You can try sending it first.
+SIGN_OUT_UNSENT_LOST	{0} changes on this device haven't synced yet. If you continue, any the server doesn't have are lost.
+SIGN_OUT_UNSENT_LOST_ONE	1 change made on this device hasn't synced yet. Signing out deletes this device's copy, so the change is lost if the server doesn't have it. You can try sending it first.
 POLICY_COPY_REMOVED_AT_LEAST_LOST	{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. At least {0} changes that hadn't synced were lost, and andvari couldn't read everything, so more may be.
 POLICY_COPY_REMOVED_LOST_AT_LEAST_ONE	{1} doesn't allow a copy of your vault on devices, so andvari removed this device's copy. At least 1 change made here couldn't be sent first, and it is lost. andvari couldn't read everything that waited, so more may be lost.
 MOVE_OLD_VAULT_FROZEN	The move didn't finish: andvari found a problem with “{1}”, so it's read-only on this device and andvari won't delete it. The {2} items copied into “{0}” stay there.

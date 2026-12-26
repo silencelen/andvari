@@ -46,6 +46,7 @@ import { kitRotateText } from "./reauthtext";
 import { Field } from "./Field";
 import { Announcer, Msg } from "./Msg";
 import { QrSvg } from "./QrSvg";
+import { Address } from "./QuietLines";
 import { useAutoLock } from "./useAutoLock";
 
 /** The kit's reveal and confirm screens hold a secret outside the vault: an idle cap bounds them (the old CR-02 rule). */
@@ -171,10 +172,12 @@ export function KitCard({
       <section className="kit-document print-keep" aria-label={KIT_TITLE}>
         <h2>{KIT_TITLE}</h2>
         <p><strong>{KIT_KEEP_PRIVATE}</strong></p>
+        {/* The email and the origin are drawn by the address rule (QuietLines.tsx Address): never cut, and a line never
+            ends just before a "." or a "/" or just after a "-", whatever the document's width. */}
         <p>
-          {email}
+          <Address value={email} />
           <br />
-          {name} ({origin})
+          {name} (<Address value={origin} />)
           <br />
           {new Date(nowMs).toISOString().slice(0, 10)}
         </p>

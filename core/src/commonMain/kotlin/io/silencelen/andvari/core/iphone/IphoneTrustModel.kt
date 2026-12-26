@@ -43,6 +43,7 @@ import io.silencelen.andvari.core.app.InstanceSnapshot
 import io.silencelen.andvari.core.app.IntentResult
 import io.silencelen.andvari.core.app.InviteResult
 import io.silencelen.andvari.core.app.ItemDetail
+import io.silencelen.andvari.core.app.SaveQueueStore
 import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.SecretUse
 import io.silencelen.andvari.core.app.KeptStops
@@ -98,7 +99,7 @@ import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.core.app.content.VaultSyncState
 import io.silencelen.andvari.core.app.edited
-import io.silencelen.andvari.core.app.fromNoEditor
+import io.silencelen.andvari.core.app.fromOffer
 import io.silencelen.andvari.core.crypto.platformSha256
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -137,6 +138,8 @@ import kotlin.random.Random
  *   names; null where it keeps none. Read at each drawing of Settings ([appearanceKept]), never kept here.
  * @param keepAppearance the phone's write of a new appearance, the plain value [IphoneAppearance.kept] of the choice
  *   ([chooseAppearance]). Nothing of it reaches the engine.
+ * @param caughtLogins runs a count ([SignOutCheck.caughtLoginsWaiting]) over the phone's queue of logins that autofill
+ *   caught and that still wait to be saved, and hands back its answer; null where the phone cannot tell now.
  */
 class IphoneTrustModel(
     val api: AppApi,
@@ -147,6 +150,7 @@ class IphoneTrustModel(
     private val sessionReplaced: () -> Unit = {},
     private val keptAppearance: () -> String? = { null },
     private val keepAppearance: (String) -> Unit = {},
+    private val caughtLogins: (count: (SaveQueueStore) -> Int?) -> Int? = { 0 },
 ) {
     private val unreadableFlow = MutableStateFlow(false)
     private var unreadableDismissed = false
@@ -191,6 +195,7 @@ class IphoneTrustModel(
         contained { letGoMove(cancel = false) }
         contained { letGoHistory() }
         // The editor's draft of files is closed in the content it was opened in, before that content is retired.
+        val editorStood = editorDraft != null
         letGoEditorDraft()
         itemFlow.value = null
         letGoSettingsCopySign()
@@ -259,6 +264,10 @@ class IphoneTrustModel(
         old?.retire()
         // A fault said about the last unlock's content is not about this one.
         if (now != null) wentWrongFlow.value = null
+        // An editor stood over the content that went, and this phone never opens its draft again on the content that
+        // follows: the engine hears that it was let go, so that a policy's removal of the copy or a followed move that
+        // closed it under the person says its work was not kept. Only where an editor really went; else nothing is asked.
+        if (editorStood) contained { api.editorLetGoAfterClose() }
     }
 
     private val contentStateFlow = MutableStateFlow<ContentState?>(null)
@@ -281,16 +290,67 @@ class IphoneTrustModel(
         contentStateFeed?.close()
         contentStateFeed = null
         contentStateFlow.value = null
+        noticeStood = null
         if (shown == null) return
         contentStateFeed = shown.observe { st ->
             if (!shown.retired && contentFlow.value === shown) {
                 followSyncNowSaid(st)
                 followPendingShown(st)
+                if (st.notice == null) noticeStood = null
                 contentStateFlow.value = st
                 // The engine's own sync ended: the pulls that waited for it end now.
                 if (!st.syncing) endSyncWaits(ownSyncEnds)
             }
         }
+    }
+
+    /** The content's notice as [noticeOnceKeys] was asked for it last: its token, its lines and the key of each. */
+    private class NoticeStood(val token: Long?, val lines: List<String>, val keys: List<String>)
+
+    /** Null while the content has no notice and once the content is let go of, so that none of its words stay here. */
+    private var noticeStood: NoticeStood? = null
+
+    /**
+     * The keys a screen reader says [lines] once by ([IphoneRow.Line.onceKey]), one for each line of the content's
+     * notice with [token] ([ContentState.noticeToken]). The content gives every notice a new token, even one that only
+     * repeats the words that stand already (what could not be read, at every sync). So a line that stood in the notice
+     * before keeps its key, and only another line gets a new one. Once the notice has gone, or its content is let go
+     * of, as at a lock, the same words get new keys.
+     */
+    internal fun noticeOnceKeys(token: Long?, lines: List<String>): List<String> {
+        val stood = noticeStood
+        if (stood != null && stood.token == token && stood.lines == lines) return stood.keys
+        val before = stood?.let { it.lines.zip(it.keys) }.orEmpty().toMutableList()
+        val keys = lines.mapIndexed { i, line ->
+            val at = before.indexOfFirst { it.first == line }
+            if (at >= 0) before.removeAt(at).second else "content.$token.$i"
+        }
+        noticeStood = NoticeStood(token, lines, keys)
+        return keys
+    }
+
+    /** The account ([AccountSnapshot.accountId]) whose copy is stopped after a restore of its server; null for none. */
+    private var restoredStopOf: String? = null
+    private var restoredStops = 0L
+
+    /**
+     * The number of the stop that the lines of [a] are about ([AccountSnapshot.restoredStop]). It is part of the key
+     * that a screen reader says each of them once by ([IphoneRow.Line.onceKey]). It stays the same while that stop
+     * stands, through a lock too. A stop that comes after the vault was open without one, or a stop of another account,
+     * gets a number never given before, so it is said too.
+     */
+    internal fun restoredStopNumber(a: AccountSnapshot): Long {
+        if (a.accountId != restoredStopOf) {
+            restoredStopOf = a.accountId
+            restoredStops++
+        }
+        return restoredStops
+    }
+
+    /** Follows the open vault: once it is open without a stop, a later stop counts as another one. */
+    private fun followRestoredStop() {
+        val a = snapshotOrNull()?.account ?: return
+        if (a.restoredStop.isNotEmpty()) restoredStopNumber(a) else if (contentFlow.value != null) restoredStopOf = null
     }
 
     /**
@@ -985,6 +1045,50 @@ class IphoneTrustModel(
         return IphoneTwoStepRows.offered(account) && account.twoStep?.enrolment != null
     }
 
+    /** The [lockLeaves] at which the lock screen's paragraph that an editor's work was not kept was reported; null for none. */
+    private var editorNotKeptToldAt: Int? = null
+
+    /**
+     * The [lockLeaves] at which a lock screen with that paragraph was built while the app was away or in the background,
+     * so under the cover and unseen, and not reported yet; null for none. The return to the front reports it
+     * ([editorNotKeptBackInFront]).
+     */
+    private var editorNotKeptBuiltAway: Int? = null
+
+    /**
+     * The lock screen [locked] that says [io.silencelen.andvari.core.app.LockedScreen.editorNotKept] was built for show
+     * ([IphoneLockRows]): the engine hears once that it stood ([AppApi.editorNotKeptShown]), so the account's next content
+     * does not say it again. Once for each stretch of lock screens, as [lockLeaves] counts them; a fault is contained.
+     *
+     * Only while the app is in front. Away ([wentAway]) or in the background ([backgrounded]) the rows stand under the
+     * cover, so the person has not read the paragraph, and a process the system ends before the return must find the note
+     * still kept. There nothing is reported; the build is marked, and [returnedToForeground] reports it once. A note never
+     * reported is said again by the account's next content.
+     */
+    internal fun editorNotKeptDrawn(locked: io.silencelen.andvari.core.app.LockedScreen) {
+        if (closed || !locked.editorNotKept || editorNotKeptToldAt == lockLeaves) return
+        if (away || inBackground) {
+            editorNotKeptBuiltAway = lockLeaves
+            return
+        }
+        editorNotKeptBuiltAway = null
+        editorNotKeptToldAt = lockLeaves
+        contained { api.editorNotKeptShown() }
+    }
+
+    /**
+     * Back in front: a lock screen built with the paragraph while away is uncovered now, and is reported here, since its
+     * rows need not be built again at the return. Only where it was built in this same stretch of lock screens and the
+     * lock screen on show still draws the paragraph ([IphoneLockRows.notKeptDrawn]); otherwise nothing.
+     */
+    private fun editorNotKeptBackInFront() {
+        val built = editorNotKeptBuiltAway ?: return
+        editorNotKeptBuiltAway = null
+        if (built != lockLeaves) return
+        val s = snapshotOrNull() ?: return
+        IphoneLockRows.notKeptDrawn(s)?.let { editorNotKeptDrawn(it) }
+    }
+
     /**
      * The detail of the item on show, read now from the content this model hands; null where no item is on show. Where
      * that content is of another opening or no longer has the item, the item is let go of, with the earlier versions read
@@ -999,6 +1103,9 @@ class IphoneTrustModel(
             held.editor?.generated?.text = null
             try {
                 contained { letGoMove(cancel = true) }
+                // The item is no longer available here: the content the editor's draft was opened in hears it first, while
+                // the editor still stands, so that work not saved yet is said in that content's notice; then it goes.
+                held.editor?.number?.let { n -> editorDraft?.takeIf { it.number == n && it.content === shown }?.content?.editorItemGone() }
                 if (held.editor != null) letGoEditorDraft()
                 contained { letGoHistory() }
             } finally {
@@ -1636,7 +1743,9 @@ class IphoneTrustModel(
      * press made, or a file added to or taken off its draft: at the first, while that
      * editor stands with its draft open in the content handed now, the content hears that the editor holds work not
      * saved yet ([VaultContent.editorUnsaved]), so that a lock that closes it is said at the next unlock. A later change,
-     * or one of an editor that went, tells nothing; a save, a cancel or a close lets the draft go, and its mark with it.
+     * or one of an editor that went, tells nothing. The leave question's yes (Leave) tells the content false before
+     * the draft goes ([discardEditorDraft]); a save clears the mark in the content as it starts; the app's [close] lets
+     * the draft go and leaves the mark, which tells of the work lost at the next opening; a lock tells it with its own note.
      */
     internal fun editorChanged(number: Long) {
         val shown = editorDraftIn(number) ?: return
@@ -1827,6 +1936,7 @@ class IphoneTrustModel(
         val editor = held.editor ?: return
         if (!editor.leaveAsked) return
         itemFlow.value = held.withEditor(editor.asking(false))
+        dropRoadBehindEditor(number)
     }
 
     /** The question's yes: the editor [number] on the page of [itemId] closes, while its question stands. */
@@ -1834,8 +1944,23 @@ class IphoneTrustModel(
         letGoGeneratedOf(itemId, number)
         val held = editorIn(itemId, number) ?: return
         if (held.editor?.leaveAsked != true) return
+        // Leave: the content hears it before its editor goes, while the editor still stands.
+        discardEditorDraft()
         itemFlow.value = held.withEditor(null)
         letGoEditorDraft()
+        takeRoadBehindEditor(number)
+    }
+
+    /**
+     * The person leaves the editor that holds a draft, with nothing saved (Leave): the content the draft was opened in
+     * hears first that no editor holds work not saved ([VaultContent.editorUnsaved] false), so that the account's mark of
+     * an open editor goes, and the draft is then let go. Never on [close] or a lock: the end of the app, or a lock, with an
+     * editor holding work is what that mark, or the lock's own note, tells.
+     */
+    private fun discardEditorDraft() {
+        val held = editorDraft ?: return
+        if (closed || held.content.retired) return
+        held.content.editorUnsaved(false)
     }
 
     /** The password the Generate press of the editor [number] on the page of [itemId] made is let go, at any other press of it. */
@@ -1890,11 +2015,16 @@ class IphoneTrustModel(
         return null
     }
 
-    /** The question for leaving the editor on show is taken away ([closeAsks]); the editor stays. */
+    /**
+     * The question for leaving the editor on show is taken away ([closeAsks]); the editor stays, and the road that waited
+     * behind the question goes with it ([dropRoadBehindEditor]).
+     */
     private fun closeLeaveAsk() {
         val held = itemFlow.value ?: return
         val editor = held.editor ?: return
-        if (editor.leaveAsked) itemFlow.value = held.withEditor(editor.asking(false))
+        if (!editor.leaveAsked) return
+        itemFlow.value = held.withEditor(editor.asking(false))
+        dropRoadBehindEditor(editor.number)
     }
 
     /** A save of an item's editor is under way: one at a time for the whole model, whichever editor asked. */
@@ -2050,6 +2180,8 @@ class IphoneTrustModel(
             r is ActionResult.Ok -> {
                 itemFlow.value = held.withEditor(null)
                 letGoEditorDraft()
+                // The editor went by its save: what waited behind its question does not run.
+                dropRoadBehindEditor(number)
             }
             line != null -> {
                 itemFlow.value = held.withEditor(editor.withSave(running = false, message = null))
@@ -3424,6 +3556,8 @@ class IphoneTrustModel(
         val account = snapshotOrNull()?.account ?: return null
         if (account.comparing != null) return null
         if (account.prompts.none { it === prompt }) return null
+        // The comparison's page would stand in place of an editor that holds a change: it waits behind its question.
+        if (pressWaitsBehindEditor { openCompareForNewKeyAnswering(prompt, after) }) return null
         keyChangedSaid.removeAll { it.prompt === prompt }
         letGoCompare()
         return promptRun(shown, { contacts.openCompareForNewKey(prompt) }, { null }) { r ->
@@ -3628,8 +3762,9 @@ class IphoneTrustModel(
      * pressed: the presses of that prompt may be pressed and that very object stands ([operatorPromptAlone]: no ask of
      * the section, of the Sharing page or of Settings' card Recovery runs), it offers that way
      * ([AccountPrompt.RecoveryRequest.offersRecoverySettings]: requests could not be read and the copy is not stopped),
-     * the card is offered and not drawn open ([recoveryCardOpen]), and the person can stand on the Settings page with
-     * nothing over it: it stands so already ([settingsDrawn]), or the list stands alone, with no other page of the
+     * the card is offered and not drawn open ([recoveryCardOpen]), the account's deletion is not under way
+     * ([deletionUnderWay]), and the person can stand on the Settings page with nothing over it: it stands so already
+     * ([settingsDrawn]), or the list stands alone, with no other page of the
      * open vault held or being opened, so that Settings opens in its place ([openSettings]); null otherwise.
      */
     private fun recoverySettingsAlone(prompt: AccountPrompt.RecoveryRequest): GuardedContent? {
@@ -3640,12 +3775,14 @@ class IphoneTrustModel(
 
     /**
      * [shown], while the way to Settings' card Recovery can be taken in it: the card is offered and not drawn open
-     * ([recoveryCardOpen]), and the person can stand on the Settings page with nothing over it, as it stands already
+     * ([recoveryCardOpen]), the account's deletion is not under way ([deletionUnderWay]), so that the card's page never
+     * stands over it, and the person can stand on the Settings page with nothing over it, as it stands already
      * ([settingsDrawn]) or as the list stands alone, with no other page of the open vault held or being opened, so that
      * Settings opens in its place; null otherwise.
      */
     private fun recoveryCardReachable(shown: GuardedContent): GuardedContent? {
         if (recoveryCardOpen()) return null
+        if (deletionUnderWay) return null
         val account = snapshotOrNull()?.account ?: return null
         if (!IphoneRecoveryRows.offered(account)) return null
         if (settingsDrawn()?.first === shown) return shown
@@ -3826,6 +3963,8 @@ class IphoneTrustModel(
     internal fun finishUnfinishedMoveAnswering(number: Long, after: (VaultActionResult) -> Unit): Job? {
         val shown = unfinishedMoveAlone() ?: return null
         val move = unfinishedMoveAt(number) ?: return null
+        // The move's page would stand in place of an editor that holds a change: it waits behind its question.
+        if (pressWaitsBehindEditor { finishUnfinishedMoveAnswering(number, after) }) return null
         return promptRun(shown, { vaults.openMoveEverything(move.vault) }, { wordsFor(it) }, after)
     }
 
@@ -7306,9 +7445,9 @@ class IphoneTrustModel(
      * The switch on the page of [opened], only while a press kept from it may act ([openedSwitchMayAct]). On the first
      * step of the switch's question: its yes ([SignOutAsk.confirm]), which switches where nothing waits and otherwise
      * opens the second step; nothing is sent to the other server before that. With no question open, it opens for
-     * [opened] and goes on at this tap only where its check was read and has nothing to say (no change waits, no backup
-     * question, a copy that opens), so that whatever it says is read before a tap can sign out. On the second step nothing: only
-     * that step's own yes goes on.
+     * [opened] and goes on at this tap only where its check was read and it says nothing that would be lost
+     * ([IphoneAskWords.losses]), so that whatever it says is read before a tap can sign out. On the second step nothing:
+     * only that step's own yes goes on.
      */
     internal fun switchOpenedOnPage(opened: OpenedInvite.OtherInstance) {
         if (!openedSwitchMayAct(opened)) return
@@ -7317,8 +7456,8 @@ class IphoneTrustModel(
             val fresh = switchAsk(opened)
             fresh.open()
             if (signOutAskOpen !== fresh) return
-            val c = signOutAskShownFlow.value.check ?: return
-            if (c.line != null || c.restoredLine != null || c.unopenableCopy) return
+            val shown = signOutAskShownFlow.value
+            if (shown.check == null || IphoneSentences.signOutAsk(shown)?.losses != 0) return
             goOnWithSwitch(opened, fresh)
             return
         }
@@ -8651,7 +8790,8 @@ class IphoneTrustModel(
      * The press of Settings' card Your devices: the engine opens the devices screen, once
      * ([io.silencelen.andvari.core.app.DevicesApi.openDevices]), by [run], so that its answer is said where [run] says
      * one, as Android asks it. Only while the Settings page stands with nothing over it, the card is offered and closed,
-     * neither the engine nor the content is busy and no other open is awaited; otherwise nothing is launched and null is
+     * neither the engine nor the content is busy, no other open is awaited and the account's deletion is not under way
+     * ([deletionUnderWay]), so that the card's page never stands over it; otherwise nothing is launched and null is
      * answered. The mark that refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new
      * content and at [close].
      */
@@ -8662,7 +8802,7 @@ class IphoneTrustModel(
         if (!IphoneVaultRows.shows(placeOf(s), s)) return null
         val account = s.account ?: return null
         if (account.devices != null || !IphoneDevicesRows.offered(account)) return null
-        if (!IphoneDevicesRows.openEnabled(appBusy(), state.busy, false)) return null
+        if (!IphoneDevicesRows.openEnabled(appBusy(), state.busy, false, deletionUnderWay)) return null
         val mark = Any()
         devicesAsking = mark
         val job = try {
@@ -9622,7 +9762,8 @@ class IphoneTrustModel(
      * ([VaultContent.saveLogin]), before anything else is shown. The save is built on the login's kept form
      * ([VaultContent.keptLoginForm]): every other field is the login's own, and its notes and one-time key are written
      * back as stored and never read, so only the password leaves the kept fields. It is no editor's Save: it takes no
-     * file an editor added or took off, and keeps nothing to finish after a lock ([LoginInput.fromNoEditor]).
+     * file an editor added or took off, keeps nothing to finish after a lock, and must reach the server first
+     * ([LoginInput.fromOffer]).
      *
      * While the save runs the page waits ([OfferStep.SAVING]): its presses and its way back are drawn off, its own calls
      * act on nothing ([pageIn]) and no editor of it opens. The answer is taken by that very page alone; where that page
@@ -9669,7 +9810,9 @@ class IphoneTrustModel(
         try {
             scope.launchOvertakable(onFault = { fault(null) }) {
                 try {
-                    val r = now.saveLogin(itemId, form.edited(password = made).fromNoEditor(), d.vaultId)
+                    // The offer's mark comes last, because edited() makes an editor's form again: this save takes no
+                    // editor's draft and must reach the server first.
+                    val r = now.saveLogin(itemId, form.edited(password = made).fromOffer(), d.vaultId)
                     offerAnswered(itemId, opening, page, account, made, before, r)
                 } finally {
                     offerEnded(itemId, opening, page)
@@ -9685,12 +9828,13 @@ class IphoneTrustModel(
      * The engine's answer [r] to the offer's save of [made] for the login [itemId], asked from the page opened as [page] in
      * [opening] of the open vault of [account], taken by that very page while it stands with its save running. Done: the
      * page says the next step, the site step alone where the content says this save waits on this device
-     * ([OfferStep.WAITING]: a waiting notice newer than [before]), else that it is saved ([OfferStep.SAVED]). Not done:
-     * the login's editor opens holding [made] for the password field's next ask, as work not saved yet ([editorChanged]),
-     * with the save's own words, or the model's line where the failure is the model's own contained one
-     * ([containedLine]); never the site step. Where that page was gone before the answer (a lock took it), a done answer
-     * keeps its step to be said once wherever the person is in that account's open vault, naming the login
-     * ([offerSavedOnShow]); any other answer takes nothing.
+     * ([OfferStep.WAITING]: a waiting notice newer than [before]), else that it is saved ([OfferStep.SAVED]). Not done
+     * with no words of its own: the page says nothing and opens no editor, because the content says how the offer ended.
+     * Any other answer not done: the login's editor opens holding [made] for the password field's next ask, as work not
+     * saved yet ([editorChanged]), with the save's own words, or the model's line where the failure is the model's own
+     * contained one ([containedLine]); never the site step. Where that page was gone before the answer (a lock took it),
+     * a done answer keeps its step to be said once wherever the person is in that account's open vault, naming the
+     * login ([offerSavedOnShow]); any other answer takes nothing.
      */
     private fun offerAnswered(itemId: String, opening: Any, page: Long, account: String?, made: String, before: Long?, r: ActionResult) {
         if (closed) return
@@ -9713,6 +9857,9 @@ class IphoneTrustModel(
             itemFlow.value = held.withOffer(if (waits) OfferStep.WAITING else OfferStep.SAVED)
             return
         }
+        // Not done with no words of its own: the content says how the offer ended, so the page says nothing and opens no
+        // editor holding the made password; offerEnded then lets the page's wait go.
+        if (r is ActionResult.NotDone && r.message == null) return
         itemFlow.value = held.withOffer(null)
         val line = containedLine(r)
         val message = if (line != null) null else when (r) {
@@ -9841,7 +9988,8 @@ class IphoneTrustModel(
      * The press of Settings' card Two-step sign-in: the engine opens the two-step screen, once
      * ([io.silencelen.andvari.core.app.AccountSettingsApi.openTwoStep]), by [runIn] with the two-step section, as
      * Android asks it. Only while the Settings page stands with nothing over it, the card is offered and closed, neither
-     * the engine nor the content is busy and no other open is awaited; otherwise nothing is launched and null is
+     * the engine nor the content is busy, no other open is awaited and the account's deletion is not under way
+     * ([deletionUnderWay]), so that the card's page never stands over it; otherwise nothing is launched and null is
      * answered. The mark that refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new
      * content and at [close].
      */
@@ -9850,7 +9998,7 @@ class IphoneTrustModel(
         val (_, state) = settingsDrawn() ?: return null
         val account = snapshotOrNull()?.account ?: return null
         if (account.twoStep != null || !IphoneTwoStepRows.offered(account)) return null
-        if (!IphoneTwoStepRows.openEnabled(appBusy(), state.busy, false)) return null
+        if (!IphoneTwoStepRows.openEnabled(appBusy(), state.busy, false, deletionUnderWay)) return null
         return askTwoStep { runIn(SaidSection.TWO_STEP, { settings.openTwoStep() }, after = after) }
     }
 
@@ -10035,10 +10183,12 @@ class IphoneTrustModel(
 
     /**
      * The closed press of Settings' card Change master password: the card opens in its open form. Nothing is asked of the
-     * engine. Only while the Settings page stands with nothing over it, the card is offered and no ask of it is awaited.
+     * engine. Only while the Settings page stands with nothing over it, the card is offered, no ask of it is awaited and
+     * the account's deletion is not under way ([deletionUnderWay]), so that the card's page never stands over it.
      */
     internal fun openPasswordChange() {
         if (passwordChangeAsking != null) return
+        if (deletionUnderWay) return
         settingsDrawn() ?: return
         val account = snapshotOrNull()?.account ?: return
         if (!IphonePassChangeRows.offered(account)) return
@@ -10126,7 +10276,8 @@ class IphoneTrustModel(
      * The press of Settings' card Recovery: the engine opens the recovery screen, once
      * ([io.silencelen.andvari.core.app.RecoveryApi.openRecovery]), by [runIn] with the recovery section, as Android asks
      * it. Only while no ask of the card is awaited, the Settings page stands with nothing over it, the card is offered and
-     * no recovery screen stands, and neither the engine nor the content is busy; otherwise nothing is launched and null is
+     * no recovery screen stands, neither the engine nor the content is busy, and the account's deletion is not under way
+     * ([deletionUnderWay]), so that the card's page never stands over it; otherwise nothing is launched and null is
      * answered. The mark that refuses a second ask goes when the work ends, whatever its end, and at a lock, with a new
      * content and at [close].
      */
@@ -10135,7 +10286,7 @@ class IphoneTrustModel(
         val (_, state) = settingsDrawn() ?: return null
         val account = snapshotOrNull()?.account ?: return null
         if (account.recovery != null || !IphoneRecoveryRows.offered(account)) return null
-        if (!IphoneRecoveryRows.openEnabled(appBusy(), state.busy, false)) return null
+        if (!IphoneRecoveryRows.openEnabled(appBusy(), state.busy, false, deletionUnderWay)) return null
         return askRecovery { runIn(SaidSection.RECOVERY, { recovery.openRecovery() }, after = after) }
     }
 
@@ -10925,6 +11076,7 @@ class IphoneTrustModel(
         val (held, _) = addingIn(number) ?: return
         if (!held.leaveAsked) return
         adding = held.with(leaveAsked = false)
+        dropRoadBehindEditor(number)
     }
 
     /**
@@ -10935,8 +11087,11 @@ class IphoneTrustModel(
         letGoAddingGenerated(number)
         val (held, _) = addingIn(number) ?: return
         if (!held.leaveAsked || held.saving) return
+        // Leave: the content hears it before the editor goes ([discardEditorDraft]).
+        discardEditorDraft()
         adding = null
         letGoEditorDraft()
+        takeRoadBehindEditor(number)
     }
 
     /** The password the Generate press of the new item's editor [number] made is let go, at any other press of it. */
@@ -10981,10 +11136,15 @@ class IphoneTrustModel(
         return made
     }
 
-    /** The question for leaving the new item's editor is taken away ([closeAsks]); the editor stays. */
+    /**
+     * The question for leaving the new item's editor is taken away ([closeAsks]); the editor stays, and the road that
+     * waited behind the question goes with it ([dropRoadBehindEditor]).
+     */
     private fun closeAddingLeaveAsk() {
         val held = adding ?: return
-        if (held.leaveAsked) adding = held.with(leaveAsked = false)
+        if (!held.leaveAsked) return
+        adding = held.with(leaveAsked = false)
+        dropRoadBehindEditor(held.number)
     }
 
     /**
@@ -11067,6 +11227,8 @@ class IphoneTrustModel(
             r is ActionResult.Ok -> {
                 adding = null
                 letGoEditorDraft()
+                // The editor went by its save: what waited behind its question does not run.
+                dropRoadBehindEditor(number)
             }
             line != null -> {
                 adding = held.with(saving = false, said = null)
@@ -12063,9 +12225,12 @@ class IphoneTrustModel(
         kitContained { lockIfOpenedInBackground(api.snapshot) }
         inBackground = false
         away = false
+        inFrontSinceMs = signOutHoldNow()
         // A vault open in front at the return counts as seen in front: no lock after it asks by itself.
         if (snapshotOrNull()?.phase == AppPhase.UNLOCKED) quickMayAskByItself = false
         contained { api.returnedToForeground() }
+        // The cover is gone: a lock screen's paragraph built under it is seen now, and reported once.
+        contained { editorNotKeptBackInFront() }
         kitContained { followItemOnShow(api.snapshot) }
         kitContained { beatDeviceLink(api.snapshot) }
         kitContained { beatLinks(api.snapshot) }
@@ -12129,6 +12294,14 @@ class IphoneTrustModel(
 
     /** Nothing of the app is on show: set by [backgrounded] and [wentAway], cleared by [returnedToForeground]. */
     private var away = false
+
+    /**
+     * The model's clock ([signOutHoldNow]) as it read when the app last came back to the front ([returnedToForeground]):
+     * a line drawn while the app was away is seen from then on ([IphoneForm.toldOnce]).
+     * [Long.MIN_VALUE] until the first return, so that it holds nothing back.
+     */
+    internal var inFrontSinceMs: Long = Long.MIN_VALUE
+        private set
 
     /**
      * The app is in the background ([backgrounded]), not merely away ([wentAway]): set by [backgrounded], cleared by
@@ -12331,6 +12504,8 @@ class IphoneTrustModel(
         // A real trip to the background: the return may ask for quick unlock by itself once more.
         quickMayAskByItself = true
         inBackground = true
+        // The trip locks the open vault: a link that waited behind an editor's question is kept for later, a press goes.
+        releaseRoadBehindEditor()
         closeAsks()
         letGoHeldAsk()
         kitContained {
@@ -12490,6 +12665,8 @@ class IphoneTrustModel(
 
     /** The model's own lock of what is under the clock: whatever is held of a kit goes with it, and so does the content. */
     private fun lockNow() {
+        // A link that waited behind an editor's question is kept for the unlock; a press that waited goes.
+        releaseRoadBehindEditor()
         // Every ask of the person's closes with the lock, and what it held goes, in this same call.
         closeAsks()
         // The question of the list of copies no longer shared goes with them.
@@ -12980,7 +13157,7 @@ class IphoneTrustModel(
         val now = if (state.step == SignOutStep.CLOSED) SignOutAsk.SIGN_OUT_ASK_CLOSED else state
         val shown = signOutAskShownFlow.value
         val same = shown.step == now.step && shown.check === now.check && shown.sendAnswer == now.sendAnswer &&
-            shown.sending == now.sending && shown.switching == now.switching && shown.trying == now.trying
+            shown.sending == now.sending && shown.switching == now.switching && shown.trying == now.trying && shown.caught == now.caught
         if (!same) showSignOutAsk(now)
     }
 
@@ -12991,10 +13168,10 @@ class IphoneTrustModel(
     private var signOutSecondShownAtMs: Long? = null
 
     /**
-     * The holds' one reading of the time (the sign-out's second yes, the forgetting's second step): the clock the model
-     * was made with, read apart from the lock clock.
+     * The holds' one reading of the time (the sign-out's second yes, the forgetting's second step, the first second of
+     * lines told once): the clock the model was made with, read apart from the lock clock.
      */
-    private fun signOutHoldNow(): Long = monotonicMs()
+    internal fun signOutHoldNow(): Long = monotonicMs()
 
     /** Show [state]: the clock is noted when the second step comes on show, and forgotten when it leaves. */
     private fun showSignOutAsk(state: SignOutAskState) {
@@ -13073,6 +13250,21 @@ class IphoneTrustModel(
         if (!Contained.isFault(t)) throw t
         fault(null)
         null
+    }
+
+    /**
+     * How many logins autofill caught for the account of [check] go with its sign-out, counted now; null where this phone
+     * cannot tell. None without a check, and none over a copy stopped at a jump of the server's counter
+     * ([SignOutCheck.restoredStop]), whose sign-out keeps them.
+     */
+    internal fun caughtLoginsNow(check: SignOutCheck?): Int? {
+        if (check == null || check.restoredStop) return 0
+        return try {
+            caughtLogins { check.caughtLoginsWaiting(it) }
+        } catch (t: Throwable) {
+            if (!Contained.isFault(t)) throw t
+            null
+        }
     }
 
     /** Where the asks stand now, for an end that may have to be asked again once it is answered ([mayAskAgain]). */
@@ -14280,6 +14472,9 @@ class IphoneTrustModel(
      */
     fun openLink(url: String) {
         if (closed || !isAppLink(url)) return
+        // A new link is a new road: it takes the place of the link or press held behind an editor's question, and is
+        // held there in turn ([linkWaitsBehindEditor]).
+        linkBehindEditor = null
         pendingLink = url
         contained { tryPendingLink(api.snapshot) }
     }
@@ -14329,6 +14524,7 @@ class IphoneTrustModel(
         followDeletion(s)
         // Each step reaches the shared code; a fault in one is contained and the others still run.
         contained { refreshContent(s) }
+        contained { followRestoredStop() }
         contained { followHeldVaults() }
         contained { followWaitingUndoAsk() }
         contained { refreshUnreadable(s) }
@@ -14341,9 +14537,25 @@ class IphoneTrustModel(
 
     private var linkRunning = false
 
+    /**
+     * The number of the editor, of an item or of a new item, whose leave question an opened link waits behind; null for
+     * none. That editor's Keep editing lets the link go ([dropRoadBehindEditor]); its Leave opens the link once the editor
+     * went ([takeRoadBehindEditor]). It stays set where a later press took the link's place as the road
+     * ([pressBehindEditor]), so that the link is neither asked for again nor takes the road back.
+     */
+    private var linkBehindEditor: Long? = null
+
+    /**
+     * The press that waits behind the leave question of an editor, of an item or of a new item: that editor's number and
+     * the press's act; null for none. One road waits behind a question: this press where one is held, else the link
+     * ([linkBehindEditor]).
+     */
+    private var pressBehindEditor: Pair<Long, () -> Unit>? = null
+
     private fun tryPendingLink(s: AppSnapshot) {
         val url = pendingLink ?: return
         if (linkRunning || s.busy || !canShowLink(s)) return
+        if (linkWaitsBehindEditor()) return
         linkRunning = true
         val place = placeOf(s)
         val journey = journeyOf(s)
@@ -14364,6 +14576,120 @@ class IphoneTrustModel(
                 }
             }
         }
+    }
+
+    /**
+     * An editor, of an item or of a new item, that holds a change keeps an opened link waiting: the link's page would
+     * stand in its place and the change would be lost unasked. The editor's own leave question is raised once, as its way
+     * back raises it, and the link becomes the road that waits behind it ([holdLinkBehindEditor]); later snapshots neither
+     * raise it again nor take the road back from a press that came after the link. A question that cannot stand yet (a
+     * new item's save runs, another ask stands, or a generated password waits for its field) is raised at a later
+     * snapshot, and nothing is held until then. True while the link waits; an editor with no change lets it open.
+     */
+    private fun linkWaitsBehindEditor(): Boolean {
+        val number = editorWithChange()
+        if (number == null) {
+            linkBehindEditor = null
+            return false
+        }
+        if (linkBehindEditor == number) return true
+        if (raiseLeaveFor(number)) holdLinkBehindEditor(number)
+        return true
+    }
+
+    /** The link becomes the road that waits behind the leave question of the editor [number]; a press held there goes. */
+    private fun holdLinkBehindEditor(number: Long) {
+        linkBehindEditor = number
+        pressBehindEditor = null
+    }
+
+    /**
+     * A press whose [act] would put another page in place of an editor, of an item or of a new item, that holds a change:
+     * the editor's own leave question is raised, and the press becomes the road that waits behind it, in place of a link
+     * or press held there before. Leave runs [act] once; Keep editing drops it. True while it waits, and also where the
+     * question cannot be raised now (another ask stands, or a generated password waits for its field): then nothing is
+     * held and nothing runs. False where no editor holds a change: the press runs now, as before.
+     */
+    private fun pressWaitsBehindEditor(act: () -> Unit): Boolean {
+        val number = editorWithChange() ?: return false
+        if (raiseLeaveFor(number)) pressBehindEditor = number to act
+        return true
+    }
+
+    /** The number of the editor, of an item or of a new item, that stands now and holds a change not saved; null for none. */
+    private fun editorWithChange(): Long? {
+        val number = editorDraft?.takeIf { it.changed }?.number ?: return null
+        if (itemFlow.value?.editor?.number == number || adding?.number == number) return number
+        return null
+    }
+
+    /** Whether the leave question of the editor [number], of an item or of a new item, stands now. */
+    private fun leaveAskedOf(number: Long): Boolean =
+        itemFlow.value?.editor?.takeIf { it.number == number }?.leaveAsked == true ||
+            adding?.takeIf { it.number == number }?.leaveAsked == true
+
+    /**
+     * The leave question of the editor [number] is raised for a road that would wait behind it, as the editor's way back
+     * raises it. Never over another ask that stands, which raising it would close, nor while a password the editor's
+     * Generate made waits for its field, which raising it would let go. True once the question stands.
+     */
+    private fun raiseLeaveFor(number: Long): Boolean {
+        if (leaveAskedOf(number)) return true
+        if (otherAskStands(number) || generatedWaits(number)) return false
+        val onShow = itemFlow.value?.takeIf { it.editor?.number == number }
+        if (onShow != null) askLeaveItemEditor(onShow.itemId, number) else askLeaveAddingItem(number)
+        return leaveAskedOf(number)
+    }
+
+    /** Whether an ask stands now that is not the leave question of the editor [number]: one that [closeAsks] closes. */
+    private fun otherAskStands(number: Long): Boolean {
+        if (askKind != null || signOutAskOpen != null || nameAskFlow.value != null || linksNameWait != null) return true
+        if (forgetUnknownAskedFlow.value != null || removeHeldAskFlow.value) return true
+        if (forgetServerAskFlow.value != null || forgetOtherAskFlow.value != null) return true
+        val held = itemFlow.value
+        if (held != null && (held.deleteAsked || held.passkeyAsked || held.versionAsk != null)) return true
+        if (held?.editor?.takeIf { it.number != number }?.leaveAsked == true) return true
+        return adding?.takeIf { it.number != number }?.leaveAsked == true
+    }
+
+    /** Whether a password the Generate press of the editor [number] made still waits to be handed to its field. */
+    private fun generatedWaits(number: Long): Boolean =
+        itemFlow.value?.editor?.takeIf { it.number == number }?.generated?.text != null ||
+            adding?.takeIf { it.number == number }?.generated?.text != null
+
+    /**
+     * Keep editing of the editor [number], or its question closed any other way than by Leave or a lock: the road that
+     * waited behind it goes for good. A press never runs; a link held there goes too, also where a press took its place.
+     */
+    private fun dropRoadBehindEditor(number: Long) {
+        if (pressBehindEditor?.first == number) pressBehindEditor = null
+        if (linkBehindEditor != number) return
+        linkBehindEditor = null
+        pendingLink = null
+    }
+
+    /**
+     * Leave of the editor [number], once the editor went: the road that waited behind its question is taken, once. A press
+     * runs its act; else the link is taken now. A link a press took the place of is let go and kept, and opens at a later
+     * snapshot, as on Android.
+     */
+    private fun takeRoadBehindEditor(number: Long) {
+        val press = pressBehindEditor?.takeIf { it.first == number }?.second
+        val link = linkBehindEditor == number
+        if (press == null && !link) return
+        pressBehindEditor = null
+        linkBehindEditor = null
+        if (press != null) contained { press() } else contained { tryPendingLink(api.snapshot) }
+    }
+
+    /**
+     * A lock, or a trip to the background that locks: the editor's question closes with the editor. A link that waited
+     * behind it is let go and kept, as a link that comes while locked is kept: it opens at the next chance, and is asked
+     * for again only where an editor holding a change stands then. A press that waited goes and never runs.
+     */
+    private fun releaseRoadBehindEditor() {
+        linkBehindEditor = null
+        pressBehindEditor = null
     }
 
     /** A link is acted on only when a person can see what it opens, and never over a screen that cannot be left. */
@@ -14438,6 +14764,9 @@ class IphoneTrustModel(
          * than reading the question, so the second touch of a double tap never confirms the step that loses changes.
          */
         internal const val SIGN_OUT_SECOND_YES_HOLD_MS: Long = 1000
+
+        /** How long lines told once stand before their Close can put them away ([IphoneForm.toldOnce]): longer than a double tap. */
+        internal const val LINES_FIRST_SECOND_MS: Long = 1000
     }
 
     // Last in the class, so that everything it reaches is initialised: the subscription runs at once on an immediate

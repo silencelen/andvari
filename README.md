@@ -6,7 +6,7 @@
 </picture>
 
 <!-- Take this line out at the cut-over to 1.0.0. -->
-_This is the development branch for andvari 1.0.0, which is not released yet. The apps, the public server and the store listings named below arrive with it. The released version is 0.30.0: see Releases, or the `main` branch for its code._
+_This is the development branch for andvari 1.0.0, which is not released yet. The apps, the public server and the store listings named below arrive with it. The released version is 0.30.0: see Releases, or the `release/0.30` branch for its code._
 
 **the keeper of the hoard**
 
@@ -25,11 +25,11 @@ A free, open-source password manager. Use our server or run your own.
   <img src="https://andvaripass.com/assets/img/readme-hero.webp" alt="andvari on a computer and on a phone" width="880">
 </p>
 
-<!-- The iPhone lines say "coming" until the iPhone app is in the App Store; then add iPhone to the
-     "runs on" badge, the table under "Get it" and the paths table. -->
+<!-- The iPhone rows say "coming" until the iPhone app is in the App Store; then add iPhone to the
+     "runs on" badge, and drop "coming" from the table under "Get it" and from the paths table. -->
 
 **Releases and branches.** The tagged versions of andvari are released ones, and the branch
-`main` holds the newest of them. Any other branch of this repository, `public-next` among them,
+`release/0.30` holds the newest of them. Any other branch of this repository, `main` included,
 is a line of work and not a release: parts of it can be unfinished, its documents can describe
 the released version where its code has moved on, and it is not meant for a server or a vault
 that you depend on.
@@ -48,12 +48,13 @@ vault, to recover it for you.
 - **Shared vaults.** The people you've connected with on the same server share logins, notes and
   cards. Changes show up within seconds on the others' open, unlocked devices, and on the rest the
   next time they unlock.
-- **Autofill.** On Android, in your other apps, and in Chrome once you turn on andvari in Android's and
-  Chrome's autofill settings. In Chrome, Edge and Firefox, the extension fills logins, fills payment cards in
-  the card fields of supported payment providers, and copies a login's one-time code.
+- **Autofill.** On Android, in your other apps, and in Chrome once you make andvari your autofill
+  service and choose "Autofill using another service" in Chrome's settings. In Chrome, Edge and
+  Firefox, the extension fills logins, fills payment cards in the card fields of supported payment
+  providers, and copies a login's one-time code.
 - **Password health.** Weak and reused passwords, logins you haven't checked in a while, and, when
   you ask, which are in known breaches.
-- **Yours to take.** Export every item, whenever you like, as a backup file or a spreadsheet.
+- **Yours to take.** Export every item, whenever you like, as a backup file, or your logins as a spreadsheet.
 - **No ads.** The apps send no analytics, tracking or crash reports.
 
 ## Get it
@@ -85,8 +86,8 @@ backups, for people in the United States aged 13 or older; keep your own exports
 app with your email address and save your recovery kit.
 
 **Your own server** is the same software, for you and anyone you choose, on a computer that stays on:
-a Linux machine with Docker, a domain name and a certificate your phones trust. Everyone joins by
-invitation. [`docs/self-hosting.md`](docs/self-hosting.md) walks through it.
+a Linux machine with Docker, a domain name and a certificate your phones trust. By default, people
+join by invitation. [`docs/self-hosting.md`](docs/self-hosting.md) walks through it.
 
 ## Honest limits
 
@@ -112,8 +113,8 @@ the threat model in [`spec/05-threat-model.md`](spec/05-threat-model.md).
 | `tools/` | andvari-cli (the command-line client), offline recovery and backup tools, the vector generator, the update signer |
 | `scripts/` | the test gate (`verify.sh`) and the build and release scripts |
 
-The protocol is implemented twice, in Kotlin and in TypeScript, and both are checked against the
-shared test vectors in `spec/test-vectors/`. [`CONTRIBUTING.md`](CONTRIBUTING.md) walks from a clone
+The protocol is implemented in Kotlin and in TypeScript, where the web app and the extension each
+have their own, and they are checked against the shared test vectors in `spec/test-vectors/`. [`CONTRIBUTING.md`](CONTRIBUTING.md) walks from a clone
 to a passing test run, and [`CHANGELOG.md`](CHANGELOG.md) lists what changed in each release.
 Screen-reader support differs by app: [`docs/accessibility.md`](docs/accessibility.md). Report
 security problems privately, as [`SECURITY.md`](SECURITY.md) describes.

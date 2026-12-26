@@ -774,7 +774,7 @@ class AppApiAccountTest {
         // A member whose account the operator deleted stays in the history until the owner removes them.
         val gone = screen.members.first { it.deletedByOperator }
         assertIs<PersonName.Unverified>(gone.who)
-        assertEquals("someone the server calls Dan's account was deleted by the server's operator.", gone.deletedLine?.english)
+        assertEquals("Dan's account was deleted by the server's operator.", gone.deletedLine?.english)
         assertNull(screen.row("Bo").deletedLine)
         assertEquals("Remove from the list", CopyKey.REMOVE_FROM_THE_LIST.english)
         assertEquals(VaultActionResult.DONE, await { app.vaults.removeMember(gone) })

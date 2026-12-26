@@ -1,0 +1,67 @@
+# The tests of the web suite that skip by design in the web journeys job (.github/workflows/web-journeys.yml).
+# scripts/ci/journey-count.py fails the job on any skipped, pending or todo test that is not listed here.
+#
+# One test per line: "<path under web/> :: <full test name>". The full name is the describe titles and the
+# test's own title joined by single spaces, as vitest's json reporter writes it; a character outside ASCII is
+# written <U+XXXX>. Blank lines and lines starting with # are ignored, and an empty list is allowed. Each line
+# excuses one skipped test: two tests that share a path and a full name need two lines, and a name seen more
+# times than it is listed fails the job. A journey can never be excused here: a journey file with no test that
+# ran fails the job whatever this list says.
+#
+# Found by reading web/src for skip, skipIf, runIf and todo, and checked against a full local run of the whole
+# web suite, where each of the 47 tests listed here skipped once and no other test skipped. The first full run
+# of the job on a hosted runner (the proving run) confirms it: the count prints every skipped test that is not
+# listed, in this spelling, and notes every listed test that skipped fewer times than it is listed.
+
+# src/e2e/live.e2e.test.ts: runs only against a live server named by ANDVARI_E2E, one phase per run (ANDVARI_E2E_PHASE).
+src/e2e/live.e2e.test.ts :: live server e2e phase A: enroll, push, second client sees it over WebSocket < 2s
+src/e2e/live.e2e.test.ts :: live server e2e phase B: after SIGKILL+restart, re-pushing the same mutationId is idempotent
+src/e2e/live.e2e.test.ts :: live server e2e phase C: offline durable cache <U+2014> A2 tripwire, offline unlock, torn-cache resync, queued-save flush
+
+# src/crypto/noble-extension-poc.test.ts: an opt-in comparison of the extension crypto, run only with EXT_POC set.
+src/crypto/noble-extension-poc.test.ts :: extension crypto: @noble (pure-JS, MV3-clean) <U+2261> libsodium <U+2261> spec vectors Argon2id == kdf.json (libsodium crypto_pwhash ARGON2ID13)
+src/crypto/noble-extension-poc.test.ts :: extension crypto: @noble (pure-JS, MV3-clean) <U+2261> libsodium <U+2261> spec vectors HKDF-SHA256 == kdf.json
+src/crypto/noble-extension-poc.test.ts :: extension crypto: @noble (pure-JS, MV3-clean) <U+2261> libsodium <U+2261> spec vectors XChaCha20-Poly1305 is byte-identical to libsodium and interops both directions
+src/crypto/noble-extension-poc.test.ts :: extension crypto: @noble (pure-JS, MV3-clean) <U+2261> libsodium <U+2261> spec vectors full item envelope (version<U+2016>alg<U+2016>nonce<U+2016>ct) is byte-identical to core Envelope
+src/crypto/noble-extension-poc.test.ts :: extension crypto: @noble (pure-JS, MV3-clean) <U+2261> libsodium <U+2261> spec vectors crypto_box_seal_open (member shared-vault grant) <U+2014> tweetnacl+@noble == libsodium
+
+# src/ui/capture-end-matrix.drawn.test.ts: cells of the two matrices that cannot exist (it.skip); each name says why.
+src/ui/capture-end-matrix.drawn.test.ts :: sign-in road: every end of a kit capture at every phase of its hold lock here x before enter: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-in road: every end of a kit capture at every phase of its hold lock here x during enter: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-in road: every end of a kit capture at every phase of its hold lock here x retry view: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-in road: every end of a kit capture at every phase of its hold idle x before enter: not applicable, App's idle timer is off with no vault open; on an unlock card holding a pair it is the lock row
+src/ui/capture-end-matrix.drawn.test.ts :: sign-in road: every end of a kit capture at every phase of its hold idle x during enter: not applicable, App's idle timer is off with no vault open; on an unlock card holding a pair it is the lock row
+src/ui/capture-end-matrix.drawn.test.ts :: sign-in road: every end of a kit capture at every phase of its hold idle x retry view: not applicable, App's idle timer is off with no vault open; the view's own limit is the timeout row
+src/ui/capture-end-matrix.drawn.test.ts :: sign-in road: every end of a kit capture at every phase of its hold timeout x during enter: not applicable, the kit's idle limit is off while the entry runs
+src/ui/capture-end-matrix.drawn.test.ts :: sign-in road: every end of a kit capture at every phase of its hold timeout x after hand-over: not applicable, the gate is gone once the vault opened: no kit idle limit stands
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: lock here x before enter: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: lock here x during enter: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: lock here x retry view: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: lock here x request in flight: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: lock here x record step: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: idle x before enter: not applicable, App's idle timer is off with no vault open
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: idle x during enter: not applicable, App's idle timer is off with no vault open
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: idle x retry view: not applicable, App's idle timer is off with no vault open; the view's own limit is the timeout row
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: idle x request in flight: not applicable, App's idle timer is off with no vault open
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: idle x record step: not applicable, App's idle timer is off with no vault open; the step's own limit is the timeout row
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: timeout x during enter: not applicable, the kit's idle limit is off while the entry runs
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: timeout x after hand-over: not applicable, the screen is gone once the vault opened: no kit idle limit stands
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase sign-up: timeout x request in flight: not applicable, no idle limit stands while the registration or the commit is sent: no kit is on the screen yet, and the request is not cancelled in this stage
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: lock here x before enter: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: lock here x during enter: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: lock here x retry view: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: lock here x request in flight: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: lock here x record step: not applicable, no Lock control outside the open vault
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: lock in another tab x record step: not applicable, the kit recovery writes no recovery record: it has no record step
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: sign-out here x record step: not applicable, the kit recovery writes no recovery record: it has no record step
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: sign-out in another tab x record step: not applicable, the kit recovery writes no recovery record: it has no record step
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: idle x before enter: not applicable, App's idle timer is off with no vault open
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: idle x during enter: not applicable, App's idle timer is off with no vault open
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: idle x retry view: not applicable, App's idle timer is off with no vault open; the view's own limit is the timeout row
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: idle x request in flight: not applicable, App's idle timer is off with no vault open
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: idle x record step: not applicable, App's idle timer is off with no vault open
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: unmount x record step: not applicable, the kit recovery writes no recovery record: it has no record step
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: timeout x during enter: not applicable, the kit's idle limit is off while the entry runs
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: timeout x after hand-over: not applicable, the screen is gone once the vault opened: no kit idle limit stands
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: timeout x request in flight: not applicable, no idle limit stands while the registration or the commit is sent: no kit is on the screen yet, and the request is not cancelled in this stage
+src/ui/capture-end-matrix.drawn.test.ts :: sign-up and kit recovery: every end of the kit step's hold at every phase kit recovery: timeout x record step: not applicable, the kit recovery writes no recovery record: it has no record step

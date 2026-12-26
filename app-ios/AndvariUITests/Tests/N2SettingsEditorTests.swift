@@ -59,6 +59,9 @@ final class N2SettingsEditorTests: UITestCase {
     /// editor with what was typed; a second swipe and the question's yes leave it for the login's page, in the same
     /// sheet, with the vault list never on show in between.
     func test01_TheEditorFromTheLoginsPageStandsInSettingsSheetAndASwipeAsks() {
+        // This test adds a login, answers its check, opens its editor inside Settings and pulls the sheet down twice.
+        // On a slow simulator that took longer than the ten minutes a test gets by default.
+        executionTimeAllowance = 900
         var found: Road?
         launchNewScreens()
         step("01-vault") {
@@ -87,16 +90,10 @@ final class N2SettingsEditorTests: UITestCase {
         step("01-leave-onto-the-page") {
             guard let road = found else { return }
             swipeSheetDown(by: element(road.root + ".back"), "the editor's sheet")
-            let yes = element(road.root + ".leave.yes")
-            if !waitUntil(15, { yes.exists }) {
-                dumpTree(app, as: "n2-sheet-no-second-question")
-                XCTFail("no question before leaving came after the second swipe down; \(newItemLifeOnShow())")
-                return
-            }
-            pressNew(yes, "the yes of the editor's question before leaving")
+            pressNewOver(road.root + ".leave.yes", words: "Leave", "the yes of the editor's question before leaving")
             var listShowed = false
             let landed = waitUntil(30) {
-                if self.newVaultSearchField.exists { listShowed = true }
+                if self.newVaultListStands { listShowed = true }
                 return !self.element(road.root + ".back").exists && self.newItemBack.exists
             }
             if !landed {
@@ -104,7 +101,9 @@ final class N2SettingsEditorTests: UITestCase {
                 XCTFail("the login's page did not come within 30 s of the question's yes; \(newItemLifeOnShow())")
                 return
             }
-            XCTAssertFalse(listShowed || newVaultSearchField.exists, "the vault list showed between the editor and the login's page")
+            // The list frozen under Settings' sheet keeps its search field in the tree, disabled: only a list that stands
+            // (its field there and enabled) is the vault list on show.
+            XCTAssertFalse(listShowed || newVaultListStands, "the vault list showed between the editor and the login's page")
             XCTAssertTrue(atBarHeight(newItemBack, road.bar), "the login's page is not in Settings' sheet: its way back stands at \(middleOf(newItemBack)), Settings' bar at \(road.bar.midY)")
             held("edit road leave onto the page in the same sheet")
         }
@@ -140,6 +139,8 @@ final class N2SettingsEditorTests: UITestCase {
     /// back at the lock screen with no sheet, the master password opens the vault list with no sheet and no editor, and
     /// the login's editor opened again holds nothing of what was typed.
     func test03_ALockWithTheEditorUpLeavesNothingOfIt() {
+        // The same road, then a lock, and the login opened again. On a slow simulator that came close to ten minutes.
+        executionTimeAllowance = 900
         var found: Road?
         launchNewScreens()
         step("03-vault") {
@@ -195,30 +196,77 @@ final class N2SettingsEditorTests: UITestCase {
 
     // MARK: - Pictures
 
-    /// Pictures in dark and light, at the default text size and at the largest accessibility size, each look in a
-    /// process of its own: the login's page after the offer saved a new password to it, with the line of the step that
-    /// follows; the editor that the second login's page opens inside Settings; and its question before leaving after a
-    /// swipe down with a name typed. Two new logins per look, one for each offer. The number of launches goes to the test
-    /// log last.
-    func test04_PicturesInDarkAndLightAtTheDefaultAndTheLargestTextSize() {
-        var launches = 0
-        for look in Self.looks {
-            step("04-" + look.name) {
-                launches += 1
-                picturesInLook(look.name, look.arguments)
-            }
+    /// Pictures in dark at the default text size: a login's page after the offer saved a new password to it, with the
+    /// line of the step that follows; the editor that a second login's page opens inside Settings; and that editor's
+    /// question before leaving, after a swipe down with a name typed (`picturesInLook`).
+    func test04_PicturesInDark() {
+        executionTimeAllowance = 900
+        step("04-" + Self.looks[0].name) {
+            picturesInLook(Self.looks[0].name, Self.looks[0].arguments)
         }
-        print("N2 launches: \(launches)")
     }
 
-    /// The pictures of one look: a new process in [arguments], two new logins, and, in one visit of Settings, the first
-    /// login's offer of a new password and that login's page with its step, then, by that page's way back to Settings
-    /// and Settings' press of the health page again, the second login's page and its editor.
+    /// The same in light.
+    func test05_PicturesInLight() {
+        executionTimeAllowance = 900
+        step("05-" + Self.looks[1].name) {
+            picturesInLook(Self.looks[1].name, Self.looks[1].arguments)
+        }
+    }
+
+    /// The same in dark at the largest text size, with one login for both offers (`picturesInLargestLook`).
+    func test06_PicturesInDarkAtTheLargestTextSize() {
+        executionTimeAllowance = 900
+        step("06-" + Self.looks[2].name) {
+            picturesInLargestLook(Self.looks[2].name, Self.looks[2].arguments, after: Self.looks[0].arguments)
+        }
+    }
+
+    /// The same in light at the largest text size.
+    func test07_PicturesInLightAtTheLargestTextSize() {
+        executionTimeAllowance = 900
+        step("07-" + Self.looks[3].name) {
+            picturesInLargestLook(Self.looks[3].name, Self.looks[3].arguments, after: Self.looks[1].arguments)
+        }
+    }
+
+    /// The pictures of one look: a new process in [arguments] and two new logins, one for each offer
+    /// (`picturesOfTheOffers`).
     private func picturesInLook(_ look: String, _ arguments: [String], file: StaticString = #filePath, line: UInt = #line) {
         guard launchInLook(arguments, file: file, line: line),
               let saved = addOwnLogin("pic", file: file, line: line),
               let edited = addOwnLogin("pic", file: file, line: line)
         else { return }
+        picturesOfTheOffers(look, arguments, saved: saved, edited: edited, file: file, line: line)
+    }
+
+    /// The pictures of one look at the largest text size. At that size the list is several times as long, and a new
+    /// login stands at its foot, too far down to be reached in time. So a process in [first], the same look at the
+    /// default text size, adds one login and answers its check as one that did not work, which brings it to the top of
+    /// the list. Then a new process in [arguments] takes the pictures, with that one login for both offers.
+    private func picturesInLargestLook(_ look: String, _ arguments: [String], after first: [String], file: StaticString = #filePath, line: UInt = #line) {
+        guard launchInLook(first, file: file, line: line),
+              let login = addOwnLogin("pic", file: file, line: line)
+        else { return }
+        openNewSettings(file: file, line: line)
+        openHealthInSettings(file: file, line: line)
+        checkBad(login.id, file: file, line: line)
+        let offer = element(Self.offerNew + login.id)
+        if !waitUntil(30, { offer.exists }) {
+            dumpTree(app, as: "n2-sheet-no-offer-" + look)
+            XCTFail("the health page offered nothing for the new login within 30 s of the check's answer that it did not work; \(newHealthOnShow())", file: file, line: line)
+            return
+        }
+        guard launchInLook(arguments, file: file, line: line) else { return }
+        picturesOfTheOffers(look, arguments, saved: login, edited: login, file: file, line: line)
+    }
+
+    /// The pictures of both offers in one visit to Settings, from the open vault of a process in [arguments]. The first
+    /// offer saves a new password to the login [saved], and that login's page is pictured with its step. The page's way
+    /// back leads to Settings, which opens the health page again. The second offer opens the page of the login
+    /// [edited], and that page opens its editor. The editor is pictured, and so is its question after a swipe down with
+    /// a name typed.
+    private func picturesOfTheOffers(_ look: String, _ arguments: [String], saved: OwnLogin, edited: OwnLogin, file: StaticString = #filePath, line: UInt = #line) {
         openNewSettings(file: file, line: line)
         guard let bar = frameOf(newSettingsBack, "Settings' Done", file: file, line: line) else { return }
         openHealthInSettings(file: file, line: line)
@@ -240,8 +288,8 @@ final class N2SettingsEditorTests: UITestCase {
     }
 
     /// A new process on the new screens in [arguments], and the open vault list reached in it; false, with the test
-    /// failed, where it is not. The first screen is waited for here, as the drivers' own wait starts the app again
-    /// without these arguments where none comes.
+    /// failed, where it is not. The first screen is waited for here, as a new start that the drivers' own wait makes
+    /// where its caller expects one ([waitForNewScreen]) is made without these arguments.
     private func launchInLook(_ arguments: [String], file: StaticString = #filePath, line: UInt = #line) -> Bool {
         app.terminate()
         app.launchArguments = [UITestCase.newScreensArgument] + arguments
@@ -402,11 +450,10 @@ final class N2SettingsEditorTests: UITestCase {
         XCTAssertEqual(currentNewScreen(), .itemEditor, "the editor is not on show; \(newItemLifeOnShow())", file: file, line: line)
     }
 
-    /// The question before leaving stands in the editor of [road], [when], and the editor stays in Settings' sheet: its
-    /// Cancel is still there, at the height of Settings' bar.
+    /// The question before leaving stands over the editor of [road], as the system's alert, [when], and the editor stays
+    /// in Settings' sheet: its Cancel is still there, at the height of Settings' bar.
     private func questionStands(_ road: Road, _ when: String, file: StaticString = #filePath, line: UInt = #line) {
-        let keep = element(road.root + ".leave.keep")
-        if !waitUntil(15, { keep.exists }) {
+        if newOverButton(road.root + ".leave.keep", words: "Keep editing", "the no of the editor's question before leaving", timeout: 15, anywhere: false, required: false, file: file, line: line) == nil {
             dumpTree(app, as: "n2-sheet-no-leave-question")
             XCTFail("no question before leaving came \(when); \(newItemLifeOnShow())", file: file, line: line)
             return
@@ -454,17 +501,16 @@ final class N2SettingsEditorTests: UITestCase {
         return (try? item.snapshot())?.frame
     }
 
-    /// The question before leaving stands in the editor of the id root [root], [when]; its no closes it and the editor
-    /// stays in its sheet with its Cancel.
+    /// The question before leaving stands over the editor of the id root [root], as the system's alert, [when]; its no
+    /// closes it and the editor stays in its sheet with its Cancel.
     private func leaveQuestionKeeps(_ root: String, _ when: String, file: StaticString = #filePath, line: UInt = #line) {
-        let keep = element(root + ".leave.keep")
-        if !waitUntil(15, { keep.exists }) {
+        guard let keep = newOverButton(root + ".leave.keep", words: "Keep editing", "the no of the editor's question before leaving", timeout: 15, anywhere: false, required: false, file: file, line: line) else {
             dumpTree(app, as: "sheet-no-leave-question")
             XCTFail("no question before leaving came \(when); \(newItemLifeOnShow())", file: file, line: line)
             return
         }
         XCTAssertTrue(element(root + ".back").exists, "the editor closed \(when) while its question stood", file: file, line: line)
-        pressNew(keep, "the no of the editor's question before leaving", file: file, line: line)
+        keep.tap()
         XCTAssertTrue(waitUntil(15, { !keep.exists }), "the question before leaving stayed after its no", file: file, line: line)
         XCTAssertTrue(element(root + ".back").exists, "the editor closed with the no of its question \(when)", file: file, line: line)
         XCTAssertEqual(currentNewScreen(), .itemEditor, "the editor's sheet is not on show after the no of its question \(when)", file: file, line: line)

@@ -52,6 +52,7 @@ export const SENDER_CLASS = {
   openPopupForCards: "content",
   captureCard: "content",
   resolvePendingCardSave: "content",
+  pendingCardSaveView: "extension", // the popup's read of the active tab's held card: never a page's
   revealCardForFill: "content",
   passkeyRequest: "content", // passkey-relay.ts, not content.ts (a build with passkeys switched on registers it)
   // ---- our extension pages only ----
@@ -75,6 +76,7 @@ export const SENDER_CLASS = {
   disableQuickUnlock: "extension",
   dismissQuickUnlockOffer: "extension",
   dismissCopyNotices: "extension",
+  dismissHeldSavesLost: "extension",
   // A line of the item-replay notice is dismissed from the popup only; a page never hides one.
   dismissItemReplay: "extension",
   purgeServerData: "extension",
@@ -155,6 +157,7 @@ const REFUSALS: { [K in ExtensionOnly]: Res<K> } = {
   disableQuickUnlock: { ok: false },
   dismissQuickUnlockOffer: { ok: false },
   dismissCopyNotices: { ok: false },
+  dismissHeldSavesLost: { ok: false },
   dismissItemReplay: { ok: false },
   purgeServerData: { ok: false },
   ping: { ok: false },
@@ -183,6 +186,8 @@ const REFUSALS: { [K in ExtensionOnly]: Res<K> } = {
   answerAsk: { answer: "wrong" },
   cancelAsk: { ok: false },
   setAskAgain: { ok: false },
+  // A page reads no held card.
+  pendingCardSaveView: { pending: null },
 };
 
 /** The two halves of [SENDER_CLASS], for the tests and for readers. */

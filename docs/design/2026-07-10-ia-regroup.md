@@ -1,5 +1,7 @@
 # DN-2 + IA re-grouping (owner dev-note pair, 2026-07-10)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Owner:** (1) "instead of having our 'trash' page have its hyperlink in the main menu, lets
 have a small trash icon on the vaults page, as well as changing the 'trashed vaults' section
 to being a trash icon on the sharing page." (2) "lets also take this as a chance to look

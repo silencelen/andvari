@@ -1,5 +1,7 @@
 # Account deletion — server, specs, web (2026-11-10)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status:** design and build record for branch `account-deletion` (cut from the 0.29.1 release). The server, the
 normative specs (spec 03 §13 and the amendments listed in §10) and the web client land here. The native clients
 (Android, desktop, iOS) follow on another branch against the same wire contract (§3); nothing in it is web-specific.

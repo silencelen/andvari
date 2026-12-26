@@ -9,7 +9,7 @@
 // A World holds what outlives a worker life (IndexedDB, storage.local and storage.session, the servers); start()
 // evaluates a fresh copy of background.ts against it (a new worker life: module state is new, storage is not).
 import { register } from "node:module";
-import { after, afterEach } from "node:test";
+import { addRigCheck, errorText, JS_ERROR_CLASSES } from "./rigchecks.ts";
 import nacl from "tweetnacl";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
@@ -163,20 +163,206 @@ export function expireStoreBounds() {
 // happened in or, when it landed after the last test, the file's last hook.
 const unhandled = [];
 process.on("unhandledRejection", (e) => unhandled.push(e));
-function failOnUnhandled() {
-  if (unhandled.length === 0) return;
-  const seen = unhandled.splice(0).map((e) => (e instanceof Error ? e.stack ?? e.message : String(e)));
-  throw new Error(`unhandled promise rejection in the worker:\n${seen.join("\n")}`);
+/** The rejections nobody handled since the last take, as text (empty when there was none); the record starts again.
+ *  Each is described by rejectionText, which never throws, so no reason can drop the others taken with it. */
+function takeUnhandled() {
+  return unhandled.splice(0).map(rejectionText);
 }
-afterEach(async () => {
-  await settle();
-  skewMs = 0;
-  failOnUnhandled();
+/** A rejection's reason as text: an Error's stack when that is text, else errorText (rigchecks.ts). It never throws: a
+ *  reason whose stack getter throws, a revoked proxy, or a stack that is not text is told by errorText instead. */
+function rejectionText(e) {
+  try {
+    if (e instanceof Error) {
+      const stack = e.stack;
+      if (typeof stack === "string") return stack;
+    }
+  } catch {
+    // told by errorText, below
+  }
+  return errorText(e);
+}
+
+// ---- No error the worker turns into a reply, or records while it loads, goes unnoticed ----
+// The worker answers a message whose handler threw with { ok: false, error: String(e) } (its catch on handle(), and the
+// same on the biometric road), so a TypeError in a handler reaches a test as an ordinary reply, and a test that does
+// not read that reply passes. While it loads, a listener registration that throws is handed to __andvariBootRecord
+// and the load goes on (atLoad). Both are counted here, test by test: a reply whose error starts with a JavaScript
+// error class under that class's name, a load record under its label. A test that means to cause one says so first,
+// by name, with a count and a reason, and for a reply also, when it can, by the error's own words:
+//   expectWorkerErrors("TypeError", 1, "why")              a reply whose error starts with "TypeError"
+//   expectWorkerErrors("TypeError", 1, "why", /^TypeError: the words$/)   only such a reply whose error matches
+//   expectBootRecords("runtime.onInstalled", 1, "why")      a load record with that label
+// A name is declared once in a test: a second declaration of it throws at once. The declarations end at each read.
+// Any count that differs from what the test said fails the test, in the rigs' shared afterEach (rigchecks.ts); with a
+// pattern, a reply of that class whose error does not match it fails the test too. takeUnexpectedWorkerErrors() is
+// what that afterEach reads: it says what differs, and starts the count again. Every rig that hands messages to the
+// worker sends them through lifeSend (below), so every reply is counted.
+const JS_ERROR_START = new RegExp(`^(${JS_ERROR_CLASSES.join("|")})\\b`);
+const seenReplyErrors = new Map(); // class name -> the texts of the replies' errors
+const seenBootRecords = new Map(); // label -> the texts of the recorded errors
+const expectedReplyErrors = new Map(); // class name -> { count, why, pattern }
+const expectedBootRecords = new Map(); // label -> { count, why }
+const seenListenerThrows = new Map(); // label -> the texts of the listeners' throws (callWorkerListener, below)
+const expectedListenerThrows = new Map(); // label -> { count, why }
+function countUnder(map, name, text) {
+  if (!map.has(name)) map.set(name, []);
+  map.get(name).push(text);
+}
+/** Counts one answer of the worker (a reply, or a message it posts on a port) when its error starts with a
+ *  JavaScript error class. */
+export function noteWorkerReply(r) {
+  const error = r !== null && typeof r === "object" ? r.error : undefined;
+  if (typeof error !== "string") return;
+  const m = JS_ERROR_START.exec(error);
+  if (m) countUnder(seenReplyErrors, m[1], error);
+}
+/** The worker's load record (atLoad in background.ts): a registration that threw, under its label. */
+function noteBootRecord(label, e) {
+  countUnder(seenBootRecords, String(label), errorText(e));
+}
+function expectCount(map, name, count, why, extra = {}) {
+  if (typeof name !== "string" || name === "") throw new Error("name the error the test expects");
+  if (!Number.isInteger(count) || count < 1) throw new Error(`say how many ${name} the test expects (1 or more)`);
+  if (typeof why !== "string" || why.trim() === "") throw new Error(`say why the test expects ${name}`);
+  // One declaration per name in a test, with the whole count: a second is refused, never merged or put in its place.
+  if (map.has(name)) throw new Error(`${name} is already declared in this test`);
+  map.set(name, { count, why, ...extra });
+}
+/** This test expects [count] worker replies whose error starts with the JavaScript error class [name], for [why].
+ *  With [pattern], only replies of that class whose error text matches it are counted against [count], and one that
+ *  does not match is unexpected. */
+export function expectWorkerErrors(name, count, why, pattern = undefined) {
+  if (!JS_ERROR_CLASSES.includes(name)) throw new Error(`${name} is not one of ${JS_ERROR_CLASSES.join(", ")}`);
+  if (pattern !== undefined && !(pattern instanceof RegExp)) throw new Error(`the pattern for ${name} is a RegExp`);
+  expectCount(expectedReplyErrors, name, count, why, pattern === undefined ? {} : { pattern });
+}
+/** This test expects [count] load records with the label [label] (atLoad's first argument), for [why]. */
+export function expectBootRecords(label, count, why) {
+  expectCount(expectedBootRecords, label, count, why);
+}
+/** This test expects [count] throws from worker listeners of the event [label] (one of WORKER_LISTENER_EVENTS,
+ *  below) as they are called, for [why]. An event no rig counts is refused, so a misspelt one cannot hide a count. */
+export function expectListenerThrows(label, count, why) {
+  if (!WORKER_LISTENER_EVENTS.includes(label)) throw new Error(`${errorText(label)} is not one of ${WORKER_LISTENER_EVENTS.join(", ")}`);
+  expectCount(expectedListenerThrows, label, count, why);
+}
+const firstOf = (texts) => (texts.length > 0 ? `; the first: ${texts[0].slice(0, 300)}` : "");
+function differences(kind, seen, expected) {
+  const out = [];
+  for (const name of new Set([...seen.keys(), ...expected.keys()])) {
+    const texts = seen.get(name) ?? [];
+    const exp = expected.get(name);
+    const want = exp?.count ?? 0;
+    if (exp?.pattern !== undefined) {
+      // search() ignores a pattern's global flag and lastIndex, so a pattern reads every text the same way.
+      const hit = texts.filter((t) => t.search(exp.pattern) !== -1);
+      const miss = texts.filter((t) => t.search(exp.pattern) === -1);
+      if (hit.length !== want) out.push(`${kind} ${name} matching ${exp.pattern}: ${hit.length} seen, ${want} expected${firstOf(hit)}`);
+      if (miss.length > 0) out.push(`${kind} ${name} not matching ${exp.pattern}: ${miss.length} seen, 0 expected${firstOf(miss)}`);
+      continue;
+    }
+    if (texts.length === want) continue;
+    out.push(`${kind} ${name}: ${texts.length} seen, ${want} expected${firstOf(texts)}`);
+  }
+  return out;
+}
+/** What differs from what the test said it expects (empty when nothing does); the count then starts again. */
+export function takeUnexpectedWorkerErrors() {
+  const found = [
+    ...differences("worker reply with", seenReplyErrors, expectedReplyErrors),
+    ...differences("worker load record", seenBootRecords, expectedBootRecords),
+    ...differences("worker listener throw in", seenListenerThrows, expectedListenerThrows),
+  ];
+  seenReplyErrors.clear();
+  seenBootRecords.clear();
+  seenListenerThrows.clear();
+  expectedReplyErrors.clear();
+  expectedBootRecords.clear();
+  expectedListenerThrows.clear();
+  return found;
+}
+/** The send of a worker life: hands [msg] from [sender] to the life's onMessage listeners, as the browser does, and
+ *  resolves with the reply (undefined when no listener keeps the channel open). Every reply is counted (above). */
+export function lifeSend(life) {
+  return (msg, sender) =>
+    new Promise((resolve) => {
+      let answered = false;
+      for (const l of life.onMessage.listeners) {
+        const keep = callWorkerListener("runtime.onMessage", () =>
+          l(msg, sender, (r) => {
+            noteWorkerReply(r); // a reply carrying a JavaScript error fails the test unless it expects one
+            answered = true;
+            resolve(r);
+          }),
+        );
+        if (!keep && !answered) resolve(undefined);
+      }
+    });
+}
+// ---- A worker listener's throw, where a rig calls it, is counted ----
+// A worker listener that throws as a rig calls it rejects the send or the alarm a test awaits, or throws in the rig
+// call a test made, so a test that caught it, or one whose listener threw after another had answered (the send had
+// already settled, so the throw went nowhere), passed. These rig calls go through callWorkerListener, which counts
+// each throw under its event's label; a count fails the test in the rigs' shared afterEach and after, unless the test
+// expects it first:
+//   expectListenerThrows("runtime.onMessage", 1, "why")
+// What is counted, by event (WORKER_LISTENER_EVENTS):
+// - runtime.onMessage (lifeSend) and alarms.onAlarm (fireAlarm, through a life's alarm()): a throw as the listener is
+//   called. For alarms.onAlarm, whose listeners fireAlarm awaits, a returned promise that rejects is counted too.
+// - runtime.onConnect, runtime.onStartup and tabs.onRemoved, where the passkey rig calls them (pkxrig.ts: a port it
+//   opens, a browser restart, a tab it closes): a throw as the listener is called.
+// Not counted here:
+// - a runtime.onMessage listener's returned promise: lifeSend reads it only as "keep the channel open", so a rejection
+//   of it is left unhandled. The unhandled-rejection check above names it only when the test still reaches the rigs'
+//   afterEach: when the send settled (another listener answered, or did not keep it open), or when the test did
+//   not await the send. When every listener kept the send open but none answered, the send never settles, so a test
+//   that awaits it never reaches that afterEach: node's runner cancels the test or the run hangs, and this check never
+//   names the rejection;
+// - a promise returned by a runtime.onConnect, runtime.onStartup or tabs.onRemoved listener: nobody awaits it, so its
+//   rejection is unhandled too, and found the same way;
+// - a listener a test calls itself, from the life's listener list or chrome's, and every other worker event (its port
+//   messages, windows.onRemoved and the rest): no rig calls those through callWorkerListener.
+// The worker's own listeners of these events start their work in promises and return, so a test that makes up no
+// throwing listener is expected to count nothing here.
+/** The worker events whose listeners a rig calls through callWorkerListener: the labels a count can have. */
+export const WORKER_LISTENER_EVENTS = ["runtime.onMessage", "alarms.onAlarm", "runtime.onConnect", "runtime.onStartup", "tabs.onRemoved"];
+const isThenable = (v) => v !== null && (typeof v === "object" || typeof v === "function") && typeof v.then === "function";
+/** Calls a worker listener of the event [label] through [call], and returns what it returns, unchanged. A throw is
+ *  counted under [label], then thrown on as before. With [awaited] (the caller awaits what the listener returns), a
+ *  promise or other thenable it returns that rejects is counted under [label] too; the caller still sees it reject. */
+export function callWorkerListener(label, call, awaited = false) {
+  if (!WORKER_LISTENER_EVENTS.includes(label)) throw new Error(`${errorText(label)} is not one of ${WORKER_LISTENER_EVENTS.join(", ")}`);
+  let out;
+  try {
+    out = call();
+  } catch (e) {
+    countUnder(seenListenerThrows, label, errorText(e));
+    throw e;
+  }
+  // Added before the caller's await, so the count is in before the caller sees the rejection.
+  if (awaited && isThenable(out)) out.then(undefined, (e) => countUnder(seenListenerThrows, label, errorText(e)));
+  return out;
+}
+/** Fires the alarm [name] at every alarms.onAlarm listener of [life], each call through callWorkerListener, each
+ *  listener's returned promise awaited. */
+export async function fireAlarm(life, name) {
+  for (const l of life.onAlarm.listeners) await callWorkerListener("alarms.onAlarm", () => l({ name }), true);
+}
+
+// Both checks of this harness run in the rigs' one shared afterEach and after (rigchecks.ts). Before any rig's record
+// is read, the worker's pending work lands (settle) and the test clock's skew is put back.
+addRigCheck({
+  headline: "unhandled promise rejection in the worker",
+  settle: async () => {
+    try {
+      await settle();
+    } finally {
+      skewMs = 0;
+    }
+  },
+  take: takeUnhandled,
 });
-after(async () => {
-  await settle();
-  failOnUnhandled();
-});
+addRigCheck({ headline: "the worker answered or recorded an error the test did not expect", take: takeUnexpectedWorkerErrors });
 
 /** The fast stand-in for Argon2id (the KDF worker's job): both the fake worker and the fake server use it. */
 export function fastKdf(password, salt) {
@@ -205,15 +391,16 @@ function fakeIdb(world) {
         const work = new Map(data);
         let finished = false;
         let pending = 0;
-        // A transaction that only read leaves the store as it found it: a read held past another transaction's write
-        // (a slow read, held by a test) answers what it read and never puts the older records back.
-        let wrote = false;
+        // A transaction puts back the records it wrote and no other: a read held past another transaction's write (a slow
+        // read, held by a test) answers what it read and never puts the older records back, and of two writes that
+        // overlap, on two records, both stand (a browser runs them one after the other).
+        const wrote = new Set();
         const complete = () => {
           if (finished) return;
           finished = true;
-          if (wrote) {
-            data.clear();
-            for (const [k, v] of work) data.set(k, v);
+          for (const k of wrote) {
+            if (work.has(k)) data.set(k, work.get(k));
+            else data.delete(k);
           }
           tx.oncomplete?.();
         };
@@ -255,9 +442,9 @@ function fakeIdb(world) {
               get: (k) => req("get", k, () => (work.has(k) ? structuredClone(work.get(k)) : undefined)),
               put: (v, k) => {
                 const c = structuredClone(v);
-                return req("put", k, () => void ((wrote = true), work.set(k, c)), c);
+                return req("put", k, () => void (wrote.add(k), work.set(k, c)), c);
               },
-              delete: (k) => req("delete", k, () => void ((wrote = true), work.delete(k))),
+              delete: (k) => req("delete", k, () => void (wrote.add(k), work.delete(k))),
               getAllKeys: () => req("getAllKeys", null, () => [...work.keys()].sort()),
               getAll: () => req("getAll", null, () => [...work.keys()].sort().map((k) => structuredClone(work.get(k)))),
             };
@@ -333,6 +520,8 @@ function fakeChrome(world, life) {
       getURL: (p) => base + p,
       getManifest: () => ({ version: "0.29.1", manifest_version: 3 }),
       onMessage: life.onMessage,
+      // The worker takes the passkey request ports here when the passkey switch is on (a browser always has it).
+      onConnect: slot(),
       onStartup: slot(),
       onInstalled: slot(),
       sendMessage: async () => undefined,
@@ -722,6 +911,9 @@ export class World {
     const g = globalThis;
     g.chrome = fakeChrome(world, life);
     g.indexedDB = fakeIdb(world);
+    // Where the worker records a listener registration that threw while it loaded (atLoad): counted, so it fails the
+    // test unless the test expects it (expectBootRecords).
+    g.__andvariBootRecord = noteBootRecord;
     g.__ANDVARI_CARDFILL__ = true;
     g.WebSocket = class {
       constructor(url) {
@@ -779,17 +971,7 @@ export class World {
     globalThis.__ANDVARI_HARNESS_HOOKS__ = true;
     await import(`../background.ts?life=${++lifeCounter}`);
     const hooks = globalThis.__andvariHarnessHooks;
-    const send = (msg, sender) =>
-      new Promise((resolve) => {
-        let answered = false;
-        for (const l of life.onMessage.listeners) {
-          const keep = l(msg, sender, (r) => {
-            answered = true;
-            resolve(r);
-          });
-          if (!keep && !answered) resolve(undefined);
-        }
-      });
+    const send = lifeSend(life);
     const popupSender = { url: "chrome-extension://harness/popup.html", id: "harness" };
     const w = {
       life,
@@ -797,7 +979,7 @@ export class World {
       popup: (msg) => send(msg, popupSender),
       page: (msg, tabId, origin, frameId = 0) => send(msg, { tab: { id: tabId, url: origin + "/" }, frameId, origin, url: origin + "/", id: "harness" }),
       alarm: async (name) => {
-        for (const l of life.onAlarm.listeners) await l({ name });
+        await fireAlarm(life, name);
         await settle();
       },
       /** The versions this life holds to send as conflict copies, opened whole (no message carries them). */

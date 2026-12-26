@@ -2,6 +2,7 @@ package io.silencelen.andvari.server
 
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.server.request.contentLength
 import io.ktor.server.request.header
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.respondOutputStream
@@ -517,7 +518,7 @@ fun Route.vaultDataRoutes(s: Services) {
             if (role == null) forbidden(WireErrors.NO_GRANT)
             if (role == "reader") forbidden(WireErrors.NO_WRITE_GRANT)
         }
-        val meta = s.attachments.store(principal.userId, aid, itemId, vaultId, call.receiveChannel())
+        val meta = s.attachments.store(principal.userId, aid, itemId, vaultId, call.receiveChannel(), call.request.contentLength())
         respond(AttachmentMeta.serializer(), meta)
     }
 

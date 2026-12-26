@@ -31,8 +31,12 @@ still run by themselves. `scripts/ci/release-scripts.test.sh`, which `verify.sh`
 the tools its header lists (`dpkg-deb`, `unzip`, `python3` and others).
 
 **What runs when you open a PR, and what does not** (the full record is docs/ROADMAP.md's
-"CI posture" section). `.github/workflows/verify-js.yml` runs the two JS/TS suites plus both
-typecheck legs — web and extension — on every pull request. **Part of the Kotlin half runs in CI**:
+"CI posture" section). On a PR from outside the project, none of the checks below runs by itself:
+GitHub holds them until the maintainer starts them, and until 1.0 is out they stay off. So run
+`scripts/verify.sh` yourself, and say in the PR what you ran and what it reported.
+
+Where the checks do run, `.github/workflows/verify-js.yml` runs the two JS/TS suites plus both
+typecheck legs — web and extension. **Part of the Kotlin half runs in CI**:
 `.github/workflows/kotlin.yml` runs `:core`'s JVM tests, `:server`'s tests and the `andvari-cli`,
 `recovery-cli` and `backup-cli` tests on pushes and pull requests to `main` and `public-next`. The
 `main` branch's rules require them; on `public-next` they are informational. `:app-desktop`,

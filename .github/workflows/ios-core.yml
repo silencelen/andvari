@@ -6,6 +6,9 @@
 # its merge base and says whether any of them is an iOS path (the list below). Only then do the two macOS jobs run.
 # "ios-core" passes only when "decide" passed and either both macOS jobs passed, or both were skipped because "decide"
 # found no iOS path. A failed, cancelled or missing result fails it. Pushes and manual runs always run the macOS jobs.
+#
+# GitHub lets a run on any branch restore the caches of the default branch, main, where outside work lands. So in a
+# run on main every cache key below starts with "main-": no run on another branch takes back what a run on main saves.
 name: iOS core
 
 on:
@@ -95,7 +98,10 @@ jobs:
     needs: decide
     if: needs.decide.outputs.ios == 'true'
     runs-on: macos-26
-    timeout-minutes: 120
+    # The shared tests grew past 120 minutes (December 2026: one run of this job took 97 minutes; the next was cut at
+    # 120 with its tests 72 minutes in and no report kept). If the job nears 150 minutes, split the tests into two jobs
+    # rather than raise this limit again.
+    timeout-minutes: 200
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -110,16 +116,13 @@ jobs:
           xcodebuild -version | grep -qE '^Xcode (2[6-9]|[3-9][0-9])' || { echo "need Xcode 26+"; exit 1; }
 
       - name: Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        run: bash gradle/java-17.sh
 
       - name: Restore libsodium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: core/build/libsodium
-          key: libsodium-ios-${{ hashFiles('scripts/ci/build-libsodium-ios.sh') }}
+          key: ${{ github.ref == 'refs/heads/main' && 'main-' || '' }}libsodium-ios-${{ hashFiles('scripts/ci/build-libsodium-ios.sh') }}
 
       - name: Build libsodium
         run: scripts/ci/build-libsodium-ios.sh
@@ -128,7 +131,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          key: ${{ github.ref == 'refs/heads/main' && 'main-' || '' }}konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
 
       # gradle.properties caps the heap for small Linux hosts. Kotlin/Native links inside Gradle and needs more.
       # The release framework: the one the app links (FRAMEWORK_SEARCH_PATHS in app-ios/project.yml).
@@ -149,7 +152,9 @@ jobs:
           fi
 
       - name: Tests on the iOS simulator
-        run: ./gradlew --no-daemon --stacktrace -Dorg.gradle.jvmargs=-Xmx5g :core:iosSimulatorArm64Test
+        # One line per test as it starts and as it ends (.github/gradle/ios-test-events.init.gradle), so a run cut at
+        # its time limit shows how far its tests got and which one was running.
+        run: ./gradlew --no-daemon --stacktrace -Dorg.gradle.jvmargs=-Xmx5g --init-script .github/gradle/ios-test-events.init.gradle :core:iosSimulatorArm64Test
 
       - name: Keep the test report
         if: always()
@@ -182,22 +187,19 @@ jobs:
           xcodebuild -version
 
       - name: Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: "17"
+        run: bash gradle/java-17.sh
 
       - name: Restore libsodium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: core/build/libsodium
-          key: libsodium-ios-${{ hashFiles('scripts/ci/build-libsodium-ios.sh') }}
+          key: ${{ github.ref == 'refs/heads/main' && 'main-' || '' }}libsodium-ios-${{ hashFiles('scripts/ci/build-libsodium-ios.sh') }}
 
       - name: Kotlin/Native tools cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          key: ${{ github.ref == 'refs/heads/main' && 'main-' || '' }}konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
 
       - name: Kotlin framework and Safari files
         run: app-ios/scripts/prepare.sh iosSimulatorArm64

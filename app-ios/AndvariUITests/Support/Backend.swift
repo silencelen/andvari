@@ -2,7 +2,8 @@ import CryptoKit
 import Foundation
 
 /// The job's test site doubles as a remote control for what other devices and other people do
-/// (app-ios/uitest/serve-site.py, tools/uitest-seed `vault` and `share`): the app then learns of it at its next sync.
+/// (app-ios/uitest/serve-site.py, tools/uitest-seed `vault`, `share`, `connect-link`, `app-device` and `item`): the
+/// app then learns of it from the server's push or at its next sync, or is handed the link.
 enum OtherDevice {
     /// Create, delete or restore the shared vault named [name] from another device of the account. The error text when
     /// it failed, nil when it worked.
@@ -16,7 +17,43 @@ enum OtherDevice {
         control("share-read-only", ["name": vault, "item": item])
     }
 
+    /// A connect link that a second account made, for the test to hand to the app: the link where it worked, else the
+    /// error text. A link is a capability: a test never prints it, and revokes it with [revokeConnectLink] once done.
+    static func connectLink() -> (link: String?, error: String?) {
+        let reply = answer("connect-link", [:])
+        guard let text = reply.text else { return (nil, reply.error) }
+        // Only a link is taken; an answer of another shape is told by its length, never by its words.
+        guard text.hasPrefix("https://"), text.contains("/l#"), !text.contains("\n") else {
+            return (nil, "the test site answered with no link (\(text.count) characters)")
+        }
+        return (text, nil)
+    }
+
+    /// The connect link [connectLink] made, revoked by the second account. The error text when it failed, nil when it
+    /// worked.
+    static func revokeConnectLink() -> String? {
+        control("connect-link-revoke", [:])
+    }
+
+    /// Have another device of the account revoke the account's signed-in iPhone devices, the app's among them. The
+    /// error text when it failed (no such device, or a revocation failed), nil when it worked.
+    static func revokeAppDevice() -> String? {
+        control("app-device-revoke", [:])
+    }
+
+    /// Delete the one item named exactly [name] in the account's personal vault, from another device of the account.
+    /// The error text when it failed (no item of that name, or more than one), nil when it worked.
+    static func deleteItem(named name: String) -> String? {
+        control("item-delete", ["name": name])
+    }
+
     private static func control(_ action: String, _ query: [String: String]) -> String? {
+        answer(action, query).error
+    }
+
+    /// The test site's answer to the control request [action]: its text where it worked (status 200), else the error
+    /// text.
+    private static func answer(_ action: String, _ query: [String: String]) -> (text: String?, error: String?) {
         // Plain http to the loopback address first; the https name (trusted in the simulator) only when that one gave
         // no answer at all, so an action that answered with an error is never run twice.
         var last = "not tried"
@@ -39,11 +76,11 @@ enum OtherDevice {
                 last = "\(origin): no answer"
                 continue
             }
-            if status == 200 { return nil }
+            if status == 200 { return (text, nil) }
             last = "\(origin): \(status) \(text.suffix(300))"
-            if status != 0 { return last }
+            if status != 0 { return (nil, last) }
         }
-        return last
+        return (nil, last)
     }
 }
 

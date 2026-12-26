@@ -73,7 +73,8 @@ class IphoneAboveMoveNoticesTest {
         val crashes = Crashes()
         val fake = fake(FakeScene.VAULTS)
         val api = Counts(fake)
-        val m = model(api, crashes)
+        var now = 60_000L
+        val m = model(api, crashes, { now })
         val screens = IphoneScreens(m, crashes.scope, {})
         val actions = screens.actions
         val calls get() = api.counted
@@ -84,8 +85,11 @@ class IphoneAboveMoveNoticesTest {
         fun ids(): List<String> = all().map { it.id }.filter { !it.startsWith("frame.") }
         fun press(id: String): IphoneRow.Press = assertIs<IphoneRow.Press>(all().single { it.id == id }, id)
         fun line(id: String): IphoneRow.Line = assertIs<IphoneRow.Line>(all().single { it.id == id }, id)
-        fun tap(id: String) {
-            press(id).tap.press(emptyMap())
+        /** A touch on the row [id], [after] milliseconds after it is drawn here: a second where none is given, when a Close can act. */
+        fun tap(id: String, after: Long = 1_000) {
+            val row = press(id)
+            now += after
+            row.tap.press(emptyMap())
             seen()
         }
 
@@ -207,6 +211,36 @@ class IphoneAboveMoveNoticesTest {
         b.crashes.none()
     }
 
+    /** Attack: a touch meant for what stood there before puts a move's notice away unread. */
+    @Test
+    fun inItsFirstSecondANoticesCloseDoesNothing() {
+        val b = Bed()
+        b.storedAndNoted()
+        val stored = "${b.at(b.stored(0))}.close"
+        b.tap(stored, after = 200)
+        assertEquals(0, b.calls.storedDismissals, "a touch 200 ms after it came up leaves it")
+        b.tap(stored, after = 800)
+        assertEquals(1, b.calls.storedDismissals, "a touch a second after it came up puts it away")
+        b.crashes.none()
+    }
+
+    /** Attack: the second touch of a double tap on the notice's Close puts away the note that moves up into its place. */
+    @Test
+    fun theNoteThatMovesUpTakesNoCloseForASecond() {
+        val b = Bed()
+        b.storedAndNoted()
+        val stored = "${b.at(b.stored(0))}.close"
+        val noted = "${b.at(b.account().moveNotes.single())}.close"
+        assertTrue(b.ids().indexOf(stored) < b.ids().indexOf(noted), "the bed: the notice stands above the note")
+        b.tap(stored)
+        assertEquals(1, b.calls.storedDismissals, "the bed: the notice is put away")
+        b.tap(noted, after = 200)
+        assertEquals(0, b.calls.noteDismissals, "a touch 200 ms after it moved up leaves it")
+        b.tap(noted, after = 800)
+        assertEquals(1, b.calls.noteDismissals, "a touch a second after it moved up puts it away")
+        b.crashes.none()
+    }
+
     /** Attack: a press kept from one notice reaches another notice once the first went. */
     @Test
     fun aPressKeptFromOneNoticeActsOnNoOther() {
@@ -313,6 +347,7 @@ class IphoneAboveMoveNoticesTest {
 
             cover(b)
             assertEquals(emptyList(), b.noticeRows(), "$what: no row of the notices drawn")
+            b.now += 1_000
             for (k in kept) k.tap.press(emptyMap())
             b.actions.bringLateIntoMove(stored) {}
             b.actions.dismissMoveStored(stored)

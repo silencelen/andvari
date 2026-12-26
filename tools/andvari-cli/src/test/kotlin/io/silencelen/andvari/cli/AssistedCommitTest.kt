@@ -31,6 +31,7 @@ import kotlin.test.assertTrue
  * identity key; and taken while what this home keeps changed.
  */
 class AssistedCommitTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val crypto = createCryptoProvider()
     private val recoverySeed = crypto.randomBytes(32)
     private val newPw = "recovered by the operator 4711"

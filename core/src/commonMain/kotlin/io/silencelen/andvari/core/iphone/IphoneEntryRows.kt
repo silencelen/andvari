@@ -114,12 +114,20 @@ internal object IphoneEntryRows {
      */
     private fun firstRunNotices(form: IphoneForm, s: AppSnapshot, screen: EntryScreen.FirstRun, enabled: Boolean, actions: IphoneActions): List<IphoneRow> {
         val rows = ArrayList<IphoneRow>()
+        // The work an editor held as the person chose Forget this server (memory only, names nothing): the second paragraph
+        // of the first plain notice that says why the app is here, under its one Dismiss; with none, a plain notice of its
+        // own, first, with the same Dismiss.
+        var forgot = screen.editorNotKeptAtForget
+        // Each Dismiss takes all of these notices, so one that comes up later begins the first second again for all of them.
+        fun close(id: String) = form.press("$id.dismiss", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
+            actions.dismissNotice(screen)
+            run.done()
+        }.also { form.toldOnce("$id.dismiss", rows) }
         fun add(id: String, text: IphoneText, tone: IphoneTone) {
-            val close = form.press("$id.dismiss", IphoneSentences.placeholder(IphonePlaceholder.DISMISS), null, IphonePressStyle.QUIET, enabled, false, emptyList()) { _, run ->
-                actions.dismissNotice(screen)
-                run.done()
-            }
-            rows += IphoneRow.Notice(id, text, tone, true, close, null)
+            val joined = forgot?.takeIf { tone == IphoneTone.PLAIN }
+            if (joined != null) forgot = null
+            val words = if (joined == null) text else IphoneText.Plain(text.shown() + "\n\n" + joined)
+            rows += IphoneRow.Notice(id, words, tone, true, close(id), null)
         }
         screen.notice?.let { add("firstRun.notice", noticeLine(it), IphoneTone.PLAIN) }
         val notConfirmed = (if (signOutWayOutStands(s)) screen.sessionNotConfirmedBesideSignOut else null)
@@ -152,6 +160,8 @@ internal object IphoneEntryRows {
             // The engine's offer to forget that account on this phone, directly under its notice.
             rows += IphoneAskRows.forgetUnknown("firstRun.deletionForget", enabled, form, actions)
         }
+        // No plain notice took it: it stands alone, first, as the one notice that says why the app is here.
+        forgot?.let { rows.add(0, IphoneRow.Notice("firstRun.editorNotKept", IphoneText.Plain(it), IphoneTone.PLAIN, true, close("firstRun.editorNotKept"), null)) }
         return rows
     }
 
@@ -174,6 +184,7 @@ internal object IphoneEntryRows {
             FirstRunNotice.RECOVERY_STOPPED -> IphonePlaceholder.RECOVERY_CHECK_STOPPED
             FirstRunNotice.SIGNED_OUT_BY_SERVER -> IphonePlaceholder.NOTICE_SIGNED_OUT_BY_SERVER
             FirstRunNotice.OPERATOR_NEEDS_COMPUTER -> IphonePlaceholder.NOTICE_OPERATOR_NEEDS_COMPUTER
+            FirstRunNotice.SIGN_OUT_NOT_CONFIRMED -> IphonePlaceholder.NOTICE_SIGN_OUT_NOT_CONFIRMED
         },
     )
 
@@ -359,15 +370,17 @@ internal object IphoneEntryRows {
     }
 
     /**
-     * The password screen of a sign-in: the title (the plain one until an address is typed, then
-     * the prompt's own for the typed address, trimmed), the instance as the phone names it (its name where it has one,
-     * its origin monospaced, and the mark that only the server vouches for the name), the address (echoed, so that the
-     * title follows it; its return key moves to the password), the password (never echoed, with the eye; its return key
-     * presses the send), the main button and the way out. The send is enabled only while the engine is not [busy]; it
-     * hands the address trimmed and the password exactly as typed to [IphoneActions.submitSignIn] for the screen at the
-     * tap, and at the answer, whatever it is, the password is forgotten and the address kept.
+     * The password screen of a sign-in: the title, which always asks for the email and the master password and never
+     * names the typed address; the quiet server line ([IphoneRow.Naming]), which names the server by the full origin this
+     * phone holds for it, never the name the server gives itself, and draws no account line, since the address is a field
+     * of its own just under it; the address (echoed, so that the password's description follows it; its return key moves
+     * to the password); the password (never echoed, with the eye; its return key presses the send), which a screen reader
+     * describes by the typed address, trimmed and cleaned of hidden characters, and the server, or by the server alone
+     * while no address is typed; the main button and the way out. The send is enabled only while the engine is not
+     * [busy]; it hands the address trimmed and the password exactly as typed to [IphoneActions.submitSignIn] for the
+     * screen at the tap, and at the answer, whatever it is, the password is forgotten and the address kept.
      *
-     * Once the server asks for the two-step code, the same screen draws the same title, instance and address, then no
+     * Once the server asks for the two-step code, the same screen draws the same title, server line and address, then no
      * password: while the step's code is not spent, the code (monospaced, never echoed) and its own send, which hands the
      * code trimmed to [IphoneActions.submitSignInCode] for the screen at the tap and forgets it at the answer (a code
      * blank once trimmed asks nothing); once it is spent, the line that says so and a press that goes back to start the
@@ -387,15 +400,12 @@ internal object IphoneEntryRows {
         val codeSend = "signIn.codeSend"
         val spentLine = IphoneSentences.signInCodeSpent(screen.codeNeeded && actions.signInCodeSpent)
         val spent = spentLine != null
-        val typed = form.echoed(email)
-        val label = screen.prompt.instance
+        // The server line alone; the typed address, trimmed as the send hands it, describes the password field.
+        val naming = signInNaming(screen, form.echoed(email).trim())
         val rows = ArrayList<IphoneRow>()
         rows += mark("signIn")
-        val title = if (typed.isBlank()) IphoneText.of(CopyKey.SIGN_IN_PASSWORD) else IphoneText.of(screen.prompt.titleFor(typed.trim()))
-        rows += IphoneRow.Title("signIn.title", title, false, false)
-        if (label.name.isNotEmpty()) rows += IphoneRow.Line("signIn.instance", IphoneText.Plain(label.name), IphoneLineLook.PLAIN)
-        rows += IphoneRow.Line("signIn.origin", IphoneText.Plain(originBreaks(label.origin)), IphoneLineLook.MONO)
-        if (label.selfNamed) rows += IphoneRow.Line("signIn.selfNamed", IphoneText.of(CopyKey.AS_THE_SERVER_NAMES_ITSELF), IphoneLineLook.QUIET)
+        rows += IphoneRow.Title("signIn.title", IphoneText.of(CopyKey.SIGN_IN_PASSWORD), false, false)
+        rows += naming.row("signIn.naming")
         val emailNext = when {
             !screen.codeNeeded -> password
             spent -> null
@@ -403,7 +413,7 @@ internal object IphoneEntryRows {
         }
         rows += form.input(email, IphoneSentences.placeholder(IphonePlaceholder.EMAIL_FIELD), IphoneInputKind.USERNAME, false, false, false, true, emailNext)
         if (!screen.codeNeeded) {
-            rows += form.input(password, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.MASTER_PASSWORD,false, true, false, false, send)
+            rows += form.input(password, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.MASTER_PASSWORD,false, true, false, false, send, described = naming.fieldDescription)
             rows += form.press(send, IphoneText.of(CopyKey.SERVER_SIGN_IN), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(email, password)) { texts, run ->
                 actions.submitSignIn(screen, texts[email].orEmpty().trim(), texts[password].orEmpty()) { run.answered(listOf(password)) }
             }
@@ -715,11 +725,11 @@ internal object IphoneEntryRows {
     }
 
     /**
-     * The master password of the account being linked, once the other device approved, in the phone's order: the head,
-     * which is the prompt's title (the account and the server's name), then the server's address whole on a line of its
-     * own, with the self-named mark where it applies; or, where the prompt has no title, the server as the sign-in names
-     * it (its address on its own line there too); then, while no code is needed, the
-     * password field (with its eye, never echoed) and the main send, which hands the password exactly as typed to
+     * The master password of the account being linked, once the other device approved, in the phone's order: right
+     * under the mark the two quiet lines ([IphoneRow.Naming]): whose account, the email the prompt names, cleaned, where
+     * it names one, and which server, by the full origin this phone holds for it, never the name the server gives
+     * itself; then, while no code is needed, the password field (with its eye, never echoed), which a screen reader
+     * describes by the same account and server, and the main send, which hands the password exactly as typed to
      * [IphoneActions.submitLinkPassword] for the screen at the tap and lets it go at the answer (an empty password asks
      * nothing); while the code is needed, the code field (monospaced, never echoed) and its own send, which hands the
      * code trimmed to [IphoneActions.submitLinkCode] and lets it go at the answer (a code blank once trimmed asks
@@ -739,19 +749,12 @@ internal object IphoneEntryRows {
         val send = "linkPassword.send"
         val code = "linkPassword.code"
         val codeSend = "linkPassword.codeSend"
-        val label = screen.prompt.instance
-        val title = screen.prompt.title
+        val naming = promptNaming(screen.prompt)
         val rows = ArrayList<IphoneRow>()
         rows += mark("linkPassword")
-        if (title != null) {
-            rows += IphoneRow.Title("linkPassword.title", IphoneText.of(title), false, false)
-            rows += IphoneRow.Line("linkPassword.origin", IphoneText.Plain(originBreaks(label.origin)), IphoneLineLook.MONO)
-            if (label.selfNamed) rows += IphoneRow.Line("linkPassword.selfNamed", IphoneText.of(CopyKey.AS_THE_SERVER_NAMES_ITSELF), IphoneLineLook.QUIET)
-        } else {
-            rows += instanceRows("linkPassword", label)
-        }
+        rows += naming.row("linkPassword.naming")
         if (!screen.codeNeeded) {
-            rows += form.input(passwordField, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.MASTER_PASSWORD,false, true, false, false, send)
+            rows += form.input(passwordField, IphoneSentences.placeholder(IphonePlaceholder.PASSWORD_FIELD), IphoneInputKind.MASTER_PASSWORD,false, true, false, false, send, described = naming.fieldDescription)
             rows += form.press(send, IphoneText.of(CopyKey.SERVER_SIGN_IN), null, IphonePressStyle.MAIN, enabled, s.busy, listOf(passwordField)) { texts, run ->
                 val typed = texts[passwordField].orEmpty()
                 if (typed.isEmpty()) run.done() else actions.submitLinkPassword(screen, typed) { run.answered(listOf(passwordField)) }

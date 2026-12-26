@@ -20,6 +20,7 @@ import kotlin.test.assertTrue
  * cancelled on the device that made it, sending nothing.
  */
 class AssistedRecoveryCommandsTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val crypto = createCryptoProvider()
     private val seed = crypto.randomBytes(32)
     private val pub = TestRecoveryKey(crypto, seed)

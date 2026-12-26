@@ -1,5 +1,7 @@
 # Card autofill Tier 2 — signals, multi-form, shadow DOM, fill fidelity, platform parity (design)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: BREAKER-VETTED 2026-07-23 — 3 lenses (egress/security, correctness/regression,
 parity/platform/gate), verdict GO-WITH-AMENDMENTS ×3; all binding amendments [U1]–[U22]
 folded into the body.** Implements Tier 2 of the 2026-07-23 audit (§6) on top of Tier 1

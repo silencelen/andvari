@@ -294,7 +294,7 @@ async function standInCreate(uv: string, verdict: string) {
   const token = hex(rand(16));
   const sender = { tab: { id: 5, url: "https://login.example.com/", windowId: 1 }, frameId: 0, origin: "https://login.example.com", documentId: "doc-1" };
   const posted: unknown[] = [];
-  const port = { name: REQUEST_PORT_PREFIX + token, sender, postMessage: (m: unknown) => void posted.push(m), disconnect: () => {}, onDisconnect: { addListener: () => {} } };
+  const port = { name: REQUEST_PORT_PREFIX + token, sender, postMessage: (m: unknown) => void posted.push(m), disconnect: () => {}, onMessage: { addListener: (f: (m: unknown) => void) => void queueMicrotask(() => f({ confirm: true })) }, onDisconnect: { addListener: () => {} } };
   worker.connected(port as any);
   const options = { rpId: "example.com", rpName: "Example", userId: b64Encode(rand(16)), userName: "sam@example.com", userDisplayName: "Sam", challenge: b64Encode(rand(32)), pubKeyCredParams: [{ type: "public-key", alg: -7 }], excludeCredentials: [], userVerification: uv, timeout: 60000 };
   const before = timers.length;

@@ -256,8 +256,8 @@ interface InstanceApi {
 }
 
 /**
- * What "Forget this server" would delete that the server does not have ([InstanceApi.forgetServerCheck]): the changes made
- * on this device that never reached the server, in every copy held there, stopped or not; and where a copy this device
+ * What "Forget this server" would delete that the server may not have ([InstanceApi.forgetServerCheck]): the changes made
+ * on this device that have not synced, in every copy held there, stopped or not; and where a copy this device
  * holds there is stopped at a jump of the server's change counter, the forgetting is that stop's own end and asks as the
  * sign-out does ([SignOutCheck]). It carries the person's confirmation, so it is made only by the app interface.
  */
@@ -269,7 +269,7 @@ class ForgetServerCheck internal constructor(
      */
     val restoredStop: Boolean,
     /**
-     * The changes made on this device that the server does not have and that go with the copies held there, stopped or
+     * The changes made on this device that have not synced (the server may not have them) and that go with the copies held there, stopped or
      * not, counted as the sign-out counts them ([SignOutCheck.unsentChanges]); null where this device cannot tell (a copy
      * held there whose vault is not open: locked, or another account's; or a part that cannot be read now). Anything but 0
      * needs the person's confirmation.
@@ -323,8 +323,8 @@ class ForgetServerCheck internal constructor(
 
     /**
      * Last: what goes with the copies. A count, stopped or not, as the sign-out's check of a stopped copy says it
-     * ([CopyKey.RESTORED_UNSENT_ONE], [CopyKey.RESTORED_UNSENT_MANY]: changes made here that are not on the server and go
-     * with this device's copy). Where it cannot be counted, the line is chosen by why: where the lock is the only thing
+     * ([CopyKey.RESTORED_UNSENT_ONE], [CopyKey.RESTORED_UNSENT_MANY]: changes made here that have not synced; any the
+     * server does not have go with this device's copy). Where it cannot be counted, the line is chosen by why: where the lock is the only thing
      * that hides it ([onlyLockHidesCount]), it says that it cannot be counted while locked ([CopyKey.RESTORED_UNSENT_UNKNOWN]);
      * everywhere else unlocking would not tell it, so [CopyKey.FORGET_SERVER_UNSENT_UNKNOWN]. Null where nothing goes.
      */

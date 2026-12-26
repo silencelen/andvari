@@ -97,6 +97,12 @@ internal object ContentFill {
     fun cardLines(content: VaultContent): Map<String, String> = overtakable(emptyMap()) { content.fillCards().associate { it.itemId to it.subtitle } }
 
     /**
+     * One card's masked line by id, for a verified browser's row before any pick: no value is read and no use is
+     * recorded. Null when the card is no longer in the working set (or has no number), or once a lock overtakes it.
+     */
+    fun cardLine(content: VaultContent, itemId: String): String? = overtakable(null) { content.fillCards().firstOrNull { it.itemId == itemId && it.hasNumber }?.subtitle }
+
+    /**
      * One card of the working set by id, with its values, for a card the person picked inside andvari (the chooser, a
      * confirm): the read records the use. Null when it is no longer there (or a lock overtook the ask).
      */

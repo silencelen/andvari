@@ -55,11 +55,12 @@ class IphoneVaultRowsTest {
             is IphoneRow.Line -> listOf(r.text.shown())
             is IphoneRow.Notice -> listOf(r.text.shown())
             is IphoneRow.Press -> listOfNotNull(r.label.shown(), r.under?.shown())
-            is IphoneRow.Input -> listOf(r.label.shown())
+            is IphoneRow.Input -> listOfNotNull(r.label.shown(), r.described?.shown())
             is IphoneRow.Waiting -> listOf(r.text.shown())
             is IphoneRow.Many -> r.entries.flatMap { e ->
                 listOfNotNull(e.title.shown(), e.detail?.shown(), e.mark?.shown(), e.kindSaid?.shown(), e.waitingSaid?.shown())
             }
+            is IphoneRow.Naming -> listOfNotNull(r.account, r.origin, r.spokenAccount?.shown(), r.spokenServer.shown())
             else -> emptyList()
         }
     }

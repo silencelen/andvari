@@ -10,7 +10,7 @@ auditable.
 | **Server** | `server/` | GNU Affero GPL v3.0-or-later | `AGPL-3.0-or-later` |
 | **Clients** — web, Android, iPhone, desktop, browser extension | `web/`, `app-android/`, `app-ios/`, `app-desktop/`, `extension/` | GNU GPL v3.0-or-later (the iPhone app with the additional permission below) | `GPL-3.0-or-later` |
 | **Shared core & tools** | `core/`, `tools/` | GNU GPL v3.0-or-later | `GPL-3.0-or-later` |
-| **Specs, test vectors, docs** | `spec/`, `docs/` | GNU GPL v3.0-or-later (docs may additionally be reused under CC-BY-4.0) | `GPL-3.0-or-later` |
+| **Specs, test vectors, docs** | `spec/`, `docs/` | GNU GPL v3.0-or-later (docs may additionally be reused under CC-BY-4.0), except `spec/psl/public_suffix_list.dat`, Mozilla's Public Suffix List, which keeps its own Mozilla Public License 2.0 | `GPL-3.0-or-later`; `spec/psl/public_suffix_list.dat`: `MPL-2.0` |
 | **Name and marks** | `assets/brand/`, and the icons rendered from it | The licenses in this table cover the code. They do not grant rights to the name andvari, the rune mark or the drawn wordmark: see `assets/brand/BRAND.md`, "The marks and the licenses". The two typefaces named there keep their own license (`assets/brand/OFL-EBGaramond.txt`, `assets/brand/OFL-AlegreyaSans.txt`). | — |
 
 - **Why AGPL for the server:** the server is offered over a network. AGPLv3 §13
@@ -35,8 +35,8 @@ auditable.
   only, and whoever conveys the app there must still make its corresponding source
   available under the License.*
 - **Full texts:** repository-root `LICENSE` (GPLv3, canonical) and `server/LICENSE`
-  (AGPLv3). Third-party dependencies keep their own licenses (see each package's
-  manifest / `THIRD-PARTY` notices where present).
+  (AGPLv3). Third-party dependencies keep their own licenses: see each package's manifest,
+  and the notices in `assets/notices/NOTICES.txt`, which `scripts/gen-notices.py` generates.
 
 ## Status
 

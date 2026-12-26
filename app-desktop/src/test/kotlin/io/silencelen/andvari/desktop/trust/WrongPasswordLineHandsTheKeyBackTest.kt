@@ -95,6 +95,15 @@ class WrongPasswordLineHandsTheKeyBackTest {
             scene.render(surface.canvas.asComposeCanvas(), t)
         }
 
+        /**
+         * Renders until the window's thread has done what it was given, [ready] holds and the scene has no work waiting
+         * ([Settle.screen]): a step is checked once it has settled, not after a fixed count of frames.
+         */
+        fun settle(what: String, ready: () -> Boolean = { true }) = Settle.screen(
+            what, { frames() }, { nodes().flatMap { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } } },
+            { scene.hasInvalidations() },
+        ) { ready() }
+
         private fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap { all(it) }
 
         fun nodes(): List<SemanticsNode> = owners.toList().flatMap { all(it.unmergedRootSemanticsNode) }
@@ -169,7 +178,7 @@ class WrongPasswordLineHandsTheKeyBackTest {
             send(AwtKeyEvent.KEY_PRESSED, KeyEventType.KeyDown, vk)
             if (char != null) send(AwtKeyEvent.KEY_TYPED, KeyEventType.Unknown, AwtKeyEvent.VK_UNDEFINED)
             send(AwtKeyEvent.KEY_RELEASED, KeyEventType.KeyUp, vk)
-            frames()
+            settle("the key $k")
         }
 
         /** A printable character's key, unmodified (an upper-case letter with Shift). */
@@ -191,11 +200,12 @@ class WrongPasswordLineHandsTheKeyBackTest {
 
         fun answerWrong() {
             w.focusField()
+            w.settle("the field takes the focus") { w.fieldFocused() }
             assertTrue(w.fieldFocused(), "the person is in the password field")
             w.type("pw-bad")
             w.press(UiText.ph(Placeholder.UNLOCK_BUTTON).shown())
             m.onSnapshot(api.snapshot)
-            w.frames()
+            w.settle("the wrong answer's line takes the focus") { w.drawing(line).size == 1 && w.lineFocused(line) }
             assertEquals(AppPhase.LOCKED, api.snapshot.phase)
             assertEquals(1, w.drawing(line).size, "the wrong password's line stands")
             assertTrue(w.lineFocused(line), "the line holds the focus")

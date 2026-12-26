@@ -289,7 +289,7 @@ class AutofillSetUpDrawnTest {
             Placeholder.AUTOFILL_REVOKE to "Remove",
             Placeholder.AUTOFILL_DIAG_BROWSERS to "How each browser passes sign-in forms to andvari. Every browser andvari knows is listed, installed or not. If \"Last fill request\" stays empty after you try to fill, the fix for that browser is here.",
             Placeholder.AUTOFILL_DIAG_BRAVE to "Works as it is. Trust it the first time you fill there.",
-            Placeholder.AUTOFILL_DIAG_CHROME to "Needs one Chrome setting, once: in Chrome, open Settings, then Autofill services, choose \"Autofill using another service\", then restart Chrome.",
+            Placeholder.AUTOFILL_DIAG_CHROME to "Needs one Chrome setting, once: in Chrome, open Settings, then Autofill and passwords, then Autofill settings. Choose “Autofill using another service”, then restart Chrome when it asks.",
             Placeholder.AUTOFILL_DIAG_COMPAT to "Works in compatibility mode: suggestions show in a list under the field, not above the keyboard. Trust it the first time you fill there.",
             Placeholder.AUTOFILL_DIAG_OTHER_BROWSER to "Uses Android's autofill. Trust it the first time you fill there.",
             Placeholder.AUTOFILL_DIAG_LOG_LINE to "Keeps the last {0} fill events on this device: why each one ended, counts, and which apps and sites, never passwords, user names or item names. It turns itself off after 24 hours, and turning it off deletes the log.",

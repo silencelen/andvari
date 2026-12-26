@@ -570,10 +570,10 @@ enum class CopyKey(
     ACCOUNT_DELETED_SERVER_FORGOTTEN("{0} on {1} ({2}) was deleted. Everything only that account held is gone from the server, and nothing of it is left on this device. This device has also forgotten {1}: to use it again, connect to it by its address, as on a new device."),
 
     /** [ForgetUnknownDeletion.unsentLine]: {0} the number of changes made here and not sent that go (more than one). */
-    DELETION_UNKNOWN_FORGET_UNSENT("{0} changes on this device haven't synced yet. If you continue, they're lost."),
+    DELETION_UNKNOWN_FORGET_UNSENT("{0} changes on this device haven't synced yet. If you continue, any the server doesn't have are lost."),
 
     /** [ForgetUnknownDeletion.unsentLine] for exactly one change not sent. */
-    DELETION_UNKNOWN_FORGET_ONE_UNSENT("1 change on this device hasn't synced yet. If you continue, it's lost."),
+    DELETION_UNKNOWN_FORGET_ONE_UNSENT("1 change on this device hasn't synced yet. If you continue and the server doesn't have it, it's lost."),
 
     /** [ForgetUnknownDeletion.unsentLine] where every change made here was sent. */
     DELETION_UNKNOWN_FORGET_ALL_SENT("Every change on this device has synced."),
@@ -793,8 +793,8 @@ enum class CopyKey(
     OTHER_INSTANCE_SIGNS_OUT_LINK_UNKNOWN("Switching signs you out of {0} ({1}) on this device, as Sign out does, and deletes this device's copy. If this account has “New devices must be linked” on, signing in here again won't bring it back by itself: another of your devices has to link this one, or you recover the account with your recovery kit."),
 
     /** [SignOutCheck.line]: {0} how many changes made on this device were not sent. */
-    SIGN_OUT_UNSENT_LOST("{0} changes on this device haven't synced yet. If you continue, they're lost."),
-    SIGN_OUT_UNSENT_LOST_ONE("1 change made on this device hasn't been sent yet. Signing out deletes this device's copy, and it is lost. You can try sending it first."),
+    SIGN_OUT_UNSENT_LOST("{0} changes on this device haven't synced yet. If you continue, any the server doesn't have are lost."),
+    SIGN_OUT_UNSENT_LOST_ONE("1 change made on this device hasn't synced yet. Signing out deletes this device's copy, so the change is lost if the server doesn't have it. You can try sending it first."),
 
     /** [SignOutCheck.line] while the vault is locked. */
     SIGN_OUT_UNSENT_UNKNOWN("andvari can't tell while it's locked whether changes on this device haven't synced yet. Unlock first to see. If you continue, any that haven't are lost."),
@@ -836,10 +836,10 @@ enum class CopyKey(
      * [SignOutCheck.line] over a stopped copy, and [ForgetServerCheck.countLine] over any copy, stopped or not: {0} changes
      * made on this device that the server does not have, which go with this device's copy.
      */
-    RESTORED_UNSENT_MANY("{0} changes made on this device aren't on the server. They go with this device's copy."),
+    RESTORED_UNSENT_MANY("{0} changes made on this device haven't synced. Any the server doesn't have go with this device's copy."),
 
     /** As [RESTORED_UNSENT_MANY], for one change, over any copy too. */
-    RESTORED_UNSENT_ONE("1 change made on this device isn't on the server. It goes with this device's copy."),
+    RESTORED_UNSENT_ONE("1 change made on this device hasn't synced. If the server doesn't have it, it goes with this device's copy."),
 
     /** [SignOutCheck.sendFirstLabel]: the button. */
     SIGN_OUT_SEND_FIRST("Sync first"),
@@ -887,6 +887,20 @@ enum class CopyKey(
 
     /** [KeepOffCheck.line] while the vault is locked, as [RESTORED_KEEP_OFF_OPEN]. */
     RESTORED_KEEP_OFF_LOCKED("Turning this off deletes this computer's copy, with saves the server may no longer have. To keep them, cancel, unlock and make a backup file first."),
+
+    /**
+     * [KeepOffCheck.line] while the vault is open and its copy is not stopped, else [KeepOffCheck.workLine] after
+     * [RESTORED_KEEP_OFF_OPEN]: asked on a computer before "Keep me signed in" goes off where a record of unsent work
+     * kept for later cannot be read.
+     */
+    KEEP_OFF_WORK_UNREAD_OPEN("andvari can't read some saves, changes or messages this computer kept for later, so it can't tell what's waiting. Turning this off deletes them for good, and a backup file doesn't have them. Cancel to keep them here."),
+
+    /**
+     * [KeepOffCheck.line] while the vault is locked and its copy is not stopped, else [KeepOffCheck.workLine] after
+     * [RESTORED_KEEP_OFF_LOCKED]: asked on a computer before "Keep me signed in" goes off where any record of unsent
+     * work kept for later lies at rest (none can be read while locked).
+     */
+    KEEP_OFF_WORK_UNREAD_LOCKED("While the vault is locked, andvari can't tell what saves, changes or messages this computer kept for later. Turning this off now deletes them for good. To keep them, cancel and unlock first."),
 
     /**
      * [ForgetServerCheck.restoredLine]: what to do before "Forget this server" ends the stop of a copy stopped at a jump of
@@ -1110,6 +1124,18 @@ enum class CopyKey(
     /** {0} editors of new items that held something when a lock closed them (more than one). */
     LOCK_CUT_NEW_ITEMS("andvari locked while you were adding {0} items, so they weren't saved."),
 
+    // What the server's end of this device's sign-in cut short in an open editor, said by the account's next content
+    // when no lock screen said it first ([io.silencelen.andvari.core.app.content.EditorEnd]).
+
+    /** {0} the item an editor held work not saved yet for when the server's end of the sign-in closed it. */
+    SIGNED_OUT_EDIT("This device was signed out while you were editing “{0}”, so the changes you hadn't saved weren't kept."),
+
+    /** An editor of a new item that held something when the server's end of the sign-in closed it; no name. */
+    SIGNED_OUT_NEW_ITEM("This device was signed out while you were adding an item, so it wasn't saved."),
+
+    /** {0} editors of new items that held something when the server's end of the sign-in closed them (more than one). */
+    SIGNED_OUT_NEW_ITEMS("This device was signed out while you were adding {0} items, so they weren't saved."),
+
     // What a lock cut short in an earlier run of the app, told from the record this device keeps of it, which holds
     // kinds and numbers and no name ([io.silencelen.andvari.core.app.content.UnsavedAtLock]).
 
@@ -1118,6 +1144,12 @@ enum class CopyKey(
 
     /** {0} saves a lock overtook before andvari was last closed; no item is named. */
     UNSAVED_AT_REST("{0} changes you made on this device before andvari was last closed weren't saved: andvari locked first, and this device no longer knows which items they were. Make them again."),
+
+    /**
+     * The account's record of lines not yet seen ([io.silencelen.andvari.core.app.content.ContentUnshownLines]) did not
+     * open as this account's own: nothing of it is told, and nothing is named.
+     */
+    UNSHOWN_LINES_UNREADABLE("Some earlier messages about changes that weren't fully saved couldn't be shown."),
 
     /** A move a lock cut short before andvari was last closed; no item and no vault is named. */
     LOCK_CUT_MOVE_AT_REST("Before andvari was last closed, it locked while an item was being moved into another vault, so the move may not have finished. Check your vaults: this device no longer knows which item it was."),
@@ -1137,11 +1169,90 @@ enum class CopyKey(
     /** An earlier version not put back because a lock came first, before andvari was last closed; no item is named. */
     LOCK_CUT_VERSION_AT_REST("Before andvari was last closed, an earlier version of an item wasn't put back: andvari locked first, and this device no longer knows which item it was. Put it back again from the item's history."),
 
+    /**
+     * An editor that held work not saved yet when andvari's process ended with no lock first (its own close, or the
+     * system ending it), said once at the next opening; no item is named.
+     */
+    EDITOR_LOST_AT_REST("When andvari was last closed, you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /**
+     * An editor kept on screen across a policy's removal of the copy or a followed move: the files added in it were not
+     * kept. Drawn right above the editor's files while [AttachmentDraftView.filesNotKept] says so; names nothing.
+     */
+    EDITOR_FILES_NOT_KEPT("The files you added here weren't kept, but what you typed is still here. Add the files again if you still need them."),
+
+    /** That editor's first Save, held once: Save's answer, in place of [EDITOR_FILES_NOT_KEPT]. The next Save saves without the files. */
+    EDITOR_FILES_NOT_KEPT_SAVE_HELD("Not saved yet: the files you added here weren't kept. Add them again, or choose Save again to save the item without them."),
+
     /** An editor that held work not saved yet when a lock closed it, before andvari was last closed; no item is named. */
     LOCK_CUT_EDIT_AT_REST_ONE("Before andvari was last closed, it locked while you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
 
     /** {0} such editors, before andvari was last closed; no item is named. */
     LOCK_CUT_EDIT_AT_REST("Before andvari was last closed, it locked while you were editing {0} items, so the changes you hadn't saved weren't kept. This device no longer knows which items they were."),
+
+    /**
+     * An editor that held work not saved yet when the server's end of the sign-in closed it, before andvari was last
+     * closed; no item is named, and an item's editor and a new item's are not told apart.
+     */
+    SIGNED_OUT_EDIT_AT_REST_ONE("Before andvari was last closed, this device was signed out while you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /** {0} such editors (more than one), before andvari was last closed; no item is named. */
+    SIGNED_OUT_EDIT_AT_REST("Before andvari was last closed, this device was signed out while you were editing {0} items, so the changes you hadn't saved weren't kept. This device no longer knows which items they were."),
+
+    /**
+     * An editor that held work not saved yet, let go by the app after a close it did not outlive: one more plain line of
+     * the policy's removal notice, after its first ([PolicyWipeNotice.editorDropped]), or the content's own notice where no
+     * removal notice stands. Names nothing and says no cause: the line above it says the cause.
+     */
+    EDITOR_NOT_KEPT("You were editing an item, and the changes you hadn't saved weren't kept."),
+
+    /**
+     * [EDITOR_NOT_KEPT] where no removal notice stood, told from the record at rest alone after andvari started again:
+     * one such editor. Names nothing and says no cause.
+     */
+    EDITOR_NOT_KEPT_AT_REST_ONE("Before andvari was last closed, you were editing an item, and the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /** {0} such editors (more than one), from the record at rest alone; no item is named. */
+    EDITOR_NOT_KEPT_AT_REST("Before andvari was last closed, the changes you hadn't saved in {0} items you were editing weren't kept. This device no longer knows which items they were."),
+
+    /** A link from another app opened while an editor of the item {0} held work not saved yet; the vault's notice. */
+    LINK_OPENED_EDIT("A link from another app opened while you were editing “{0}”, so the changes you hadn't saved weren't kept."),
+
+    /** As [LINK_OPENED_EDIT], for a new item's editor; no name. */
+    LINK_OPENED_NEW_ITEM("A link from another app opened while you were adding an item, so it wasn't saved."),
+
+    /** One such editor, before andvari was last closed; no item is named. */
+    LINK_OPENED_EDIT_AT_REST_ONE("Before andvari was last closed, a link from another app opened while you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /** {0} such editors (more than one), before andvari was last closed; no item is named. */
+    LINK_OPENED_EDIT_AT_REST("Before andvari was last closed, links from other apps opened while you were editing {0} items, so the changes you hadn't saved weren't kept. This device no longer knows which items they were."),
+
+    /**
+     * The first screen after the person chose Forget this server while an editor held work not saved yet, until Dismiss
+     * ([EntryScreen.FirstRun.editorNotKeptAtForget]). Names nothing; never at rest.
+     */
+    FORGOT_SERVER_EDITOR_NOT_KEPT("You chose Forget this server while you were editing an item, so the changes you hadn't saved weren't kept."),
+
+    /** The item an editor holding work not saved yet showed is no longer available here; the vault's notice, nameless. */
+    ITEM_GONE_EDITOR_NOT_KEPT("The item you were editing isn't available here anymore, so the changes you hadn't saved weren't kept."),
+
+    /** One such editor, before andvari was last closed; no item is named. */
+    ITEM_GONE_EDITOR_AT_REST_ONE("Before andvari was last closed, an item you were editing stopped being available here, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /** {0} such editors (more than one), before andvari was last closed; no item is named. */
+    ITEM_GONE_EDITOR_AT_REST("Before andvari was last closed, {0} items you were editing stopped being available here, so the changes you hadn't saved weren't kept. This device no longer knows which items they were."),
+
+    /** The session followed the server to its new address while an editor of the item {0} held work not saved yet. */
+    SERVER_MOVED_EDIT("andvari switched to your server's new address while you were editing “{0}”, so the changes you hadn't saved weren't kept."),
+
+    /** As [SERVER_MOVED_EDIT], for a new item's editor; no name. */
+    SERVER_MOVED_NEW_ITEM("andvari switched to your server's new address while you were adding an item, so it wasn't saved."),
+
+    /** One such editor, before andvari was last closed; no item is named. */
+    SERVER_MOVED_EDIT_AT_REST_ONE("Before andvari was last closed, it switched to your server's new address while you were editing an item, so the changes you hadn't saved weren't kept. This device no longer knows which item it was."),
+
+    /** {0} such editors (more than one), before andvari was last closed; no item is named. */
+    SERVER_MOVED_EDIT_AT_REST("Before andvari was last closed, it switched to your server's new address while you were editing {0} items, so the changes you hadn't saved weren't kept. This device no longer knows which items they were."),
 
     /** A held vault's line when this account, its owner, deleted it. {0} until when this device keeps the copy (a sentence). */
     HELD_DELETED_BY_YOU("You deleted this vault. {0}"),
@@ -1397,6 +1508,9 @@ enum class CopyKey(
 
     /** [PolicyWipeNotice]: every change was sent first. */
     POLICY_COPY_REMOVED_NOTHING_LOST("{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. Nothing was lost: every change had synced."),
+
+    /** [PolicyWipeNotice]: every change saved was sent first, but an open editor's work went with the copy ([PolicyWipeNotice.editorWorkWent]). */
+    POLICY_COPY_REMOVED_SAVED_SYNCED("{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. Every change you saved had synced."),
 
     /** [PolicyWipeNotice]: every change of the removed copy was sent first, and held copies stay (never "nothing was lost" then). */
     POLICY_COPY_REMOVED_ALL_SYNCED("{1} doesn't allow a saved copy of your vault on devices, so andvari removed it from this one. Every change in that copy had synced."),
@@ -2108,6 +2222,9 @@ enum class CopyKey(
     /** {0} the item: a save with files that was cut short is tried again at the next unlock. */
     KEPT_SAVE_LATER("“{0}” has not been saved with its files yet. andvari tries again the next time you unlock."),
 
+    /** {0} the item: a save with no files that was cut short is tried again at the next unlock. */
+    KEPT_SAVE_LATER_PLAIN("“{0}” is saved on this device but hasn't been sent yet. andvari tries again the next time you unlock."),
+
     /** {0} the item: changed after its save with files was cut short; only the files it added were kept. */
     KEPT_SAVE_FILES_ONLY("“{0}” was changed after a save with files was cut short: the files it added were added to it as it is now, and nothing else of that save was kept."),
 
@@ -2117,11 +2234,20 @@ enum class CopyKey(
     /** {0} the item: a save with files that was cut short could not be finished because the server ended the session; it is tried again after the next sign-in. */
     KEPT_SAVE_LATER_SIGN_IN("“{0}” hasn't been saved with its files yet. andvari will try again after you sign in."),
 
+    /** {0} the item: a save with no files that was cut short could not be finished because the server ended the session; it is tried again after the next sign-in. */
+    KEPT_SAVE_LATER_SIGN_IN_PLAIN("“{0}” is saved on this device but hasn't been sent yet. andvari will try again after you sign in."),
+
     /** {0} the new item, {1} why (a sentence), {2} the files ([COUNT_FILES_ONE] or many): a kept save of a new item let go for good. */
     KEPT_SAVE_GIVEN_UP_NEW("The new item “{0}” and the {2} added to it couldn't be saved. {1} Add them again if you still need them."),
 
+    /** {0} the new item, {1} why (a sentence): a kept save of a new item with no files, let go for good. */
+    KEPT_SAVE_GIVEN_UP_NEW_PLAIN("The new item “{0}” couldn't be saved. {1} Add it again if you still need it."),
+
     /** {0} the item, {1} why (a sentence), {2} the files ([COUNT_FILES_ONE] or many): a kept save of an edit let go for good. */
     KEPT_SAVE_GIVEN_UP_EDIT("Your changes to “{0}” and the {2} added with them couldn't be saved. {1} Make them again if you still need them."),
+
+    /** {0} the item, {1} why (a sentence): a kept save of an edit with no files, let go for good. */
+    KEPT_SAVE_GIVEN_UP_EDIT_PLAIN("Your changes to “{0}” couldn't be saved. {1} Make them again if you still need them."),
 
     /** Why a kept save is let go: a file set aside for it is no longer on this device (a sentence that fills {1} above). */
     KEPT_FILE_NOT_ON_DEVICE("A file set aside for this save is no longer on this device."),
@@ -2139,6 +2265,40 @@ enum class CopyKey(
 
     /** {0}, {1} and {2} three of the items whose saves a lock overtook, {3} how many more. */
     UNSAVED_AT_LOCK_MORE("Your changes to “{0}”, “{1}”, “{2}” and {3} more weren't saved: andvari locked first. Make them again."),
+
+    /**
+     * The weak-password offer's save of a login ended with the server taking the made password (applied, or the
+     * conflict answer that keeps it), and no screen that stood said it: {0} the login's stored name.
+     */
+    GENERATE_SAVED_ELSEWHERE("The new password for “{0}” is saved. Now change it on the site. If the site doesn't take it, the old one is in that item's earlier versions."),
+
+    /** As [GENERATE_SAVED_ELSEWHERE], for a login whose stored name is blank. */
+    GENERATE_SAVED_ELSEWHERE_UNNAMED("The new password for a login with no name is saved. Now change it on the site. If the site doesn't take it, the old one is in that item's earlier versions."),
+
+    /**
+     * The weak-password offer's save of a login ended with nothing stored (stopped before its put went, a put whose
+     * request never left this device, or a change the server refused), and no screen that stood said it: {0} the
+     * login's stored name.
+     */
+    GENERATE_NOT_SAVED("The new password for “{0}” wasn't saved. That login still has its old password."),
+
+    /** As [GENERATE_NOT_SAVED], for a login whose stored name is blank. */
+    GENERATE_NOT_SAVED_UNNAMED("The new password for a login with no name wasn't saved. That login still has its old password."),
+
+    /** The weak-password offer's save of a login whose end the server's word cannot settle: {0} the login's stored name. */
+    GENERATE_SAVE_UNKNOWN("andvari couldn't find out whether the new password for “{0}” was saved. Open that login and make sure the site uses the password it has now. If its password changed, the old one is in that item's earlier versions."),
+
+    /** As [GENERATE_SAVE_UNKNOWN], for a login whose stored name is blank. */
+    GENERATE_SAVE_UNKNOWN_UNNAMED("andvari couldn't find out whether the new password for a login with no name was saved. Open that login and make sure the site uses the password it has now. If its password changed, the old one is in that item's earlier versions."),
+
+    /**
+     * Not an end: the offer's save was sent and its answer was lost; said once by the content, while the vault stays
+     * open: {0} the login's stored name.
+     */
+    GENERATE_SAVE_WAITING("andvari doesn't know yet whether the new password for “{0}” was saved. It will tell you when it knows."),
+
+    /** As [GENERATE_SAVE_WAITING], for a login whose stored name is blank. */
+    GENERATE_SAVE_WAITING_UNNAMED("andvari doesn't know yet whether the new password for a login with no name was saved. It will tell you when it knows."),
 
     /**
      * An import a lock stopped: one item saved, one not. One can be all it saved: a batch the server refuses as too large

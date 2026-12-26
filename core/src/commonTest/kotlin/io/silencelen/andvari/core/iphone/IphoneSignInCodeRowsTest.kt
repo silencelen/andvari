@@ -106,9 +106,7 @@ private class CodeBed {
         const val ADDRESS = "  ada@example.com \t"
         const val TYPED = "  987123 \t"
         const val TITLE = "signIn.title"
-        const val INSTANCE = "signIn.instance"
-        const val ORIGIN = "signIn.origin"
-        const val SELF_NAMED = "signIn.selfNamed"
+        const val NAMING = "signIn.naming"
         const val EMAIL = "signIn.email"
         const val PASSWORD_ID = "signIn.password"
         const val SEND = "signIn.send"
@@ -127,17 +125,7 @@ private class CodeBed {
  * of one step acting on another.
  */
 class IphoneSignInCodeRowsTest {
-    private fun head(screen: EntryScreen.SignIn): List<String> {
-        val label = screen.prompt.instance
-        return listOfNotNull(
-            "signIn.mark",
-            CodeBed.TITLE,
-            CodeBed.INSTANCE.takeIf { label.name.isNotEmpty() },
-            CodeBed.ORIGIN,
-            CodeBed.SELF_NAMED.takeIf { label.selfNamed },
-            CodeBed.EMAIL,
-        )
-    }
+    private val head: List<String> = listOf("signIn.mark", CodeBed.TITLE, CodeBed.NAMING, CodeBed.EMAIL)
 
     /** Every text a row carries, its id too, as shown. */
     private fun words(r: IphoneRow): List<String> = listOf(r.id) + when (r) {
@@ -146,7 +134,8 @@ class IphoneSignInCodeRowsTest {
         is IphoneRow.Notice -> listOf(r.text.shown())
         is IphoneRow.Press -> listOfNotNull(r.label.shown(), r.under?.shown())
         is IphoneRow.Back -> listOf(r.label.shown())
-        is IphoneRow.Input -> listOf(r.label.shown())
+        is IphoneRow.Input -> listOfNotNull(r.label.shown(), r.described?.shown())
+        is IphoneRow.Naming -> listOfNotNull(r.account, r.origin, r.spokenAccount?.shown(), r.spokenServer.shown())
         else -> emptyList()
     }
 
@@ -160,17 +149,20 @@ class IphoneSignInCodeRowsTest {
         val l = b.screens.rows
         assertEquals(keyBefore, l.screenKey, "one key for both steps of the journey")
         val ids = b.ids(l)
-        assertEquals(head(screen) + listOf(CodeBed.CODE_ID, CodeBed.CODE_SEND, CodeBed.GAP, CodeBed.BACK), ids, "the phone's rows in its order")
+        assertEquals(head + listOf(CodeBed.CODE_ID, CodeBed.CODE_SEND, CodeBed.GAP, CodeBed.BACK), ids, "the phone's rows in its order")
         assertEquals(ids.toSet().size, ids.size, "no id twice: $ids")
         assertFalse(CodeBed.PASSWORD_ID in ids, "no password input")
         assertFalse(CodeBed.SEND in ids, "not the password's send")
 
         assertEquals(CodeBed.ADDRESS, b.screens.form.echoed(CodeBed.EMAIL), "the address typed stays")
         assertEquals(
-            IphoneText.of(screen.prompt.titleFor(CodeBed.ADDRESS.trim())).shown(),
+            IphoneText.of(io.silencelen.andvari.core.app.CopyKey.SIGN_IN_PASSWORD).shown(),
             b.row<IphoneRow.Title>(CodeBed.TITLE, l).text.shown(),
-            "the title follows the address",
+            "the title stays the plain one whatever the address",
         )
+        val lines = b.row<IphoneRow.Naming>(CodeBed.NAMING, l)
+        assertEquals(null, lines.account, "the server line alone whatever the address")
+        assertEquals(screen.prompt.instance.origin, lines.origin, "the server's address, exactly as held")
         val e = b.row<IphoneRow.Input>(CodeBed.EMAIL, l)
         assertEquals(IphoneInputKind.USERNAME, e.kind, "the address: a sign-in's email")
         assertTrue(e.echo, "the address: echoed")
@@ -293,7 +285,7 @@ class IphoneSignInCodeRowsTest {
         b.spend()
         val l = b.screens.rows
         val ids = b.ids(l)
-        assertEquals(head(b.signIn()) + listOf(CodeBed.SPENT, CodeBed.START_AGAIN, CodeBed.GAP, CodeBed.BACK), ids, "the spent step's rows")
+        assertEquals(head + listOf(CodeBed.SPENT, CodeBed.START_AGAIN, CodeBed.GAP, CodeBed.BACK), ids, "the spent step's rows")
         assertFalse(CodeBed.CODE_ID in ids || CodeBed.CODE_SEND in ids, "no code and no send: $ids")
         assertEquals(
             IphonePlaceholder.SIGN_IN_CODE_STEP_SPENT,
@@ -396,7 +388,7 @@ class IphoneSignInCodeRowsTest {
         val screen = b.signIn()
         assertFalse(screen.codeNeeded, "the bed: the password step")
         assertEquals(
-            head(screen) + listOf(CodeBed.PASSWORD_ID, CodeBed.SEND, CodeBed.GAP, CodeBed.BACK),
+            head + listOf(CodeBed.PASSWORD_ID, CodeBed.SEND, CodeBed.GAP, CodeBed.BACK),
             b.ids(),
             "the password step as before",
         )

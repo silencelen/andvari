@@ -89,7 +89,7 @@ class ItemHealthAndCardLinesTest {
 
         val row = screens.substringAfter("private fun ExpiryRow(").substringBefore("\n}\n")
         assertTrue("if (expiry.expired)" in row && "Placeholder.ITEM_EXPIRED" in row && "colorScheme.error" in row)
-        assertTrue("expiry.shortExpiry?.let" in row && "CopyButton(copied) { copy(short)" in row)
+        assertTrue("expiry.shortExpiry?.let" in row && "CopyButton(UiText.ph(Placeholder.ITEM_EXPIRY).shown()) { copy(short)" in row)
         val view = screens.substringAfter("private fun ItemDetailView(").substringBefore("\n}\n")
         assertTrue("c.cardExpiry(d.itemId)" in view && "ExpiryRow(expiry, clearSeconds)" in view)
     }

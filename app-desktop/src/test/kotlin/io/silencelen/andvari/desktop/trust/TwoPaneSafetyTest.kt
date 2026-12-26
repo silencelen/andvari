@@ -104,11 +104,11 @@ class TwoPaneSafetyTest {
 
     @Test
     fun withTheServerStoppedNeitherPaneOffersAddImportOrEdit() {
-        val adds = listOf(Placeholder.ITEM_ADD, Placeholder.ITEM_ADD_NOTE, Placeholder.ITEM_ADD_CARD).map { UiText.ph(it).shown() }
+        val adds = listOf(Placeholder.ITEM_NEW_MENU, Placeholder.ITEM_NEW_MENU_SPOKEN).map { UiText.ph(it).shown() }
         val importWords = UiText.ph(Placeholder.IMPORT_PASSWORDS).shown()
         window(1600, 1000) { w ->
             // First what the stop must take away is offered, so its absence later is not a blind check.
-            assertTrue(adds.any { w.offered(it) }, "before the stop the list offers Add: ${w.offeredNames()}")
+            assertTrue(adds.any { w.offered(it) }, "before the stop the list offers New: ${w.offeredNames()}")
             assertTrue(w.offered(importWords), "before the stop Import ($importWords) is offered: ${w.offeredNames()}")
             w.open("Google")
             w.settle("Google's page") { googlePage(it) }

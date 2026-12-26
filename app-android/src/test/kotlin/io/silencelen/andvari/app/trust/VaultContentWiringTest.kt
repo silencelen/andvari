@@ -319,8 +319,8 @@ class VaultContentWiringTest {
         val app = File("src/main/kotlin").walkTopDown().filter { it.isFile && it.extension == "kt" }.map { it.readText() }
         assertTrue(app.none { it.contains("LocalFirstPage provides") || it.contains("LocalFirstVaultView provides") || it.contains("LocalFirstSharingVault provides") })
         assertTrue(src("SettingsScreens.kt").contains("if (account.twoStep?.enrolment != null) SignedInPage.SETTINGS else SignedInPage.VAULT"))
-        // Back returns to the vault from any other page; from a shared vault's own page it returns to Sharing's list first.
-        assertTrue(shell.contains("ActiveBackHandler(model, enabled = page != SignedInPage.VAULT) {\n        if (page == SignedInPage.SHARING && sharingVault != null) sharingVaultId = null else page = SignedInPage.VAULT"))
+        // Back returns to the vault from any other page (Sharing has no page per vault: it is one page of cards).
+        assertTrue(shell.contains("ActiveBackHandler(model, enabled = page != SignedInPage.VAULT) { page = SignedInPage.VAULT }"))
         assertFalse(src("UiText.kt").contains("VAULT_NOT_HERE_YET"))
         assertTrue(src("TrustSeam.kt").contains("cacheFiles = SqliteVaultCacheFiles("))
         // The cache files get the existence check, so that the mark of a stop is read without making a file where no

@@ -143,7 +143,7 @@ internal class FileSaveAskDrawnTest : RestoreTestKit() {
 
         init {
             home.consentWithdrawn = api::atRestConsentChanged
-            m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, HomeSignInKeeping(home), faultLog = {})
+            m = TrustModel(api, CoroutineScope(Dispatchers.Unconfined), { 0L }, HomeSignInKeeping(home), faultLog = keptFaultLog)
             m.start()
             m.onSnapshot(api.snapshot)
             runBlocking { signUp(api, instance) }

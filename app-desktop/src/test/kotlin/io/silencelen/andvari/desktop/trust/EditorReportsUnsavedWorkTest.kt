@@ -22,7 +22,8 @@ import kotlin.test.assertTrue
 class EditorReportsUnsavedWorkTest {
     private val newPassword = UiText.ph(Placeholder.HEALTH_NEW_PASSWORD).shown()
     private val edit = UiText.ph(Placeholder.ITEM_EDIT_BUTTON).shown()
-    private val add = UiText.ph(Placeholder.ITEM_ADD).shown()
+    private val add = UiText.ph(Placeholder.ITEM_NEW_MENU).shown()
+    private val newLogin = UiText.ph(Placeholder.ITEM_NEW, "login").shown()
     private val username = UiText.ph(Placeholder.ITEM_USERNAME).shown()
     private val save = UiText.ph(Placeholder.ITEM_SAVE).shown()
     private val generate = UiText.ph(Placeholder.ITEM_GENERATE).shown()
@@ -88,8 +89,9 @@ class EditorReportsUnsavedWorkTest {
     @Test
     fun aPasswordGeneratedInTheEditorReportsUnsavedWork() {
         on(offerOpen = false) { o ->
-            assertTrue(add in showing(o.d, add), "control: the list offers a new login: ${o.d.lines()}")
-            assertTrue(o.d.press(add), "it opens a new login's editor")
+            assertTrue(add in showing(o.d, add), "control: the list offers a new item: ${o.d.lines()}")
+            assertTrue(o.d.press(add), "it opens the menu of new items")
+            assertTrue(newLogin in showing(o.d, newLogin) && o.d.press(newLogin), "its New login opens a new login's editor")
             assertTrue(generate in showing(o.d, generate), "control: the new login's editor is open with its Generate: ${o.d.lines()}")
             assertFalse(true in o.reports, "an editor opened and not touched reports no unsaved work: ${o.reports}")
             assertTrue(o.d.press(generate), "Generate takes the press")

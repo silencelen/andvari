@@ -55,17 +55,35 @@ class EngineVaultContent private constructor(private val controller: ContentCont
     /** [ContentController.giveBackUnseen]. */
     internal fun giveBackUnseen() = controller.giveBackUnseen()
 
+    /** [ContentController.markUnshownAgain]. */
+    internal fun markUnshownAgain() = controller.markUnshownAgain()
+
     /** [ContentController.editorAtLock]: called on the lock's road only. */
     internal fun editorAtLock() = controller.editorAtLock()
 
+    /** [ContentController.offerSendsWaiting]. */
+    internal fun offerSendsWaiting(): Int? = controller.offerSendsWaiting()
+
+    /** [ContentController.editorAtClose]: called by the vault's close for the road it closes on, before [close]. */
+    internal fun editorAtClose(road: CloseRoad): Boolean = controller.editorAtClose(road)
+
+    /** [ContentController.editorAtForget]: called as Forget this server closes the vault, before the close. */
+    internal fun editorAtForget(): Boolean = controller.editorAtForget()
+
     /** [ContentController.settled]. */
     internal suspend fun settled() = controller.settled()
+
+    /** [ContentController.offerKeptChangeId]. */
+    internal fun offerKeptChangeId(itemId: String): String? = controller.offerKeptChangeId(itemId)
 
     /** How many opens of kept forms this content holds a record of; [close] wipes them. */
     internal val keptOpensHeld: Int get() = controller.keptOpensHeld
 
     /** Whether the key of the kept opens' digests is held; [close] wipes it. */
     internal val keptKeyHeld: Boolean get() = controller.keptKeyHeld
+
+    /** The digests the records of the kept opens hold, as copies ([ContentController.heldKeptDigests]). */
+    internal val heldKeptDigests: List<ByteArray> get() = controller.heldKeptDigests
 
     /** [ContentController.asked]: the one reader the engine's ask hands values from. */
     internal val asked: ContentController.Asked get() = controller.asked
@@ -183,6 +201,13 @@ interface ContentHost {
      * and hands out nothing more (not even an empty list) until its host closes it. The default: never.
      */
     fun keysWiped(): Boolean = false
+
+    /**
+     * True once the server has ended the session that opened this content (the keeper marks it), even before the host
+     * closes the content: the app hears of the end on its main thread, which can be after the answer to a request the
+     * server refused. By default, never.
+     */
+    fun serverEnded(): Boolean = false
 
     /**
      * A line for the host's own technical log: [event] is a fixed code and [detail] the name of the call, never

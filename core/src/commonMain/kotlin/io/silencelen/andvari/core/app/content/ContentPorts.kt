@@ -374,6 +374,13 @@ internal class ContentPorts(
         s.done = null
     }
 
+    /** A file of the open export was asked for and none was made, because the export holds no yes: the screen says so. */
+    fun exportNotConfirmed() {
+        val s = exporting?.takeIf { !it.busy } ?: return
+        s.done = null
+        s.error = ExportCopy.NOT_CONFIRMED
+    }
+
     fun csvFile(acknowledged: Boolean, plaintextAcknowledged: Boolean): ExportFile? {
         val s = exporting?.takeIf { it.kind == ExportKind.CSV && !it.busy } ?: return null
         s.done = null

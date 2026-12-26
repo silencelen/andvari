@@ -471,8 +471,7 @@ extension UITestCase {
         openInSafari(Fixture.siteOrigin + "/" + page, heading: heading)
         typeInPage(user, field: webField("Username"), heading: heading)
         typeInPage(password, field: safari.webViews.secureTextFields[passwordLabel], heading: heading)
-        let keyboardDone = safari.buttons.matching(NSPredicate(format: "label == 'Done'")).firstMatch
-        if keyboardDone.exists { tapWhereItIs(keyboardDone, in: safari) }
+        closeKeyboardWithDone()
         safari.webViews.buttons[submit].firstMatch.tap()
         // A new login: "Save Password?" with a button per provider. A changed one: "Update Password?", which goes
         // to the provider that holds the login.
@@ -515,20 +514,27 @@ extension UITestCase {
 
     /// Open andvari's popup on the page Safari shows and look at the phone until [done], answering Safari's
     /// per-site questions on the way. The popup asks for Face ID by itself once it has painted. [reach] is how
-    /// Safari's page menu is reached while a page field has the keyboard.
+    /// Safari's page menu is reached while a page field has the keyboard. Safari's own offer to fill a password is waited
+    /// for up to 4 s and closed; a page with no password field never raises it, so its caller passes [fillOffer] false
+    /// and only an offer already there is closed.
     @discardableResult
-    func openPopup(until done: @escaping () -> Bool, timeout: TimeInterval = 45, showFace: Bool = true, reach: PopupReach = .keyboardDone) -> Bool {
+    func openPopup(until done: @escaping () -> Bool, timeout: TimeInterval = 45, showFace: Bool = true, reach: PopupReach = .keyboardDone, fillOffer: Bool = true) -> Bool {
         closePopup()
-        _ = waitUntil(4) { self.fillOfferButton.exists }
+        if fillOffer {
+            _ = waitUntil(4) { self.fillOfferButton.exists }
+        }
         closeFillOffer()
         let menu = safari.buttons["PageFormatMenuButton"]
-        let menuInReach = { menu.exists && self.safelyHittable(menu) }
-        let keyboardDone = safari.buttons.matching(NSPredicate(format: "label == 'Done'")).firstMatch
+        // Each look first closes a standing Safari tip: one can come at any moment, and its region takes every tap.
+        let menuInReach: () -> Bool = {
+            self.closeSafariTips()
+            return menu.exists && self.safelyHittable(menu)
+        }
         if safari.keyboards.firstMatch.exists {
             switch reach {
             case .keyboardDone:
                 // The keyboard's bar has a Done of its own, and the keyboard can hide Safari's toolbar.
-                if keyboardDone.exists { tapWhereItIs(keyboardDone, in: safari) }
+                if !closeKeyboardWithDone() { return false }
             case .addressBar where !menuInReach():
                 // In the Compact and Bottom layouts the bar shrinks to the page's address above the keyboard: a tap on
                 // it brings the bar, and its page menu, back. A tap that opened the address for typing is cancelled.
@@ -695,6 +701,32 @@ extension UITestCase {
             close.tap()
             Thread.sleep(forTimeInterval: 1)
         }
+    }
+
+    /// Close the keyboard with its bar's Done, pressed once: only when the keyboard and the Done stand still and the
+    /// Done can be pressed, each look first closing a standing Safari tip, whose region takes every tap. A Done read
+    /// while the keyboard is still coming up is tapped where it no longer is. The keyboard must then go within 5 s;
+    /// when it stays, the tree is dumped and the test fails, with no second press. A Done that stands still at the end
+    /// of the 10 s but that isHittable turns down is still pressed once where it stands. True when no keyboard was up,
+    /// when the keyboard or the Done no longer stood still at the end of the 10 s, or when the keyboard went.
+    @discardableResult
+    func closeKeyboardWithDone() -> Bool {
+        let keyboard = safari.keyboards.firstMatch
+        guard keyboard.exists else { return true }
+        let done = safari.buttons.matching(NSPredicate(format: "label == 'Done'")).firstMatch
+        let pressable = waitUntil(10, {
+            self.closeSafariTips()
+            return self.steadyOnScreen(keyboard) && self.safelyHittable(done)
+        })
+        if !pressable {
+            guard steadyOnScreen(keyboard), steadyOnScreen(done) else { return true }
+            print("closeKeyboardWithDone: the keyboard's Done stood still for 10 s but was not reported hittable; it is pressed once where it stands")
+        }
+        tapWhereItIs(done, in: safari)
+        if waitUntil(5, { !self.onScreen(keyboard) }) { return true }
+        dumpTree(safari, as: "keyboard-stayed-after-done")
+        XCTFail("the keyboard's Done did not close the keyboard: it still stood 5 s after one press")
+        return false
     }
 
     /// The AutoFill row above the keyboard, as text, for a reader working out what iOS offered.

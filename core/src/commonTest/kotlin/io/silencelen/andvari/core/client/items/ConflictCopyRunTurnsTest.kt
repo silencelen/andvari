@@ -73,7 +73,7 @@ class ConflictCopyRunTurnsTest {
 
     /** PROVES: a sync while a save's copy run still goes past the bound answers at once, skipping the copy run, and that run goes on. */
     @Test
-    fun aSyncWhileASavesCopyRunStillGoes_answersWithoutWaitingForIt() {
+    fun aSyncWhileASavesCopyRunStillGoes_answersWithoutWaitingForIt() = runBlocking<Unit> {
         val h = heldPastTheBound()
         try {
             val synced = runBlocking { withTimeoutOrNull(TEST_BOUND_MS) { h.rig.engine.sync() } }
@@ -86,7 +86,7 @@ class ConflictCopyRunTurnsTest {
 
     /** PROVES: a fault of a run left going past the bound is settled in that run, its job kept; a later save is answered as saved, and the copy lands. */
     @Test
-    fun aFaultOfARunLeftGoing_isNeverThrownIntoALaterSave_andItsJobIsKept() {
+    fun aFaultOfARunLeftGoing_isNeverThrownIntoALaterSave_andItsJobIsKept() = runBlocking<Unit> {
         val h = heldPastTheBound { throw KeysGoneException() }
         h.release.complete(Unit)
         val later = runBlocking { runCatching { h.rig.engine.save(h.x, WINNING_DOC.copy(notes = "saved again"), h.rig.shared) } }

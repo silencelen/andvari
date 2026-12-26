@@ -242,7 +242,8 @@ internal fun KitAfterMoveCard(model: TrustModel, s: AppSnapshot, prompt: KitAfte
     MasterPasswordField(s, password) { password = it }
     Second(UiText.ph(Placeholder.KIT_AFTER_MOVE_MAKE), enabled = password.isNotEmpty() && !s.busy) {
         val p = password
-        model.run({ recovery.makeKit(p) }) { password = "" }
+        // The new kit is a page of its own: over an open editor holding work, its leave question comes first.
+        model.leaveEditorFirst { model.run({ recovery.makeKit(p) }) { password = "" } }
     }
     Quieter(UiText.ph(Placeholder.LATER), enabled = !s.busy) { model.act { recovery.kitAfterMoveLater(prompt) } }
     HorizontalDivider()

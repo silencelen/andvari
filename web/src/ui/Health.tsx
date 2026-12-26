@@ -245,7 +245,7 @@ export function Health({ items: given, client, userId, onOpenItem, store, onChan
   return (
     <div>
       <ViewHeader
-        title="Vault health"
+        title="Password health"
         actions={
           <button className="ghost" onClick={scan} disabled={scanning || rows.length === 0}>
             {scanning ? `Scanning… ${progress.done}/${progress.total}` : breachByItem ? "Rescan for breaches" : "Scan for breaches"}

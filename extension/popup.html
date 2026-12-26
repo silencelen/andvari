@@ -22,8 +22,10 @@
         <span id="conn-status" class="visually-hidden">Server status unknown</span>
       </div>
       <!-- Persistent anti-phishing origin display (design §5.1): the RAW server origin this popup
-           is bound to — its own full-width line (2026-07-18: sharing the brand row smushed both);
-           middle-truncation stays only as overflow safety; full origin rides title + aria-label. -->
+           is bound to, on its own full-width line (sharing the name row crowded both). The whole
+           origin is drawn, never cut: popup.ts draws it by the address rule (a line ends only after
+           a "/" or a "."), with the same full origin on title + aria-label. On the sign-in and the
+           lock, which show the full origin themselves, it is hidden (popup.ts syncHeaderOrigin). -->
       <span id="server-origin" class="server-origin" tabindex="0"></span>
     </header>
 
@@ -80,11 +82,16 @@
     <!-- Items the per-item counter kept off in this session: one line per vault and case, each in its tone. Lines are set
          by popup.ts (itemreplay.ts), text only; unlocked-only, gone with the lock. -->
     <div id="item-replay" hidden></div>
+    <!-- What became of a version that a save replaced: one line per copy notice (saveoffer.ts), each until its
+         Dismiss. Lines are set by popup.ts, text only; unlocked-only. The box is a live region from the first paint and is
+         never hidden: a line put into it is then read out, and only that line. Empty, it takes no room. -->
+    <div id="copy-notices" role="status" aria-atomic="false"></div>
     <!-- Shown when the browser refused an alarm (the auto-lock's first); the deadline still locks on time. -->
     <div id="timer-notice" class="must-change-strip grants-waiting" role="status" hidden></div>
     <!-- Design §4.4: logins and cards a lock nobody was asked about (the idle lock, or the sign-out after the server
          ended the session for good) deleted unsaved; said once, while locked. Text is set by popup.ts. -->
     <div id="captures-lost" class="must-change-strip grants-waiting" role="status" hidden></div>
+    <div id="held-saves-lost" class="must-change-strip grants-waiting" role="status" hidden></div>
 
     <!-- Design 2026-11-15 §12.2, §12.3: no usable server, so the worker signs in NOWHERE. Shown INSTEAD of the sign-in
          form. `no_server`: the first popup — "andvari" (the public instance, from its baked card) or "Your own server"
@@ -145,6 +152,9 @@
 
       <!-- The full master-password form. Hidden while an armed PIN entry is showing (the toggle above). -->
       <div id="qu-master-form">
+        <!-- The server the password goes to, as one quiet line above the email field (the email is its own field here);
+             drawn by popup.ts renderPasswordLabel, hidden while no server is known. -->
+        <div id="master-quiet" class="quiet-lines" hidden></div>
         <div class="field">
           <label for="email">Email</label>
           <input id="email" type="email" autocomplete="off" autocapitalize="off" spellcheck="false" />
@@ -152,6 +162,7 @@
         <div class="field">
           <label id="password-label" for="password">Master password</label>
           <input id="password" type="password" autocomplete="off" />
+          <span id="password-desc" class="visually-hidden"></span>
         </div>
         <button id="unlock" class="primary">Unlock</button>
         <button id="forget-earlier" class="link" type="button" hidden></button>
@@ -259,7 +270,7 @@
       <div id="vault-scroll" class="vault-scroll">
         <div id="site-label" class="section-label">This site</div>
         <div id="site-list" class="list"></div>
-        <div class="section-label">All logins</div>
+        <div id="all-label" class="section-label">All logins<span id="all-count" hidden><span id="all-count-shown" aria-hidden="true"></span> <span id="all-count-spoken" class="visually-hidden"></span></span></div>
         <div id="all-list" class="list"></div>
       </div>
     </section>
@@ -282,7 +293,7 @@
 
     </div>
 
-    <!-- Shared message strip: unlock errors, ping results, copy failures — both views. -->
+    <!-- Shared message strip: unlock errors, copy failures — both views. -->
     <div id="msg" class="msg" hidden></div>
 
     <!-- a11y 2d: one persistent polite announcer for copy confirmations (button ✓, TOTP
@@ -303,10 +314,6 @@
              (+ the co-key + retained tokens) and forgets the session entirely (spec 01 §8.4). -->
         <button id="sign-out" class="ghost" hidden>Sign out</button>
         <button id="open-vault" class="link">Open web vault</button>
-      </div>
-      <div class="foot-row">
-        <button id="ping" class="link dim">Test server connection</button>
-        <span id="count" class="muted" hidden></span>
       </div>
     </footer>
 

@@ -1,10 +1,11 @@
 // node --test. A row served below an item's mark with the conflict flag while this worker holds the newer version,
-// through the real background.ts driven by testing/bgharness.ts. The extension makes no conflict copy (the web vault
-// and the apps make it), so it keeps such a row off as it keeps off any older row: the newer version held stays the
-// item, with its own flag, under the higher of its own rev and the served one; the row never moves the mark; and the
-// status answer says it once, as an older version, in one notice for its vault, counted with every other item kept off
-// there as an older version. The rows the server serves are sealed here (testing/itemcounterkit.ts) with the counter
-// each test chooses; the counters the worker writes are read here from the envelopes it sent.
+// through the real background.ts driven by testing/bgharness.ts. A pull makes no conflict copy of such a row, so it is
+// kept off as any older row is: the newer version held stays the item, with its own flag. It keeps its own rev too, so the
+// server answers the next save from here as one that replaced the row, and hands the row back for its copy. The row never
+// moves the mark; and the status answer says it once, as an older version, in one notice for its vault, counted with
+// every other item kept off there as an older version. The rows the server serves are sealed here
+// (testing/itemcounterkit.ts) with the counter each test chooses; the counters the worker writes are read here from the
+// envelopes it sent.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { askOff, signedInWorld } from "./testing/bgharness.ts";
@@ -73,11 +74,12 @@ test("an older version served with the conflict flag while the newer one is held
   assert.deepEqual(told(await statusOf(w)), [{ vaultId: personal, reason: OLDER, count: 1 }], "and is not counted again");
 });
 
-test("a save after an older version served with the conflict flag goes from the served rev, is built on the newer version, is sealed one above the mark, and reads no archived version", async () => {
+test("a save after an older version served with the conflict flag goes from the rev of the version held, so the server hands that row back; it is built on the newer version, is sealed one above the mark, and reads no archived version", async () => {
   const { w, server, acct, x, vk, personal, puts, counterOfPut } = await heldAt({ ...loginAt(5), notes: "version 5" }, 5);
   // A save over an item that carries the conflict flag reads the item's archived versions first. This server serves an
   // empty history, so such a save would still be sent.
   const versions = versionsRoute(server);
+  const heldRev = acct.items.find((r: any) => r.itemId === x).rev;
   const served = serveAt(acct, x, { ...loginAt(3), notes: "version 3" }, 3);
   served.conflict = true;
   // The rev the row was served at, read now: the save below changes the same row object the kit serves.
@@ -89,7 +91,8 @@ test("a save after an older version served with the conflict flag goes from the 
   assert.ok(put, "the save sent a put");
   assert.equal(put.itemId, x, "of the item");
   assert.equal(openedDoc(vk, personal, x, put.item.formatVersion, put.item.blob).notes, "version 5", "built on the newer version, never on the row at 3");
-  assert.equal(put.baseItemRev, servedRev, "from the rev the server holds");
+  assert.ok(servedRev > heldRev, "rig: the row came at a later rev");
+  assert.equal(put.baseItemRev, heldRev, "from the rev of the version held, never from that of a row nobody here was shown");
   assert.equal(counterOfPut(put), 6, "one above the mark");
   assert.equal(versions.asked, 0, "the version held keeps its own flag: the save reads no archived version");
 });

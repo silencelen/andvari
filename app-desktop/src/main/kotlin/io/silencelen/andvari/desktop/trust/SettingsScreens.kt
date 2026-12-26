@@ -707,7 +707,7 @@ internal fun DeviceLinkHostView(model: TrustModel, s: AppSnapshot, host: DeviceL
             val link = remember(host) { model.api.devices.deviceLinkToShow(host) }
             if (link != null) {
                 QrImage(link)
-                Text(link, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                AddressText(link, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
             }
             var left by remember(host) { mutableLongStateOf(model.readOr(0L) { model.api.devices.deviceLinkTimeLeftMs() }) }
             LaunchedEffect(host) {

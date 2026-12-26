@@ -1,0 +1,25 @@
+{
+ "numTotalTestSuites": 3,
+ "numTotalTests": 7,
+ "numPassedTests": 5,
+ "numFailedTests": 0,
+ "numPendingTests": 2,
+ "numTodoTests": 0,
+ "startTime": 0,
+ "success": true,
+ "testResults": [
+  {"startTime": 0, "endTime": 1, "status": "passed", "message": "", "name": "src/journeys/j1-alpha.journey.test.ts", "assertionResults": [
+   {"ancestorTitles": [], "fullName": "journey 1 signs up", "status": "passed", "title": "journey 1 signs up", "duration": 1, "failureMessages": []},
+   {"ancestorTitles": [], "fullName": "journey 1 signs in", "status": "passed", "title": "journey 1 signs in", "duration": 1, "failureMessages": []}
+  ]},
+  {"startTime": 0, "endTime": 1, "status": "passed", "message": "", "name": "src/journeys/j2-beta.journey.test.ts", "assertionResults": [
+   {"ancestorTitles": [], "fullName": "journey 2 shares a vault", "status": "skipped", "title": "journey 2 shares a vault", "duration": 1, "failureMessages": []},
+   {"ancestorTitles": [], "fullName": "journey 2 leaves it", "status": "skipped", "title": "journey 2 leaves it", "duration": 1, "failureMessages": []}
+  ]},
+  {"startTime": 0, "endTime": 1, "status": "passed", "message": "", "name": "src/util.test.ts", "assertionResults": [
+   {"ancestorTitles": [], "fullName": "util adds", "status": "passed", "title": "util adds", "duration": 1, "failureMessages": []},
+   {"ancestorTitles": [], "fullName": "util splits", "status": "passed", "title": "util splits", "duration": 1, "failureMessages": []},
+   {"ancestorTitles": [], "fullName": "util refuses a bad name", "status": "passed", "title": "util refuses a bad name", "duration": 1, "failureMessages": []}
+  ]}
+ ]
+}

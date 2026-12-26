@@ -1,5 +1,7 @@
 # N3 — desktop vault management (design-lite, 2026-07-11)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 Port the **reviewed Android Sharing surface** to desktop over the shared engine. Design-lite
 per PLAN-07c: Android's `SharingScreen.kt` + the `AndvariViewModel` sharing slice ARE the
 spec — this doc pins scope, the DesktopState contract, desktop-specific decisions, and the

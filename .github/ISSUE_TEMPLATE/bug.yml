@@ -1,0 +1,94 @@
+name: Something doesn't work
+description: "Report a bug in an app, the server or the docs. Not for security bugs: report those privately."
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting this. Please leave out anything private: no password, one-time code, recovery key, server address or item from your vault.
+
+        **A security bug goes in a private report, not here.** Use the link "Report a security vulnerability (private)" on the New issue page, or see SECURITY.md.
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      description: Pick every place you have seen it.
+      multiple: true
+      options:
+        - iPhone app
+        - Android app
+        - Desktop app on Windows
+        - Desktop app on Linux
+        - Web
+        - Browser extension (Chrome, Edge or Firefox)
+        - Safari extension on iPhone
+        - Command line (andvari-cli)
+        - Server or self-hosting
+        - Docs
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "The app's version, and the server's version if you know it. In the iPhone, Android and desktop apps, open Settings, then Your devices; the entry for this device ends with andvari and the version. The desktop app also shows it under Help, then About andvari. For a browser extension, the browser's extensions page lists it."
+      placeholder: "App x.y.z, server x.y.z"
+    validations:
+      required: true
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you saw, in a few lines.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps that make it happen
+      description: Starting from a screen anyone can reach, so someone else can see it too.
+      placeholder: |
+        1. Open ...
+        2. Press ...
+        3. See ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: code
+    attributes:
+      label: Where in the code, if you know
+      description: A file and line, or the test that shows it. Optional.
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Optional. Check them for anything private before you add them.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: This is not a security bug.
+          required: true
+        - label: I left out passwords, codes, keys, server addresses and anything else private.
+          required: true
+        - label: I searched the open issues and found none about this.
+          required: false

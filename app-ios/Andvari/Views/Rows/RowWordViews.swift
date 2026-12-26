@@ -69,14 +69,18 @@ struct RowTitleView: View {
 }
 
 /// Words in one of five looks. A line in the fixed-width look is an address or an id as a whole, and an account line
-/// ([IdRows]) names one: neither ever breaks an id with an added hyphen. Every other line is plain words.
+/// ([IdRows]) names one: neither ever breaks an id with an added hyphen. Every other line is plain words. A line VoiceOver
+/// has to meet (one with a focus key) takes VoiceOver's focus when the list's view sends it there.
 struct RowLineView: View {
     let row: IphoneRow.Line
+    /// VoiceOver's focus, where the list's view keeps one.
+    var spoken: AccessibilityFocusState<String?>.Binding? = nil
 
     var body: some View {
         words
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier(RowNames.id(row))
+            .modifier(RowSpokenFocus(focus: row.focusKey == nil ? nil : spoken, id: RowNames.id(row)))
     }
 
     @ViewBuilder private var words: some View {
@@ -123,6 +127,51 @@ struct RowLineView: View {
             return Palette.danger
         }
         return Palette.ink
+    }
+}
+
+/// The two quiet lines that name whose vault and which server a master-password step is for, centred one under the
+/// other: the account's email where the screen names one, led by a person, and the server's full address in the
+/// fixed-width face, led by a server. Each line is an id as a whole, broken over lines only where [IdBreaks] lets it,
+/// so a hyphen never ends a line, and neither line is ever cut. A screen reader hears each line's own label, never its
+/// symbol.
+struct RowNamingView: View {
+    let row: IphoneRow.Naming
+
+    var body: some View {
+        VStack(alignment: .center, spacing: 4) {
+            if let account = row.account {
+                RowIdWords(
+                    value: account,
+                    face: IdFace(style: .footnote),
+                    font: .footnote,
+                    color: Palette.inkDim,
+                    whole: true,
+                    spoken: row.spokenAccount.map { RowNames.words($0) },
+                    breaks: IdBreaks.idBreaks,
+                    centred: true,
+                    symbol: "person"
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(RowNames.id(row) + ".account")
+            }
+            RowIdWords(
+                value: row.origin,
+                face: IdFace(style: .footnote, mono: true),
+                font: .footnote.monospaced(),
+                color: Palette.inkDim,
+                whole: true,
+                spoken: RowNames.words(row.spokenServer),
+                breaks: IdBreaks.addressBreaks,
+                centred: true,
+                symbol: "server.rack"
+            )
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(RowNames.id(row) + ".server")
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(RowNames.id(row))
     }
 }
 

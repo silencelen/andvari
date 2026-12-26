@@ -142,6 +142,7 @@ function popupDetails(stored: Record<string, unknown>, workerAnswers: boolean) {
   Object.assign(kept, stored);
   self.document = {
     createElement: () => ({}) as Record<string, unknown>,
+    createTextNode: (text: string) => ({ textContent: text }),
     head: { append: (tag: { onload: () => void }) => { vm.runInNewContext(file("safari-diag.js"), self); setTimeout(() => tag.onload(), 0); } },
   };
   // The reader's own 3 s time limit is not waited out here; the script tag still loads on the next turn.
@@ -150,9 +151,11 @@ function popupDetails(stored: Record<string, unknown>, workerAnswers: boolean) {
   self.askAppServerDetailed = async () => ({ call: "ok", answer: { kind: "none" } });
   self.nativeSender = () => ({});
   self.IOS_APP_BUNDLE_ID = "app";
+  // The address rule's parts carry no character of their own: here an address is one text node.
+  self.addressNodes = (_doc: unknown, value: string) => [{ textContent: value }];
   vm.runInNewContext(js, self);
   return async (): Promise<string[]> => {
-    const body = { textContent: "" };
+    const body = { textContent: "", replaceChildren(...nodes: { textContent: string }[]) { this.textContent = nodes.map((n) => n.textContent).join(""); } };
     await (self.fillServerDetails as (b: unknown, silent: boolean) => Promise<void>)(body, false);
     return body.textContent.split("\n");
   };

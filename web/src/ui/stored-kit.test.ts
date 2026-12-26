@@ -92,7 +92,8 @@ describe("the kit of a stored write this browser refused", () => {
       expect(html).toContain(line);
       expect(html).not.toContain(IDENTITY_FAULT);
       for (const g of kitGroups(secret)) expect(html).toContain(g);
-      expect(html).toContain("gil@example.org");
+      // The email is drawn by the address rule (held pairs and break points, which add no character): its text is whole.
+      expect(html.replace(/<[^>]+>/g, "")).toContain("gil@example.org");
       // Showing it wipes nothing: the secret goes only on the way out (typed back, or the idle cap).
       expect(secret.every((x) => x !== 0)).toBe(true);
       expect(html.indexOf(line)).toBeLessThan(html.indexOf(kitGroups(secret)[0]!));

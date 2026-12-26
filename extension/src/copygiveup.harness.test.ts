@@ -134,21 +134,21 @@ test("the not-opened line: a file that downloads but does not open waits, its co
 
 test("the not-opened line's forms: one file named or not, several with every name or not, and a blank item name", () => {
   const n = (itemName: string, unopened: (string | null)[]) => copyNoticeLine({ kind: "save", itemName, fileNames: [], unopened });
-  assert.equal(n(ITEM_NAME, ["a.pdf"]), "The copy of the change made elsewhere to “shop” is saved, but its attached file “a.pdf” was left out: andvari couldn't open it.");
-  assert.equal(n(ITEM_NAME, [null]), "The copy of the change made elsewhere to “shop” is saved, but 1 attached file was left out: andvari couldn't open it.");
-  assert.equal(n(ITEM_NAME, ["a.pdf", "b.png", "c.txt"]), "The copy of the change made elsewhere to “shop” is saved, but 3 attached files were left out because andvari couldn't open them: “a.pdf”, “b.png” and “c.txt”.");
-  assert.equal(n(ITEM_NAME, ["a.pdf", null]), "The copy of the change made elsewhere to “shop” is saved, but 2 attached files were left out: andvari couldn't open them.");
-  assert.equal(n("", ["a.pdf"]), "A copy of a change made elsewhere is saved, but its attached file “a.pdf” was left out: andvari couldn't open it.");
-  assert.equal(n(" ", [null, null]), "A copy of a change made elsewhere is saved, but 2 attached files were left out: andvari couldn't open them.");
+  assert.equal(n(ITEM_NAME, ["a.pdf"]), "The copy of the replaced version of “shop” is saved, but its attached file “a.pdf” was left out: andvari couldn't open it.");
+  assert.equal(n(ITEM_NAME, [null]), "The copy of the replaced version of “shop” is saved, but 1 attached file was left out: andvari couldn't open it.");
+  assert.equal(n(ITEM_NAME, ["a.pdf", "b.png", "c.txt"]), "The copy of the replaced version of “shop” is saved, but 3 attached files were left out because andvari couldn't open them: “a.pdf”, “b.png” and “c.txt”.");
+  assert.equal(n(ITEM_NAME, ["a.pdf", null]), "The copy of the replaced version of “shop” is saved, but 2 attached files were left out: andvari couldn't open them.");
+  assert.equal(n("", ["a.pdf"]), "A copy of a replaced change is saved, but its attached file “a.pdf” was left out: andvari couldn't open it.");
+  assert.equal(n(" ", [null, null]), "A copy of a replaced change is saved, but 2 attached files were left out: andvari couldn't open them.");
 });
 
 test("the given-up line's forms: reader-only or unreadable with the history pointer, vault gone without it, and the blank item name forms", () => {
   const n = (itemName: string, dropped: "reader" | "gone" | "unreadable") => copyNoticeLine({ kind: "save", itemName, fileNames: [], dropped });
-  assert.equal(n(ITEM_NAME, "reader"), "andvari couldn't save the copy of the change made elsewhere to “shop”. That change is still in the item's history in the web vault and the andvari apps.");
+  assert.equal(n(ITEM_NAME, "reader"), "andvari couldn't save the copy of the replaced version of “shop”. That version may still be in the item's history in the web vault and the andvari apps.");
   assert.equal(n(ITEM_NAME, "unreadable"), n(ITEM_NAME, "reader"));
-  assert.equal(n(ITEM_NAME, "gone"), "andvari couldn't save the copy of the change made elsewhere to “shop”: you no longer have access to the vault it was in.");
-  assert.equal(n("", "unreadable"), "andvari couldn't save a copy of a change made elsewhere. That change is still in its item's history in the web vault and the andvari apps.");
-  assert.equal(n("", "gone"), "andvari couldn't save a copy of a change made elsewhere: you no longer have access to the vault it was in.");
+  assert.equal(n(ITEM_NAME, "gone"), "andvari couldn't save the copy of the replaced version of “shop”: you no longer have access to the vault it was in.");
+  assert.equal(n("", "unreadable"), "andvari couldn't save a copy of a replaced change. That change may still be in its item's history in the web vault and the andvari apps.");
+  assert.equal(n("", "gone"), "andvari couldn't save a copy of a replaced change: you no longer have access to the vault it was in.");
   // The page's toast is told only of a save's own copy (the left-out, the stored-copy and the memory-only lines): it has
   // no state for these.
   assert.ok(!copyToastLine({ state: "waits", inMemoryOnly: false }).includes("couldn't"));
@@ -167,7 +167,7 @@ test("a copy that leaves out a file for each reason (403, and one that does not 
     assert.deepEqual(rig.openRow(copies[0]!).attachments ?? [], [], "without either file");
     const s = await status(rig);
     assert.equal(s.conflictCopiesWaiting, 0);
-    assert.deepEqual(copyNoticeLines(s.copyNotices), [`The copy of the change made elsewhere to “shop” is saved, but 2 attached files were left out. The server no longer holds “${RECEIPT_NAME}” for you, and andvari couldn't open “${PASSPORT_NAME}”.`]);
+    assert.deepEqual(copyNoticeLines(s.copyNotices), [`The copy of the replaced version of “shop” is saved, but 2 attached files were left out. The server no longer holds “${RECEIPT_NAME}” for you, and andvari couldn't open “${PASSPORT_NAME}”.`]);
     assert.equal(heldNames(rig).length, 1, "its notice is kept at rest");
     const kept = openHeld(rig, heldNames(rig)[0]!);
     assert.deepEqual(kept?.notice?.fileNames, [RECEIPT_NAME], "with the file the server no longer holds");
@@ -253,7 +253,7 @@ test("given up, unreadable: a held record that no longer opens under the account
     const s = await status(rig);
     assert.equal(s.conflictCopiesWaiting, 0, "nothing waits");
     assert.equal(openHeld(rig, name)?.notice?.dropped, "unreadable", "the record is replaced by the line still to say");
-    await saidOnceThenGone(rig, "andvari couldn't save a copy of a change made elsewhere. That change is still in its item's history in the web vault and the andvari apps.", "the given-up line, unreadable");
+    await saidOnceThenGone(rig, "andvari couldn't save a copy of a replaced change. That change may still be in its item's history in the web vault and the andvari apps.", "the given-up line, unreadable");
   } finally {
     rig.dispose();
   }

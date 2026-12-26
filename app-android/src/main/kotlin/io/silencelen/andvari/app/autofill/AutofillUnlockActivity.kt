@@ -53,6 +53,7 @@ import io.silencelen.andvari.app.AndvariTheme
 import io.silencelen.andvari.app.andvariCardColors
 import io.silencelen.andvari.app.BrandSigil
 import io.silencelen.andvari.app.SigilMark
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.app.trust.TrustModel
 import io.silencelen.andvari.app.trust.TrustSeam
 import io.silencelen.andvari.app.trust.UiText
@@ -332,7 +333,7 @@ class AutofillUnlockActivity : FragmentActivity() {
             if (!form.fillable) {
                 null
             } else {
-                DatasetBuilder.responseForUnlocked(this, form, ContentFill.offersFor(content, form, trusted), inlineRequest, trace) { id -> ContentFill.release(content, id) }
+                DatasetBuilder.responseForUnlocked(this, form, ContentFill.offersFor(content, form, trusted), inlineRequest, trace) { id -> ContentFill.cardLine(content, id) }
             }
         }.onFailure { recordException(it); logExit(FillLog.UnlockResult.FAULT) }.getOrNull())
     }
@@ -483,7 +484,7 @@ internal fun UnlockCard(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+        Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 // #25: geometry, not the raw ᛅ codepoint — this overlay renders over arbitrary
                 // apps, exactly where a tofu box would undercut the anti-spoof brand signal.

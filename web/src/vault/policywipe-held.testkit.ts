@@ -2,6 +2,7 @@
 // Bob's held copy of "Family" made by the real road (the owner removes him, his browser pulls it), the rule's removal as
 // App.loadPolicy runs it for an open tab, and the account's next opening on the same browser profile. This file is rig: a
 // change to what it does needs a written security review.
+import { UNTIL_ANSWERED } from "../testing/deletewait.testkit";
 import { expect, vi } from "vitest";
 import type { Mutation, PushResponse } from "../api/types";
 import { POLICY_WIPE_NOTHING_LOST, fill } from "../ui/copy";
@@ -92,7 +93,7 @@ export async function ruleForbids(b: Browser): Promise<PolicyWipeNotice | null> 
   const userId = b.account.userId;
   const mayWrite = policyWipeQuestion(openIn(b), userId);
   const send = senderForCopy({ getTokens: () => ({}), boundUserId: userId }, wireOf(b) as never, userId, mayWrite);
-  return applyOrgOfflineCachePolicy(false, userId, { send, server: SERVER, mayWrite }, { deleteWaitMs: 50 });
+  return applyOrgOfflineCachePolicy(false, userId, { send, server: SERVER, mayWrite }, { deleteWaitMs: UNTIL_ANSWERED });
 }
 
 /** A read of the rules that allows the offline copy again. */

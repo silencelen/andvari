@@ -125,12 +125,13 @@ class IphoneFormJourneyKeyTest {
         val e = b.row<IphoneRow.Input>(listA, email)
         e.tap!!.typed("ada@example.com")
         assertEquals("ada@example.com", b.screens.form.keptTexts[email], "the bed: the address is echoed")
-        assertNotEquals(IphoneText.of(CopyKey.SIGN_IN_PASSWORD).shown(), b.row<IphoneRow.Title>(b.screens.rows, title).text.shown(), "the bed: the title follows the address")
+        assertEquals("Account, ada@example.com, Server, ${b.signIn().prompt.instance.origin}", b.row<IphoneRow.Input>(b.screens.rows, password).described?.shown(), "the bed: the password's description follows the address")
 
         b.moveTo(JourneyBed.OTHER)
         val listB = b.screens.rows
         assertNotEquals(listA.screenKey, listB.screenKey, "another journey is another key")
         assertEquals(IphoneText.of(CopyKey.SIGN_IN_PASSWORD).shown(), b.row<IphoneRow.Title>(listB, title).text.shown(), "the title as for an empty address")
+        assertEquals("Server, ${JourneyBed.OTHER}", b.row<IphoneRow.Input>(listB, password).described?.shown(), "the password described as for an empty address")
         assertTrue(b.screens.form.keptTexts.isEmpty(), "nothing typed for the first server is kept: ${b.screens.form.keptTexts.keys}")
 
         kept.tap.press(typed)
@@ -159,7 +160,7 @@ class IphoneFormJourneyKeyTest {
         val second = b.screens.rows
         assertEquals(first.screenKey, second.screenKey, "one journey: one key")
         assertEquals("ada@example.com", b.screens.form.keptTexts[email], "what was typed is kept")
-        assertNotEquals(IphoneText.of(CopyKey.SIGN_IN_PASSWORD).shown(), b.row<IphoneRow.Title>(second, title).text.shown(), "the title still follows the address")
+        assertEquals("Account, ada@example.com, Server, ${a.prompt.instance.origin}", b.row<IphoneRow.Input>(second, password).described?.shown(), "the password's description still follows the address")
 
         b.row<IphoneRow.Press>(second, send).tap.press(typed)
         assertEquals(1, b.api.asked.size, "the newest send asks once")
@@ -212,7 +213,7 @@ class IphoneFormJourneyKeyTest {
         assertEquals(resetEmail, b.row<IphoneRow.Input>(after, email).reset, "the address as the list drew it")
         assertEquals(resetPassword, b.row<IphoneRow.Input>(after, password).reset, "the password as the list drew it")
         assertTrue(b.screens.form.keptTexts.isEmpty(), "nothing typed for the first server is kept")
-        assertEquals(IphoneText.of(CopyKey.SIGN_IN_PASSWORD).shown(), b.row<IphoneRow.Title>(after, title).text.shown(), "the title as for an empty address")
+        assertEquals("Server, ${JourneyBed.OTHER}", b.row<IphoneRow.Input>(after, password).described?.shown(), "the password described as for an empty address")
         b.crashes.none()
     }
 

@@ -19,6 +19,7 @@ import kotlin.test.assertTrue
  * operator fixes the right thing: a file in the place of the folder, or a folder the command may not write in.
  */
 class PutBackSetAsideReasonTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     /** The end of the stop line, after the cause, for the folder [folder]. */
     private fun advice(folder: File): String =
         "). The restore isn't finished, so the server still won't start: make ${folder.path} a folder andvari can write to, " +

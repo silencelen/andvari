@@ -16,19 +16,28 @@ import kotlinx.coroutines.flow.StateFlow
 // phone kept, and the switch to another server's invitation) asks through one [SignOutAsk]:
 //
 // - When the confirmation opens it reads the engine's check ([AppApi.signOutCheck]).
-// - Nothing waits: the confirmation signs out ([AppApi.signOut], or the plain switch).
+// - Nothing waits and no vault is kept under Recently removed: the confirmation signs out ([AppApi.signOut], or the
+//   plain switch).
 // - Changes wait: the screen shows the line that says how many are lost ([SignOutCheck.line]) and, where the engine
 //   offers it, "try sending them first" ([AppApi.sendBeforeSignOut], then the check is read again). Its sign-out
 //   button opens a second confirmation, and only that one signs out ([AppApi.signOutConfirmed] with the check it
 //   showed, or [io.silencelen.andvari.core.app.LinksApi.switchInstanceConfirmed]).
-// - Locked: the line says this phone cannot tell, and the second confirmation is still asked.
+// - Locked: the lines say this phone cannot tell, and the second confirmation is still asked.
+// - Vaults kept under Recently removed: the line that says they go too, or that this phone cannot tell whether there
+//   are any ([SignOutCheck.heldLine]), comes right after the line about unsent changes in both confirmations. Where no
+//   change waits it stands alone, and the second confirmation is still asked.
+// - Logins autofill caught for the account that still wait on this phone go too: the line that says how many, or that
+//   this phone cannot tell ([SignOutAskState.caught]), comes last of what is lost, wherever the question is asked. Where
+//   nothing else is lost it stands alone, and the first confirmation signs out. A copy stopped at a jump of the server's
+//   counter keeps them, so nothing is said there.
 // - This phone's copy cannot be opened ([SignOutCheck.unopenableCopy]): the one confirmation says so
 //   ([SignOutCheck.unopenableLine]) and has two answers. The first tries the opening again ([AppApi.tryOpeningAgain];
 //   where this phone is locked, [SignOutCheck.unlockTriesAgain], the ask closes and the unlock tries it): the copy
 //   opened closes the ask, and nothing is deleted. The second signs out at once ([AppApi.signOutConfirmed] with the
 //   check it showed), with no second confirmation.
 // - A check that is no longer the one on show when the person confirms (another change, a save sent, a lock, another
-//   account): nothing is deleted, and the first confirmation is shown again with the new check.
+//   account), or another count of caught logins: nothing is deleted, and the first confirmation is shown again with what
+//   holds now.
 //
 // The model holds the ask: it is the one ask open at a time, a lock, the app going away or the end of what it is about
 // closes it, and an answer to a closed ask does nothing.
@@ -47,6 +56,7 @@ class SignOutAsk internal constructor(
 ) {
     private var step = SignOutStep.CLOSED
     private var check: SignOutCheck? = null
+    private var caught: Int? = 0
     private var sendAnswer: SendFirstResult? = null
     private var sending = false
     private var trying = false
@@ -57,10 +67,23 @@ class SignOutAsk internal constructor(
     val state: StateFlow<SignOutAskState> get() = flow
 
     private fun publish() {
-        val now = SignOutAskState(step, check, sendAnswer, sending, switching, trying)
+        val now = SignOutAskState(step, check, sendAnswer, sending, switching, trying, caught)
         flow.value = now
         // The model shows it while this is the ask it holds open ([IphoneTrustModel.signOutAskShown]).
         model.signOutAskSet(this, now)
+    }
+
+    /**
+     * Reads what the sign-out would lose as it is now: the engine's check, and with it how many logins autofill caught for
+     * its account would go. True where both are what the question already shows.
+     */
+    private fun read(): Boolean {
+        val now = model.signOutCheckNow()
+        val waiting = model.caughtLoginsNow(now)
+        val shown = now === check && waiting == caught
+        check = now
+        caught = waiting
+        return shown
     }
 
     /** The second confirmation is needed for the check on show. */
@@ -69,7 +92,7 @@ class SignOutAsk internal constructor(
     /** The confirmation opens: the check is read now. Any other ask that was open closes. */
     fun open() {
         if (!model.signOutAskOpens(this)) return
-        check = model.signOutCheckNow()
+        read()
         sendAnswer = null
         step = SignOutStep.FIRST
         publish()
@@ -82,7 +105,7 @@ class SignOutAsk internal constructor(
      */
     fun refresh() {
         if (step == SignOutStep.CLOSED || step == SignOutStep.SECOND || sending || trying) return
-        check = model.signOutCheckNow()
+        read()
         publish()
     }
 
@@ -111,8 +134,9 @@ class SignOutAsk internal constructor(
      * The sign-out button. On the first confirmation: signs out when nothing waits, otherwise opens the second one. On
      * the second: signs out with the check it showed. A closed ask, an end under way (any of the model's, whichever
      * confirmation started it), a send under way or a try of the opening under way does nothing; an ask whose subject is
-     * gone closes; a check that is no longer the one on show is shown again, first step. Over a copy that cannot be
-     * opened ([SignOutCheck.unopenableCopy]) the first confirmation signs out with the check it shows.
+     * gone closes; a check that is no longer the one on show, or another count of caught logins, is shown again, first
+     * step. Over a copy that cannot be opened ([SignOutCheck.unopenableCopy]) the first confirmation signs out with the
+     * check it shows.
      */
     fun confirm() {
         if (step == SignOutStep.CLOSED || model.endUnderWay || sending || trying) return
@@ -120,9 +144,7 @@ class SignOutAsk internal constructor(
             close()
             return
         }
-        val now = model.signOutCheckNow()
-        if (now !== check) {
-            check = now
+        if (!read()) {
             sendAnswer = null
             step = SignOutStep.FIRST
             publish()
@@ -156,9 +178,7 @@ class SignOutAsk internal constructor(
             close()
             return false
         }
-        val now = model.signOutCheckNow()
-        if (now !== check) {
-            check = now
+        if (!read()) {
             sendAnswer = null
             step = SignOutStep.FIRST
             publish()
@@ -200,7 +220,7 @@ class SignOutAsk internal constructor(
         }, { null }) { r ->
             // An ask closed meanwhile stays closed: the answer is not a reason to show it again.
             if (step == SignOutStep.CLOSED) return@launchOrNull
-            check = model.signOutCheckNow()
+            read()
             sendAnswer = r.takeUnless { it == SendFirstResult.DONE }
             step = SignOutStep.FIRST
             publish()
@@ -248,7 +268,7 @@ class SignOutAsk internal constructor(
                 // Still not opened: the question stays as it was, nothing read again and nothing added.
                 PlainResult.FAILED -> Unit
                 else -> {
-                    check = model.signOutCheckNow()
+                    read()
                     step = SignOutStep.FIRST
                     publish()
                 }

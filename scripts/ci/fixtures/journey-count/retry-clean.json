@@ -1,0 +1,14 @@
+{
+ "reporter": "scripts/ci/vitest-retry-report.mjs, format 3",
+ "reason": "passed",
+ "unhandledErrors": 0,
+ "tests": [
+  {"file": "src/journeys/j1-alpha.journey.test.ts", "name": "journey 1 signs up", "state": "passed", "retry": 0, "repeats": 0, "retryCount": 0, "repeatCount": 0, "fails": false},
+  {"file": "src/journeys/j1-alpha.journey.test.ts", "name": "journey 1 signs in", "state": "passed", "retry": 0, "repeats": 0, "retryCount": 0, "repeatCount": 0, "fails": false},
+  {"file": "src/journeys/j2-beta.journey.test.ts", "name": "journey 2 shares a vault", "state": "passed", "retry": 0, "repeats": 0, "retryCount": 0, "repeatCount": 0, "fails": false},
+  {"file": "src/journeys/j2-beta.journey.test.ts", "name": "journey 2 leaves it", "state": "passed", "retry": 0, "repeats": 0, "retryCount": 0, "repeatCount": 0, "fails": false},
+  {"file": "src/util.test.ts", "name": "util adds", "state": "passed", "retry": 0, "repeats": 0, "retryCount": 0, "repeatCount": 0, "fails": false},
+  {"file": "src/util.test.ts", "name": "util splits", "state": "passed", "retry": 0, "repeats": 0, "retryCount": 0, "repeatCount": 0, "fails": false},
+  {"file": "src/util.test.ts", "name": "util refuses a bad name", "state": "passed", "retry": 0, "repeats": 0, "retryCount": 0, "repeatCount": 0, "fails": false}
+ ]
+}

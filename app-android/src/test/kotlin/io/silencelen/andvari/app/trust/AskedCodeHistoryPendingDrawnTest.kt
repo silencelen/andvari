@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import io.silencelen.andvari.app.ComposeLiveness
 import io.silencelen.andvari.app.store.ROBOLECTRIC_SDK
 import io.silencelen.andvari.core.app.ActionResult
 import io.silencelen.andvari.core.app.AppPlatform
@@ -40,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -79,9 +81,10 @@ class AskedCodeHistoryPendingDrawnTest {
     private val caught = "pw-cau1"
     private val codeShown = "050 471"
 
-    private val showName = UiText.ph(Placeholder.ITEM_REVEAL).shown()
+    private val showName = UiText.ph(Placeholder.SHOW_FIELD_NAMED, UiText.ph(Placeholder.ITEM_CODE).shown()).shown()
     private val showWord = UiText.ph(Placeholder.ITEM_REVEAL).shown()
     private val copyWord = UiText.ph(Placeholder.ITEM_COPY).shown()
+    private val copyCodeName = UiText.ph(Placeholder.COPY_FIELD_NAMED, UiText.ph(Placeholder.ITEM_CODE).shown()).shown()
     private val pendingShowWord = UiText.ph(Placeholder.PENDING_SAVE_SHOW).shown()
     private val codeHidden = UiText.ph(Placeholder.ITEM_HIDDEN_SPOKEN, UiText.ph(Placeholder.ITEM_CODE).shown()).shown()
 
@@ -92,6 +95,12 @@ class AskedCodeHistoryPendingDrawnTest {
 
     /** Every window this test drew. */
     private val opened = mutableListOf<ActivityController<ComponentActivity>>()
+
+    @Before
+    fun rearm() {
+        ComposeLiveness.rearm()
+        ComposeLiveness.assertNoDialogShowing("before the test")
+    }
 
     @After
     fun closeTheWindows() {
@@ -186,12 +195,14 @@ class AskedCodeHistoryPendingDrawnTest {
     @Test
     fun copyAsksAndCopiesTheCodeOnlyAfterAYes() {
         val w = world().codeRow()
-        assertTrue(w.press(copyWord), "Copy is drawn")
+        assertTrue(w.pressNamed(copyCodeName), "Copy is drawn")
         assertEquals(SecretUse.CLIPBOARD_COPY, w.asking().use)
         assertEquals(emptyList(), w.copied, "nothing is copied before the yes")
         w.yes()
         assertEquals(listOf("050471"), w.copied, "the code, once, with no space")
+        // The same read finds the code once it is drawn: theCodeIsHiddenUntilTheEyeIsAnsweredYes.
         assertFalse(codeShown in w.texts(), "a copy draws nothing")
+        ComposeLiveness.assertLive("copyAsksAndCopiesTheCodeOnlyAfterAYes")
     }
 
     @Test
@@ -200,21 +211,24 @@ class AskedCodeHistoryPendingDrawnTest {
         assertTrue(w.pressNamed(showName))
         w.asking()
         w.api.cancelAsk()
-        assertTrue(w.press(copyWord))
+        assertTrue(w.pressNamed(copyCodeName))
         w.asking()
         w.api.cancelAsk()
         assertNull(w.api.snapshot.ask)
         assertEquals(emptyList(), w.copied, "a cancel copies nothing")
+        // The same read finds the code once it is drawn: theCodeIsHiddenUntilTheEyeIsAnsweredYes.
         assertFalse(codeShown in w.texts(), "a cancel draws nothing")
 
         val v = world().codeRow()
-        assertTrue(v.press(copyWord))
+        assertTrue(v.pressNamed(copyCodeName))
         v.asking()
         v.api.lock()
         idle()
         assertNull(v.api.snapshot.ask, "the lock ends the ask")
         assertEquals(emptyList(), v.copied, "a lock copies nothing")
+        // The same read finds the code once it is drawn: theCodeIsHiddenUntilTheEyeIsAnsweredYes.
         assertFalse(codeShown in v.texts(), "a lock draws nothing")
+        ComposeLiveness.assertLive("aCancelOrALockWhileAskingForTheCodeGivesNothing")
     }
 
     @Test
@@ -262,7 +276,9 @@ class AskedCodeHistoryPendingDrawnTest {
         assertFalse(w.clip() == older, "nothing is copied before the yes")
         w.yes()
         assertEquals(older, w.clip(), "copied after the yes")
+        // The same read finds this password once it is drawn: anEarlierPasswordIsDrawnOnlyAfterAYes.
         assertFalse(older in w.texts(), "a copy draws nothing")
+        ComposeLiveness.assertLive("anEarlierPasswordIsCopiedOnlyAfterAYes")
     }
 
     @Test
@@ -275,6 +291,7 @@ class AskedCodeHistoryPendingDrawnTest {
         w.asking()
         w.api.cancelAsk()
         assertNull(w.api.snapshot.ask)
+        // The same read finds this password once it is drawn: anEarlierPasswordIsDrawnOnlyAfterAYes.
         assertFalse(older in w.texts(), "a cancel draws nothing")
         assertFalse(w.clip() == older, "a cancel copies nothing")
 
@@ -284,7 +301,9 @@ class AskedCodeHistoryPendingDrawnTest {
         v.api.lock()
         idle()
         assertNull(v.api.snapshot.ask, "the lock ends the ask")
+        // The same read finds this password once it is drawn: anEarlierPasswordIsDrawnOnlyAfterAYes.
         assertFalse(older in v.texts(), "a lock draws nothing")
+        ComposeLiveness.assertLive("aCancelOrALockWhileAskingForAnEarlierPasswordGivesNothing")
     }
 
     // A caught login's password.
@@ -333,6 +352,7 @@ class AskedCodeHistoryPendingDrawnTest {
         w.asking()
         w.api.cancelAsk()
         assertNull(w.api.snapshot.ask)
+        // The same read finds this password once it is drawn: aCaughtPasswordIsDrawnOnlyAfterAYes.
         assertFalse(caught in w.texts(), "a cancel draws nothing")
 
         val (v, _) = world().pending()
@@ -341,6 +361,8 @@ class AskedCodeHistoryPendingDrawnTest {
         v.api.lock()
         idle()
         assertNull(v.api.snapshot.ask, "the lock ends the ask")
+        // The same read finds this password once it is drawn: aCaughtPasswordIsDrawnOnlyAfterAYes.
         assertFalse(caught in v.texts(), "a lock draws nothing")
+        ComposeLiveness.assertLive("aCancelOrALockWhileAskingForACaughtPasswordGivesNothing")
     }
 }

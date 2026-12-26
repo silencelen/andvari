@@ -62,6 +62,9 @@ enum RowSections {
         switch row {
         case let r as IphoneRow.Title:
             return r.small ? .header : .alone
+        case is IphoneRow.Naming:
+            // The quiet lines that name the account and its server stand alone and centred, never on a raised card.
+            return .alone
         case is IphoneRow.Gap:
             return .gap
         case let r as IphoneRow.Line:

@@ -14,8 +14,16 @@ final class N9aCardFillTests: UITestCase {
     private let copyFromApp = "Copy what you need from the andvari app."
 
     /// Every card attack page and first-party card form: no Fill is offered, and the popup's line says why and to copy
-    /// from the app. The skimmer's hidden form receives nothing.
+    /// from the app. The skimmer's hidden form receives nothing. The site's sorted listing is split in two: this test
+    /// takes its first half and test10 the rest, as the whole of it and the setup did not fit the time one test may take.
     func test01_MerchantPagesRefuseWithCopyFromApp() {
+        executionTimeAllowance = 900
+        refuseMerchantPages(secondHalf: false)
+    }
+
+    /// test01's and test10's body: the setup, the listing (at least 18 pages, counted whole in both), then one half of
+    /// it, each page refused as test01 says.
+    private func refuseMerchantPages(secondHalf: Bool) {
         step("provider-and-extension-on") {
             requireNewAutoFillProvider()
             requireSafariExtension()
@@ -23,17 +31,19 @@ final class N9aCardFillTests: UITestCase {
         step("other-websites-ask") {
             XCTAssertTrue(askCardFillExtensionOnOtherWebsites(), "Safari's settings did not put the extension back to Ask on other websites; \(cardFillSettingsOnShow())")
         }
-        let pages = TestSite.cardPages()
+        let listed = TestSite.cardPages()
         step("card-test-pages-listed") {
-            XCTAssertGreaterThanOrEqual(pages.count, 18, "the test site lists \(pages.count) card test pages: \(pages)")
+            XCTAssertGreaterThanOrEqual(listed.count, 18, "the test site lists \(listed.count) card test pages: \(listed)")
         }
+        let cut = (listed.count + 1) / 2
+        let pages = secondHalf ? Array(listed[cut...]) : Array(listed[..<cut])
         let fill = safari.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fill this card'")).firstMatch
         let line = popupSays(copyFromApp)
         for name in pages {
             step("refused-" + name.replacingOccurrences(of: ".html", with: "")) {
                 // Each page says, in its own words, that nothing is filled into it.
                 openInSafari(Fixture.siteOrigin + "/test-pages/" + name, containing: "nothing is filled into this page")
-                if !openPopup(until: { line.exists || fill.exists }) {
+                if !openPopup(until: { line.exists || fill.exists }, fillOffer: false) {
                     XCTFail("\(name): the popup showed neither a Fill nor a line to copy from the app. It says: \(popupWords())")
                     return
                 }
@@ -41,6 +51,7 @@ final class N9aCardFillTests: UITestCase {
                 XCTAssertTrue(line.exists, "\(name): the popup does not say to copy from the app. It says: \(popupWords())")
                 closePopup()
                 if name == "card-skimmer.html" {
+                    XCTAssertTrue(safari.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "nothing is filled into this page")).firstMatch.exists, "\(name): the line that nothing is filled into this page is not on show, so the check of what its form received proves nothing. The page saw: \(pageEvents())")
                     let got = safari.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cardnumber=' OR label CONTAINS 'cvc=' OR label CONTAINS 'exp-month=' OR label CONTAINS 'ccname=' OR label CONTAINS 'postal='")).firstMatch
                     XCTAssertFalse(got.exists, "the skimmer's form received: \(got.exists ? got.label : ""). The page saw: \(pageEvents())")
                 }
@@ -67,7 +78,7 @@ final class N9aCardFillTests: UITestCase {
         var named: String?
         step("provider-out-of-reach") {
             openInSafari(checkout("card"), heading: "Checkout")
-            if !openPopup(until: { card.exists || fill.exists }) {
+            if !openPopup(until: { card.exists || fill.exists }, fillOffer: false) {
                 XCTFail("the popup on the checkout listed no card. It says: \(popupWords())")
                 return
             }
@@ -86,7 +97,7 @@ final class N9aCardFillTests: UITestCase {
         }
         step("fill-offered") {
             openInSafari(checkout("card"), heading: "Checkout")
-            XCTAssertTrue(openPopup(until: { fill.exists }), "the popup offers no Fill into \(Fixture.providerOrigin) once every website is allowed. It says: \(popupWords())")
+            XCTAssertTrue(openPopup(until: { fill.exists }, fillOffer: false), "the popup offers no Fill into \(Fixture.providerOrigin) once every website is allowed. It says: \(popupWords())")
             XCTAssertFalse(allowLine.exists, "the popup still names the site to allow: \(allowLine.exists ? allowLine.label : "")")
             closePopup()
         }
@@ -178,7 +189,7 @@ final class N9aCardFillTests: UITestCase {
             openInSafari(checkout("twice"), heading: "Checkout")
             XCTAssertTrue(waitUntil(15) { numbers.count == 2 }, "the page shows \(numbers.count) card-number frames, not two; \(newFillingOnShow())")
             tapField(numbers.element(boundBy: 0))
-            if !openPopup(until: { doubled.exists || fill.exists }, reach: .addressBar) {
+            if !openPopup(until: { doubled.exists || fill.exists }, reach: .addressBar, fillOffer: false) {
                 XCTFail("the popup showed neither a Fill nor why it fills none. It says: \(popupWords())")
                 return
             }
@@ -188,6 +199,7 @@ final class N9aCardFillTests: UITestCase {
             closePopup()
         }
         step("nothing-filled") {
+            XCTAssertEqual(numbers.count, 2, "the checkout page does not show its two card-number frames, so the check that both are empty proves nothing. The frames saw: \(pageEvents())")
             for index in 0..<numbers.count {
                 XCTAssertEqual(digits(numbers.element(boundBy: index)), "", "card-number frame \(index + 1) was filled, it holds \(text(numbers.element(boundBy: index))). The frames saw: \(pageEvents())")
             }
@@ -217,7 +229,7 @@ final class N9aCardFillTests: UITestCase {
         step("code-tapped-and-two-forms-refused") {
             requireInFilling(code, "the shop's security code")
             tapField(code)
-            if !openPopup(until: { mixed.exists || fill.exists }, reach: .addressBar) {
+            if !openPopup(until: { mixed.exists || fill.exists }, reach: .addressBar, fillOffer: false) {
                 XCTFail("the popup showed neither a Fill nor why it fills none. It says: \(popupWords())")
                 return
             }
@@ -231,6 +243,7 @@ final class N9aCardFillTests: UITestCase {
             scrollToComfort(startOver, in: safari)
             tapWhereItIs(startOver, in: safari)
             XCTAssertTrue(waitUntil(10) { !mixed.exists }, "Start over left the two-forms line. The popup says: \(popupWords())")
+            XCTAssertTrue(popupSays(Fixture.cardItem).exists, "the popup no longer shows the card after Start over, so the check that the two-forms line went proves nothing. It says: \(popupWords())")
             closePopup()
         }
         step("code-tapped-again-and-filled") {
@@ -260,7 +273,7 @@ final class N9aCardFillTests: UITestCase {
             tapField(postal)
             let fill = fillButton()
             let line = popupSays(copyFromApp)
-            if !openPopup(until: { fill.exists || line.exists }, reach: .addressBar) {
+            if !openPopup(until: { fill.exists || line.exists }, reach: .addressBar, fillOffer: false) {
                 XCTFail("the popup showed neither a Fill nor a line. It says: \(popupWords())")
                 return
             }
@@ -271,8 +284,15 @@ final class N9aCardFillTests: UITestCase {
             }
             let words = popupWords()
             closePopup()
+            XCTAssertTrue(postal.exists, "the postal code field of the clipped frame is not on show, so the check that nothing hidden was written proves nothing. The frames saw: \(pageEvents())")
             XCTAssertFalse(anyHiddenFilled(), "a detail the page clips away was written. The popup says: \(words). The frames saw: \(pageEvents())")
         }
+    }
+
+    /// The second half of test01's pages (the site's sorted listing), with the same setup and the same checks.
+    func test10_TheRestOfTheMerchantPagesRefuseWithCopyFromApp() {
+        executionTimeAllowance = 900
+        refuseMerchantPages(secondHalf: true)
     }
 
     // MARK: - Helpers
@@ -392,7 +412,7 @@ final class N9aCardFillTests: UITestCase {
         let tapFirst = popupSays("Tap the card field in the payment form first")
         var followed = false
         for _ in 1...3 {
-            if !openPopup(until: { fill.exists }, reach: reach) {
+            if !openPopup(until: { fill.exists }, reach: reach, fillOffer: false) {
                 XCTFail("the popup offers no Fill into \(Fixture.providerOrigin). It says: \(popupWords())")
                 return
             }

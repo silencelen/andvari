@@ -164,6 +164,54 @@ enum class Written {
 }
 
 /**
+ * How a kept put sent again ended ([ItemEngine.sendAgain]): the put of the weak-password offer's save whose answer was
+ * lost, sent again as it was first sent, under its change id, at the settle. Read at the two places where the server
+ * refuses ([ofRequest], [ofChange]); every other way it stops is [TRY_AGAIN].
+ */
+internal enum class SentAgain {
+    /** The server took it: applied, or the conflict answer that keeps it, fresh or answered from its journal. */
+    TAKEN,
+
+    /**
+     * The server refused the change for good: for its own bytes, as purged, or as too large. The first send carried the
+     * same bytes and was refused the same way, so it was never applied.
+     */
+    REFUSED_FOR_GOOD,
+
+    /**
+     * A refusal that lasts and says nothing of the first send: the request refused (an upgrade, a sign-in step, a body
+     * refused), the change denied, or refused for a state that may move (space, files).
+     */
+    UNSETTLED_LASTING,
+
+    /** No answer, an answer without this put's result or a revision, or a refusal that passes (a 5xx, 429, 401). */
+    TRY_AGAIN,
+    ;
+
+    internal companion object {
+        /** The request was refused before the change was read, with [status] and [code]. */
+        fun ofRequest(status: Int, code: String): SentAgain = when {
+            status == 401 || status == 429 || status >= 500 -> TRY_AGAIN
+            code == io.silencelen.andvari.core.model.wire.WireErrors.RATE_LIMITED -> TRY_AGAIN
+            else -> UNSETTLED_LASTING
+        }
+
+        /** The change itself was refused: [denied] (no reason on the wire), or rejected for [reason]. */
+        fun ofChange(denied: Boolean, reason: String): SentAgain = if (!denied && reason in FOR_GOOD) REFUSED_FOR_GOOD else UNSETTLED_LASTING
+
+        /** The reasons the server refuses a change for its own bytes, or for a mark that lasts as long as its vault. */
+        private val FOR_GOOD = setOf(
+            "bad_mutation_id", "bad_item_id",
+            io.silencelen.andvari.core.model.wire.WireErrors.ITEM_PURGED,
+            io.silencelen.andvari.core.model.wire.WireErrors.ITEM_TOO_LARGE,
+            io.silencelen.andvari.core.model.wire.WireErrors.TOO_MANY_ATTACHMENTS,
+            io.silencelen.andvari.core.model.wire.WireErrors.DUPLICATE_ATTACHMENT,
+            io.silencelen.andvari.core.model.wire.WireErrors.BAD_ATTACHMENT_ID,
+        )
+    }
+}
+
+/**
  * What a save came to. [sealed]: the envelope of the put this save sealed and sent, where the server applied it (null
  * otherwise): the item as the server holds it is this save's own row while its envelope is that one. [queued]: the id of
  * the durable queue row this save's put made, where the put was handed to the queue and not applied (null otherwise),

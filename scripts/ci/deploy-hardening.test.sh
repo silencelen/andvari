@@ -81,7 +81,7 @@ DEPLOY="${DEPLOY_SRC:-$ROOT/deploy}"
 FAILED=0
 fail() { echo "    FAIL: $*" >&2; FAILED=1; }
 
-W="$(mktemp -d)"
+W="$(mktemp -d)" && [ -d "$W" ] || { echo "deploy-hardening.test.sh: mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 
 # ============================================== 1. recovery-cli never runs with a log driver ====

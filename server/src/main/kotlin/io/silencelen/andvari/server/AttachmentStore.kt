@@ -65,7 +65,11 @@ class AttachmentStore(private val s: Services) {
             Row(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getString(5), rs.getLong(6))
         }
 
-    suspend fun store(userId: String, attachmentId: String, itemId: String, vaultId: String, body: ByteReadChannel): AttachmentMeta {
+    suspend fun store(userId: String, attachmentId: String, itemId: String, vaultId: String, body: ByteReadChannel, declaredBytes: Long?): AttachmentMeta {
+        // A connection that breaks off ends the body just as a finished upload does, so the bytes that came are counted
+        // against the length that the request declared. Where the two differ, or no length was declared, the upload is
+        // refused (`attachment_truncated`) and nothing of it is kept.
+        val declared = declaredBytes ?: badRequest("attachment_truncated")
         val policy = s.policy.get()
         val maxCipher = maxCipherBytes(policy.attachmentMaxBytes)
         val fl = inFlight.computeIfAbsent(userId) { InFlight(s.config.uploadMaxConcurrentPerUser) }
@@ -73,6 +77,7 @@ class AttachmentStore(private val s: Services) {
         val digest = MessageDigest.getInstance("SHA-256")
         var header: ByteArray? = null
         var cipherBytes = 0L
+        var received = 0L
         var inFlightAdded = 0L
         var tmp: File? = null
         var bytes: java.util.concurrent.atomic.AtomicLong? = null
@@ -91,6 +96,7 @@ class AttachmentStore(private val s: Services) {
                 while (true) {
                     val n = body.readAvailable(buf, 0, buf.size)
                     if (n <= 0) break
+                    received += n
                     var off = 0
                     if (headerFill < Attachments.HEADER_BYTES) {
                         val take = minOf(Attachments.HEADER_BYTES - headerFill, n)
@@ -112,6 +118,7 @@ class AttachmentStore(private val s: Services) {
                     }
                 }
             }
+            if (received != declared) badRequest("attachment_truncated")
             val hdr = header ?: badRequest("attachment_truncated")
             if (cipherBytes <= Attachments.STREAM_ABYTES) badRequest("attachment_truncated")
             val sha = Bytes.toHexLower(digest.digest())

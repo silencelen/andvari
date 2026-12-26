@@ -3,9 +3,78 @@
 // stand-in keeps what the popup sets on each element (text, hidden, focus and its options, attributes) so a test reads
 // the screen as drawn.
 import vm from "node:vm";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import { addRigCheck, errorText, JS_ERROR_CLASSES } from "./rigchecks.ts";
 
 export type Answer = (msg: { type: string; [k: string]: unknown }) => unknown;
+
+// ---- No error a page's kit caught goes unnoticed ----
+// A kit catches a throw while the page loads, and every promise rejection nobody handled while it was drawn, into its
+// `errors`. A test that never reads them passed with a page that failed to load. So after each test every kit drawn so
+// far is read, in the rigs' shared afterEach and after (rigchecks.ts): an error it caught since the last read fails the
+// test, unless the test declared it for that kit first, by its JavaScript error class, with a count and a reason:
+// p.allowErrors("TypeError", 1, "why"), once per class (a second declaration of it throws at once). A count that
+// differs from what the kit caught fails the test too, an allowed
+// error that never came included, and every allowance ends at the next read. The check keeps its own list of what
+// each kit caught, so a test that empties or cuts p.errors hides nothing from it. takeUnexpectedPageErrors() is what
+// the hooks read: it says what no test declared, and each caught error is read only once.
+type Watched = { page: string; fresh: unknown[]; allowed: Map<string, { count: number; why: string }>; disposed: boolean };
+const watched = new Set<Watched>();
+
+/** The name an error is allowed by: its class's name (a page's errors come from its own realm), or what it is. */
+function errorName(e: unknown): string {
+  try {
+    const name = e !== null && typeof e === "object" ? (e as { name?: unknown }).name : undefined;
+    return typeof name === "string" && name !== "" ? name : typeof e;
+  } catch {
+    return typeof e; // a getter that throws, or a revoked proxy
+  }
+}
+
+/** What a kit caught [e], under its [name], as text; it never throws (errorText describes what cannot be shown). */
+function caughtText(e: unknown, name: string): string {
+  try {
+    const message = e !== null && typeof e === "object" ? (e as { message?: unknown }).message : undefined;
+    if (typeof message === "string") return `${name}: ${message}`;
+  } catch {
+    // told by errorText, below
+  }
+  return errorText(e);
+}
+
+/** Every error a kit caught since the last read that no test allowed, and every allowed count not met, as text; the
+ *  allowances then end, and disposed kits are let go. */
+export function takeUnexpectedPageErrors(): string[] {
+  const found: string[] = [];
+  const told = new Set<unknown>(); // a rejection seen by two live kits is told once
+  for (const w of watched) {
+    const caught = new Map<string, number>(); // allowed name -> how many this kit caught
+    // Every step below is total; the finally still ends the allowances, so none is ever charged to the next test.
+    try {
+      for (const e of w.fresh.splice(0)) {
+        const name = errorName(e);
+        if (w.allowed.has(name)) {
+          caught.set(name, (caught.get(name) ?? 0) + 1);
+          continue;
+        }
+        if (told.has(e)) continue;
+        told.add(e);
+        found.push(`${w.page}: ${caughtText(e, name).slice(0, 600)}`);
+      }
+      for (const [name, { count }] of w.allowed) {
+        const seen = caught.get(name) ?? 0;
+        if (seen !== count) found.push(`${w.page}: ${name}: ${seen} caught, ${count} allowed`);
+      }
+    } finally {
+      w.allowed.clear();
+      if (w.disposed) watched.delete(w);
+    }
+  }
+  return found;
+}
+addRigCheck({ headline: "a page drawn in this test caught an error the test did not allow", take: takeUnexpectedPageErrors });
 
 /** What the stand-in page keeps: the focus, the elements placed beside another, and the document's own listeners. */
 type Page = { active: unknown; placed: Set<unknown>; docListeners: Record<string, ((e: unknown) => unknown)[]> };
@@ -83,11 +152,13 @@ export const DRAWN_BOUND_MS = 10_000;
 /**
  * Loads the desktop popup (or another page of the extension, [entry]) into a fresh page whose worker answers with
  * [answer]. The page's clock is [clock].now. [build] adds build defines (as build.mjs sets them) and gives the manifest
- * the page reads; [manifestReads] counts its reads.
+ * the page reads; [manifestReads] counts its reads. [build].source is a page a test wrote itself, bundled in place of
+ * [entry]'s file (its imports resolve from this folder).
  */
-export async function drawPopup(answer: Answer, entry = "../popup.ts", build: { define?: Record<string, string>; manifest?: Record<string, unknown> } = {}) {
+export async function drawPopup(answer: Answer, entry = "../popup.ts", build: { define?: Record<string, string>; manifest?: Record<string, unknown>; source?: string } = {}) {
+  const here = dirname(fileURLToPath(import.meta.url));
   const out = await esbuild.build({
-    entryPoints: [new URL(entry, import.meta.url).pathname],
+    ...(build.source === undefined ? { entryPoints: [new URL(entry, import.meta.url).pathname] } : { stdin: { contents: build.source, loader: "ts" as const, resolveDir: here, sourcefile: "test-page.ts" } }),
     bundle: true,
     format: "iife",
     target: "es2022",
@@ -107,6 +178,14 @@ export async function drawPopup(answer: Answer, entry = "../popup.ts", build: { 
   };
   const sent: { type: string; [k: string]: unknown }[] = [];
   const errors: unknown[] = [];
+  const watch: Watched = { page: build.source === undefined ? entry : "a page the test wrote", fresh: [], allowed: new Map(), disposed: false };
+  watched.add(watch);
+  /** An error the kit caught: into the test's `errors`, and into the check's own list (what the test does to `errors`
+   *  does not reach it). */
+  const caught = (e: unknown) => {
+    errors.push(e);
+    watch.fresh.push(e);
+  };
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const pageTimeout = (fn: () => void, ms?: number) => {
     const t = setTimeout(fn, ms);
@@ -190,12 +269,12 @@ export async function drawPopup(answer: Answer, entry = "../popup.ts", build: { 
     location: window.location,
     PublicKeyCredential: undefined,
   });
-  const onRejection = (e: unknown) => errors.push(e);
+  const onRejection = (e: unknown) => caught(e);
   process.on("unhandledRejection", onRejection);
   try {
     vm.runInContext(out.outputFiles[0]!.text, context, { filename: "popup.js" });
   } catch (e) {
-    errors.push(e);
+    caught(e);
   }
   const settle = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms));
   /** Waits until the page has drawn what [drawn] looks for; fails with [what] if it has not within DRAWN_BOUND_MS. */
@@ -224,9 +303,20 @@ export async function drawPopup(answer: Answer, entry = "../popup.ts", build: { 
     placed: () => [...page.placed] as Record<string, unknown>[],
     /** The page's intervals still running. */
     liveIntervals: () => intervals.filter((i) => !i.cleared),
+    /** The test expects this page to catch [count] errors of the JavaScript error class [name], for [why]: exactly
+     *  that many do not fail it, and the allowance ends at the next read (the test's afterEach). */
+    allowErrors: (name: string, count: number, why: string) => {
+      if (!JS_ERROR_CLASSES.includes(name)) throw new Error(`allowErrors: ${name} is not one of ${JS_ERROR_CLASSES.join(", ")}`);
+      if (!Number.isInteger(count) || count < 1) throw new Error(`allowErrors: say how many ${name} the test expects (1 or more)`);
+      if (typeof why !== "string" || why.trim() === "") throw new Error(`allowErrors: say why the test expects ${name}`);
+      // One declaration per class for a page in a test, with the whole count: a second is refused, never merged.
+      if (watch.allowed.has(name)) throw new Error(`allowErrors: ${name} is already declared in this test for this page`);
+      watch.allowed.set(name, { count, why });
+    },
     dispose: () => {
       dispose();
       process.off("unhandledRejection", onRejection);
+      watch.disposed = true;
     },
   };
 }

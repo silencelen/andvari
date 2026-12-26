@@ -74,7 +74,7 @@ class VaultPagesFollowCurrentAppTest {
         val dialog = body(src("VaultTransferScreens.kt"), "internal fun ImportDialog(")
         assertTrue("onDismissRequest = { if (!v.busy) c.closeImport() }" in dialog, "Back does nothing while it runs")
         assertTrue("title = { Say(UiText.ph(Placeholder.IMPORT_CSV)) }" in dialog)
-        assertTrue("text = { Column(Modifier.verticalScroll(rememberScrollState())) { ImportView(c, state, v) } }" in dialog)
+        assertTrue("text = {\n            val plan = rememberScrollState()\n            Column(Modifier.verticalScroll(plan)) { ImportView(c, state, v, plan) }\n        }," in dialog)
         assertTrue("Say(UiText.ph(importRunLabel(v)))" in dialog)
         assertTrue("TextButton(onClick = { c.closeImport() }, enabled = !v.busy) { Say(CopyKey.CANCEL) }" in dialog)
     }
@@ -129,10 +129,12 @@ class VaultPagesFollowCurrentAppTest {
         // A version's password stays hidden until shown.
         assertTrue("shown[v.rev] ?: MASK" in history)
         // At the largest font the date stands on its own line (in its column it broke a word a line), and a shared
-        // vault's Rename goes under its name (beside it, it squeezed the name to a few letters a line).
+        // vault's Rename is never beside its name (there it squeezed the name to a few letters a line): it is an item of
+        // the card head's three-dot menu, and the name has the head's width but that button.
         assertTrue("val stacked = largeFont()" in history)
         val head = src("VaultScreens.kt").substringAfter("private fun VaultSettingsHead(").substringBefore("\n}\n")
-        assertTrue("if (largeFont()) {\n            Text(vaultRowName(v), style = MaterialTheme.typography.titleLarge)\n            rename()" in head)
+        assertTrue("Column(Modifier.weight(1f)) {\n                Text(vaultRowName(v), style = MaterialTheme.typography.bodyLarge, maxLines = 2" in head)
+        assertTrue("DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_RENAME)) }" in head)
     }
 
     @Test

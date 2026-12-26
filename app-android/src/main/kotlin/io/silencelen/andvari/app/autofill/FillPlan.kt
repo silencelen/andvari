@@ -38,8 +38,11 @@ sealed interface FillRow<I> {
         val pageDomain: String? = null,
     ) : FillRow<I>
 
-    /** A card whose values ride the row: only in a verified browser (the wallet posture). */
-    data class Card<I>(override val itemId: String, override val title: String, override val subtitle: String?, val values: List<Pair<I, CardFill.Value>>) : FillRow<I>
+    /**
+     * A card row with no value, only in a verified browser (the wallet posture): it covers [fieldIds], the focused
+     * frame's card fields, and its pick goes through the value gate, which plans the picked card's values then.
+     */
+    data class Card<I>(override val itemId: String, override val title: String, override val subtitle: String?, val fieldIds: List<I>) : FillRow<I>
 
     /** A card row with no value: its tap opens the card confirm in andvari's own window, which returns this card only. */
     data class CardConfirm<I>(override val itemId: String, override val title: String, override val subtitle: String?, val fieldIds: List<I>) : FillRow<I>
@@ -100,15 +103,16 @@ internal object FillPlan {
      * The rows for [form], logins first, cards after them, under [maxRows] with the card headroom ([loginRowCap]).
      *
      * [items] may be offers ([ContentFill.offersFor]: no secret, [ContentFill.UNRELEASED] for a password): the values of
-     * an item are asked for with [release] only for a row that carries them ([FillRow.Login], [FillRow.Card]), and only
-     * once that row is certain. A row without values ([FillRow.LoginConfirm], [FillRow.CardConfirm]) releases nothing.
-     * By default the items hold their own values (the JVM tests pass whole items).
+     * an item are asked for with [release] only for a [FillRow.Login], and only once that row is certain. A card row
+     * reads nothing: its title is the card's masked line, from [cardLine]. A row without values ([FillRow.LoginConfirm],
+     * [FillRow.CardConfirm]) releases nothing. By default the items hold their own values (the JVM tests pass whole items).
      */
     fun <I> rows(
         items: List<VaultItem>,
         form: FormOf<I>,
         asker: Asker,
         maxRows: Int = DatasetBuilder.MAX_DATASETS,
+        cardLine: (String) -> String? = { id -> items.firstOrNull { it.itemId == id }?.doc?.let { CardFill.presentationLine(it) } },
         release: (String) -> VaultItem? = { id -> items.firstOrNull { it.itemId == id } },
     ): List<FillRow<I>> {
         val trusted = asker == Asker.VerifiedBrowser
@@ -155,7 +159,7 @@ internal object FillPlan {
                 FillRow.Login(item.itemId, title, username, values)
             }
         }
-        if (out.size < maxRows) out += runCatching { cardRows(items, form, asker, release, limit = maxRows - out.size) }.getOrDefault(emptyList())
+        if (out.size < maxRows) out += runCatching { cardRows(items, form, asker, cardLine, limit = maxRows - out.size) }.getOrDefault(emptyList())
         return out
     }
 
@@ -186,9 +190,10 @@ internal object FillPlan {
         form: FormOf<I>,
         asker: Asker,
         maxRows: Int = DatasetBuilder.MAX_DATASETS,
+        cardLine: (String) -> String? = { id -> items.firstOrNull { it.itemId == id }?.doc?.let { CardFill.presentationLine(it) } },
         release: (String) -> VaultItem? = { id -> items.firstOrNull { it.itemId == id } },
     ): List<FillRow<I>> = when (asker) {
-        Asker.VerifiedBrowser -> rows(items, form, asker, maxRows, release)
+        Asker.VerifiedBrowser -> rows(items, form, asker, maxRows, cardLine = cardLine, release = release)
         Asker.UnverifiedBrowser -> emptyList()
         is Asker.App -> {
             // Only which fields the rows would cover is wanted here: nothing is released (the offers stand in).
@@ -229,14 +234,16 @@ internal object FillPlan {
 
     /**
      * The card rows for [form]: none in a known browser that is not verified, none unless the focused field is a card
-     * field, and one per card whose plan fills anything in the focused field's frame. Only a verified browser's rows
-     * carry the planned values; every other app's rows carry the field ids alone.
+     * field, and one per card over the focused field's frame. No row carries a value. A verified browser's row
+     * ([FillRow.Card]) covers the focused frame's card fields when that frame holds a card-number field, shows the
+     * card's masked line from [cardLine], and is filled by the value gate on a pick ([cardPick]); every other app's
+     * rows ([FillRow.CardConfirm]) open the card confirm.
      */
     fun <I> cardRows(
         items: List<VaultItem>,
         form: FormOf<I>,
         asker: Asker,
-        release: (String) -> VaultItem? = { id -> items.firstOrNull { it.itemId == id } },
+        cardLine: (String) -> String?,
         limit: Int = Int.MAX_VALUE,
     ): List<FillRow<I>> {
         if (form.ccFields.isEmpty()) return emptyList()
@@ -246,6 +253,8 @@ internal object FillPlan {
         // A row without values covers the card fields of the focused frame: which of them a card fills is planned with
         // its values, after the person confirmed it ([cardResult]); offering it reads none.
         val frameIds = form.ccFields.filter { it.webDomain == frame.domain }.map { it.id }
+        // The hostile-iframe rule (CardFill.plan), from the form alone: a frame with no card-number field fills nothing.
+        val anchored = ccFields.any { it.frameDomain == frame.domain && it.kind == FieldKind.CC_NUMBER }
         val out = ArrayList<FillRow<I>>()
         for (item in items) {
             if (out.size >= limit) break
@@ -255,14 +264,10 @@ internal object FillPlan {
                 if (frameIds.isNotEmpty()) out += FillRow.CardConfirm(item.itemId, item.doc.name.ifBlank { "Card" }, CONFIRM_CARD_SUBTITLE, frameIds)
                 continue
             }
-            // A verified browser: one pick fills, so the values ride the row and are asked for now, for this card only.
-            val released = release(item.itemId) ?: continue
-            val card = released.doc.card ?: continue
-            // Per-item rail: one malformed card degrades to a skip, not a dead response.
-            val plan = runCatching { CardFill.plan(ccFields, card, frame.domain) }.getOrDefault(emptyList())
-            val planned = plan.mapNotNull { p -> form.ccFields.getOrNull(p.index)?.let { it.id to p.value } }
-            if (planned.isEmpty()) continue
-            out += FillRow.Card(item.itemId, CardFill.presentationLine(released.doc), item.doc.name.takeIf { it.isNotBlank() }, planned)
+            // A verified browser: no value is read to offer the row; the value gate plans the picked card on the pick.
+            if (!anchored || frameIds.isEmpty()) continue
+            val line = cardLine(item.itemId) ?: continue // the card left the working set: no row
+            out += FillRow.Card(item.itemId, line, item.doc.name.takeIf { it.isNotBlank() }, frameIds)
         }
         return out
     }
@@ -279,6 +284,14 @@ internal object FillPlan {
         val plan = CardFill.plan(ccFields, card, frame.domain)
         return plan.mapNotNull { p -> form.ccFields.getOrNull(p.index)?.let { it.id to p.value } }.ifEmpty { null }
     }
+
+    /**
+     * What the value gate fills for a verified browser's card [row] on its pick: [picked]'s values as [cardResult]
+     * plans them for [form], and only those within the row's own fields ([FillRow.Card.fieldIds]); a field the plan
+     * names outside the row gets nothing. Empty when nothing is left to fill.
+     */
+    fun <I> cardPick(row: FillRow.Card<I>, picked: VaultItem, form: FormOf<I>): List<Pair<I, CardFill.Value>> =
+        cardResult(picked, form)?.filter { it.first in row.fieldIds }.orEmpty()
 
     /**
      * What the app-fill confirm returns: [item]'s user name and password for the form's fields, matched exactly as

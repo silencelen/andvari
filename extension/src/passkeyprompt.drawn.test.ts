@@ -16,8 +16,7 @@ import { ACCOUNT, call, kit, type FakeElement, type Kit } from "./testing/pkxpro
 
 const GUARD = FORGET_SECOND_STEP_AFTER_MS;
 const SITE = "login.example.com";
-const VAULT = "lee@example.com on https://vault.example.com";
-const FIELD_LABEL = "Master password for lee@example.com on https://vault.example.com";
+const FIELD_LABEL = "Master password";
 
 /** The question line (or the last state's line) as drawn. */
 const question = (k: Kit): FakeElement => k.one("pk-q");
@@ -46,7 +45,7 @@ test("create: the question's words, the site's account name apart as its own lin
   assert.equal(question(k).textContent, `Create a passkey for ${SITE}?`);
   assert.equal(question(k).tabIndex, -1, "the question's first line takes the focus (tabindex -1)");
   assert.equal(k.doc.activeElement, question(k), "focus on the question");
-  assert.deepEqual(texts(k, "pk-line"), ["Account on the site: lee", `Will be saved in your personal vault: ${VAULT}`]);
+  assert.deepEqual(texts(k, "pk-line"), ["Account on the site: lee", "Will be saved in your personal vault"]);
   assert.deepEqual(texts(k, "pk-site-words"), ["lee"], "the site's words in their own element");
   assert.equal(k.each("pk-site-words")[0]!.hasClass("pk-label"), false);
   assert.equal(yes(k).textContent, "Create passkey");
@@ -112,7 +111,7 @@ test("sign-in, one passkey fits: the question's words, its stored user name as t
   const ref = { token: 7 };
   const p = k.ask(call({ kind: "signIn", accountName: null, candidates: [{ ref, accountName: "sam@example.com" }] }));
   assert.equal(question(k).textContent, `Sign in to ${SITE} with a passkey?`);
-  assert.deepEqual(texts(k, "pk-line"), ["Account on the site: sam@example.com", `From your personal vault: ${VAULT}`]);
+  assert.deepEqual(texts(k, "pk-line"), ["Account on the site: sam@example.com", "From your personal vault"]);
   assert.equal(yes(k).textContent, "Sign in");
   k.advance(GUARD);
   await k.press(yes(k));
@@ -128,7 +127,7 @@ test("sign-in, several fit: the question's words and a list; Sign in is live onl
   assert.equal(k.one("pk-choose").textContent, "Choose an account on the site");
   assert.deepEqual(texts(k, "pk-row"), ["sam", "kim"]);
   assert.equal(k.one("pk-rows").getAttribute("role"), "radiogroup");
-  assert.deepEqual(texts(k, "pk-vault"), [`From your personal vault: ${VAULT}`]);
+  assert.deepEqual(texts(k, "pk-vault"), ["From your personal vault"]);
   k.advance(GUARD);
   assert.equal(dimmed(yes(k)), true, "no row chosen: still dimmed");
   await k.press(yes(k));
@@ -170,7 +169,7 @@ test("the site's account name is one safe line: shownName of its NFKC fold, no l
 test("a create with no account name from the site draws no account line", async () => {
   const k = kit();
   void k.ask(call({ accountName: null }));
-  assert.deepEqual(texts(k, "pk-line"), [`Will be saved in your personal vault: ${VAULT}`]);
+  assert.deepEqual(texts(k, "pk-line"), ["Will be saved in your personal vault"]);
 });
 
 test("verify: the confirm line above the master-password field; the allow carries what was typed, and only with something typed", async () => {
@@ -228,7 +227,7 @@ test("asked again after a wrong master password: the wrong-password line in red 
   assert.ok(shownOrder.indexOf(k.one("pk-msg")) > shownOrder.indexOf(k.one("pk-field-label")), "not above its label");
   assert.equal(k.one("pk-msg").hasClass("err"), true, "in red");
   assert.equal(field.getAttribute("aria-invalid"), "true", "the field is outlined red");
-  assert.equal(field.getAttribute("aria-describedby"), k.one("pk-msg").id, "the field names the line");
+  assert.equal(field.getAttribute("aria-describedby"), `${k.one("pk-msg").id} pk-pw-desc`, "the field names the line, then whose password and which server");
   assert.equal(field.value, "", "emptied");
   assert.equal(k.doc.activeElement, field, "the focus goes back into the field");
   assert.equal(dimmed(yes(k)), true, "the re-ask is a new question: dimmed again");
@@ -638,14 +637,14 @@ test("the window's sources are ASCII, and its entry bundles as build.mjs bundles
   void ACCOUNT;
 });
 
-test("the andvari account's form, \"{email} on {server}\", is copy.ts's line, never words written in the prompt's code", async () => {
-  assert.equal(copy.PASSKEY_PROMPT_ACCOUNT_ON, "{0} on {1}");
+test("the vault line names only the vault, in copy.ts's words; the server's own name is never drawn", async () => {
+  assert.equal("PASSKEY_PROMPT_ACCOUNT_ON" in copy, false, "the account form is gone");
   const src = readFileSync(new URL("./passkeyprompt.ts", import.meta.url), "utf8");
-  assert.ok(!src.includes('"{0} on {1}"'), "no inline form");
-  assert.ok(src.includes("T.PASSKEY_PROMPT_ACCOUNT_ON"), "the prompt takes the copy line");
+  assert.ok(src.includes("T.PASSKEY_PROMPT_CREATE_VAULT") && src.includes("T.PASSKEY_PROMPT_SIGNIN_VAULT"), "the prompt takes the copy lines");
   const k = kit();
   void k.ask(call(), { email: "lee@example.com", serverName: "Home", serverOrigin: "https://vault.example.com" });
-  assert.deepEqual(texts(k, "pk-vault"), ["Will be saved in your personal vault: lee@example.com on Home (https://vault.example.com)"]);
+  assert.deepEqual(texts(k, "pk-vault"), [copy.PASSKEY_PROMPT_CREATE_VAULT]);
+  assert.ok(!k.root.textContent.includes("Home"), "the server's own name is never drawn");
 });
 
 /** Words that mark a comment as a note between the people who built it: a date, an internal id or a team name. */

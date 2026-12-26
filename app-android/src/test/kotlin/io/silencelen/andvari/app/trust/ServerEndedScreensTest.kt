@@ -136,8 +136,8 @@ class ServerEndedScreensTest {
         val screens = src("trust/VaultItemsScreens.kt")
         assertTrue(screens.contains("deleted != null -> DeletedVaultsView(model, c, state, deleted)"))
         assertTrue(screens.contains("model.run({ vaults.restoreDeletedVault(v) })"))
-        // Reached from the vault's top-bar menu, as in the current app.
-        assertTrue(src("trust/VaultHome.kt").contains("c.openDeletedVaults()"))
+        // Reached from Sharing's card of rows (its Recently deleted row), as in the current app.
+        assertTrue(src("trust/VaultScreens.kt").contains("row(Icons.Default.Restore, UiText.ph(Placeholder.RECENTLY_DELETED), !state.busy) {\n                    scope.launchOvertakable { answer = actionAnswer(c.openDeletedVaults()) }"))
     }
 
     @Test

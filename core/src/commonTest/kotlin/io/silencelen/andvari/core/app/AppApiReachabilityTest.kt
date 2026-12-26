@@ -206,7 +206,7 @@ class AppApiReachabilityTest {
         assertTrue(typedKitGate, "the gate of a kit typed by hand")
         assertTrue(lockedSeen && oldData, "the lock screen, and old data that could not be removed")
         // The server-ended session has no scene of its own: it is walked in the entry tests.
-        assertEquals(setOf(FirstRunNotice.RECOVERY_STOPPED), notices)
+        assertEquals(setOf(FirstRunNotice.RECOVERY_STOPPED, FirstRunNotice.SIGN_OUT_NOT_CONFIRMED), notices)
         assertEquals(setOf(AddressMismatchFor.TYPED_ADDRESS, AddressMismatchFor.KIT), mismatches)
     }
 

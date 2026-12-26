@@ -16,8 +16,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * What the rows and the item view can show now that the shared code gives it: a login's health line under its row and
- * in its view, a card's "expired" mark and the short expiry to copy, and the brand beside the card number while it is
+ * What the rows and the item view can show now that the shared code gives it: a login's health line in its view and a
+ * dot on its row, a card's "expired" mark and the short expiry to copy, and the brand beside the card number while it is
  * typed. Each is drawn as the current app draws the same thing.
  */
 class ItemLinesTest {
@@ -36,7 +36,7 @@ class ItemLinesTest {
     }
 
     @Test
-    fun aLoginsHealthLineStandsUnderItsRowAndInItsView() {
+    fun aLoginsHealthLineStandsInItsViewAndItsRowGetsADot() {
         val c = FakeVaultContent()
         val bank = c.seedLogin(personal, "Bank", "ana", "made-up shared one", "https://bank.test")
         val shop = c.seedLogin(personal, "Shop", "ana", "made-up shared one", "https://shop.test")
@@ -50,11 +50,11 @@ class ItemLinesTest {
         assertNull(health[note])
         render { HealthLine(line) }
 
-        // The list reads the lines once and gives each login its own; a row shows it under its second line.
+        // The list reads the lines once and gives each login its own; a row marks a weak, reused or breached one with a dot.
         val list = body(items, "internal fun VaultItemsList(")
         assertTrue(list.contains("c.itemHealth()") && list.contains("ItemRow(item, sharedMark(item), health[item.itemId])"), list)
         val row = body(items, "private fun ItemRow(")
-        assertTrue(row.indexOf("rowSecondLine(item)") < row.indexOf("HealthLine(it)") && row.contains("if (item.type == \"login\") health?.let { HealthLine(it) }"), row)
+        assertTrue(!row.contains("HealthLine(") && !row.contains("kindWord(") && row.indexOf("rowSecondLineDrawn(item)") in 0 until row.indexOf("shared?.let") && row.indexOf("shared?.let") < row.indexOf("if (item.type == \"login\") health?.let { HealthDot(it) }"), row)
         // The view shows it under the kind and the vault, as the current phone app's view does.
         val view = body(items, "private fun ItemDetailView(")
         assertTrue(view.contains("c.itemHealth()[d.itemId]") && view.indexOf("c.vaultName(d.vaultId)") < view.indexOf("HealthLine(h)") && view.indexOf("HealthLine(h)") < view.indexOf("SecretRow(Placeholder.ITEM_PASSWORD"), view)

@@ -23,6 +23,7 @@ import kotlin.test.assertTrue
  * `sign-up`, and a two-step code at sign-in.
  */
 class CommandCoverageTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val crypto = createCryptoProvider()
 
     private fun item(name: String) = CliRun.lines("""{"type":"login","name":"$name","login":{"username":"u","password":"p-$name"}}""")

@@ -166,7 +166,8 @@ struct RowInputView: View {
                 returns: returns,
                 onSubmit: { returned() },
                 keptFace: row.keptFace,
-                keptSpoken: keptSpoken
+                keptSpoken: keptSpoken,
+                described: row.described.map { RowNames.words($0) }
             )
         }
     }
@@ -257,6 +258,8 @@ struct RowLineField: View {
     /// text; and the kept hint VoiceOver reads as its value meanwhile, never the stand-in. Nil for any other input.
     var keptFace: String? = nil
     var keptSpoken: String? = nil
+    /// The field's description, which VoiceOver reads after its label and which is never drawn; nil where it has none.
+    var described: String? = nil
 
     var body: some View {
         let keys = RowKeys(kind)
@@ -284,11 +287,13 @@ struct RowLineField: View {
                 label: label,
                 // Done and Go let go of the keyboard, as the SwiftUI field of a plain row does; Next moves the focus.
                 resignOnReturn: returns != .next,
-                emptyValue: keptSpoken
+                emptyValue: keptSpoken,
+                hint: described
             )
         } else {
             TextField("", text: $text)
                 .accessibilityLabel(Text(verbatim: label))
+                .modifier(SpokenHint(words: described))
                 .font(monospaced ? .body.monospaced() : .body)
                 .foregroundStyle(Palette.ink)
                 .keyboardType(keys.keyboard)
@@ -299,6 +304,20 @@ struct RowLineField: View {
                 .submitLabel(returns.label)
                 .onSubmit { onSubmit() }
                 .accessibilityIdentifier(identifier)
+        }
+    }
+}
+
+/// The field's description, read by VoiceOver after its label, where the row gives one; none otherwise.
+private struct SpokenHint: ViewModifier {
+    let words: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let words {
+            content.accessibilityHint(Text(verbatim: words))
+        } else {
+            content
         }
     }
 }

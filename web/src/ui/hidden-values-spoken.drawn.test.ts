@@ -63,7 +63,7 @@ async function storeWith(docs: Record<string, ItemDoc>): Promise<{ store: VaultS
 const LOGIN: ItemDoc = { type: "login", name: "Mail", notes: "door 8812", login: { username: "robin", password: "pw-s1", totp: "JBSWY3DPEHPK3PXP" } };
 const CARD: ItemDoc = { type: "card", name: "Visa", card: { cardholderName: "R Hood", number: "4242424242424242", expMonth: "04", expYear: "2031", securityCode: "737" } };
 const NOTE: ItemDoc = { type: "note", name: "Plan", notes: "the boat key hangs by the north door" };
-const TOTP_LABEL = "One-time code setup key (otpauth:// link or text)";
+const TOTP_LABEL = "One-time code setup key";
 
 const noop = (): void => {};
 function drawItem(store: VaultStore, itemId: string): Promise<Drawn> {

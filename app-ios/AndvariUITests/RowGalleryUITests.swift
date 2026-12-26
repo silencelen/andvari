@@ -8,8 +8,9 @@ import XCTest
 /// while that input holds nothing, an input of many lines holds the gallery's text of two lines, and an entry of a long
 /// list, scrolled to where the lazy list has not built it yet, changes the line that names it. It reads no words but
 /// those two start texts: a line is held only against what it said before. When it fails, it prints what the app shows.
+/// Its end is checked as every UI test's is: the app each test started must still run as the test ends.
 final class RowGalleryUITests: XCTestCase {
-    private let app = XCUIApplication(bundleIdentifier: "com.andvaripass.app")
+    private let app = AppUnderTest(bundleIdentifier: UITestCase.bundleID)
     private let wait: TimeInterval = 60
     /// The text the gallery's started input starts with: the shared code's `IphoneGallery.START_TEXT`.
     private let galleryStartText = "gallery start"
@@ -19,6 +20,7 @@ final class RowGalleryUITests: XCTestCase {
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
+        checkThatTheAppRunsAtTheEnd(app, unlessClosedBecause: { nil })
     }
 
     func testTheGalleryOfRowsWalksEveryPage() {

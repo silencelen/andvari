@@ -196,6 +196,8 @@ class IosAppSeam internal constructor(
     val placeholders: List<String>,
     private val secureFile: KeychainStateFile,
     internal val crypto: CryptoProvider,
+    /** The queue of logins autofill caught, the very one the engine takes them from. */
+    private val saveQueue: SaveQueueStore,
 ) {
     /** The saved sign-in is there but cannot be read now: the first screen says so instead of being silent. */
     val savedSignInUnreadable: Boolean get() = secureFile.unreadable
@@ -205,6 +207,12 @@ class IosAppSeam internal constructor(
      * name that starts with `new`, `copy`, `alloc` or `init` with a `do` prefix.
      */
     fun signedInAgain() = secureFile.signedInAgain()
+
+    /**
+     * Runs [count] over the queue of logins that autofill caught and that still wait on this phone, and hands back its
+     * answer; null where the queue cannot be read now.
+     */
+    internal fun caughtLoginsWaiting(count: (SaveQueueStore) -> Int?): Int? = count(saveQueue)
 
     internal companion object {
         /**
@@ -293,6 +301,7 @@ class IosAppSeam internal constructor(
             val dialer = Dialer(PinStore(state), IosHttpClients.create(), AppPlatform.IOS.wireName)
             val crypto = createCryptoProvider()
             val wrap = keyWrap(crypto)
+            val saveQueue = layout.saveQueueDir?.let(::FileSaveQueue) ?: SaveQueueStore.None
             val api: AppApi = EngineAppApi(
                 AppEngine(
                     platform = AppPlatform.IOS,
@@ -338,7 +347,7 @@ class IosAppSeam internal constructor(
                     contentStores = ContentStores(
                         crypto,
                         IosKeptStorage(IosFiles.dir(layout.keptDir, FileClasses.AFTER_FIRST_UNLOCK)),
-                        layout.saveQueueDir?.let(::FileSaveQueue) ?: SaveQueueStore.None,
+                        saveQueue,
                         layout.fillSnapshotPath?.let { FileFillSnapshots(it, FileClasses.OPEN_OR_NEW) } ?: FillSnapshotStore.None,
                         // The uses the AutoFill extension queued, beside the save queue and under its store's rules.
                         layout.useQueueDir?.let(::FileSaveQueue) ?: SaveQueueStore.None,
@@ -359,7 +368,7 @@ class IosAppSeam internal constructor(
             api.start()
             // For the lifetime of the process, as the API itself: the Safari extension's native handler reads it.
             GroupServerShare.follow(api, GroupServerShare(layout.groupSuite), CoroutineScope(SupervisorJob() + shareContext))
-            return IosAppSeam(api, spec?.joinBase, spec?.placeholders.orEmpty(), secureFile, crypto)
+            return IosAppSeam(api, spec?.joinBase, spec?.placeholders.orEmpty(), secureFile, crypto, saveQueue)
         }
 
         /**

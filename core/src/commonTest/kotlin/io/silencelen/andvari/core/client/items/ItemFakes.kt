@@ -33,12 +33,21 @@ import kotlinx.coroutines.runBlocking
 class FakeItemServer : ItemTransport {
     val queue = ArrayDeque<SyncResponse>()
     val pushes = mutableListOf<List<Mutation>>()
+    /** Every push the fake was handed, in order, whatever it answered (offline and no connection included). */
+    val pushesHanded = mutableListOf<List<Mutation>>()
     val pullsSince = mutableListOf<Long>()
     val syncs: Int get() = pullsSince.size
     var rev = 1L
 
-    /** Every call answers "no answer" while true. */
+    /** Every call answers "no answer" while true, and while [noConnection] is. */
     var offline = false
+        get() = field || noConnection
+
+    /**
+     * Every call answers "no answer" of a request that never left this device ([WireResult.NoAnswer.neverLeft]): no
+     * connection was made, so nothing of it reached the server.
+     */
+    var noConnection = false
 
     /** Answer the next push, then go offline (the reconcile pull gets no answer). */
     var offlineAfterNextPush = false
@@ -93,7 +102,7 @@ class FakeItemServer : ItemTransport {
 
     fun applied(): Set<String> = pushes.flatten().map { it.itemId }.filter { it !in rejectItems && it !in refuseBatchIfContains }.toSet()
 
-    private fun <T> down(): WireResult<T> = WireResult.NoAnswer(NoAnswerKind.TRANSPORT)
+    private fun <T> down(): WireResult<T> = WireResult.NoAnswer(NoAnswerKind.TRANSPORT, neverLeft = noConnection)
     private fun refused(status: Int, code: String) = WireResult.Refused(status, WireError(code, code))
 
     /**
@@ -172,6 +181,7 @@ class FakeItemServer : ItemTransport {
 
     override suspend fun push(mutations: List<Mutation>): WireResult<PushResponse> {
         called("push")
+        pushesHanded.add(mutations)
         pushEntered?.let {
             pushEntered = null
             it.complete(Unit)

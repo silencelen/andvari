@@ -57,8 +57,9 @@ extension UITestCase {
 
     /// Twin of reachVaultAnyWay: from the lock screen to the open vault list with a face where quick unlock is offered,
     /// with the master password otherwise or where no face opens it; from any other new screen by reachNewVault.
-    func reachNewVaultByAnyWay(file: StaticString = #filePath, line: UInt = #line) {
-        guard let screen = waitForNewScreen(file: file, line: line) else { return }
+    /// [relaunchExpected] goes to its first wait for a screen ([waitForNewScreen]).
+    func reachNewVaultByAnyWay(relaunchExpected: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        guard let screen = waitForNewScreen(relaunchExpected: relaunchExpected, file: file, line: line) else { return }
         guard screen == .locked else {
             reachNewVault(file: file, line: line)
             return
@@ -95,7 +96,7 @@ extension UITestCase {
         var cameBackDumped = false
         Thread.sleep(forTimeInterval: 1.5)
         while Date() < deadline {
-            if currentNewScreen() == .vaultList { return true }
+            if newVaultListOnTop { return true }
             if quick.exists && quick.isEnabled && faceIDCancel == nil {
                 if offSincePress && !cameBackDumped {
                     cameBackDumped = true
@@ -119,7 +120,7 @@ extension UITestCase {
             Biometrics.match()
             Thread.sleep(forTimeInterval: 1.5)
         }
-        return currentNewScreen() == .vaultList
+        return newVaultListOnTop
     }
 
     /// The lock screen free of a quick unlock: its unlock press stands and no unlock is running (the line drawn while

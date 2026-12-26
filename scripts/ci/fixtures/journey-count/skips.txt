@@ -1,0 +1,4 @@
+# made-up skip list for these fixtures
+
+src/e2e/live.e2e.test.ts :: live server e2e phase A: enroll
+src/e2e/live.e2e.test.ts :: live server e2e phase C: cache <U+2014> resync

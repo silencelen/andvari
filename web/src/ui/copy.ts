@@ -41,7 +41,14 @@ export const GATE_BASELINE = "This server will store your encrypted vault and se
 export const GATE_CALLS_ITSELF = "It calls itself “{0}” — nobody you know has vouched for it";
 export const GATE_ENTERING_PASSWORD = "You're about to enter your master password for this server.";
 export const GATE_KIND_CHANGE = "{0} ({1}) now says it is a {2} server. This changes who can be offered operator recovery. Continue only if you expected this.";
-export const MASTER_PASSWORD_FOR = "Master password for {0} on {1} ({2})";
+/** Approved wording: the master-password field's label at sign-in and unlock; the account and the server stand above it. */
+export const MASTER_PASSWORD = "Master password";
+/** Approved wording: the account line as a screen reader says it ({0}: the account's email). Its words before {0} are hidden; the email shows. */
+export const ACCOUNT_LINE_SPOKEN = "Account, {0}";
+/** Approved wording: the server line as a screen reader says it ({0}: the server's full address, alone). Also the password field's description while no email is known. */
+export const SERVER_LINE_SPOKEN = "Server, {0}";
+/** Approved wording: the master-password field's description ({0}: the account's email, {1}: the server's full address). */
+export const PASSWORD_FIELD_DESCRIBED = "Account, {0}, Server, {1}";
 export const CARD_FORK = "This server's identity changed in a way andvari can't verify. Don't continue. If you trust the operator, ask them what happened.";
 export const FORGET_THIS_SERVER = "Forget this server";
 /** §4.4 "'Forget this server' says plainly that it deletes this copy". */
@@ -276,20 +283,30 @@ export const UNSENT_LOST_SESSION_ENDED_MANY = "{0} changes made in this browser 
  * Approved wording: on the card after a person's own sign-out of an account whose session this browser could not confirm
  * with its server (a refresh that got no answer; the token kept for the next sign-in's name goes with the sign-out).
  * Must say: the end of that session could not be confirmed with the server; to end it, sign in again on this browser and
- * then sign out, or remove this browser from the list of devices on another device. (A sign-in again alone does not end
+ * then sign out, or sign this browser out on the list of devices on another device. (A sign-in again alone does not end
  * it: a browser's entry at the server ends only what a sign-in names, and the token is no longer kept to be named.)
  */
 export const SIGN_OUT_NOT_CONFIRMED =
-  "You're signed out, but andvari couldn't confirm with your server that this browser's session ended. To end it, sign in again on this browser and then sign out, or remove this browser from your devices on another of your devices: Settings → Your devices. Otherwise it stays listed until it runs out.";
+  "You're signed out, but andvari couldn't confirm with your server that this browser's session ended. To end it, sign in again on this browser and then sign out, or open Settings → Your devices on another of your devices and choose Sign this device out for this browser. Otherwise it stays signed in until it runs out.";
 /**
  * Approved wording: on the card after a person's own sign-out of an account whose session this browser could not confirm
  * with its server, where removing what this browser kept of that session could not be written (tried twice). Must say:
  * the end of that session could not be confirmed with the server, and this browser still holds data of that session and
- * could not remove it; to end it, remove this browser from the list of devices on another device (the only way that
+ * could not remove it; to end it, sign this browser out on the list of devices on another device (the only way that
  * then works).
  */
 export const SIGN_OUT_KEPT_NOT_REMOVED =
-  "You're signed out, but andvari couldn't confirm with your server that this browser's session ended, and this browser still holds data of that session that it couldn't remove. To end it, remove this browser from your devices on another of your devices: Settings → Your devices.";
+  "You're signed out, but andvari couldn't confirm with your server that this browser's session ended, and this browser still holds data of that session that it couldn't remove. To end it, open Settings → Your devices on another of your devices and choose Sign this device out for this browser.";
+/**
+ * Approved wording: on the screen after a person's own sign-out in a browser that keeps no offline copy, after a lock
+ * ended this tab's session (confirmed). The browser's other sessions at the server were not ended, so a session an
+ * earlier visit left may still be valid, and the list of devices still shows the browser as signed in. Must say: this
+ * browser may still be signed in from an earlier visit; to end it, choose Sign this device out for this browser on the
+ * list of devices on another device (the sure way). Never shown on an end the browser decided itself (a server's
+ * refusal, a policy).
+ */
+export const SIGN_OUT_DEVICE_NOT_ENDED =
+  "You're signed out, but this browser may still be signed in from an earlier visit. To end it, open Settings → Your devices on another of your devices and choose Sign this device out for this browser.";
 /**
  * Approved wording: on the card a tab lands on when its session ended because another account was signed in on this browser
  * (with the offline copy on, a browser holds one account's session at a time; nothing was sent, and this account was not

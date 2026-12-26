@@ -1,5 +1,7 @@
 # Extension rework — audit synthesis + v0.6.1 implementation plan (2026-07-09)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Trigger (owner, verbatim):** "the extension installed. and i can log in with it. but its very
 basic, no functionality right now other than the basic popup. not consistent with our theme and
 style. and it does not autofill or save fills" — plus an explicit ask for a deep parallel-reviewer

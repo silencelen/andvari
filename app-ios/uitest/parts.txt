@@ -1,21 +1,26 @@
 # Which of the three jobs of .github/workflows/ios-uitest.yml runs each UI test class of the new screens.
 # The three parts run side by side, each with its own server, simulator and build, so a run takes about
 # as long as its longest part: the split keeps the parts' test times close to each other. Each part has
-# 5 hours; a failing test runs up to three times, so a part that holds many failing tests runs long.
-# One line per class, sorted by class name: the part (1, 2 or 3), a space, and the class, named as its
-# file app-ios/AndvariUITests/Tests/<Class>.swift. Every class of the new screens has a line: a class
-# with a file and no line here stops every part before its tests run, so a new class never falls into
-# a part unseen. A line of any other shape, or one that names a class with no such file, stops every
-# part too.
+# 5 hours; a test cut at its time cap has run 10 minutes or more, so many such make a part run long.
+# One line per class, sorted by class name: the part (1, 2 or 3, or 0 as below), a space, and the
+# class, named as its file app-ios/AndvariUITests/Tests/<Class>.swift. Every class of the new screens
+# has a line: a class with a file and no line here stops every part before its tests run, so a new
+# class never falls into a part unseen. A line of any other shape, or one that names a class with no
+# such file, stops every part too.
 # Part 0 is none of the three. A class drawn over the made-up demo vault, which only the debug Kotlin
 # framework hands out while the parts link the release one, gets 0: the pictures job then runs it,
 # after the pages shown as sheets, in every run that names no tests.
 2 N1AppFlowTests
+0 N2AccessibilityMatrixTests
 3 N2PicturesTests
 3 N2QuickUnlockTests
 1 N2SettingsEditorTests
 3 N3HealthAndDeletionTests
+1 N4ItemGoneUnderEditorTests
 3 N4ItemLifeTests
+2 N4LinkOverEditorTests
+0 N4NoticeOverEditorTests
+1 N4ServerEndOverEditorTests
 2 N5VaultFeatureTests
 3 N6OtherSideTests
 2 N7FillingTests
@@ -29,4 +34,4 @@
 2 N9gFieldRowsTests
 1 N9hAskedCopyTests
 0 N9iKeptStandInTests
-2 N9jNoPasswordOfferTests
+1 N9jNoPasswordOfferTests

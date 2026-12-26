@@ -270,7 +270,12 @@ private fun KeepOffQuestion(model: TrustModel, s: AppSnapshot) {
         text = {
             Column {
                 for (part in keepOffParts(ask, content != null)) when (part) {
-                    is KeepOffPart.Said -> Say(part.line, color = if (part.first) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
+                    is KeepOffPart.Said -> Say(
+                        part.line,
+                        // 8 dp above each later paragraph, the spacing between paragraphs.
+                        if (part.first) Modifier else Modifier.padding(top = 8.dp),
+                        color = if (part.warns) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
+                    )
                     KeepOffPart.Backup -> Second(UiText.ph(Placeholder.EXPORT_BACKUP), enabled = !s.busy) { model.keepOffBackup() }
                 }
             }
@@ -281,13 +286,18 @@ private fun KeepOffQuestion(model: TrustModel, s: AppSnapshot) {
 
 /** One part of [KeepOffQuestion], in the order it is drawn. */
 internal sealed interface KeepOffPart {
-    data class Said(val line: io.silencelen.andvari.core.app.CopyLine, val first: Boolean) : KeepOffPart
+    /** A paragraph; [warns] draws it in the error tone (the first paragraph, and the unread work's line wherever it stands). */
+    data class Said(val line: io.silencelen.andvari.core.app.CopyLine, val first: Boolean, val warns: Boolean = first) : KeepOffPart
     data object Backup : KeepOffPart
 }
 
-/** What the question draws, as the shared code's check hands it: its line, the way to the backup, then what goes with the copy. */
+/**
+ * What the question draws, as the shared code's check hands it: its line, the unread work's own paragraph where there is
+ * one, the way to the backup, then what goes with the copy.
+ */
 internal fun keepOffParts(ask: io.silencelen.andvari.core.app.KeepOffCheck, contentOpen: Boolean): List<KeepOffPart> = buildList {
     add(KeepOffPart.Said(ask.line, first = true))
+    ask.workLine?.let { add(KeepOffPart.Said(it, first = false, warns = true)) }
     if (ask.backupOffered && contentOpen) add(KeepOffPart.Backup)
     ask.countLine?.let { add(KeepOffPart.Said(it, first = false)) }
 }

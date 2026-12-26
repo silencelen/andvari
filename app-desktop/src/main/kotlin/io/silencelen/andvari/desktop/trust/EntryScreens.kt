@@ -107,6 +107,9 @@ internal fun FirstRunScreen(model: TrustModel, s: AppSnapshot, screen: EntryScre
         // This computer could not confirm its session with its server in time: that end, said once, never the server's.
         if (screen.sessionNotConfirmed) {
             Say(UiText.of(CopyKey.SESSION_NOT_CONFIRMED))
+            // With no notice of its own on this screen, Forget this server's line of an editor's lost changes is this
+            // notice's second paragraph, under its one Dismiss.
+            if (screen.notice == null) screen.editorNotKeptAtForget?.let { ForgetLossParagraph(it) }
             Quieter(UiText.ph(Placeholder.DISMISS)) { model.act { entry.dismissNotice(screen) } }
             Gap()
         }
@@ -125,6 +128,15 @@ internal fun FirstRunScreen(model: TrustModel, s: AppSnapshot, screen: EntryScre
         }
         screen.notice?.let { notice ->
             Say(firstRunNotice(notice))
+            // Forget this server's line of an editor's lost changes: this notice's second paragraph, under its one Dismiss.
+            screen.editorNotKeptAtForget?.let { ForgetLossParagraph(it) }
+            Quieter(UiText.ph(Placeholder.DISMISS)) { model.act { entry.dismissNotice(screen) } }
+            Gap()
+        }
+        // Forget this server came while an item's editor held changes not saved: the shared code's line, as handed.
+        // With neither notice above standing it is the notice itself, in the notice's place, until dismissed.
+        if (screen.notice == null && !screen.sessionNotConfirmed) screen.editorNotKeptAtForget?.let { line ->
+            Say(UiText.Plain(line))
             Quieter(UiText.ph(Placeholder.DISMISS)) { model.act { entry.dismissNotice(screen) } }
             Gap()
         }
@@ -141,10 +153,21 @@ internal fun FirstRunScreen(model: TrustModel, s: AppSnapshot, screen: EntryScre
     }
 }
 
+/**
+ * [EntryScreen.FirstRun.editorNotKeptAtForget] as the second paragraph of the first screen's notice it joins: 8 dp under
+ * that notice, in the same plain ink, the line as handed; that notice's one Dismiss stands under both.
+ */
+@Composable
+private fun ForgetLossParagraph(line: String) {
+    Gap(8)
+    Say(UiText.Plain(line))
+}
+
 internal fun firstRunNotice(notice: FirstRunNotice): UiText = when (notice) {
     FirstRunNotice.RECOVERY_STOPPED -> UiText.approved("RECOVERY_CHECK_STOPPED.body")
     FirstRunNotice.SIGNED_OUT_BY_SERVER -> UiText.ph(Placeholder.NOTICE_SIGNED_OUT_BY_SERVER)
     FirstRunNotice.OPERATOR_NEEDS_COMPUTER -> UiText.ph(Placeholder.NOTICE_OPERATOR_NEEDS_COMPUTER)
+    FirstRunNotice.SIGN_OUT_NOT_CONFIRMED -> UiText.ph(Placeholder.NOTICE_SIGN_OUT_NOT_CONFIRMED)
 }
 
 /** One of the first screen's three buttons, as data: so a test can check them without a Compose runtime. */
@@ -266,7 +289,7 @@ internal fun TrustGateBody(prompt: TrustGatePrompt, titled: Boolean = true, ques
         Say(title, Modifier.padding(bottom = 8.dp).then(mark).focusRequester(question).focusable(), MaterialTheme.typography.titleLarge)
     } else if (titled) Title(trustGateTitle(prompt))
     // As the current app's gate: the address it will dial, dominant, monospaced, in the brand colour.
-    Text(prompt.origin, style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
+    AddressText(prompt.origin, style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
     Gap(10)
     if (prompt.punycodeCaution) {
         Text(PUNYCODE_CAUTION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -465,7 +488,10 @@ internal fun ForgetServerQuestion(model: TrustModel, instance: InstanceSnapshot,
             // The copy may have stopped since the check was read: the question stays up until the answer, and reads it anew then.
             confirmFirst = true,
         ) {
-            model.forgetServer(instance) { if (it === PlainResult.UNSENT_NOT_CONFIRMED) reread++ else close() }
+            // Forgetting ends the session: an open item editor that holds work not saved asks its own leave question first.
+            // The act is held in the model, not the press, so it still goes on after a Leave that moves this card (a narrow
+            // window draws it above the editor, then in the list once the editor goes).
+            model.leaveEditorFirst { model.forgetServer(instance) { if (it === PlainResult.UNSENT_NOT_CONFIRMED) reread++ else close() } }
         }
         return
     }
@@ -485,7 +511,8 @@ internal fun ForgetServerQuestion(model: TrustModel, instance: InstanceSnapshot,
         // Only this confirmation forgets; the question stays up until the answer says the check held.
         confirmFirst = true,
     ) {
-        model.forgetServerConfirmed(check) { if (it === PlainResult.STALE) reread++ else close() }
+        // As above: held behind an open editor's leave question while it holds work not saved.
+        model.leaveEditorFirst { model.forgetServerConfirmed(check) { if (it === PlainResult.STALE) reread++ else close() } }
     }
 }
 

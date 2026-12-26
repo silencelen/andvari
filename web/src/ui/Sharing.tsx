@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiClient, ApiError, TrafficStoppedError } from "../api/client";
 import type { Account } from "../vault/account";
 import { logActionText } from "./logactiontext";
@@ -162,12 +162,10 @@ export function Sharing({ account, store, client, onSynced, onBackup, settingsVa
 
       {settingsVault && settingsContent !== null ? (
         <>
-          {/* DN-1 header: the layer's in-app back affordance; hardware/gesture Back closes it
-              too, via Vault's closeTop (A1). The doubled vault name (this header + the panel's
-              own H2) is the one accepted cosmetic drift (A10). */}
-          <div className="sheet">
+          {/* The page's back link, above the vault's one box and in no box of its own; the box's heading is the vault's
+              name. Hardware or gesture Back closes it too, through the vault view's closeTop. */}
+          <div className="page-back">
             <BackLink label="Back to vaults" onClick={onCloseSettings} />
-            <h2 style={{ marginTop: 12, marginBottom: 0 }}>{shownName(settingsVault.name)}</h2>
           </div>
           {needsServer("layer", settingsContent === "owner" ? (
             <MemberPanel
@@ -185,14 +183,10 @@ export function Sharing({ account, store, client, onSynced, onBackup, settingsVa
               onMovedNote={setMovedNote}
             />
           ) : (
-            <>
-              {/* F20: non-owners see WHO ELSE is in a shared vault they belong to (read-only). */}
-              <MemberRosterPanel key={settingsVault.vaultId} vault={settingsVault} store={store} client={client} />
-              {/* DN-1: Leave, re-homed off the vault row into the member vault's settings. */}
-              <div className="sheet">
-                <LeaveControl vault={settingsVault} store={store} onChanged={refresh} />
-              </div>
-            </>
+            // A member sees who else is in the vault (read-only), with Leave at the foot of the same box.
+            <MemberRosterPanel key={settingsVault.vaultId} vault={settingsVault} store={store} client={client}>
+              <LeaveControl vault={settingsVault} store={store} onChanged={refresh} />
+            </MemberRosterPanel>
           ))}
         </>
       ) : (
@@ -272,7 +266,7 @@ export function friendlyError(e: unknown): string {
       case "sharing_public_disabled": return "Sharing can't be managed from this public address — connect from inside (VPN/LAN) and try again.";
       // ---- lifecycle (spec 03 §11 / F48) ----
       case "owner_must_transfer_or_delete": return "You own this vault, so you can't just leave it — make someone else the owner first, or delete it.";
-      case "vault_deleted": return "This vault was deleted. The owner can restore it for a few more days.";
+      case "vault_deleted": return "This vault was deleted. If you want it back, restore it now: this server erases deleted vaults after a while.";
       case "vault_gone": return "The restore window has passed — this vault's data has been erased.";
       case "vault_state_changed": return "This vault changed since you tried that — reload and try again.";
       case "transfer_not_pending": return "This ownership offer is no longer active.";
@@ -1001,12 +995,14 @@ function RosterNotes({ roster }: { roster: Roster | null }) {
  * A writer/reader's read-only view of who else is in a shared vault they belong to, from the verified log (§3.9):
  * no role selects, no remove, no transfer, no add, no delete. Management stays owner-only in MemberPanel above.
  */
-function MemberRosterPanel({ vault, store, client }: { vault: VaultInfo; store: VaultStore; client: ApiClient }) {
+export function MemberRosterPanel({ vault, store, client, children }: { vault: VaultInfo; store: VaultStore; client: ApiClient; children?: ReactNode }) {
   const serverNames = useServerNames(client, vault.vaultId);
   const roster = store.memberRoster(vault.vaultId);
   return (
     <div className="sheet">
-      <h2>“{shownName(vault.name)}” members</h2>
+      <div className="vault-head">
+        <h2>{shownName(vault.name)}</h2>
+      </div>
       <p className="muted" style={{ marginTop: 0 }}>
         You're a {vault.role ?? "member"} of this shared vault. Only its owner can add, remove, or
         change who has access.
@@ -1020,6 +1016,12 @@ function MemberRosterPanel({ vault, store, client }: { vault: VaultInfo; store: 
               <span className="tag">{r.role}</span>
             </div>
           ))}
+        </div>
+      )}
+      {children && (
+        <div className="actions" style={{ marginTop: 18 }}>
+          <div className="spacer" />
+          {children}
         </div>
       )}
     </div>
@@ -1095,10 +1097,10 @@ function RenameHeader({ vault, store, onRenamed, locked = false }: { vault: Vaul
 
   if (!editing || locked) {
     return (
-      <h2 style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        “{shownName(vault.name)}” members
+      <div className="vault-head">
+        <h2>{shownName(vault.name)}</h2>
         {!locked && <button type="button" className="link" onClick={() => { setName(vault.name); setEditing(true); }}>Rename</button>}
-      </h2>
+      </div>
     );
   }
   return (
@@ -1191,7 +1193,6 @@ function DeleteVaultControl({ vault, store, onDeleted, onDeletedNote, onBackup, 
 
   const items = store.list().filter((it) => it.vaultId === vault.vaultId);
   const attachmentCount = items.reduce((n, it) => n + (it.doc.attachments?.length ?? 0), 0);
-  const eraseDay = fmtDay(Date.now() + 7 * 86_400_000);
 
   const copyFirst = async () => {
     setBusy(true);
@@ -1253,9 +1254,10 @@ function DeleteVaultControl({ vault, store, onDeleted, onDeletedNote, onBackup, 
         <div className="field" style={{ marginTop: 18, borderTop: "1px solid var(--edge)", paddingTop: 16 }}>
           <label style={{ color: "var(--danger)" }}>Delete “{shownName(vault.name)}”?</label>
           <p className="muted" style={{ marginTop: 0 }}>
-            This removes the vault from everyone's andvari now. The server keeps its {items.length}{" "}
-            {items.length === 1 ? "item" : "items"}{attachmentCount > 0 ? ` and ${attachmentCount} ${attachmentCount === 1 ? "attachment" : "attachments"}` : ""} for 7 days
-            (until {eraseDay}) in case you change your mind — then erases them for good. Want to keep some of these?
+            This removes the vault from everyone's andvari now. You may be able to restore it for a while, depending on this
+            server's settings. After that, the server erases the vault's {items.length}{" "}
+            {items.length === 1 ? "item" : "items"}{attachmentCount > 0 ? ` and ${attachmentCount} ${attachmentCount === 1 ? "attachment" : "attachments"}` : ""} for good.
+            Want to keep some of these?
           </p>
           <div className="actions" style={{ marginBottom: 8 }}>
             <button type="button" className="ghost" disabled={inFlight} onClick={copyFirst}>
@@ -1267,8 +1269,8 @@ function DeleteVaultControl({ vault, store, onDeleted, onDeletedNote, onBackup, 
 
           <div className="msg info" style={{ display: "block" }}>
             <strong>Deleting can't take back what people already saw:</strong> anyone who had access may have
-            kept copies of items or the vault key, and encrypted server backups age out on their own schedule
-            (about a month). If a password really matters, change it at the website too.
+            kept copies of items or the vault key, and this server's backups may hold the vault for as long as its
+            operator keeps them. If a password really matters, change it at the website too.
           </div>
 
           {err && <Msg kind="err">{err}</Msg>}

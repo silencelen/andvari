@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.autofill.AutofillManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.verticalScroll
@@ -31,12 +31,17 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import io.silencelen.andvari.app.AndvariTheme
 import io.silencelen.andvari.app.andvariCardColors
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.app.trust.Placeholder
+import io.silencelen.andvari.app.trust.TrustModel
+import io.silencelen.andvari.app.trust.TrustSeam
 import io.silencelen.andvari.app.trust.UiText
 import io.silencelen.andvari.app.trust.nameLines
-import io.silencelen.andvari.core.client.VaultItem
+import io.silencelen.andvari.core.app.FillCredential
+import io.silencelen.andvari.core.app.FillOnePick
 import io.silencelen.andvari.core.client.autofill.AppFillGate
 
 /**
@@ -63,11 +68,27 @@ import io.silencelen.andvari.core.client.autofill.AppFillGate
  *  - N7: the live identity (signer, installer, installer kind, system flag) is read again at the TAP,
  *    not only at onCreate, and a change refuses the fill; the (package, signer) binding is remembered
  *    only when a fill was actually delivered.
+ *
+ * The card is drawn from the login's offer for this form, with no value read. The armed tap asks the app for this one
+ * login's values through the one pick ([FillOnePick]), naming the form as the one asking for them; when the ask to fill
+ * is due, it is drawn over the card ([FillAsk]) and Fill stays disarmed while it waits. The answer is taken once, and
+ * the identity is read again at the answer before any value goes out (N7b). Back, Cancel, or leaving the window while
+ * the pick waits cancels the ask and hands back nothing.
  */
-class AppFillConfirmActivity : ComponentActivity() {
+class AppFillConfirmActivity : FragmentActivity() {
+    private val model: TrustModel by lazy { TrustSeam.model(applicationContext) }
     private val armed = mutableStateOf(false)
+
+    /** True while the one pick waits on its answer; the answer is taken once. */
+    private val waiting = mutableStateOf(false)
+
+    /**
+     * The person ended the wait (the ask's Cancel, Back, or leaving the window), marked only by [stopWaiting]: nothing
+     * is handed back, with no toast. Any other end of the ask shows the not-filled words.
+     */
+    private var ownCancel = false
     private val handler = Handler(Looper.getMainLooper())
-    private val arm = Runnable { armed.value = true }
+    private val arm = Runnable { if (!waiting.value) armed.value = true }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,14 +108,17 @@ class AppFillConfirmActivity : ComponentActivity() {
             Toast.makeText(applicationContext, UiText.ph(Placeholder.FILL_CONFIRM_APP_CHANGED_BEFORE).shown(), Toast.LENGTH_SHORT).show()
             finish(); return
         }
-        // N2: the card names the login it would release; with no unlocked vault nothing could fill, so
-        // there is nothing to confirm (and nothing is remembered).
-        val item = loginItem(bake)
-        if (item == null) {
+        // N2: the card names the login it would release, from its offer on this form: no value is read. With no
+        // unlocked vault, or a login that no longer fills this form, there is nothing to confirm (and nothing is remembered).
+        val open = ContentFillSession.access(applicationContext) as? ContentFillSession.Access.Open
+        val offer = open?.let { ContentFill.offersFor(it.content, form, trusted = false).firstOrNull { o -> o.itemId == bake.itemId } }
+        if (offer == null) {
             Toast.makeText(applicationContext, UiText.ph(Placeholder.FILL_CONFIRM_LOGIN_NOT_FILLED).shown(), Toast.LENGTH_SHORT).show()
             finish(); return
         }
-        val login = LoginLine(name = item.doc.name, username = item.doc.login?.username)
+        val login = LoginLine(offer.doc.name, offer.doc.login?.username)
+        onBackPressedDispatcher.addCallback(this) { if (waiting.value) stopWaiting() else finish() }
+        val ask = FillAsk(this, model, bake.itemId, ownPickWaiting = { ownPick.get() }, onCancel = ::stopWaiting).also { fillAsk = it }
         setContent {
             AndvariTheme {
                 ConfirmCard(
@@ -104,17 +128,10 @@ class AppFillConfirmActivity : ComponentActivity() {
                     onFill = { confirmAndFill(form, bake) },
                     onCancel = { finish() },
                 )
+                if (waiting.value) ask.OnShow()
             }
         }
     }
-
-    /**
-     * The login the confirm would release, from the app's own session on the new code: only while it is unlocked
-     * (after the idle lock had its say) and only from the vault content's working set.
-     */
-    private fun loginItem(bake: AppFillBinding.Bake): VaultItem? =
-        (ContentFillSession.access(applicationContext) as? ContentFillSession.Access.Open)
-            ?.let { ContentFill.loginById(it.content, bake.itemId) }
 
     private fun confirmAndFill(form: ParsedForm, bake: AppFillBinding.Bake) {
         if (!armed.value) return // N6: the state layer refuses an unarmed tap, not only the disabled button
@@ -123,7 +140,43 @@ class AppFillConfirmActivity : ComponentActivity() {
             Toast.makeText(applicationContext, UiText.ph(Placeholder.FILL_CONFIRM_APP_CHANGED).shown(), Toast.LENGTH_SHORT).show()
             finish(); return
         }
-        val item = loginItem(bake)
+        // A second tap starts no second pick; Fill stays disarmed while the pick waits.
+        if (waiting.value) return
+        waiting.value = true
+        val own = java.util.concurrent.atomic.AtomicBoolean(true).also { ownPick = it }
+        armed.value = false
+        // A pick that needs no ask answers inside this call.
+        val picking = (model.api as? FillOnePick)?.fillOnePick(bake.itemId, requester = fillRequester(form)) { cred ->
+            own.set(false)
+            runOnUiThread { answer(form, bake, cred) }
+        }
+        if (picking == null && waiting.value) {
+            // No one pick on this app interface: nothing is handed back.
+            waiting.value = false
+            Toast.makeText(applicationContext, UiText.ph(Placeholder.FILL_CONFIRM_LOGIN_NOT_FILLED).shown(), Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    /** The pick's answer, taken once: [cred] gives this login's values for the form; null gives nothing. */
+    private fun answer(form: ParsedForm, bake: AppFillBinding.Bake, cred: FillCredential?) {
+        if (!waiting.value) return
+        waiting.value = false
+        if (cred == null) {
+            // Only the person's own cancel ([stopWaiting]: the ask's Cancel, Back, or leaving the window) is silent, as
+            // the card's Cancel is. Any other end (a lock, a sign-out, an identity change, another ask overtaking this
+            // one) says the login was not filled.
+            if (!ownCancel) Toast.makeText(applicationContext, UiText.ph(Placeholder.FILL_CONFIRM_LOGIN_NOT_FILLED).shown(), Toast.LENGTH_SHORT).show()
+            finish(); return
+        }
+        // N7b: the identity again at the ANSWER, before any value goes out; the ask can last as long as typing the
+        // master password.
+        if (!AppFillGate.unchangedSince(bake.identity, AppIdentityLookup.lookup(applicationContext, bake.identity.pkg))) {
+            Toast.makeText(applicationContext, UiText.ph(Placeholder.FILL_CONFIRM_APP_CHANGED).shown(), Toast.LENGTH_SHORT).show()
+            finish(); return
+        }
+        val open = ContentFillSession.access(applicationContext) as? ContentFillSession.Access.Open
+        val item = open?.let { ContentFill.loginWithPicked(it.content, bake.itemId, cred) }
         val dataset = item?.let { runCatching { DatasetBuilder.appLoginResultDataset(it, form, bake.pageDomain) }.getOrNull() }
         if (dataset != null) {
             // N7: remembered only now, with a fill actually delivered. A binding needs a signer to bind
@@ -151,7 +204,30 @@ class AppFillConfirmActivity : ComponentActivity() {
         }
     }
 
+    /** This window's own pick still waits: set false first thing in the pick's callback, whatever answers it. */
+    private var ownPick = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** This window's ask UI: its stop cancels only this window's own ask. */
+    private var fillAsk: FillAsk? = null
+
+    /** The pick still waits: its ask to fill is cancelled, and the window finishes with nothing, with no toast. */
+    private fun stopWaiting() {
+        if (!waiting.value) return
+        ownCancel = true
+        fillAsk?.cancelIfOurs()
+        // Taken once: the cancel may already have answered the pick with nothing.
+        if (!waiting.value) return
+        waiting.value = false
+        finish()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (waiting.value) stopWaiting()
+    }
+
     override fun onDestroy() {
+        stopWaiting()
         handler.removeCallbacks(arm)
         super.onDestroy()
     }
@@ -193,7 +269,7 @@ internal fun ConfirmCard(bake: AppFillBinding.Bake, login: LoginLine, armed: Boo
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+        Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
             Column(Modifier.padding(20.dp)) {
                 Text(confirmTitle(bake.pageDomain), style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))

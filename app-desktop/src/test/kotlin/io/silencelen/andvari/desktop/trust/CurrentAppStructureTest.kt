@@ -50,11 +50,11 @@ class CurrentAppStructureTest {
     }
 
     @Test
-    fun aRowsSecondLineIsTheUserNameOrTheSiteOrSecureNote() {
+    fun aRowsSecondLineIsTheUserNameOrTheSiteAndANoteHasNone() {
         assertEquals("ada", rowSecondLine(summary("login", "ada", "example.org"))?.shown())
         assertEquals("example.org", rowSecondLine(summary("login", "", "example.org"))?.shown())
         assertNull(rowSecondLine(summary("login")))
-        assertEquals(Placeholder.ROW_NOTE, (rowSecondLine(summary("note")) as UiText.Ph).placeholder)
+        assertNull(rowSecondLine(summary("note")), "a note's row is its name alone")
         // A card with no number in the row is "card", as the item's view says (its brand and last four: ListRowsTest).
         assertEquals("card", rowSecondLine(summary("card"))?.shown())
         assertEquals(Placeholder.KIND_LOGIN, kindWord("login"))
@@ -75,7 +75,7 @@ class CurrentAppStructureTest {
         for (p in SignedInPage.entries) assertTrue(pageTitle(p).gloss.isNotEmpty())
         // The current app's toolbar order: import, sharing, trash, (health), settings, (console), sync, lock.
         val bar = shell.substringAfter("private fun SignedInTopBar(").substringBefore("/** A toolbar icon")
-        val order = listOf("Icons.Default.FileUpload", "Icons.Default.Group", "Icons.Default.Delete", "Icons.Default.VerifiedUser",
+        val order = listOf("Icons.Default.FileDownload", "Icons.Default.Group", "Icons.Default.Delete", "Icons.Default.VerifiedUser",
             "Icons.Default.Settings", "Icons.Default.AdminPanelSettings", "Icons.Default.Refresh", "Icons.Default.Lock")
         val at = order.map { bar.indexOf(it) }
         assertTrue(at.all { it >= 0 } && at == at.sorted(), "toolbar order: $at")

@@ -1,0 +1,60 @@
+name: Ask for something new
+description: Suggest a feature or an improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the idea. Please first look through the open issues and the "after 1.0.0" milestone: what you want may be planned already. If it is, add what you would use it for on that issue.
+
+  - type: textarea
+    id: task
+    attributes:
+      label: What do you want to do?
+      description: The task, as you would do it, rather than the button you want.
+      placeholder: When I share a vault with my family, I want to ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: Optional. Including any way around it you use now.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which apps?
+      multiple: true
+      options:
+        - iPhone app
+        - Android app
+        - Desktop app on Windows
+        - Desktop app on Linux
+        - Web
+        - Browser extension (Chrome, Edge or Firefox)
+        - Safari extension on iPhone
+        - Command line (andvari-cli)
+        - Server or self-hosting
+        - Docs
+    validations:
+      required: false
+
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it work?
+      description: Optional. A sketch is enough. For a change to the crypto or the protocol, the design is agreed here before any code.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the open issues, and the after 1.0.0 milestone, and found none that asks for this.
+          required: true

@@ -1,5 +1,7 @@
 # Design — Item History & Restore ("the fat-finger seatbelt")
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status:** v6 exploration-lane feature. Batch 1 (server route + core decode + tests + spec text +
 this doc) then batch 2 (web History panel). Selected as the idea-tournament #1 (4/5-lens
 convergence). Resolves backlog **F63** (and answers

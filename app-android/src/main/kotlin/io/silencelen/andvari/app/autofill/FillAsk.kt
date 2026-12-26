@@ -16,6 +16,7 @@ import io.silencelen.andvari.app.trust.SystemAskPrompt
 import io.silencelen.andvari.app.trust.TrustModel
 import io.silencelen.andvari.core.app.AppPhase
 import io.silencelen.andvari.core.app.AppSnapshot
+import io.silencelen.andvari.core.app.AskAgainApi
 import io.silencelen.andvari.core.app.AskMethod
 import io.silencelen.andvari.core.app.AskState
 import io.silencelen.andvari.core.app.SecretUse
@@ -26,12 +27,20 @@ import kotlinx.coroutines.launch
  * The ask to fill, drawn by an autofill window while its one pick waits on that ask. The app's own ask dialog leaves a
  * fill's ask to the autofill window, so the window draws it here, with the words the app already has: the master
  * password dialog, or the fingerprint prompt over [activity], shown once per ask. When the prompt sends the ask to the
- * master password, or cannot be shown, the dialog draws. Nothing is drawn while no ask to fill is on show. The master
+ * master password, or cannot be shown, the dialog draws. It draws only an ask to fill for the item this window's pick
+ * waits on ([itemId]): an ask for another item, or no ask to fill, draws nothing. The master
  * password goes to [TrustModel.answerAsk]; Cancel or a dismiss calls [onCancel].
+ *
+ * Every road from here into the model's ask (the dialog's confirm, the window's stop through [cancelIfOurs], and the
+ * fingerprint prompt's "Use master password" and cancel through [OwnAskGate]) acts only while [isThisWindowsAsk]:
+ * otherwise nothing is answered or cancelled. [ownPickWaiting] is the window's own: true while its one pick waits, and
+ * false the moment that pick is answered, by anything, set in the pick's callback itself.
  */
 internal class FillAsk(
     private val activity: FragmentActivity,
     private val model: TrustModel,
+    private val itemId: String,
+    private val ownPickWaiting: () -> Boolean,
     private val onCancel: () -> Unit,
 ) {
     private val fingerprint by lazy { FingerprintAsk(KeystoreAskSigner(activity.applicationContext), SystemAskPrompt(activity)::show) }
@@ -45,10 +54,38 @@ internal class FillAsk(
     /** The fingerprint key of this ask is gone, which the dialog's first line says. */
     private var keyGone by mutableStateOf(false)
 
+    /**
+     * The ask on show is THIS window's: the window's own pick still waits, and the ask on show is an ask to fill for
+     * [itemId]. Read on the main thread, at each use.
+     */
+    fun isThisWindowsAsk(): Boolean {
+        if (!ownPickWaiting()) return false
+        val asking = model.api.snapshot.ask as? AskState.Asking ?: return false
+        return asking.use == SecretUse.FILL && asking.itemId == itemId
+    }
+
+    /** The window's stop: the ask is cancelled only while it is this window's own; otherwise nothing is cancelled. */
+    fun cancelIfOurs() {
+        if (isThisWindowsAsk()) model.cancelAsk()
+    }
+
+    /**
+     * The dialog's confirm: the typed master password answers the ask only while it is this window's own. Whatever the
+     * road, [typed] is zeroed when this returns, here in a finally, since the dialog hands over the only copy and does not
+     * zero it itself. ([TrustModel.answerAsk] zeroes it too when it answers; twice does no harm.)
+     */
+    internal fun answerIfOurs(typed: CharArray) {
+        try {
+            if (isThisWindowsAsk()) model.answerAsk(typed)
+        } finally {
+            typed.fill(Char(0))
+        }
+    }
+
     @Composable
     fun OnShow() {
         val s by model.api.snapshots.collectAsState(model.api.snapshot)
-        val asking = (s.ask as? AskState.Asking)?.takeIf { it.use == SecretUse.FILL } ?: return
+        val asking = (s.ask as? AskState.Asking)?.takeIf { it.use == SecretUse.FILL && it.itemId == itemId } ?: return
         if (asking.method == AskMethod.BIOMETRIC && prompted != (asking.use to asking.itemId)) {
             SideEffect { promptOnce(s, asking) }
             return
@@ -58,7 +95,8 @@ internal class FillAsk(
             SecretUse.FILL, model.askWrongShown(s), asking.waitUntilMs, keyGone = keyGone,
             forExport = asking.forExport, opensGrace = asking.opensGrace,
             onCancel = onCancel,
-        ) { model.answerAsk(it) }
+            onConfirm = ::answerIfOurs,
+        )
     }
 
     /** The fingerprint prompt for [asking], once; with no account or no ask interface, the dialog draws instead. */
@@ -66,7 +104,7 @@ internal class FillAsk(
         val which = asking.use to asking.itemId
         if (prompted == which) return
         prompted = which
-        val gate = model.askAgain
+        val gate = model.askAgain?.let { OwnAskGate(it, ::isThisWindowsAsk) }
         val accountId = s.account?.takeIf { s.phase == AppPhase.UNLOCKED }?.accountId
         if (gate == null || accountId == null) return
         promptUp = true
@@ -84,5 +122,22 @@ internal class FillAsk(
             }
             if (result == FingerprintAskResult.KEY_GONE) keyGone = true
         }
+    }
+}
+
+/**
+ * The ask gate a fill window hands its fingerprint prompt: [gate] itself, except that "Use master password" and the
+ * cancel act only while [isThisWindowsAsk]; otherwise they do nothing. Every other member is [gate]'s, unchanged.
+ */
+internal class OwnAskGate(
+    private val gate: AskAgainApi,
+    private val isThisWindowsAsk: () -> Boolean,
+) : AskAgainApi by gate {
+    override fun useMasterPasswordForAsk() {
+        if (isThisWindowsAsk()) gate.useMasterPasswordForAsk()
+    }
+
+    override fun cancelAsk() {
+        if (isThisWindowsAsk()) gate.cancelAsk()
     }
 }

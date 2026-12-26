@@ -7,7 +7,7 @@ import { REQUEST_PORT_PREFIX } from "./passkeywire.ts";
 if (isSecureContext === true) {
   installPasskeyRelay(
     window,
-    (m) => chrome.runtime.sendMessage({ type: "passkeyRequest", kind: m.kind, options: m.options, token: m.token }),
+    (m) => chrome.runtime.sendMessage({ type: "passkeyRequest", kind: m.kind, options: m.options, token: m.token, ...(m.deadline === undefined ? {} : { deadline: m.deadline }) }),
     (token) => chrome.runtime.connect({ name: REQUEST_PORT_PREFIX + token }),
   );
 }

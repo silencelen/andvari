@@ -33,7 +33,16 @@ enum NewEngineSwitch {
 /// (a UI test pictures the pull's spinner and the sync mark so); without `-AndvariDemoVault` that argument does nothing.
 /// Started with `-AndvariDemoCodeNearZero` beside `-AndvariDemoVault`, the demo vault's own clock, which stands still
 /// on the demo's day, stands 26 s on, so a one-time code of a 30 s period has 4 s left (a UI test pictures a code near
-/// its period's end so); without `-AndvariDemoVault` that argument does nothing. Started with
+/// its period's end so); without `-AndvariDemoVault` that argument does nothing. Started with `-AndvariDemoKeyChanged`
+/// beside `-AndvariDemoVault`, the demo vault is the same, but its first contact shows up under another key, so the
+/// prompt to compare codes with that contact stands above every page of the open vault (a UI test presses it over an
+/// open editor so); without `-AndvariDemoVault` that argument does nothing. Started with `-AndvariDemoMoveUnfinished`
+/// beside `-AndvariDemoVault`, the demo vault is the same, but a move of its shared vault was left unfinished, so the
+/// offer to finish that move stands above every page of the open vault (a UI test presses it over an open editor so);
+/// without `-AndvariDemoVault` that argument does nothing. Started with `-AndvariDemoKeptVault` beside
+/// `-AndvariDemoVault`, the demo vault is the same, but its sign-out counts one vault kept under Recently removed, and
+/// its account's deletion counts that vault and two changes not sent, so the questions before both say what goes too (a
+/// UI test pictures them so); without `-AndvariDemoVault` that argument does nothing. Started with
 /// `-AndvariDemoFirstRunNotice`, over the made-up first run with one notice on its
 /// first screen (a recovery that stopped), signed out. Where
 /// the bridge hands out no interface (the release framework, which every build that leaves the project links), nothing
@@ -52,6 +61,9 @@ enum DemoSwitch {
     static let syncHeldArgument = "-AndvariDemoSyncHeld"
     static let firstRunNoticeArgument = "-AndvariDemoFirstRunNotice"
     static let codeNearZeroArgument = "-AndvariDemoCodeNearZero"
+    static let keyChangedArgument = "-AndvariDemoKeyChanged"
+    static let moveUnfinishedArgument = "-AndvariDemoMoveUnfinished"
+    static let keptVaultArgument = "-AndvariDemoKeptVault"
 
     /// How far the demo vault's clock stands on with `-AndvariDemoCodeNearZero`: 26 s into a 30 s period.
     static let codeNearZeroMs: Int64 = 26_000
@@ -101,12 +113,45 @@ enum DemoSwitch {
                 if arguments.contains(codeNearZeroArgument), let content = app.fakeContent {
                     content.nowMs += codeNearZeroMs
                 }
+                if arguments.contains(keyChangedArgument) {
+                    firstContactKeyChanges(in: app)
+                }
+                if arguments.contains(moveUnfinishedArgument) {
+                    sharedVaultMoveLeftUnfinished(in: app)
+                }
+                if arguments.contains(keptVaultArgument) {
+                    app.script.heldCopiesAtSignOut(count: KotlinInt(int: 1))
+                    app.script.deletionTakes(unsent: KotlinInt(int: 2), held: KotlinInt(int: 1))
+                }
                 if arguments.contains(sessionEndedArgument) {
                     app.script.sessionEndedByServer()
                 }
                 _ = IphoneApp.shared.drawOver(app: app)
             }
         }
+    }
+
+    /// The demo vault's account, on the pretend public server where the demo built it.
+    private static func demoAccount(of app: FakeAppApi) -> FakeAccount? {
+        let accounts = app.script.publicInstance.accounts.allValues.lazy.compactMap { $0 as? FakeAccount }
+        return accounts.first { $0.email == DemoVault.shared.EMAIL }
+    }
+
+    /// `-AndvariDemoKeyChanged`: the demo account's first contact shows up under another key, as its pretend server tells
+    /// it, so the prompt to compare codes with that contact stands.
+    private static func firstContactKeyChanges(in app: FakeAppApi) {
+        guard let contact = demoAccount(of: app)?.contacts.firstObject as? FakeContact else { return }
+        app.script.contactKeyChanges(contact: contact)
+    }
+
+    /// `-AndvariDemoMoveUnfinished`: a move of the demo's shared vault, into a new vault of the same name, was left
+    /// unfinished, so the offer to finish it stands.
+    private static func sharedVaultMoveLeftUnfinished(in app: FakeAppApi) {
+        guard let account = demoAccount(of: app) else { return }
+        for case let vault as FakeVault in account.vaults where vault.name == DemoVault.shared.HOME {
+            vault.moveUnfinishedInto = DemoVault.shared.HOME
+        }
+        app.script.changed()
     }
 }
 #endif

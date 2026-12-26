@@ -13,7 +13,7 @@ import { answerShowAsk } from "./askanswer.testkit";
 import { buttonsNamed, click, closePage, draw, type Drawn, openPage, settle, type } from "./dom.testkit";
 import { Editor } from "./Vault";
 
-const SETUP_KEY_LABEL = "One-time code setup key (otpauth:// link or text)";
+const SETUP_KEY_LABEL = "One-time code setup key";
 const UNREADABLE_KEY_REFUSAL = "andvari can't read this setup key, so the item wasn't saved. Paste the otpauth:// link or the key exactly as the site gave it.";
 
 const KDF: KdfParams = { v: 1, alg: "argon2id13", ops: 1, memBytes: 8192 };

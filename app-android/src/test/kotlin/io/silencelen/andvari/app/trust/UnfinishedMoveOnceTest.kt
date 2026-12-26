@@ -43,7 +43,7 @@ class UnfinishedMoveOnceTest {
         assertFalse(unfinishedMoveOfferedAbove(account, row), "put off: the page says it itself")
 
         val src = File("src/main/kotlin/io/silencelen/andvari/app/trust/VaultScreens.kt").readText()
-        val page = src.substringAfter("internal fun SharedVaultSettings(").substringBefore("\n}\n")
+        val page = src.substringAfter("private fun SharedVaultCard(").substringBefore("\n}\n")
         assertTrue("VaultStateLines(v, moveOfferedAbove = unfinishedMoveOfferedAbove(account, v))" in page)
         assertTrue("if (!moveOfferedAbove) v.unfinishedMove?.let { Say(UiText.of(it)" in src)
     }

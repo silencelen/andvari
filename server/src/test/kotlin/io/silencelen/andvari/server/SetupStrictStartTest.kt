@@ -15,6 +15,7 @@ import kotlin.test.assertTrue
  * is written.
  */
 class SetupStrictStartTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private fun setup(vararg argv: String): Pair<Int, String> {
         val buf = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()

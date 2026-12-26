@@ -22,6 +22,12 @@ data class AttachmentDraftView(
     val added: List<AttachmentView>,
     val totalBytes: Long,
     val limits: AttachmentLimitsView,
+    /**
+     * Files added in this editor were not kept: a policy's removal of the copy or a followed move closed the content that
+     * held them while the app kept the editor. Draw [CopyKey.EDITOR_FILES_NOT_KEPT] right above the files. Off once the
+     * first Save was held with its own line ([CopyKey.EDITOR_FILES_NOT_KEPT_SAVE_HELD]).
+     */
+    val filesNotKept: Boolean = false,
 )
 
 /** A save with new files running: how many of its files went up, of how many. */
@@ -171,8 +177,8 @@ internal object AttachmentCopy {
     const val FILE_GONE = "This file is no longer in the item."
     val FILE_TOO_LARGE_TO_OPEN =
         "This file is larger than ${AttachmentRules.size(AttachmentRules.MAX_FILE_BYTES)}, more than this app opens. Open it in andvari on a computer."
-    const val KEPT_SAVE_DONE = "A save with files that was cut short is done."
-    const val KEPT_SAVES_DONE = "saves with files that were cut short are done."
+    const val KEPT_SAVE_DONE = "A save that was cut short is done."
+    const val KEPT_SAVES_DONE = "saves that were cut short are done."
 
     fun savedWithoutFiles(name: String, why: String) = "“$name” could not be saved with its files: $why"
 

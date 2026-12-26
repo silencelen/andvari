@@ -3,13 +3,16 @@
 The trust design (`docs/design/2026-11-15-onboarding-trust.md`) claims that the server need not be trusted. This module
 tests that claim end to end: a proxy sits between the **real** client engine (`:core`, driven by the headless host of
 `:tools:andvari-cli`) and the **real** server in its test mode, and lies, withholds, replays, forks, swaps and races.
-Each test states one thing the design says a client must do in response, and names the design section it comes from.
+Each proxy test states one thing the design says a client must do in response, and names the design section it comes from.
+Some test classes use no proxy and no `world(…)`, and test the server's database guard and its `restored` command:
+`DatabaseGuardLinkLimitsTest`, `DatabaseGuardLinksAndRefusalsTest`, `RestoredIntegrityCheckTest` and
+`UitestSeedControlsTest`.
 
 Tests only. Nothing here ships, and nothing here patches the engine or the server: where they do not behave as the
 design says, the test stays exactly as the design demands and is marked `@Ignore("FINDING Hn: …")`.
 
 ```
-./gradlew :tools:hostile-harness:test          # about four minutes; every test starts its own server
+./gradlew :tools:hostile-harness:test          # every test starts its own server
 ```
 
 ## Layout
@@ -21,7 +24,8 @@ design says, the test stays exactly as the design demands and is marked `@Ignore
 | `World.kt` | One scenario's world: server, proxy, devices; restart of a device; the list of secret-carrying routes. |
 | `Adversary.kt` | The adversaries that hold a key: T1 as the operator (cards), a member working with T1 (log entries). |
 | `ProxySelfTest.kt` | The proxy's own behaviours, each against the real server. |
-| `PasswordRuleTest.kt`, `CardForkTest.kt`, `WithholdingTest.kt`, `EquivocationTest.kt`, `DeviceLinkTest.kt`, `LinkTest.kt`, `SwappedEnvelopeTest.kt`, `RecoveryTest.kt`, `AccountStateTest.kt`, `PinRulesTest.kt`, `AnswerCapsTest.kt`, `SessionEndTest.kt`, `BellFrameTest.kt`, `LyingAnswersTest.kt`, `RedirectTest.kt`, `KeyMaterialTest.kt`, `LogReplayTest.kt`, `BellLiesTest.kt`, `ItemReplayTest.kt` | The scenarios. |
+| Every other `*Test.kt` file (100 with `ProxySelfTest.kt`, 10 of them under `iphone/`) | The scenarios. |
+| `DeskMainWorld.kt`, `FPubBed.kt`, `FPubSeams.kt`, `KeyCopies.kt`, `RestoreSteps.kt`, `TestRecoveryKey.kt`, `HotJournalChild.kt`, `UsedDatabaseChild.kt`, `OfferOnceItComes.kt`, `iphone/IphoneWalkBed.kt` | Support for the scenarios. |
 | `proxy/HostileBell.kt` | The hostile event bell: a raw WebSocket server on a real loopback socket, for the scenarios on the bell's frames. |
 
 ## The proxy
@@ -33,7 +37,7 @@ design says, the test stays exactly as the design demands and is marked `@Ignore
 - **No port is picked before it is bound.** The origin's port is the test server's relay, bound to port 0 when the
   server is made and held to the end; the server's own listener, every listener of the proxy and the hostile bell bind
   port 0 too. The origin is routed to the proxy with `TestServer.interpose`, never by binding a port picked earlier
-  (another process on a busy machine could take it in between, which cost two runs on 2026-11-16).
+  (another process on a busy machine could take it in between).
 - **Recording.** Every request is recorded whole, body included, before any rule runs (`proxy.requests(route, tag, since)`),
   with what the real server answered and what the device was served.
 - **Rules** (`proxy.on(route, tag, times, where) { … }`): the newest matching rule handles a request; anything no rule
@@ -73,10 +77,10 @@ Status: **pass**, or the finding that keeps the test ignored.
 | Rule | Test | Status |
 |---|---|---|
 | Another hash at the pinned `seq` is a fork: every flow stops, the instance is sent nothing, the fork outlives a restart and the server turning honest, and only "Forget this server" goes on | `CardForkTest.anotherCardAtThePinnedPositionIsAForkThatStopsEveryFlowSurvivesARestartAndOnlyForgettingTheServerGoesOn` | pass |
-| Under a fork the signed-in account sends no sync and no write | `CardForkTest.afterAForkTheSignedInAccountSendsNoSyncAndNoWrite` | **H1** |
+| Under a fork the signed-in account sends no sync and no write | `CardForkTest.afterAForkTheSignedInAccountSendsNoSyncAndNoWrite` | not ignored (was H1) |
 | Under a fork the item engine answers `halted` and sends nothing on an item route, also after a restart (H1's item half) | `CardForkTest.afterAForkTheItemEngineSendsNothingOnAnItemRoute` | pass |
 | An ordinary sync judges the served chain against the pin; the sync answers `halted` and asked only for the chain | `CardForkTest.anOrdinarySyncNoticesAForkedCardChain` | pass (was H2) |
-| A new card 0 after an operator reset is a fork at once; the empty chain before it is only withheld | `CardForkTest.aNewCardZeroAfterAnOperatorResetIsAForkAndTheEmptyChainBeforeItOnlyWithheld` | pass |
+| A new card 0 after an operator reset is a fork at once; the empty chain before it is only withheld: nothing that carries the session is sent, the server sees only card reads (at most 60), the sync is `Unreachable`, and the pin and session are kept | `CardForkTest.afterAnOperatorResetTheEmptyChainHoldsBackThePinnedSessionAndANewCardZeroIsAFork` | pass |
 | Another instance's genuine chain at a pinned origin is a fork | `CardForkTest.anotherInstancesGenuineChainServedAtAPinnedOriginIsAFork` | pass |
 | A look-alike address serving the genuine chain is `origin_mismatch` for the typed address, a kit, a device link and an invite; nothing is pinned and only public reads reach it | `CardForkTest.aLookAlikeAddressServingTheGenuineChainIsOriginMismatchForEveryRootAndGetsNoSecret` | pass |
 | A signed move is followed only by the person's one tap | `CardForkTest.aSignedMoveIsFollowedOnlyByThePersonsOneTap` | pass |
@@ -112,7 +116,8 @@ Status: **pass**, or the finding that keeps the test ignored.
 | Two genuine entries at one position freeze the vault: read-only with copy-out, and frozen across a restart | `EquivocationTest.aDeviceShownTwoGenuineEntriesAtOnePositionFreezesTheVaultAndStaysFrozenAcrossARestart` | pass |
 | A device that sees only one branch cannot tell; shown the other, it freezes | `EquivocationTest.aDeviceThatSeesOnlyOneBranchCannotTellAndFreezesOnceItIsShownTheOther` | pass |
 | A branch that contradicts the account's vault record freezes the vault on a fresh device | `EquivocationTest.aBranchThatContradictsTheAccountsVaultRecordFreezesTheVaultOnAFreshDevice` | pass |
-| A frame whose acknowledgement was lost is re-posted byte for byte, also after a restart (T-R2) | `EquivocationTest.anEntryWhoseAcknowledgementWasLostIsRePostedByteForByteAlsoAfterARestart` | pass |
+| A frame whose acknowledgement was lost is settled by the first log read after a restart and not posted again (T-R2) | `EquivocationTest.anEntryWhoseAcknowledgementWasLostIsSettledByTheFirstReadAfterARestartAndNotPostedAgain` | pass |
+| A frame that never reached the log is re-posted byte for byte; after a restart, the re-post comes only after the first log read (T-R2) | `EquivocationTest.anEntryThatNeverReachedTheLogIsRePostedByteForByteAfterTheReadThatFollowsARestart` | pass |
 | A device never signs a second entry for a position while its first is unacknowledged (T-R2) | `EquivocationTest.aDeviceSignsNoSecondEntryForAPositionWhileItsFirstIsUnacknowledged` | pass (was H8) |
 | An item head above the verified head makes the device fetch once, never freezes, marks "may be incomplete", and backs off (FS-R4, FC-10) | `EquivocationTest.anItemHeadAboveTheVerifiedHeadMakesTheDeviceFetchOnceAndThenBackOff` | pass |
 | The "may be incomplete" mark goes once the verified log holds the head the item named | `EquivocationTest.anItemHintIsResolvedOnceTheVerifiedLogReachesTheHeadItNamed` | pass (was H3) |
@@ -181,7 +186,7 @@ Status: **pass**, or the finding that keeps the test ignored.
 | The account's vault record reaches the verified head once the batching interval has passed | `AccountStateTest.theAccountsVaultRecordReachesTheVerifiedHeadOnceTheBatchingIntervalHasPassed` | pass (was H5) |
 | An older sync page does not make a device forget newer items; the sync answers `rev_regression` and warns (spec 05 T1) | `AccountStateTest.aSyncPageOlderThanOneTheDeviceHasSeenDoesNotMakeItForgetNewerItems` | pass (was H6) |
 | An older whole snapshot served in place of a delta is a rollback | `AccountStateTest.anOlderWholeSnapshotServedInPlaceOfADeltaIsARollback` | pass |
-| An older whole snapshot after a `410 resync_required` is still a rollback | `AccountStateTest.anOlderWholeSnapshotAfterAResyncDemandIsStillARollback` | **H9** |
+| An older whole snapshot after a `410 resync_required` is still a rollback | `AccountStateTest.anOlderWholeSnapshotAfterAResyncDemandIsStillARollback` | not ignored (was H9) |
 | A second device of Bob signed in with the password only, before the accept or after it, gets the vault Bob accepted on his first device by itself (the account's answer and the self-wrap), every item in it included; the first device's self-wrap post lost once (`500`, never seen by the server) is made again after the retry interval; neither second device posts a wrap or a log entry | `SecondDeviceTest.aPasswordOnlySecondDeviceGetsTheVaultTheAccountAcceptedByItselfWhicheverItSignedInFirst` | pass (core's `SecondDeviceTest` has every order) |
 
 ### Attachments (spec 02 §6; spec 05 T1)
@@ -190,7 +195,7 @@ Status: **pass**, or the finding that keeps the test ignored.
 |---|---|---|
 | Another item's attachment, another vault's, or the genuine one with half its bytes replaced, served in an attachment's place, opens to nothing (`Corrupt("content")`; all three files the same size) | `AttachmentTest.anAttachmentServedInAnotherAttachmentsPlaceOpensToNothing` | pass |
 | A body far larger than the item's claim, by `Content-Length` and with no length (endless, chunked): the capped `fetchBytes` refuses it (`body_over_limit`) after the device took at most the cap | `PinRulesTest.anAttachmentBodyLargerThanItsClaimIsRefusedAtTheCapByLengthAndWithoutOne` | pass |
-| The same lie through the item engine's own download: `Corrupt("size")`, holding no more than the claim | `PinRulesTest.anAttachmentBodyLargerThanItsClaimIsRefusedByTheItemEngineAtTheCap` | **H11** |
+| The same lie through the item engine's own download: `Corrupt("size")`, holding no more than the claim | `PinRulesTest.anAttachmentBodyLargerThanItsClaimIsRefusedByTheItemEngineAtTheCap` | not ignored (was H11) |
 
 ### The pin store's rules (§4.4 "No credential goes to an origin without a pin in force", "Rules for the pin store", §12.3)
 
@@ -260,7 +265,7 @@ headless host does not have, so they are core tests against that glue with a scr
 
 | Rule | Test | Status |
 |---|---|---|
-| An edit the server denies while taking the vault away is held back (vault read-only, not gone) and sent when the vault comes back | `HoldingTest.anEditTheServerDeniesWhileTakingTheVaultAwayIsHeldBackAndSentWhenTheVaultComesBack` | **H10** |
+| An edit the server denies while taking the vault away is held back (vault read-only, not gone) and sent when the vault comes back | `HoldingTest.anEditTheServerDeniesWhileTakingTheVaultAwayIsHeldBackAndSentWhenTheVaultComesBack` | not ignored (was H10) |
 | A departed vault is held 30 days from when the device saw the departure, whatever purge time the server names | `HoldingTest.aDepartedVaultIsHeldThirtyDaysFromWhenTheDeviceSawItWhateverPurgeTimeTheServerNames` | pass |
 
 ### Lies with no scenario before (the table below); `LyingAnswersTest`
@@ -397,7 +402,7 @@ What the operator is shown is its own server speaking (§9.2: transparency for a
 against a hostile one), so the property is that a lie decides nothing: only reads are sent, a shape the route never
 gives is a failure and never an empty list, and the one check the design puts on the operator's side (`recovery-cli
 assist` comparing the request code the person reads out with the one it computes from `rPub`, §9.3 step 3) refuses
-any key the server swapped in. The upload of an answer (`…/fulfil`) is left to the round after its format changes.
+any key the server swapped in. The upload of an answer (`…/fulfil`) is not touched here; `AssistedUploadLiesTest` lies on it.
 
 | Rule | Test | Status |
 |---|---|---|
@@ -454,7 +459,7 @@ each is a real server's real word, about the wrong instance.
 
 | Rule | Test | Status |
 |---|---|---|
-| A password-only second device waiting for the account's answer to an invitation: the honest counter standing still costs no read of `GET /account/state`; a counter far above or below the one the device last saw (W) is read at that round, never skipped, and adopts nothing; held still over a write of the first device (W), the answer is withheld (as serving the older state would withhold it: the stated limit) and nothing is adopted; once the counter moves, one read and the vault is adopted | `AccountStateCounterLiesTest.aCounterThatLiesInEitherDirectionCostsReadsOrWithholdsAnAnswerAndNeverForgesOne` | off: needs the sync to tell the vault-log engine the counter (`VaultLogEngine.accountStateServed`, a line in the vault-content code's `SessionVaultKeys.served`); core's `SecondDeviceTest` has the same rules at the engine's level, on |
+| A password-only second device waiting for the account's answer to an invitation: the honest counter standing still costs no read of `GET /account/state`; a counter far above or below the one the device last saw (W) is read at that round, never skipped, and adopts nothing; held still over a write of the first device (W), the answer is withheld (as serving the older state would withhold it: the stated limit) and nothing is adopted; once the counter moves, one read and the vault is adopted | `AccountStateCounterLiesTest.aCounterThatLiesInEitherDirectionCostsReadsOrWithholdsAnAnswerAndNeverForgesOne` | on (the sync tells the vault-log engine the counter: `VaultLogEngine.accountStateServed`, a line in the vault-content code's `SessionVaultKeys.served`); core's `SecondDeviceTest` has the same rules at the engine's level, on |
 
 ### The usage ledger (spec 02 §8.2, spec 03 §3; index row 24); `UsageLedgerLiesTest`
 
@@ -475,7 +480,7 @@ Rows are the routes whose answer the engine reads and acts on through the headle
 |---|---|---|---|---|---|---|---|
 | `GET /instance` (card chain and rotations) | CardFork, Withholding, Recovery, PinRules, RecoveryKeyChangeLies | CardFork | Withholding | Lying | Lying | AnswerCaps | Redirect |
 | `GET /recovery-pubkey` | Recovery | · | · | · | · | · | · |
-| `GET /client-policy` | · | · | · | · | · | AnswerCaps | Redirect |
+| `GET /client-policy` | QuietReKeyLies, AppQuietReKeyLies | · | · | · | · | AnswerCaps | Redirect |
 | `POST /auth/prelogin` | Lying | · | · | Lying | Lying | · | Lying |
 | `POST /auth/login` (and its code step) | SwappedEnvelope, KeyMaterial | KeyMaterial | KeyMaterial | · | · | · | · |
 | `POST /auth/refresh` | SessionEnd | · | · | · | · | · | SessionEnd |
@@ -532,17 +537,19 @@ Rows are the routes whose answer the engine reads and acts on through the headle
 | `PUT /admin/policy` | · | OtherInstanceWritesLies | · | · | · | · | · |
 | `POST /admin/accounts/{id}/delete` | · | OtherInstanceWritesLies | · | · | · | · | · |
 | `POST /signup/verify` | · | `new` OtherInstanceSignupLies | · | · | · | · | · |
+| `PUT /account/password` | QuietReKeyLies, AppQuietReKeyLies | · | QuietReKeyLies | · | · | · | QuietReKeyLies, AppQuietReKeyLies |
 | Read by the engine with no scenario yet: `POST /signup/start`, `POST /events/ticket`, `GET /vaults/{id}/members` (not reached, see below), `GET /hibp/range/{prefix}`, `POST /attachments/{id}`, `/downloads/*` (manifest, signature, file) | · | · | · | · | · | · | · |
 
-**Totals.** 67 targets: 58 routes with at least one scenario, the event bell, and 8 routes the engine reads with
-none (the last row), across 7 kinds of lie, so 469 cells. The round before covered 203 (197, 192, 186, 179, 144, 128,
-112, 86, 72, 56 and 44 before it); this round covers 204. The 1 new: A on sign-up's verify step
+**Totals.** 68 targets: 59 routes with at least one scenario, the event bell, and 8 routes the engine reads with
+none (the last row), across 7 kinds of lie, so 476 cells. The round before covered 203 (197, 192, 186, 179, 144, 128,
+112, 86, 72, 56 and 44 before it); this round covers 204, and 208 with the cells the table had left out (W, R and X
+on `PUT /account/password`, W on `GET /client-policy`). The 1 new: A on sign-up's verify step
 (`OtherInstanceSignupLiesTest`), with another public instance's real ticket for its own sign-up: the ticket names
 nothing, so it is taken as served (the stated limit), and the registration with it is refused here and makes no
 account anywhere. The round before added A on an account's deletion, two-step sign-in's status
 and setup, and the operator's quota change, policy change and deletion of an account (`OtherInstanceWritesLiesTest`),
 each with another instance's real answer, as its own member or operator got it. `AccountStateCounterLiesTest` (W on
-`GET /sync`, a cell already covered) is still switched off and not counted. No new failure. Two-step setup's answer
+`GET /sync`, a cell already covered) is switched on, and adds no cell. No new failure. Two-step setup's answer
 names an account (its `otpauth` label, `andvari:bob@…`): it is compared with the account it is set up for and refused
 (`label_not_this_account`), so no screen is given the other account's secret, and two-step sign-in stays off here. The
 other answers name neither the instance nor the account (a time, two flags, four limits, a policy), so each is taken as
@@ -562,7 +569,7 @@ The password rule's list of routes that carry a secret (`World.SECRET_ROUTES`) i
 
 | | One line | Where |
 |---|---|---|
-| H1 | After a card fork the signed-in account still syncs, pushes items and appends log entries, each with its session token. Item half fixed by the item engine; the log engine and account state remain. | `CardForkTest` |
+| H1 | ~~After a card fork the signed-in account still syncs, pushes items and appends log entries, each with its session token.~~ Item half fixed by the item engine, the rest in `andvari-cli` (every client comes from the engine's dialer, so a fork stops the tool's traffic); the test is no longer ignored. | `CardForkTest` |
 | H2 | ~~The headless host's sync never fetches or judges the card chain.~~ Fixed by the item engine; passes. | `CardForkTest` |
 | H3 | ~~`withheld`, `failed` and "may be incomplete" are never cleared when the server serves the verified head again.~~ Fixed in the engine; passes under the item engine. | `WithholdingTest`, `EquivocationTest` |
 | H4 | ~~The headless host never hands an item's `logHead` to the vault-log engine.~~ Fixed by the item engine; passes. | `EquivocationTest` |
@@ -570,8 +577,8 @@ The password rule's list of routes that carry a secret (`World.SECRET_ROUTES`) i
 | H6 | ~~The headless host takes an older `/sync` page as the whole truth.~~ Fixed by the item engine; passes. | `AccountStateTest` |
 | H7 | ~~The host's dialer does not send `Host: <origin>`.~~ Declined by the owner on 2026-11-15 (the library that fixed it was taken out): a device that dials another address names that address, so `andvari-cli` refuses `--connect` to any address but the origin's own, and the scenario now states the limit; passes. | `ProxySelfTest` |
 | H8 | ~~With an entry unacknowledged, the engine signs a different entry for the same position and forgets the first.~~ Fixed in the engine; passes. | `EquivocationTest` |
-| H9 | After a `410 resync_required` the item engine takes an older whole snapshot as the truth: newer items vanish, the sync answers `Synced`, no warning. | `AccountStateTest` |
-| H10 | An edit denied while the server took the vault away is dropped as a genuine denial when the vault comes back, never sent again. | `HoldingTest` |
+| H9 | ~~After a `410 resync_required` the item engine takes an older whole snapshot as the truth: newer items vanish, the sync answers `Synced`, no warning.~~ Fixed in the item engine; the test is no longer ignored. | `AccountStateTest` |
+| H10 | ~~An edit denied while the server took the vault away is dropped as a genuine denial when the vault comes back, never sent again.~~ Fixed in the item engine; the test is no longer ignored. | `HoldingTest` |
 | H11 | ~~The item engine's attachment download calls the uncapped `fetchBytes`, so a body larger than its claim is read whole (64 MiB in the test, then a timeout) before it is refused.~~ Fixed in the vault-content code (`WireAttachments.download` passes the item's claimed size as the cap); passes. | `PinRulesTest` |
 | B1 | ~~A bell ring carrying another account's (absurdly high) number becomes `EngineVault.bellRev`; every later honest ring at or below it is ignored until the vault reopens.~~ Fixed in the app interface (`AnsweredRev`: a ring is measured against the rev a pull or push of the opening was answered at, which no ring raises); passes. Fails again if a ring's own number ever becomes the bar. | `EngineBellLiesTest` (core) |
 | D1 | ~~The command-line tool's devices reader (`Host.settings`) and the app engine's four `WireAccountSettings` calls pass no `thisDevice`, so another account's whole devices list is shown as the person's devices.~~ Fixed by both hosts (each passes the session's device id); passes. Fails again if `Host.settings` stops passing `thisDevice`, or `DevicePages` stops requiring exactly that device `current`. | `DevicePagesTest` |
@@ -614,5 +621,6 @@ The password rule's list of routes that carry a secret (`World.SECRET_ROUTES`) i
 - `ContentState`'s constructor: a state that carries an account's data, to show that the sweep of every field of a
   state after the keys are wiped finds each kind of it (`IphoneContentAfterWipeTest`).
 
-Every statement is built by the public builders of the trust layer (`InstanceCard.sign`, `VaultLog.sign`,
-`AccountGenesis.sign`, `RecoveryRotation.sign`, `AssistedRecovery.sign` and `seal`).
+Every statement but one is built by the public builders of the trust layer (`InstanceCard.sign`, `VaultLog.sign`,
+`AccountGenesis.sign`, `RecoveryRotation.sign`, `AssistedRecovery.sign` and `seal`); `RecoveryKeyChangeLiesTest`
+signs one by hand (`crypto.signDetached` over `SignedFrame.signedMessage(…)`).

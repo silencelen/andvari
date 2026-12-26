@@ -100,7 +100,7 @@ class GenerateOfferAndOpenEditorsTest {
     private val moveOrCopy = UiText.ph(Placeholder.MOVE_OR_COPY).shown()
     private val copyTo = UiText.ph(Placeholder.COPY_TO_VAULT).shown()
     private val moveTo = UiText.ph(Placeholder.MOVE_TO_VAULT).shown()
-    private val copy = UiText.ph(Placeholder.ITEM_COPY).shown()
+    private val copy = UiText.ph(Placeholder.COPY_FIELD_NAMED, UiText.ph(Placeholder.ITEM_PASSWORD).shown()).shown()
     private val removePasskey = UiText.ph(Placeholder.ITEM_PASSKEY_REMOVE).shown()
     private val removeFile = UiText.ph(Placeholder.ATTACHMENT_REMOVE).shown()
 
@@ -375,6 +375,17 @@ class GenerateOfferAndOpenEditorsTest {
             return false
         }
 
+        /** Whether the control a screen reader names [description] is disabled; null when nothing is so named. */
+        fun disabledDescribed(description: String): Boolean? {
+            settle()
+            var n: SemanticsNode? = nodes().lastOrNull { description in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() } ?: return null
+            while (n != null) {
+                if (n.config.contains(SemanticsProperties.Disabled)) return true
+                n = n.parent
+            }
+            return false
+        }
+
         /** A second vault of the account's to move or copy X into, and one earlier version of X (X saved again as it is). */
         fun anotherVaultAndAnEarlierVersion() {
             fake.addSharedVault("v-trips-58", "Trips 58", VaultAccess.ROLE_WRITER, VaultStanding.VERIFIED)
@@ -573,12 +584,12 @@ class GenerateOfferAndOpenEditorsTest {
     fun whileTheOffersSaveRunsShowAndCopyOfThePasswordStay() {
         val o = Open()
         o.xOpenWhileTheOffersSaveRuns()
-        assertTrue(o.pressDescribed(UiText.ph(Placeholder.ITEM_REVEAL).shown()), "the password's Show takes the press: ${o.lines()}")
+        assertTrue(o.pressDescribed(UiText.ph(Placeholder.SHOW_FIELD_NAMED, UiText.ph(Placeholder.ITEM_PASSWORD).shown()).shown()), "the password's Show takes the press: ${o.lines()}")
         o.yes()
         assertTrue(X_PW in o.lines(), "the password is shown while the save runs: ${o.lines()}")
-        assertEquals(false, o.disabled(copy), "Copy is offered while the save runs")
+        assertEquals(false, o.disabledDescribed(copy), "Copy is offered while the save runs")
         val before = o.swap.asked.size
-        assertTrue(o.press(copy), "the password's Copy takes the press")
+        assertTrue(o.pressDescribed(copy), "the password's Copy takes the press")
         assertEquals(listOf(SecretField.PASSWORD to io.silencelen.andvari.core.app.SecretUse.CLIPBOARD_COPY), o.swap.asked.drop(before), "the password's Copy asks for it while the save runs")
         o.letTheSaveThrough()
     }
@@ -846,6 +857,8 @@ class GenerateOfferAndOpenEditorsTest {
         o.editorOf(Y)
         assertTrue(o.type(username, "bo-typed"), "Y's user name takes the typing")
         val draft = assertNotNull(o.draft(), "control: the open editor's draft is kept beside it")
+        assertTrue("bo-typed" in heldIn(draft), "control: the draft holds the typing: ${heldIn(draft)}")
+        assertTrue(o.keeps("bo-typed"), "control: the screen holds the typing before the sign-out")
         assertEquals(io.silencelen.andvari.core.app.PlainResult.DONE, runBlocking { o.api.signOutConfirmed(assertNotNull(o.api.signOutCheck())) }, "control: signed out")
         o.m.onSnapshot(o.api.snapshot)
         o.settle()

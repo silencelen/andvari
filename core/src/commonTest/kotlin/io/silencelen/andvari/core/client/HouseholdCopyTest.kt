@@ -194,7 +194,7 @@ class HouseholdCopyTest {
     fun forError_vaultLifecycleCodes_renderTheNativeFriendlyErrorRows() {
         // Byte-equal to BOTH natives' friendlyError maps today (§11) — the duplication #23 retires.
         assertEquals("You own this vault, so you can't just leave it — make someone else the owner first, or delete it.", HouseholdCopy.forError(api(409, "owner_must_transfer_or_delete")))
-        assertEquals("This vault was deleted. The owner can restore it for a few more days.", HouseholdCopy.forError(api(410, "vault_deleted")))
+        assertEquals("This vault was deleted. If you want it back, restore it now: this server erases deleted vaults after a while.", HouseholdCopy.forError(api(410, "vault_deleted")))
         assertEquals("The restore window has passed — this vault's data has been erased.", HouseholdCopy.forError(api(410, "vault_gone")))
         assertEquals("This vault changed since you tried that — reload and try again.", HouseholdCopy.forError(api(409, "vault_state_changed")))
         assertEquals("This ownership offer is no longer active.", HouseholdCopy.forError(api(409, "transfer_not_pending")))
@@ -400,7 +400,7 @@ class HouseholdCopyTest {
         // Server refusals route through the shared map — 401, conflict, lifecycle rows.
         assertEquals("Session expired — sign in again.", HouseholdCopy.forSaveError(api(401, "unauthorized")))
         assertEquals("That changed somewhere else — sync, then try again.", HouseholdCopy.forSaveError(api(409, "conflict")))
-        assertEquals("This vault was deleted. The owner can restore it for a few more days.", HouseholdCopy.forSaveError(api(410, "vault_deleted")))
+        assertEquals("This vault was deleted. If you want it back, restore it now: this server erases deleted vaults after a while.", HouseholdCopy.forSaveError(api(410, "vault_deleted")))
         assertEquals("Could not save — try again.", HouseholdCopy.forSaveError(RuntimeException("raw leak")))
     }
 

@@ -93,7 +93,8 @@ private class PolicyBed(scene: FakeScene) {
     val crashes = Crashes()
     val ends = Ends(fake(scene))
     val api = PolicyBeside(ends)
-    val m = model(api, crashes)
+    var now = 60_000L
+    val m = model(api, crashes, { now })
     val screens = IphoneScreens(m, crashes.scope, {})
 
     /** [n] handed by the engine, as it hands a new notice. */
@@ -116,7 +117,9 @@ private class PolicyBed(scene: FakeScene) {
 
     fun ids(l: IphoneRowList = rows()): List<String> = all(l).map { it.id }
 
-    fun tap(p: IphoneRow.Press) {
+    /** A touch on [p], [after] milliseconds from now: a second where none is given, when the lines drawn now can be put away. */
+    fun tap(p: IphoneRow.Press, after: Long = 1_000) {
+        now += after
         p.tap.press(emptyMap())
         m.onSnapshot(api.snapshot)
     }
@@ -240,6 +243,37 @@ class IphonePolicyWipeNoticeTest {
         b.tap(ownN)
         assertEquals(1, b.api.dismissed.size, "a dismiss of a notice already dismissed asks nothing")
         assertTrue(noticeRows(b, b.rows()).isEmpty(), "nothing of it stands")
+        b.crashes.none()
+    }
+
+    /** Attack: a touch meant for what stood there before puts the notice away unread. */
+    @Test
+    fun inItsFirstSecondTheDismissDoesNothing() {
+        val b = PolicyBed(FakeScene.FIRST_RUN)
+        val n = notice(notSent = 1)
+        b.wipe(n)
+        val dismiss = dismissOf(b)
+        b.tap(dismiss, after = 200)
+        assertSame(n, b.api.snapshot.policyWipe, "a touch 200 ms after it came up leaves it")
+        b.tap(dismissOf(b), after = 800)
+        assertNull(b.api.snapshot.policyWipe, "a touch a second after it came up puts it away")
+        b.crashes.none()
+    }
+
+    /** Attack: the copy is removed while the app is away, and a touch right after the return puts the notice away unread. */
+    @Test
+    fun drawnWhileTheAppWasAwayItsFirstSecondBeginsAtTheReturn() {
+        val b = PolicyBed(FakeScene.FIRST_RUN)
+        b.m.backgrounded()
+        val n = notice(notSent = 1)
+        b.wipe(n)
+        dismissOf(b)
+        b.now += 60_000
+        b.m.returnedToForeground()
+        b.tap(dismissOf(b), after = 200)
+        assertSame(n, b.api.snapshot.policyWipe, "a touch 200 ms after the return leaves it")
+        b.tap(dismissOf(b), after = 800)
+        assertNull(b.api.snapshot.policyWipe, "a touch a second after the return puts it away")
         b.crashes.none()
     }
 

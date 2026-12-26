@@ -1162,6 +1162,7 @@ describe("VaultStore durable offline writes (S4, design §D.3)", () => {
     const db = (cache as unknown as { db: IDBDatabase }).db;
     const letGo = db.onversionchange!;
     db.onversionchange = () => {};
+    // Finite on purpose: the copy's database is held open above, so only this wait ends the deletion, as blocked.
     const ran = await applyOrgOfflineCachePolicy(false, userId, { send: async (b) => ({ rev: 9, results: b.map((m) => ({ mutationId: m.mutationId, status: "applied" as const })) }), server: "Family", mayWrite: () => true }, { deleteWaitMs: 50 });
     expect(ran, "not said as made").toBeNull();
     const refused = await store.save(null, { type: "note", name: "made while it is held up" }).then(

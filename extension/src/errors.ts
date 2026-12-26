@@ -39,7 +39,7 @@ type UnlockCode =
   | "server_error"
   | "network"
   | "unknown";
-type SaveErrorCode = "locked" | "no_personal_vault" | "conflict" | "rejected" | "failed" | "app_no_account" | "app_unavailable" | "shared_vault" | "server_fork" | "server_ended" | "cannot_tell" | "app_refused";
+type SaveErrorCode = "locked" | "locked_not_kept" | "no_personal_vault" | "conflict" | "rejected" | "failed" | "app_no_account" | "app_unavailable" | "shared_vault" | "server_fork" | "server_ended" | "cannot_tell" | "app_refused";
 type TotpAddCode = "locked" | "no_personal_vault" | "invalid" | "exists" | "not_allowed" | "conflict" | "failed" | "read_only";
 type FillFailCode = "locked" | "not_allowed" | "no_form" | "no_fields" | "no_secret" | "unreachable";
 type CardFillFailCode = "locked" | "not_allowed" | "no_form" | "no_fields" | "unreachable" | "no_focus" | "not_visible" | "closed_form" | "page_form" | "provider_not_allowed" | "duplicate_fields" | "changed" | "fill_off" | "mixed_forms" | "no_frame_origin";
@@ -202,12 +202,12 @@ export const FORGET_EARLIER_OFFER = "Forget the earlier account on this device";
 /** Approved wording: the second confirmation of FORGET_EARLIER_OFFER; {0} the address. Must say: this extension forgets the
  *  earlier account under {0} on this server: which account the address is, and what it keeps of that account here (where
  *  its items live, its cached keys, what it remembers of its account state, this browser's device record for the address,
- *  and quick unlock where it is set up for that account); it keeps no changes of that account waiting to be sent (each
- *  save is sent at once); a login the person asked to save while the extension was locked is saved in the account that
- *  signs in next; it cannot be undone; the server's identity stays checked as before; and if the account was NOT deleted
+ *  and quick unlock where it is set up for that account); what still waits here for that
+ *  account is deleted with it: a login the person asked to save while the extension was locked, and a conflict copy the
+ *  server hasn't taken yet; how to save such a login; it cannot be undone; the server's identity stays checked as before; and if the account was NOT deleted
  *  and made again, forgetting means trusting whatever account the server serves under this address from now on. */
 export const FORGET_EARLIER_CONFIRM =
-  "This browser forgets the earlier account under {0}: its items, keys and quick unlock here. Nothing waits to be sent: each save was sent at once. A login you asked to save while the extension was locked goes to the next account that signs in. andvari still checks the server as before. This can't be undone, and from now on this browser trusts whatever account the server gives for this address.";
+  "This browser forgets the earlier account under {0}: its items, keys and quick unlock here. What still waits here is deleted too: a login you asked to save while andvari was locked, or a copy of a replaced change that hasn't been sent yet. To save such a login, sign in on the site again with andvari unlocked, and press Save. andvari still checks the server as before. This can't be undone, and from now on this browser trusts whatever account the server gives for this address.";
 /** Approved wording: the button that carries out FORGET_EARLIER_CONFIRM. Must say: forget it (the earlier account). */
 export const FORGET_EARLIER_CONFIRM_BUTTON = "Forget it";
 /** Approved wording: said where a click on FORGET_EARLIER_CONFIRM_BUTTON came within a second of the confirmation appearing
@@ -582,6 +582,9 @@ export const SAVE_REJECTED_ATTACHMENT = "The server refused this save — an att
  * Never "could not save".
  */
 export const SAVE_CANNOT_TELL = "andvari can't tell whether this was saved. Save again: it won't be saved twice in the same vault.";
+/** Approved wording: as SAVE_CANNOT_TELL, for an update of a saved login or card. A second press goes under the first one's
+ *  id, or settles the first one before it sends anything, so the change is never saved twice. */
+export const SAVE_CANNOT_TELL_UPDATE = "andvari can't tell whether this was saved. Update again: it won't be saved twice.";
 /**
  * Approved wording: a save the server refused as `rejected` for space (`quota_exceeded`) in the personal vault or a
  * shared vault this account owns (the limit is the vault owner's). The extension has no trash, so the line says where
@@ -615,6 +618,7 @@ export const SAVE_FAILED = "Could not save — try again.";
  * account is said as a full account and a missing attachment as a missing attachment. [storageFull]: for a refusal for
  * space, whose space it is, picked by the vault as the worker picks the storage-full line under a waiting copy ("yours"
  * for the personal vault or a vault this account owns, "theirs" for a vault someone else owns); none said is "yours".
+ * For `cannot_tell`, the reason `update` says that the save was over an item that exists.
  */
 export function saveErrorCopy(code: SaveErrorCode | undefined, reason?: string, storageFull?: "yours" | "theirs"): string {
   switch (code) {
@@ -634,6 +638,8 @@ export function saveErrorCopy(code: SaveErrorCode | undefined, reason?: string, 
       return SAVE_APP_UNAVAILABLE;
     case "locked":
       return SAVE_LOCKED;
+    case "locked_not_kept":
+      return SAVE_NEEDS_UNLOCK_FIRST;
     case "no_personal_vault":
       return NO_PERSONAL_VAULT_CONFIRM; // A9 review MEDIUM-1
     case "conflict":
@@ -655,7 +661,7 @@ export function saveErrorCopy(code: SaveErrorCode | undefined, reason?: string, 
       return SAVE_APP_REFUSED;
     case "cannot_tell":
       // BZ: the answer was lost, so it may be stored. Never "could not save": a second try sends the same item, once.
-      return SAVE_CANNOT_TELL;
+      return reason === "update" ? SAVE_CANNOT_TELL_UPDATE : SAVE_CANNOT_TELL;
     default:
       // "failed" and an absent code (SW unreachable) — retryable, no jargon.
       return SAVE_FAILED;
@@ -714,12 +720,16 @@ export function totpAddErrorCopy(code: TotpAddCode | undefined): string {
   }
 }
 
-/** Approved wording (the released extension's own words): a Save clicked while locked summons the unlock screen (2026-08-12), and it opened. The SW keeps the click
- *  as approval and lands the save on unlock, so the line asks for no second Save. */
-export const SAVE_UNLOCK_PROMPTED = "Unlock andvari to finish saving.";
-/** Approved wording (the released extension's own words): the same, where the unlock screen could not be opened (Firefox rejects the gesture-less call): the
+/** Approved wording: a Save clicked while locked summons the unlock screen, and it opened. The SW keeps the click as approval
+ *  for ten minutes and lands the save on an unlock within them, so the line asks for no second Save; a later unlock asks once
+ *  more. The minutes in the line are how long a login captured while locked is held (knownlogins.ts LOCKED_PENDING_TTL_MS). */
+export const SAVE_UNLOCK_PROMPTED = "Unlock andvari within 30 minutes of signing in here to finish saving.";
+/** Approved wording: the same, where the unlock screen could not be opened (Firefox rejects the gesture-less call): the
  *  toolbar is the way there. */
-export const SAVE_UNLOCK_TOOLBAR = "Open andvari from the toolbar and unlock to finish saving.";
+export const SAVE_UNLOCK_TOOLBAR = "Open andvari from the toolbar and unlock it within 30 minutes of signing in here to finish saving.";
+/** Approved wording: a Save clicked while locked on a login that can't wait for the unlock (`locked_not_kept`): andvari knows no account
+ *  for it here, or could not note the click. The login is dropped, so the line says how to save it. */
+export const SAVE_NEEDS_UNLOCK_FIRST = "This login wasn't saved, and andvari can't save it after you unlock. Open andvari from the toolbar first, then sign in here again and press Save.";
 
 /** Approved wording (the released extension's own words): a login fill, `locked`. */
 export const FILL_LOCKED = "andvari locked before it could fill — unlock and try again.";

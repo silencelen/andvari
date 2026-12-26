@@ -116,6 +116,7 @@ class IphoneSheetKeysTest {
         b.unlock()
         assertTrue(b.m.settingsOnShow(), "the bed: the unlock landed on Settings")
         isTheList(b, b.inSheet(SheetKeys.SETTINGS, "the landing"), "the landing")
+        b.back(IphoneTwoStepRows.BACK)
         b.back(IphoneVaultRows.SETTINGS_BACK)
         b.noSheet("the landing left")
         b.crashes.none()

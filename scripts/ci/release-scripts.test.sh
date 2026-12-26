@@ -53,7 +53,8 @@ SRC="${RELEASE_SCRIPTS_SRC:-$ROOT/scripts}"
 FAILED=0
 fail() { echo "    FAIL: $*" >&2; FAILED=1; }
 
-W="$(mktemp -d)"; chmod 755 "$W"
+W="$(mktemp -d)" && [ -d "$W" ] || { echo "release-scripts.test.sh: mktemp failed" >&2; exit 1; }
+chmod 755 "$W"
 cleanup() { rm -rf "$W"; }
 trap cleanup EXIT
 

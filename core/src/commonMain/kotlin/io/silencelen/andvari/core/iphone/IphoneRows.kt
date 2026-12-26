@@ -223,13 +223,31 @@ sealed class IphoneRow(val id: String) {
      * [announceKey]: null for every line but a status line, one that appears because of what the person just did (the
      * kit's line above a new kit after three wrong entries, the kit's line after a screenshot of it, the lock screen's
      * line after five wrong answers, the ask's line after a wrong answer, the import's closing line when rows were left
-     * out, the bad-password offer's next step on its login's page once the save of its new password answered done, and
-     * the offer's note that the new password is saved, said once in the open vault when that save answered done after
-     * its login's page had gone). A screen reader says a status line once when it appears, at a polite priority that
-     * does not cut off what it is reading, and not again while the list is drawn again with the same key under the same
-     * id: the key names one appearance, so a line whose words change while it stands (the seconds of a wait) is not said
-     * again, and a new appearance (a new wrong answer) gets a new key and is said. A line that goes and comes back is a
-     * new appearance too.
+     * out, the bad-password offer's next step on its login's page once the save of its new password answered done, the
+     * offer's note that the new password is saved, said once in the open vault when that save answered done after its
+     * login's page had gone, and each line that says what the yes of an open question would lose
+     * ([IphoneAskRows.lossLine])), or because the person did nothing for a while (the kit's warning before its lock). A
+     * screen reader says a status line once when it appears, at a polite priority that does not cut off what it is
+     * reading, and not again while the list is drawn again with the same key under the same id: the key names one
+     * appearance, so a line whose words change while it stands (the seconds of a wait) is not said again, and a new
+     * appearance (a new wrong answer) gets a new key and is said. The key of a line that says a loss holds its words, so
+     * a new count is said. A line that goes and comes back is a new appearance too.
+     *
+     * [focusKey]: null for every line but one that a screen reader has to meet before the person goes on: the first line
+     * that says what the yes of an open question would lose ([IphoneAskRows.lossLine]), the first line of the plan of
+     * an account's deletion, and the line that says how an import ended. More than one can stand on a page. When one
+     * comes up on the page on show, the screen reader's own focus is moved to it, so that a second double-tap on the
+     * spot of the press that brought it up presses nothing; a new key under the same id counts as coming up again. A
+     * line that comes with a whole new page is left to that page's own order. Where the screen reader is not reported
+     * on the line in time, the line is said instead, and nothing cuts it off once it has started.
+     *
+     * [onceKey]: null for every line but those a screen reader says once while the app runs, whichever page or sheet
+     * shows them first: the lines of a notice that came up by itself and tells of a loss, of someone who can still open
+     * something or tries to, or of something to do in time; those of the open vault's own notice and of every notice
+     * about a vault, whatever they say; and the answer drawn above a screen. They are said as politely as a status
+     * line, with the screen reader's own focus left where it is. The key names the notice, never a place on a page, and
+     * a line that says something else has another key and is said. The key outlives a lock, so it holds ids, numbers
+     * and the names of the app's own sentences, and never a word of the vault, a person's name or an address.
      */
     class Line internal constructor(
         id: String,
@@ -237,6 +255,24 @@ sealed class IphoneRow(val id: String) {
         val look: IphoneLineLook,
         val tile: IphoneTile? = null,
         val announceKey: String? = null,
+        val focusKey: String? = null,
+        val onceKey: String? = null,
+    ) : IphoneRow(id)
+
+    /**
+     * The two quiet lines that name whose vault and which server a master-password step is for, as one row with no
+     * taps. [account] is the account's email, cleaned of hidden characters, or null where the screen names no account:
+     * the server line then stands alone. [origin] is the full address the password is sent to, exactly as the client
+     * holds it, never the name the server gives itself. Both are raw values with no break marks; the view marks the text
+     * it draws. [spokenAccount] and [spokenServer] are each line's label for a screen reader; [spokenAccount] is null
+     * where there is no account line.
+     */
+    class Naming internal constructor(
+        id: String,
+        val account: String?,
+        val origin: String,
+        val spokenAccount: IphoneText?,
+        val spokenServer: IphoneText,
     ) : IphoneRow(id)
 
     /** A moment in time, written after [label] in the phone's own way of writing dates; [atMs] is since the epoch. */
@@ -372,6 +408,11 @@ sealed class IphoneRow(val id: String) {
         inBar: Boolean = false,
         /** What a change of the typed text tells ([changed]); null where it tells nothing. */
         private val onChange: (() -> Unit)? = null,
+        /**
+         * Spoken only, never drawn: the field's description, which a screen reader reads after its label. Null where the
+         * field has none.
+         */
+        val described: IphoneText? = null,
     ) : IphoneRow(id) {
         /**
          * Swift calls this at every change of the typed text, of any kind, and hands nothing of the text: an editor's
@@ -517,6 +558,9 @@ sealed class IphoneRow(val id: String) {
      *
      * [sheet]: an [over] question with [sheet] true is drawn as a sheet over the page that holds its [body]'s rows and
      * cannot be swiped away; without it, as the system's own question.
+     *
+     * [announceKey] and [focusKey]: a line's ([Line]), for a question drawn in place whose own words say what the yes
+     * would lose; null for every other question.
      */
     class Ask internal constructor(
         id: String,
@@ -526,6 +570,8 @@ sealed class IphoneRow(val id: String) {
         val no: Press,
         val over: Boolean,
         val sheet: Boolean = false,
+        val announceKey: String? = null,
+        val focusKey: String? = null,
     ) : IphoneRow(id)
 
     /**

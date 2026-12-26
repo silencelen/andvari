@@ -59,6 +59,9 @@
         font-size: 12.5px;
         color: var(--ink-dim);
       }
+      /* the server address, with its connection test beside it or, for a long address, just under it: the row
+         keeps the space below, so the box and its link sit together */
+      .origin-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 16px; }
       .origin-now {
         display: block;
         font-family: var(--mono);
@@ -68,7 +71,7 @@
         border: 1px solid var(--edge);
         border-radius: var(--radius);
         padding: 8px 10px;
-        margin-bottom: 16px;
+        margin-bottom: 0;
         overflow-wrap: anywhere;
       }
       .row {
@@ -129,9 +132,13 @@
         border-radius: var(--radius);
         padding: 10px 12px;
         margin: 0 0 12px;
-        /* Breaks at the <wbr>s options.ts puts between the origin's own pieces; inside a piece only when one piece
-           alone is wider than the box. */
+        /* Breaks at the <wbr>s options.ts puts after a "/" or a "." of the origin (trustgate.ts addressNodes); inside a
+           part only when one part alone is wider than the box, never inside a held pair. */
         overflow-wrap: break-word;
+      }
+      /* A held pair of an address (trustgate.ts addressNodes): its two characters never part across lines. */
+      .addr-hold {
+        white-space: nowrap;
       }
       /* Seen rendered at phone width: the injection line sat against the address row or the message box
          above it, as if it belonged to them. */
@@ -233,7 +240,11 @@
         <p class="lede">
           andvari works with the public andvari server or your own. This browser is currently connected to:
         </p>
-        <code id="origin-now" class="origin-now">…</code>
+        <div class="origin-row">
+          <code id="origin-now" class="origin-now">…</code>
+          <button id="ping" class="link" type="button" hidden>Test server connection</button>
+        </div>
+        <p id="ping-msg" class="msg" role="status" hidden></p>
 
         <!-- Design 2026-11-15 §4.4, §12.3: a forked or damaged server record stops everything; the only way on is
              "Forget this server". Hidden unless the worker reports one. -->

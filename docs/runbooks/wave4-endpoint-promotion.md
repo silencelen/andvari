@@ -1,5 +1,8 @@
 # Runbook — Wave-4 endpoint promotion + release (owner-gated)
 
+> **Read this whole file, §5 included, as a record:** it matches the server and the clients of the run it
+> records (0.19.0, July 2026), not today's.
+>
 > **EXECUTED 2026-07-17 with 0.19.0.** The promotion this runbook gates has happened: the reference
 > origin `andvari.monahanhosting.com` runs in full service and the shipped clients default to it
 > (`CHANGELOG.md` 0.19.0 — "the reference instance … is promoted to full service; updating the apps

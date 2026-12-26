@@ -319,10 +319,10 @@ internal class RestoreFlow private constructor(
         /** The server the file names, as a host ("vault.example.org"); its whole text when it is no address. */
         private fun serverText(origin: String): String = safe(runCatching { java.net.URI(origin).host }.getOrNull()?.takeIf { it.isNotEmpty() } ?: origin)
 
-        /** The first line of a preview: when and where the file says it was made. */
+        /** The first line of a preview: when and where the file says it was made (the server drawn with its breaks). */
         fun madeLine(p: RestorePreview, zone: ZoneId = ZoneId.systemDefault()): UiText =
             if (p.origin.isBlank()) UiText.ph(Placeholder.RESTORE_MADE_UNNAMED, dayText(p.exportedAt, zone))
-            else UiText.ph(Placeholder.RESTORE_MADE, dayText(p.exportedAt, zone), serverText(p.origin))
+            else UiText.ph(Placeholder.RESTORE_MADE, dayText(p.exportedAt, zone), addressWrap(serverText(p.origin)))
 
         /**
          * A vault's line: offered with a tick, with how many of its items are left where that is less than the whole

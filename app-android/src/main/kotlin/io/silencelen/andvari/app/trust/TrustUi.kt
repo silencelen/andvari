@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -49,6 +50,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
 import io.silencelen.andvari.core.app.CopyLine
@@ -66,10 +68,11 @@ internal fun Say(
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     color: Color = Color.Unspecified,
 ) {
+    val drawn = addressBreaks(text.shown())
     if (text.isPlaceholder) {
-        Text(addressBreaks(text.shown()), modifier, style = style.copy(fontStyle = FontStyle.Italic), color = MaterialTheme.colorScheme.tertiary)
+        Text(drawn, modifier.heardWithoutBreakMarks(drawn), style = style.copy(fontStyle = FontStyle.Italic), color = MaterialTheme.colorScheme.tertiary)
     } else {
-        Text(addressBreaks(text.shown()), modifier, style = style, color = color)
+        Text(drawn, modifier.heardWithoutBreakMarks(drawn), style = style, color = color)
     }
 }
 
@@ -80,36 +83,51 @@ internal val ZERO_WIDTH_SPACE: Char = Char(0x200B)
 private val WEB_ADDRESS = Regex("""https?://[^\s)\]”"'⟧]+""")
 
 /**
- * [text] with a break opportunity (a zero-width space) before each `.` and `/` of every web address after its scheme,
- * so an address too long for its line breaks between its own parts ("https://vault" / ".family" / ".example") rather
- * than inside a word ("vault.family.exampl" / "e"), which hides which server it names (as the drawn screens
- * showed; the extension made the same fix). Only what is drawn changes: the text itself, and what is read
- * aloud, are the same.
+ * [text] with every web address in it (from its scheme to a space or a closing bracket or quote) drawn as
+ * [addressWrap] draws a whole value, so an address inside a sentence breaks only where a stand-alone one does. Only
+ * what is drawn changes: what is read aloud is the text as it is.
  */
-internal fun addressBreaks(text: String): String = WEB_ADDRESS.replace(text) { m ->
-    val a = m.value
-    val start = a.indexOf("://") + 3
-    buildString(a.length + 8) {
-        append(a, 0, start)
-        for (i in start until a.length) {
-            val ch = a[i]
-            if ((ch == '.' || ch == '/') && i > start) append(ZERO_WIDTH_SPACE)
+internal fun addressBreaks(text: String): String = WEB_ADDRESS.replace(text) { m -> addressWrap(m.value) }
+
+/**
+ * [value] (a web address, a host, an app's package or a link) as it is drawn: a break opportunity (a zero-width
+ * space) right after the scheme's "://" and after each "/" and "." that follows, never before one, so a line that
+ * wraps ends on "/" or "." and the next starts a new part; and a word joiner after each "-", so no line ends with a
+ * "-". Only what is drawn changes: what is read aloud and what is copied is the value as it is
+ * ([withoutBreakMarks]).
+ */
+internal fun addressWrap(value: String): String {
+    val start = value.indexOf("://").let { if (it < 0) 0 else it + 3 }
+    return buildString(value.length + 8) {
+        append(value, 0, start)
+        if (start > 0) append(ZERO_WIDTH_SPACE)
+        for (i in start until value.length) {
+            val ch = value[i]
             append(ch)
+            if ((ch == '/' || ch == '.') && i < value.length - 1) append(ZERO_WIDTH_SPACE)
+            if (ch == '-') append(WORD_JOINER)
         }
     }
 }
 
+/** [drawn] as it is read aloud and copied: the drawn text with exactly its break marks (U+200B, U+2060) taken out. */
+internal fun withoutBreakMarks(drawn: String): String = drawn.filterNot { it == ZERO_WIDTH_SPACE || it == WORD_JOINER }
+
 /**
- * [packageName] (an app's package, such as com.example.bank) with the same break opportunity before each of its dots
- * as [addressBreaks] gives a web address, so a package too long for its line breaks between its own parts, never inside
- * one. Only what is drawn changes: what is read aloud stays the package as it is.
+ * A text drawn as [drawn] is read aloud as [withoutBreakMarks] of it, with no description added and nothing else of
+ * its reading changed; a text with no break mark in it keeps its own reading.
  */
-internal fun packageBreaks(packageName: String): String = buildString(packageName.length + 8) {
-    packageName.forEachIndexed { i, ch ->
-        if (ch == '.' && i > 0) append(ZERO_WIDTH_SPACE)
-        append(ch)
-    }
+internal fun Modifier.heardWithoutBreakMarks(drawn: String): Modifier {
+    val heard = withoutBreakMarks(drawn)
+    return if (heard == drawn) this else semantics { text = AnnotatedString(heard) }
 }
+
+/**
+ * [packageName] (an app's package, such as com.example.bank) drawn as [addressWrap] draws any address: a break
+ * opportunity after each of its dots and a word joiner after each "-", so a package too long for its line breaks
+ * between its own parts, never inside one. Only what is drawn changes: what is read aloud stays the package as it is.
+ */
+internal fun packageBreaks(packageName: String): String = addressWrap(packageName)
 
 /**
  * A row of buttons that wraps onto the next line when they do not fit, instead of squeezing the last ones until their
@@ -223,23 +241,11 @@ internal fun signInNaming(screen: io.silencelen.andvari.core.app.EntryScreen.Sig
 internal val WORD_JOINER: Char = Char(0x2060)
 
 /**
- * [origin] as the server line draws it: a break opportunity (a zero-width space) after the scheme's "://" and after
- * each "/" and "." that follows, never before one, so a line that wraps ends on "/" or "." and the next starts a new
- * part. A break before a "." could end a line on a complete-looking host: "https://andvaripass.com" over
- * ".evil.example". Only what is drawn changes: what is read aloud is the origin as it is.
+ * [origin] as the server line draws it: [addressWrap], the one rule every drawn address follows (a break only after
+ * "://", "/" or ".", and no line ending with a "-"). Only what is drawn changes: what is read aloud is the origin as
+ * it is.
  */
-internal fun originBreaks(origin: String): String {
-    val start = origin.indexOf("://").let { if (it < 0) 0 else it + 3 }
-    return buildString(origin.length + 8) {
-        append(origin, 0, start)
-        if (start in 1 until origin.length) append(ZERO_WIDTH_SPACE)
-        for (i in start until origin.length) {
-            val ch = origin[i]
-            append(ch)
-            if ((ch == '.' || ch == '/') && i < origin.length - 1) append(ZERO_WIDTH_SPACE)
-        }
-    }
-}
+internal fun originBreaks(origin: String): String = addressWrap(origin)
 
 /**
  * [text] as a naming line draws it: a word joiner after each "-", so no drawn line ends with a "-". A line ending in
@@ -250,7 +256,7 @@ internal fun originBreaks(origin: String): String {
 internal fun holdHyphens(text: String): String = text.replace("-", "-$WORD_JOINER")
 
 /**
- * [email] as the account line draws it: a break opportunity (a zero-width space) after each "@", "_" and ".",
+ * [email] as the account line draws it: a break opportunity (a zero-width space) after each "@", "_", "." and "/",
  * never before one, so a line that wraps ends on one of them and the next starts a new part. Only what is drawn
  * changes: what is read aloud, and what describes the field, is the email as it is.
  */
@@ -258,7 +264,7 @@ internal fun emailBreaks(email: String): String = buildString(email.length + 8) 
     for (i in email.indices) {
         val ch = email[i]
         append(ch)
-        if ((ch == '@' || ch == '_' || ch == '.') && i < email.length - 1) append(ZERO_WIDTH_SPACE)
+        if ((ch == '@' || ch == '_' || ch == '.' || ch == '/') && i < email.length - 1) append(ZERO_WIDTH_SPACE)
     }
 }
 
@@ -282,7 +288,7 @@ internal fun TwoQuietLines(lines: NamingLines) {
         if (account != null && spokenAccount != null) {
             QuietLine(Icons.Filled.Person, holdHyphens(emailBreaks(account)), spokenAccount, MaterialTheme.typography.bodyMedium)
         }
-        QuietLine(Icons.Filled.Dns, holdHyphens(originBreaks(lines.origin)), lines.spokenServer, MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+        QuietLine(Icons.Filled.Dns, originBreaks(lines.origin), lines.spokenServer, MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
     }
 }
 
@@ -313,7 +319,7 @@ private fun QuietLine(mark: androidx.compose.ui.graphics.vector.ImageVector, sho
 internal fun InstanceName(label: InstanceLabel, style: TextStyle = MaterialTheme.typography.titleMedium) {
     Column(Modifier.padding(vertical = 4.dp)) {
         if (label.name.isNotEmpty()) Text(label.name, style = style)
-        Text(addressBreaks(label.origin), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+        Text(addressBreaks(label.origin), Modifier.heardWithoutBreakMarks(addressBreaks(label.origin)), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
         if (label.selfNamed) Say(CopyKey.AS_THE_SERVER_NAMES_ITSELF, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -525,7 +531,7 @@ internal val LocalInSettingsCard = staticCompositionLocalOf { false }
  */
 @Composable
 internal fun SettingsCard(content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = andvariCardColors()) {
+    Card(Modifier.fillMaxWidth(), colors = andvariCardColors(), border = andvariCardEdge()) {
         Column(Modifier.padding(16.dp)) {
             CompositionLocalProvider(LocalInSettingsCard provides true) { content() }
         }

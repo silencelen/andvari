@@ -1,6 +1,7 @@
 package io.silencelen.andvari.app
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
@@ -98,8 +99,8 @@ private val AndvariDark = darkColorScheme(
 )
 
 private val AndvariLight = lightColorScheme(
-    // Light primary #7D5E14 (web --gold-text): text in it reads 4.63:1 on a card
-    // (surfaceContainerHighest), 4.98:1 in a dialog, 5.26:1 on the page; white labels 6.03:1.
+    // Light primary #7D5E14 (web --gold-text): text in it reads 5.68:1 on a light card (its plate is the surface,
+    // #FBF8F1), 4.98:1 in a dialog, 5.26:1 on the page, 4.63:1 on the filled-card token #E9E1CF; white labels 6.03:1.
     primary = Color(0xFF7D5E14),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFECDCAE),
@@ -108,8 +109,9 @@ private val AndvariLight = lightColorScheme(
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFECE2C8),
     onSecondaryContainer = Color(0xFF2C2517),
-    // The success green, also the placeholders' tone: #42672F reads 5.02:1 on a card (surfaceContainerHighest), 5.40:1
-    // in a dialog, 5.70:1 on the light ground #F4EFE4, above the 4.5:1 small text needs.
+    // The success green, also the placeholders' tone: #42672F reads 6.16:1 on a light card (#FBF8F1), 5.40:1 in a
+    // dialog, 5.70:1 on the light ground #F4EFE4 and 5.02:1 on the filled-card token #E9E1CF, above the 4.5:1 small
+    // text needs.
     tertiary = Color(0xFF42672F),
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFD7E6CB),
@@ -124,7 +126,7 @@ private val AndvariLight = lightColorScheme(
     inverseSurface = Color(0xFF2C2517),
     inverseOnSurface = Color(0xFFEDE4D0),
     inversePrimary = Gold,
-    error = Color(0xFFA33A28), // 5.05:1 on a card, 5.43:1 in a dialog, 5.74:1 on the page
+    error = Color(0xFFA33A28), // 6.20:1 on a light card, 5.43:1 in a dialog, 5.74:1 on the page, 5.05:1 on #E9E1CF
     onError = Color.White,
     errorContainer = Color(0xFFF6DED7),
     onErrorContainer = Color(0xFF5C1F12), // 9.85:1 — error-surface TEXT uses this
@@ -137,21 +139,57 @@ private val AndvariLight = lightColorScheme(
     surfaceContainerLow = Color(0xFFFBF8F1),
     surfaceContainer = Color(0xFFF4EFE4),
     surfaceContainerHigh = Color(0xFFEFE9DB),
-    surfaceContainerHighest = Color(0xFFE9E1CF), // secondary #7D5E14 on this = 4.63:1 — do not darken
+    // Material's filled-card token, which a Switch's unchecked track still reads. The light cards' shared plate is the
+    // surface, #FBF8F1, from the theme's card look. Secondary #7D5E14 reads 4.63:1 on this token — do not darken.
+    surfaceContainerHighest = Color(0xFFE9E1CF),
 )
 
 /**
- * The colours of a filled card that keeps Material's own plate: its words in the theme's full text colour. Material
- * would give a default card's words the colour it pairs with the card's plate, and in the light scheme that plate
- * equals surfaceVariant, so the words came out in the quiet onSurfaceVariant. A card that chooses its own plate does
- * not take these: it passes that plate to CardDefaults.cardColors and keeps the words Material pairs with it. These
- * are built on the filled card's colours, so an elevated or outlined card would lose its own plate here.
+ * How the theme draws a card: its [plate], behind the card's words, and its [edge], the line around it, or null for
+ * none. [AndvariTheme] provides the light or the dark look through [LocalCardLook]; [andvariCardColors] reads the
+ * plate and [andvariCardEdge] the edge, so every card follows the theme in use.
+ */
+@Immutable
+internal class CardLook(val plate: Color, val edge: BorderStroke?)
+
+/**
+ * The dark card look: an unspecified plate, so a card keeps Material's filled-card plate (the dark scheme's
+ * surfaceContainerHighest, #2E2820), and no edge. Dark cards are drawn as before.
+ */
+internal val DarkCardLook = CardLook(plate = Color.Unspecified, edge = null)
+
+/**
+ * The light card look: the light surface (#FBF8F1) as the plate, a step lighter than the page (#F4EFE4), and a 1 dp
+ * line in the light outlineVariant (#E0D8C5) around it. On Material's filled-card plate (#E9E1CF), barely darker than
+ * the page, a list of light cards read as one flat beige.
+ */
+internal val LightCardLook = CardLook(
+    plate = AndvariLight.surface,
+    edge = BorderStroke(1.dp, AndvariLight.outlineVariant),
+)
+
+/**
+ * The colours of a card in the theme's card look: the plate of [LocalCardLook] unless the caller passes its own, and
+ * the words in the theme's full text colour. In the light theme the plate is the light surface (#FBF8F1); in the dark
+ * theme it is unspecified, which keeps Material's filled-card plate. Material would give a card's words the colour it
+ * pairs with the card's plate, and on its light filled-card plate, which equals surfaceVariant, that was the quiet
+ * onSurfaceVariant; these keep the words in onSurface. A card that chooses its own plate does not take these: it
+ * passes that plate to CardDefaults.cardColors and keeps the words Material pairs with it. These are built on the
+ * filled card's colours, so an elevated or outlined card would lose its own plate here.
  */
 @Composable
 fun andvariCardColors(
-    containerColor: Color = Color.Unspecified,
+    containerColor: Color = LocalCardLook.current.plate,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ): CardColors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor)
+
+/**
+ * The edge of a card in the theme's card look, for each card's border: in the light theme a 1 dp line in the light
+ * outlineVariant (#E0D8C5), which gives the card a boundary against what lies behind it; in the dark theme none,
+ * as before.
+ */
+@Composable
+internal fun andvariCardEdge(): BorderStroke? = LocalCardLook.current.edge
 
 /**
  * The item tile's colors, the web's --glyph-hi, --glyph-lo, --edge-strong and --gold-bright: the plate's gradient from
@@ -177,6 +215,9 @@ internal val LightTileColors = TileColors(
 
 /** The tile colors of the theme in use; [AndvariTheme] provides the light or the dark ones with its scheme. */
 val LocalTileColors = staticCompositionLocalOf { DarkTileColors }
+
+/** The card look of the theme in use; [AndvariTheme] provides the light or the dark one with its scheme. */
+internal val LocalCardLook = staticCompositionLocalOf { DarkCardLook }
 
 private val serif = FontFamily.Serif
 private val AndvariType = Typography(
@@ -299,7 +340,10 @@ fun AndvariTheme(content: @Composable () -> Unit) {
         ThemeMode.Dark -> true
         ThemeMode.Auto -> isSystemInDarkTheme()
     }
-    CompositionLocalProvider(LocalTileColors provides if (dark) DarkTileColors else LightTileColors) {
+    CompositionLocalProvider(
+        LocalTileColors provides if (dark) DarkTileColors else LightTileColors,
+        LocalCardLook provides if (dark) DarkCardLook else LightCardLook,
+    ) {
         MaterialTheme(
             colorScheme = if (dark) AndvariDark else AndvariLight,
             typography = AndvariType,

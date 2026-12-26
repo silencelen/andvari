@@ -154,6 +154,17 @@
   white-space: nowrap;
 }
 
+/* Who and where above a master-password field, two quiet lines (trustgate.ts quietLineElements), no visible
+   labels. Neither line is ever cut or shortened: its value wraps by addressbreak.ts's rule (a <wbr> after "/" and ".",
+   held pairs on one line in .addr-hold), and only a part wider than the whole line breaks inside (overflow-wrap). */
+.quiet-lines { margin: 0 0 12px; }
+.quiet-line { display: flex; justify-content: center; align-items: flex-start; gap: 6px; margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-dim); }
+.quiet-line + .quiet-line { margin-top: 4px; }
+.quiet-icon { flex: none; margin-top: 2.5px; }
+.quiet-value { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+.quiet-address .quiet-value { font-family: var(--mono); }
+.addr-hold { white-space: nowrap; }
+
 html { width: 360px; }
 body {
   margin: 0;
@@ -217,7 +228,9 @@ body:has(#msg:not([hidden])) #locked .hero { display: none; }
 .server-origin {
   display: block; margin: 3px 0 0;
   font-family: var(--mono); font-size: 11px; color: var(--ink-dim);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr;
+  /* The whole origin, never cut (popup.ts draws it by the address rule): it wraps after a "/" or a ".", and only a
+     part wider than the whole line breaks inside, never inside a held pair (.addr-hold). */
+  overflow-wrap: anywhere; direction: ltr;
 }
 .server-origin:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 
@@ -242,9 +255,6 @@ body:has(#msg:not([hidden])) #locked .hero { display: none; }
 /* In the two stops "Forget this server" is the only way on, and it was an 11px dim link with a
    2px ring around it. It is a whole-width button now, plain (not gold: it deletes this browser's copy). */
 .confirm-server .confirm-server-forget { width: 100%; font-size: 13px; color: var(--ink); padding: 9px 12px; }
-/* The password label names an email and an origin: never uppercased, which would hide the letters an origin is told
-   apart by (a capital I and a small l look alike in capitals). */
-#password-label { text-transform: none; letter-spacing: normal; font-size: 11.5px; }
 .confirm-server-origin {
   display: block; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--edge); border-radius: var(--radius);
   font-family: var(--mono); font-size: 12px; color: var(--ink); overflow-wrap: anywhere; direction: ltr;
@@ -278,6 +288,9 @@ input {
 }
 /* A field takes the same focus ring as every press (button:focus-visible below), web parity. */
 input:focus, textarea:focus, select:focus { outline: 2px solid var(--focus); outline-offset: 2px; border-color: var(--focus); }
+/* Typing brings the search field into view, with the room its focus ring takes, also where the page itself scrolls (a
+   large zoom). */
+#search { scroll-margin: 5px; }
 /* Cut A: buttons/links had no focus indicator at all; one ≥3:1 ring (web parity). */
 button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* a11y 7b: placeholders carried faint (≈2.8:1); bump to --ink-dim (≈6.3:1 dark, higher light).
@@ -375,14 +388,18 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
 .personal-change button[hidden], .personal-change-coholders[hidden] { display: none; } /* A6: "Use new" stays hidden until co-holders load */
 .personal-change-coholders { display: block; margin-top: 6px; font-weight: 400; }
 .grants-waiting { cursor: default; font-weight: 500; } /* A6 (§1.7): informational, not a link */
+.grants-waiting:hover { background: color-mix(in oklab, var(--danger) 12%, transparent); border-color: color-mix(in oklab, var(--danger) 30%, transparent); }
 /* The item-replay notice's plain line (a deleted item that stays deleted): the calm plate, set in line with the strips. */
 .item-replay-note { margin: 10px 16px 0; }
-/* Each item-replay line: its words, then its Dismiss at the line's end, in the link gold, as the web's notices have it:
-   on the right of the last line of words, or under it on the right where that line is full. The words keep the line's
-   whole width, so three notices stay whole in the popup's first view; the press keeps its 24 px height, set on the line
-   of words it ends without making that line taller. */
-#item-replay > .must-change-strip, #item-replay > .item-replay-note { display: flow-root; }
-#item-replay .item-replay-dismiss { float: right; margin: -4px 0 -4px 12px; }
+/* Each item-replay line: its words, then its Dismiss at the line's end, as the web's notices have it: on the right of the
+   last line of words, or under it on the right where that line is full; in the link gold, but for the danger strip's
+   (below). The words keep the line's whole width, so three notices stay whole in the popup's first view; the press keeps
+   its 24 px height, set on the line of words it ends without making that line taller. */
+#item-replay > .must-change-strip, #item-replay > .item-replay-note, #copy-notices > .must-change-strip, #copy-notices > .item-replay-note, #held-saves-lost { display: flow-root; }
+#item-replay .item-replay-dismiss, #copy-notices .item-replay-dismiss, #held-saves-lost .item-replay-dismiss { float: right; margin: -4px 0 -4px 12px; }
+/* On the danger strip the link gold is too faint in the light theme (4.39 to 1), so there the press has the strip's own
+   color, and an underline tells it apart. */
+#item-replay .must-change-strip .item-replay-dismiss, #copy-notices .must-change-strip .item-replay-dismiss, #held-saves-lost .item-replay-dismiss { color: inherit; text-decoration: underline; }
 /* Where a new login is saved: the popup's switch and the options page's default list the same rows (vaultrows.ts). */
 .save-vault[hidden], .vault-rows:empty { display: none; }
 .vault-rows { display: flex; flex-direction: column; gap: 2px; margin: 4px 16px 6px; }
@@ -576,13 +593,13 @@ input:disabled { opacity: 0.6; cursor: not-allowed; }
   background: conic-gradient(var(--gold) calc(var(--p) * 1%), var(--edge) 0); position: relative; }
 .ring::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--bg-raised); }
 
-/* ---- footer: lock + open web vault, then diagnostics (ping + hoard count) ---- */
+/* ---- footer: the Quick unlock row, then lock, sign out and open web vault ---- */
 .pop-foot {
   display: flex; flex-direction: column; gap: 5px;
   padding: 10px 14px; border-top: 1px solid var(--edge); background: var(--bg);
 }
 .foot-row { display: flex; align-items: center; gap: 10px; }
-#open-vault, #count { margin-left: auto; }
+#open-vault { margin-left: auto; }
 /* a11y-webext--9 (WCAG 2.5.8): these compute to ~16-18px tall on their text alone. The visual
    treatment stays a bare link — the target is grown with vertical padding and a min-height, and
    the row's `gap` keeps neighbouring targets from overlapping. */
@@ -617,6 +634,42 @@ body:has(#msg:not([hidden])) #locked .qu-block { margin-top: 0; padding-top: 0; 
 .qu-offer p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.4; color: var(--ink); }
 .qu-acts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .qu-acts .sm, .primary.sm, .ghost.sm { padding: 6px 12px; font-size: 12.5px; }
+/* The active tab's capture, saved from the popup where the page builds no Save press (popup.ts renderTabCapture): first
+   in the unlocked view, its label on the popup's own ground above the quick unlock offer's calm card. */
+#unlocked > #captured-tab { margin: 10px 16px 2px; }
+/* The label's words start 14px from the popup's edge, as the other labels' do (.section-label's own 14px, on a box at
+   the popup's edge). The section stands 16px in, in line with its cards, so the label steps 2px out of it and keeps no
+   padding at its start: with the section's 16px and its own 2px its words began 18px in. */
+#captured-tab > .section-label { margin-left: -2px; padding: 0 2px 4px 0; }
+#captured-tab > .qu-offer { margin: 0; }
+#captured-tab .qu-offer p { margin: 0; }
+#captured-tab .qu-offer p + p { margin-top: 6px; }
+#captured-tab .qu-acts { margin-top: 8px; }
+/* Save and Not now share one row, Save first, as on the page's banner. A primary press is as wide as its row
+   (button.primary), and here that pushed Not now under Save; Save takes its own width instead. At large text the row
+   still wraps, Save first. */
+#captured-tab .qu-acts .primary { width: auto; }
+/* The site, the username and the vault: mono and in ink, since gold text in the popup is a link. A long host wraps by
+   the address rule (popup.ts tabCaptureRuns) and is never cut: no line of it ends with a hyphen or starts with a dot,
+   and only a part wider than the whole line breaks inside. The whole host is what tells a lookalike apart. */
+#captured-tab .hl { font-family: var(--mono); color: var(--ink); overflow-wrap: anywhere; unicode-bidi: isolate; }
+/* The answer to a press, a bare line in the card: green once saved, red when refused; a run in it takes the line's color. */
+#captured-tab .captured-result.ok { color: var(--ok); }
+#captured-tab .captured-result.err { color: var(--danger); }
+#captured-tab .captured-result .hl { color: inherit; }
+/* A capture lost before it was saved is a failed save: the warning plate in place of the calm card, every word in the
+   plate's danger color, and no press. It takes the calm card's padding, so its words start where a card's do: the
+   plate's own 10px put them 2px short. */
+#captured-tab > .msg { margin: 0; padding: 10px 12px; }
+#captured-tab .msg p { margin: 0; }
+/* A tab that holds a login and a card draws two cards, either of them a lost capture's plate, and with margin 0 on
+   both they touched. The second stands under the first by the gap a calm card leaves under it (.qu-offer's 12px).
+   A card not drawn stays in the section, hidden, so only a shown card after a shown card moves: a lone card keeps its
+   place under the label, and the section's own edges stay where they were. */
+#captured-tab > .qu-offer:not([hidden]) + .qu-offer:not([hidden]),
+#captured-tab > .qu-offer:not([hidden]) + .msg:not([hidden]),
+#captured-tab > .msg:not([hidden]) + .qu-offer:not([hidden]),
+#captured-tab > .msg:not([hidden]) + .msg:not([hidden]) { margin-top: 12px; }
 /* Settings on/off row lives in the footer; the toggle is a plain gold link. */
 .qu-settings { justify-content: space-between; }
 .qu-settings #qu-settings-state { font-size: 12px; }

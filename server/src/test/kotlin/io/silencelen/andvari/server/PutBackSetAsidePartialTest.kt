@@ -34,6 +34,7 @@ import kotlin.test.assertTrue
  * or owner, so that the file's owner binds it as it binds the server's user.
  */
 class PutBackSetAsidePartialTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     /** Every file in [dir] by name, with its bytes. */
     private fun files(dir: File): Map<String, List<Byte>> =
         (dir.listFiles() ?: emptyArray()).filter { it.isFile }.associate { it.name to it.readBytes().toList() }

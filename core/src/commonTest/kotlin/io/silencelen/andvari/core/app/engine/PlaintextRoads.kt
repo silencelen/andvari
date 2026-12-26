@@ -36,6 +36,7 @@ internal object PlaintextRoads {
             "switch or 10 minutes, and opens no grace",
         "VaultContent.backupFile" to "the backup export: the whole vault under a passphrase the holder of the device picks; asked as csvFile",
         "VaultContent.backupFileChars" to "as backupFile",
+        "VaultContent.backupInto" to "as backupFile, written into places the app gives",
         "VaultContent.pendingSavePassword" to "the password of a login an extension caught, shown before saving it",
         "VaultContent.readAttachment" to "a file of an item. Decided: opening or saving a file is a SHOW and is asked, as notes are",
         "VaultContent.fillCredential" to "a fill on a phone (FILL counts on the phones)",
@@ -70,6 +71,8 @@ internal object PlaintextRoads {
         "VaultContent.passkeyExcludes" to "credential ids of passkeys, which a page may know",
         "LinksApi.ownName" to "the account's own display name",
         "BiometricAnswer.useKey" to "a signature over the engine's challenge",
+        "DesktopAppApi.keepOffCarries" to "a copy's file name: vault-<32 hex>.db, a hash of origin and user id, already a name on disk",
+        "DesktopAppApi.keepOffAskedCopy" to "a copy's file name: vault-<32 hex>.db, a hash of origin and user id, already a name on disk",
     )
 
     val OUTSIDE_THE_ASK: Map<String, String> = linkedMapOf(
@@ -169,6 +172,11 @@ internal val gatedRoads: List<GatedRoad> = buildList {
     })
     add(GatedRoad("VaultContent.backupFileChars", opens = { content.openExport(ExportKind.BACKUP) }) { _ ->
         content.backupFileChars(AskWorld.BACKUP_PASSPHRASE.toCharArray(), AskWorld.BACKUP_PASSPHRASE.toCharArray()).also { content.closeExport() }
+    })
+    add(GatedRoad("VaultContent.backupInto", opens = { content.openExport(ExportKind.BACKUP) }) { _ ->
+        // Kept from the start: a lock while the file is being made leaves no open content to ask for at the end.
+        val c = content
+        c.backupInto(AskWorld.BACKUP_PASSPHRASE.toCharArray(), AskWorld.BACKUP_PASSPHRASE.toCharArray(), MemoryBackupPlaces()).also { c.closeExport() }
     })
     add(GatedRoad("VaultContent.pendingSavePassword") { _ -> content.pendingSavePassword(catchALogin()) })
     add(GatedRoad("VaultContent.readAttachment") { s ->

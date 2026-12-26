@@ -95,13 +95,13 @@ test("a line the person dismissed is not drawn; the others are", async () => {
   assert.deepEqual(all.lines, []);
 });
 
-test("while a notice stands the popup opens at the top: the search takes the focus without scrolling; with none, as before", async () => {
+test("the popup opens at the top, with a notice and without one: the search takes the focus without scrolling", async () => {
   const d = await drawnOver({ ...lockedStatus, unlocked: true, email: EMAIL, itemReplay: NOTICES });
   assert.equal(d.searchFocused, true, "the search has the focus, so typing searches at once");
   assert.equal(d.searchFocus?.preventScroll, true, "and took it without scrolling the notices out of the first view");
   const none = await drawnOver({ ...lockedStatus, unlocked: true, email: EMAIL, itemReplay: [] });
   assert.equal(none.searchFocused, true);
-  assert.notEqual(none.searchFocus?.preventScroll, true, "with no notice, the search takes the focus as it did before");
+  assert.equal(none.searchFocus?.preventScroll, true, "and with no notice too: other lines can stand above the list");
 });
 
 test("nothing is drawn where nothing was kept off, where every count is zero, or while the vault is locked", async () => {

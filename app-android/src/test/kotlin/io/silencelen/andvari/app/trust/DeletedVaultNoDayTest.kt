@@ -82,8 +82,8 @@ class DeletedVaultNoDayTest {
     @Test
     fun theRowsOffersReadDeletedNeverTheDay() {
         val screens = src("VaultScreens.kt")
-        assertTrue("if (owner && v.deleted) {\n        Quieter(UiText.ph(Placeholder.VAULT_RESTORE)" in screens, "Restore from \"deleted\"")
-        assertTrue("if (owner && !v.deleted && v.writable) {" in screens, "Delete only on a vault that is not deleted")
+        assertTrue("if (owner && v.deleted) {\n                        DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_RESTORE))" in screens, "Restore from \"deleted\"")
+        assertTrue("val canDelete = owner && !v.deleted && v.writable" in screens && "if (canDelete) {\n                        DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_DELETE))" in screens, "Delete only on a vault that is not deleted")
         assertTrue("v.role == RoleInVault.OWNER && v.writable && !v.deleted" in screens, "Rename only on a vault that is not deleted")
         assertTrue("deletedLine(v)?.let { Quiet(it) }" in screens, "the row draws the deleted vault's line")
         val reads = Regex("""v\.purgeAtMs""").findAll(screens).count()

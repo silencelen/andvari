@@ -70,8 +70,13 @@ export type SealKind = (typeof SEALED_KINDS)[number];
  *  held. A write by anyone else can at most show a false count. `saveVault` (one global slot, `{userId, vaultId}`) is the
  *  toolbar popup's switch of the vault a new login is saved in, which ends with the browser session or a lock: only an
  *  account's own vault the write gate lets a new login into is ever written to, and the banner names it before a save,
- *  so a write by anyone else can at most move the switch to another such vault of the person's. */
-export const PLAIN_KINDS = ["lockNotice", "updateCheckedAt", "updateChannelQuiet", "forkSeen", "capturesLost", "saveVault"] as const;
+ *  so a write by anyone else can at most move the switch to another such vault of the person's. `toolbarMarks` (one
+ *  global slot, `Record<tabId, { login?: at, card?: at }>`) marks the tabs holding a capture their page could not offer
+ *  as a press: per tab, when each kind it holds (a login, a card, or both) was marked. So a capture lost in a stop of
+ *  the worker (a card, held in memory only; a login where there is no key store) is told at the next start instead of
+ *  waiting unseen. It holds only the tab, the kinds and when, never what was captured or where. A write by anyone else
+ *  can at most show a false "not kept" line for a tab. */
+export const PLAIN_KINDS = ["lockNotice", "updateCheckedAt", "updateChannelQuiet", "forkSeen", "capturesLost", "saveVault", "toolbarMarks"] as const;
 export type PlainKind = (typeof PLAIN_KINDS)[number];
 
 /** Kinds sealed under the custody epoch, which every lock advances. */
@@ -80,7 +85,7 @@ const EPOCH_BOUND: ReadonlySet<SealKind> = new Set<SealKind>(["session", "tabs"]
 /** The storage.session key a record lives under: the worker's existing keys (two global slots, the rest under the
  *  origin's `ns.<originKey>.` namespace). */
 export function slotKey(kind: SealKind | PlainKind, originKey: string): string {
-  return kind === "session" || kind === "tabs" || kind === "lockNotice" || kind === "capturesLost" || kind === "saveVault" ? kind : nsKey(originKey, kind);
+  return kind === "session" || kind === "tabs" || kind === "lockNotice" || kind === "capturesLost" || kind === "saveVault" || kind === "toolbarMarks" ? kind : nsKey(originKey, kind);
 }
 
 /** The two lock-scoped slots ([EPOCH_BOUND]), which every lock erases. */
@@ -94,6 +99,7 @@ export function classifySessionKey(key: string): SessionKeyClass {
   if (key === "lockNotice") return { cls: "plain", kind: "lockNotice" };
   if (key === "capturesLost") return { cls: "plain", kind: "capturesLost" };
   if (key === "saveVault") return { cls: "plain", kind: "saveVault" };
+  if (key === "toolbarMarks") return { cls: "plain", kind: "toolbarMarks" };
   const m = /^ns\.[0-9a-f]{16}\.([A-Za-z]+)$/.exec(key);
   if (m) {
     const k = m[1]!;

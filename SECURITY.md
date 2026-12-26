@@ -1,10 +1,15 @@
 # Security policy
 
-andvari is an open-source password manager. Your vault is locked and unlocked on your
-devices with your master password, and the server keeps it encrypted and can't open
-it, unless you chose to let a family server's operator restore your account. The apps
-check the server's signatures; the web version is sent by the server each time, so on
-the web you trust the server to send honest code. Cryptographic soundness and
+andvari is an open-source password manager. Your vault is locked and unlocked on your devices with your master password, and the server keeps it
+encrypted and can't open it. Someone with a copy of the server's data can still try to guess a weak
+master password offline, so choose a strong one. A family server may offer operator recovery, and an
+account can turn it on. Then the operator, or anyone who has the recovery sheet and a copy of the
+server's data, can open that account's vault, act as that account, and read every shared vault it
+belongs to, including vaults other people share with it. The public server doesn't offer operator
+recovery. The apps, the extension and the command-line client run no code the server sends, and the apps and
+the extension check the server's identity card, which its operator signs, and stay pinned to it. The
+web version is sent by the server each time, so on the web you trust the server, and any proxy or
+CDN in front of it, to send honest code. Cryptographic soundness and
 client-side confidentiality are the whole product, so security reports are taken
 seriously and we'd genuinely rather hear from you.
 
@@ -51,8 +56,9 @@ by automated scanners without a demonstrated impact.
 ## Supported versions
 
 Only the latest release of each app and of the server is supported. Security fixes go
-out in the next release. (Version fields: `ANDVARI_CLIENT_VERSION` / the per-client
-manifests.)
+out in the next release. (Version fields: `ANDVARI_CLIENT_VERSION` in `core/`, which the server uses and the desktop, Android and
+web versions must match, as `scripts/verify.sh` checks; `extension/manifest.json` for the extension;
+`MARKETING_VERSION` in `app-ios/project.yml` for the iPhone app.)
 
 ## Disclosure
 

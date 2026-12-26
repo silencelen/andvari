@@ -96,6 +96,21 @@ internal class IphoneForm(
     private var startsMade = HashMap<String, () -> String?>()
 
     /**
+     * How a list read draws a press that puts away lines told once ([toldOnce]): the [words] it puts away, the ids of the
+     * rows above it and of the questions over the page ([above]), and the model's clock at the list read that first drew
+     * it so.
+     */
+    private class LinesShown(val words: List<String>, val above: List<String>, val sinceMs: Long)
+
+    /**
+     * The presses that put away lines told once ([toldOnce]) as the newest list read drew them, by their ids, and the
+     * [generation] of that read ([linesOf]). [linesMade] collects the rows each one puts away while a list is built.
+     */
+    private var linesShown: Map<String, LinesShown> = HashMap()
+    private var linesOf = 0
+    private var linesMade = HashMap<String, List<IphoneRow>>()
+
+    /**
      * The build of the newest list of this form ([list]): a tap that the newest list offers is checked against the list
      * this build makes at the moment of the tap, and acts through that fresh list's row.
      */
@@ -156,8 +171,10 @@ internal class IphoneForm(
         val made = startsMade
         val pull = refreshMade
         val syncs = syncingMade
+        val told = linesMade
         pageNamed = null
         startsMade = HashMap()
+        linesMade = HashMap()
         reading = false
         try {
             baseMade = base() to pageNamed
@@ -167,6 +184,7 @@ internal class IphoneForm(
             startsMade = made
             refreshMade = pull
             syncingMade = syncs
+            linesMade = told
             reading = true
         }
     }
@@ -328,6 +346,31 @@ internal class IphoneForm(
         return policyWipeNumber
     }
 
+    /** The answer that [saidMark] was last asked for, and the mark it was given: a slot of its own. */
+    private var saidAnswer: Any? = null
+    private var saidNumber = 0L
+
+    /**
+     * The mark of [of], the answer the frame draws above the screen on show ([Said]). It is part of the key that a
+     * screen reader says the answer once by ([IphoneRow.Line.onceKey]). It stays the same while [of] is the object
+     * asked for last, and another object gets a number never given before, so that the same words answered a second
+     * time are said again. Only the object's identity is compared, never what it says. While the model still has the
+     * object as its answer ([saidFollow]), it stays held, even on a screen that does not show it, so that coming back
+     * to its own screen is no new answer.
+     */
+    fun saidMark(of: Any): Long {
+        if (of !== saidAnswer) {
+            saidAnswer = of
+            saidNumber++
+        }
+        return saidNumber
+    }
+
+    /** The model's answer is now [now], null for none. An earlier answer that [saidMark] still holds is let go of. */
+    fun saidFollow(now: Any?) {
+        if (now !== saidAnswer) saidAnswer = null
+    }
+
     /** The ids the newest list draws as an echoed input and as an enabled tick: only these take [typed] and [tick]. */
     private var echoIds: Set<String> = emptySet()
     private var tickIds: Set<String> = emptySet()
@@ -355,6 +398,7 @@ internal class IphoneForm(
         offers = HashMap()
         scans = HashMap()
         starts = HashMap()
+        linesShown = HashMap()
         build = null
     }
 
@@ -373,6 +417,7 @@ internal class IphoneForm(
         listed(this)
         this.build = build
         startsMade = HashMap()
+        linesMade = HashMap()
         pageNamed = null
         sheetNamed = null
         baseMade = null
@@ -417,6 +462,7 @@ internal class IphoneForm(
         scans = walked.scans
         starts = made.filterKeys { it in walked.starts }
         echoes.keys.retainAll(walked.echo)
+        noteLines(rows)
         val of = generation
         val mark = fileMark
         // A clip whose time or page is over is let go at the read too, so that its text never waits for a take.
@@ -557,6 +603,7 @@ internal class IphoneForm(
     private fun fresh(): Walked? {
         val make = build ?: return null
         refreshMade = null
+        linesMade = HashMap()
         building++
         val rows = try {
             make()
@@ -730,6 +777,64 @@ internal class IphoneForm(
             tap = tapOf(listOf("press", id), id, sends, enabled && !shownBusy, action, null, mayBeEmpty = mayBeEmpty),
             symbol = symbol,
         )
+    }
+
+    /**
+     * Says that the press [id] of the page being built puts away [lines], rows whose words are told once and are gone then,
+     * such as what a lock cut short or what left this phone. In the first second after they come to where they stand
+     * ([IphoneTrustModel.LINES_FIRST_SECOND_MS]) that press does nothing, so that the second touch of a double tap, or a
+     * touch meant for what stood there before, doesn't put away words that nobody has read yet. After that it acts at
+     * once. The second begins with the list read that first draws these words on the page on show. It begins again on
+     * another page, with other words, when a row above the press comes or goes, when a question over the page comes or
+     * goes, and when the app comes back to the front ([IphoneTrustModel.inFrontSinceMs]). [lines] may still grow while the
+     * page is built; outside a build this does nothing.
+     */
+    fun toldOnce(id: String, lines: List<IphoneRow>) {
+        if (building > 0) linesMade[id] = lines
+    }
+
+    /**
+     * Notes the presses of [linesMade] as [rows], the list just read, draw them. One that the list before it drew on this
+     * page with the same words, under the same rows and the same questions over the page, keeps its time. Any other starts now.
+     */
+    private fun noteLines(rows: List<IphoneRow>) {
+        val made = linesMade
+        val before = if (linesOf == generation) linesShown else emptyMap()
+        linesOf = generation
+        linesShown = emptyMap()
+        if (made.isEmpty()) return
+        val above = HashMap<String, List<String>>()
+        val over = ArrayList<String>()
+        val ids = ArrayList<String>()
+        walk(rows) { row ->
+            if (row is IphoneRow.Ask && row.over) over += row.id
+            if (row.id in made) above[row.id] = ids.toList()
+            if (above.size < made.size) ids += row.id
+        }
+        val now = model.signOutHoldNow()
+        linesShown = made.mapValues { (id, lines) ->
+            val shown = LinesShown(wordsOf(lines), above[id].orEmpty() + over, now)
+            before[id]?.takeIf { it.words == shown.words && it.above == shown.above } ?: shown
+        }
+    }
+
+    /**
+     * Whether the words that the press [id] puts away ([toldOnce], of the list just built at the tap) have stood where they
+     * are for a second with the app in front; true for a press that puts away none.
+     */
+    private fun linesStood(id: String): Boolean {
+        val lines = linesMade[id] ?: return true
+        val shown = linesShown[id]?.takeIf { it.words == wordsOf(lines) } ?: return false
+        return model.signOutHoldNow() - maxOf(shown.sinceMs, model.inFrontSinceMs) >= IphoneTrustModel.LINES_FIRST_SECOND_MS
+    }
+
+    private fun wordsOf(lines: List<IphoneRow>): List<String> = lines.mapNotNull { row ->
+        when (row) {
+            is IphoneRow.Title -> row.text.shown()
+            is IphoneRow.Line -> row.text.shown()
+            is IphoneRow.Notice -> row.text.shown()
+            else -> null
+        }
     }
 
     /**
@@ -1187,7 +1292,8 @@ internal class IphoneForm(
      * and is made with no eye, no strength and no return key, whatever was asked; a hidden kind is always of one line.
      * [kitText]: a recovery kit's text, or groups of one, typed here ([IphoneRow.Input.kitText]). [inBar]: asked to
      * stand in the page's top bar, which the row grants a search only ([IphoneRow.Input.inBar]). [changed]: what a change
-     * of the typed text tells, with nothing of the text ([IphoneRow.Input.changed]).
+     * of the typed text tells, with nothing of the text ([IphoneRow.Input.changed]). [described]: the field's spoken
+     * description, never drawn ([IphoneRow.Input.described]); null where the field has none.
      */
     fun input(
         id: String,
@@ -1203,6 +1309,7 @@ internal class IphoneForm(
         kept: IphoneText? = null,
         inBar: Boolean = false,
         changed: (() -> Unit)? = null,
+        described: IphoneText? = null,
         start: (() -> String?)? = null,
     ): IphoneRow.Input {
         if (start != null) startsMade[id] = start
@@ -1226,6 +1333,7 @@ internal class IphoneForm(
             kept,
             inBar,
             changed,
+            described,
         )
     }
 
@@ -1295,10 +1403,11 @@ internal class IphoneForm(
      * A press acts as the same press of the list built at the tap: its action gets the texts that row [IphoneTap.sends]
      * and [IphoneTap.mayBeEmpty] and no other, and runs only while each of them is an input of that list and each of
      * its sends holds a text it takes ([named]). One run in flight for each press of each key: a second press before
-     * the first ended does nothing.
+     * the first ended does nothing. A press that puts away lines told once does nothing in their first second ([toldOnce]).
      */
     fun press(tap: IphoneTap, typed: Map<String, String>) {
         val (now, list) = offeredIn(tap) ?: return
+        if (!linesStood(now.id)) return
         val action = now.action ?: return
         val given = named(now.sends, now.mayBeEmpty, list, typed) ?: return
         val running = now.key to now.id

@@ -4,7 +4,30 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { format } from "node:util";
+import { afterAll, afterEach } from "vitest";
 import { LIMITS, realClock, type WaitClock, waitFor, waitForSync } from "./wait";
+
+/**
+ * A console.error in the journey process fails the journey. The web client's flow modules run in this process, and an
+ * error they logged reached only the run's log while every journey stayed green. Each call is recorded: the afterEach
+ * below fails the test it came in (a call in a beforeAll fails the file's first test), the afterAll below fails the
+ * file for a call in its own afterAll. No line is let through: the journeys logged none when this watch was added. The
+ * server's and the peers' stderr are gathered for a failure's message as before, and not checked here.
+ */
+const consoleErrors: string[] = [];
+const consoleError = console.error;
+console.error = (...args: unknown[]): void => {
+  consoleErrors.push(format(...args));
+  consoleError.apply(console, args);
+};
+function noConsoleErrors(): void {
+  const said = consoleErrors.splice(0);
+  if (said.length === 0) return;
+  throw new Error(`console.error was called ${said.length} time(s) in the journey process:\n${said.join("\n")}`);
+}
+afterEach(noConsoleErrors);
+afterAll(noConsoleErrors);
 
 /**
  * The real server in its test mode on 127.0.0.1, for the web journeys (design §7.1, §9.5). `andvari setup --test

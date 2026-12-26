@@ -124,6 +124,85 @@ class SavedSessions(private val secure: DeviceState) {
     fun accessToken(origin: String, emailNorm: String): String? =
         secure.get(key(origin, emailNorm))?.let { runCatching { WireJson.json.decodeFromString(Saved.serializer(), it) }.getOrNull()?.accessToken }
 
+    /** What the logout of a saved session came to ([logout]). */
+    enum class Logout {
+        /** The server took the logout: every session of this device there ended. */
+        ENDED,
+
+        /** The server refused the renewal of the saved session as one it holds no live session for. */
+        ALREADY_ENDED,
+
+        /** Nothing was sent: the origin is stopped here (a fork, a damaged pin, no pin in force). */
+        STOPPED,
+
+        /** The server gave no answer this device can read, to the logout or to its renewal. */
+        NO_ANSWER,
+
+        /** The renewal was not sent: an earlier one got no answer, and no try of it is left ([Host.refreshMay]). */
+        NO_TRY_LEFT,
+
+        /** The server refused the logout or the renewal by another answer (a rate limit, a fault of its own). */
+        REFUSED,
+    }
+
+    /**
+     * The logout of the saved session for ([origin], [emailNorm]), as a sign-out sends it: `POST /auth/logout` ends every
+     * session of this device at the server. A saved access token that lapsed (the server's `401`) is renewed ONCE with the
+     * saved refresh token under the host's own refresh rules ([Host.refreshMay]: a refresh out with no answer is sent once
+     * more only inside its window, never after it), and the logout goes again with the fresh one. The record is written as
+     * [reopen] writes it: its mark before the refresh goes, and the pair the refresh brought back. Both requests come from
+     * the host's dialer, so under a forked or damaged pin nothing is sent. Null when no session is saved.
+     */
+    suspend fun logout(host: Host, origin: String, emailNorm: String): Logout? {
+        val saved = saved(origin, emailNorm) ?: return null
+        var access = saved.accessToken
+        var refresh = saved.refreshToken
+        var outAt = saved.outAt
+        var triedAgain = saved.triedAgain
+        var renewal: Logout? = null
+        fun record() = secure.set(key(origin, emailNorm), WireJson.json.encodeToString(Saved.serializer(),
+            saved.copy(accessToken = access, refreshToken = refresh, refreshUnanswered = false, refreshOutAt = outAt, refreshTriedAgain = triedAgain)))
+        val client = host.open(origin, object : TokenSource {
+            private var asked = false
+            override fun accessToken() = access
+            override suspend fun refresh(staleAccessToken: String): Boolean {
+                if (asked) return false
+                asked = true
+                val wasOut = outAt
+                val wasTried = triedAgain
+                when (Host.refreshMay(outAt, triedAgain, host.clock())) {
+                    RefreshMay.NONE -> { renewal = Logout.NO_TRY_LEFT; return false }
+                    RefreshMay.AGAIN -> triedAgain = true
+                    RefreshMay.FIRST -> outAt = host.clock()
+                }
+                // The mark is written before the refresh goes: a run that ends while it is out leaves it.
+                record()
+                val body = WireJson.json.encodeToString(RefreshRequest.serializer(), RefreshRequest(refresh))
+                val r = host.open(origin, null).call(WireRoute.REFRESH, bodyJson = body,
+                    decode = { WireJson.json.decodeFromString(TokenPair.serializer(), it) })
+                if (Host.refreshOut(r)) { renewal = Logout.NO_ANSWER; return false }
+                if (r is WireResult.Refused && r.code == io.silencelen.andvari.core.client.net.ORIGIN_STOPPED) {
+                    // Stopped on this device: nothing was sent, so what was out before is out still.
+                    outAt = wasOut; triedAgain = wasTried; record(); renewal = Logout.STOPPED; return false
+                }
+                // An answer in the server's own envelope: nothing of this token is out any more.
+                outAt = null; triedAgain = false
+                if (r is WireResult.Ok) { access = r.value.accessToken; refresh = r.value.refreshToken; record(); return true }
+                // Only a refusal that ends the session says the server holds no live session for it.
+                renewal = if (r is WireResult.Refused && Host.endsSession(r)) Logout.ALREADY_ENDED else { record(); Logout.REFUSED }
+                return false
+            }
+        })
+        val r = client.call(WireRoute.LOGOUT, decode = { })
+        renewal?.let { return it }
+        return when {
+            r is WireResult.Ok -> Logout.ENDED
+            r.originStopped -> Logout.STOPPED
+            r is WireResult.NoAnswer -> Logout.NO_ANSWER
+            else -> Logout.REFUSED
+        }
+    }
+
     /** What reopening a saved session came to. */
     sealed class Reopen {
         /** The session is held on the host again. */

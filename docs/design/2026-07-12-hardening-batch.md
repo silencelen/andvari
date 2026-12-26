@@ -1,5 +1,7 @@
 # Cut 3 — Pre-migration hardening batch — 2026-07-12
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 > The quad-sweep's standalone code findings (`docs/assess/2026-07-11-quad-sweep.md`), re-verified
 > STILL-LIVE at HEAD by the cut-3 investigator. This is the "responsible integrity + honesty +
 > public-endpoint hardening" batch to land BEFORE real household secrets migrate — the backup/

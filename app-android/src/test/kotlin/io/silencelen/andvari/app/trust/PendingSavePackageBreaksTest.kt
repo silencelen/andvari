@@ -60,7 +60,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * An app's package in the list of logins from autofill to check breaks only right before one of its dots, never inside
+ * An app's package in the list of logins from autofill to check breaks only right after one of its dots, never inside
  * one of its dotted parts, at the largest text on a 360 dp phone: on the row's first line (the package and the user
  * name) and on the package beneath the app's name. Read from each line's own layout, with real text measuring, over a
  * vault whose queue holds an update step from an app with a long package. What is read aloud is the line as it is,
@@ -164,15 +164,15 @@ class PendingSavePackageBreaksTest {
 
     /**
      * Every line of [n]'s layout that ends inside the package (its first [packageEnd] characters, not counting break
-     * marks) ends right before a dot. At least one does: the package is too long for one line here.
+     * marks) ends right after a dot. At least one does: the package is too long for one line here.
      */
-    private fun breaksOnlyBeforeDots(n: SemanticsNode, packageEnd: Int, what: String) {
+    private fun breaksOnlyAfterDots(n: SemanticsNode, packageEnd: Int, what: String) {
         val layout = layoutOf(n, what)
         val drawn = layout.layoutInput.text.text
         var seen = 0
         var end = 0
         while (seen < packageEnd && end < drawn.length) {
-            if (drawn[end] != ZWSP[0]) seen++
+            if (drawn[end] != ZWSP[0] && drawn[end] != WJ[0]) seen++
             end++
         }
         val lines = (0 until layout.lineCount).map { drawn.substring(layout.getLineStart(it), layout.getLineEnd(it)).replace(ZWSP, "") }
@@ -181,13 +181,13 @@ class PendingSavePackageBreaksTest {
             val at = layout.getLineEnd(i)
             if (at <= 0 || at >= end) continue
             inside++
-            assertEquals('.', drawn[at], "$what: line ${i + 1} ends inside a dotted part of the package; lines: $lines")
+            assertEquals('.', drawn.substring(0, at).trimEnd(ZWSP[0], WJ[0]).last(), "$what: line ${i + 1} ends inside a dotted part of the package; lines: $lines")
         }
         assertTrue(inside > 0, "$what: the package wraps here, so its breaks are tested; lines: $lines")
     }
 
     @Test
-    fun atTheLargestTextOnANarrowPhoneThePackageBreaksOnlyBeforeItsDotsAndIsReadAloudWithoutBreakMarks() {
+    fun atTheLargestTextOnANarrowPhoneThePackageBreaksOnlyAfterItsDotsAndIsReadAloudWithoutBreakMarks() {
         val (c, p) = bed()
         val nodes = draw(c)
         val firstLine = p.host + "  " + Char(0xB7) + "  " + p.username
@@ -197,12 +197,13 @@ class PendingSavePackageBreaksTest {
         readAloudAsItIs(first, firstLine, "the row's first line")
         readAloudAsItIs(beneath, LONG_APP, "the package beneath")
 
-        breaksOnlyBeforeDots(first, LONG_APP.length, "the row's first line")
-        breaksOnlyBeforeDots(beneath, LONG_APP.length, "the package beneath")
+        breaksOnlyAfterDots(first, LONG_APP.length, "the row's first line")
+        breaksOnlyAfterDots(beneath, LONG_APP.length, "the package beneath")
     }
 
     private companion object {
         val ZWSP: String = Char(0x200B).toString()
+        val WJ: String = Char(0x2060).toString()
         const val LONG_APP = "com.example.municipal.water.electricity.customerportal.northern"
         const val LONG_LABEL = "Municipal Water and Electricity Customer Portal of the Greater Northern District Council"
         const val LONG_LOGIN = "The very long name of a login for a municipal water and electricity customer portal"

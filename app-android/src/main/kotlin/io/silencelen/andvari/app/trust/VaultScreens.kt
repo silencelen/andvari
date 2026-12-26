@@ -8,7 +8,25 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
@@ -29,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import io.silencelen.andvari.app.andvariCardEdge
 import io.silencelen.andvari.core.app.AccountSnapshot
 import io.silencelen.andvari.core.app.AppSnapshot
 import io.silencelen.andvari.core.app.CopyKey
@@ -166,57 +185,173 @@ internal fun mustWarnBeforeCopy(row: SharedVaultRow): Boolean =
     row.log == VaultLogState.FROZEN || row.log == VaultLogState.FAILED || row.log == VaultLogState.WITHHELD || row.heldUntilMs > 0
 
 /**
- * Shared vaults (map §3.12 to §3.14, slice 15) as the current app's Sharing has them: a list of rows, each with its
- * name, role and a settings button that opens the vault's own page ([SharedVaultSettings]); under each row what it says
- * (owner, every log state, the history hint, the owner out of space, deletion in grace, a pending ownership offer) and
- * what waits for this person's answer; the actions its role allows are on the vault's page. Create stays under the
- * list. Members ([MembersView]) and "Move everything to a new vault" ([MoveEverythingView]) open above the list.
+ * Shared vaults (map §3.12 to §3.14, slice 15) on Sharing: a card for each vault ([SharedVaultCard]) that holds the
+ * vault's settings and its members, then "Create a shared vault" as a card of its own. "Move everything to a new vault"
+ * ([MoveEverythingView]) opens in a card above the vaults' cards.
  */
 @Composable
-internal fun SharedVaultsSection(model: TrustModel, s: AppSnapshot, account: AccountSnapshot, onOpen: (String) -> Unit) {
-    SectionDivider()
+internal fun SharedVaultsSection(model: TrustModel, s: AppSnapshot, account: AccountSnapshot) {
     Say(UiText.ph(Placeholder.SHARED_VAULTS), style = sectionTitleStyle())
-    account.members?.let { MembersView(model, s, account, it) }
-    account.moving?.let { MoveEverythingView(model, s, it) }
-    for (v in account.vaults) {
-        SharedVaultRowHead(v) { onOpen(v.vaultId) }
-        VaultStateLines(v)
+    account.moving?.let { SettingsCard { MoveEverythingView(model, s, it) } }
+    for (v in account.vaults) SharedVaultCard(model, s, account, v)
+    CreateSharedVaultCard(model, s)
+}
+
+/**
+ * One shared vault's card: its head ([VaultSettingsHead]: the tile, the name, the role line and the three-dot menu of
+ * the vault's settings), under it what the vault's row says and what waits for this person's answer, as on the list
+ * before, then its Members row ([VaultMembersRow]) where the vault has members to show (a role in it, and a log that is
+ * not purged).
+ */
+@Composable
+private fun SharedVaultCard(model: TrustModel, s: AppSnapshot, account: AccountSnapshot, v: SharedVaultRow) {
+    SettingsCard {
+        VaultSettingsHead(model, s, v)
+        VaultStateLines(v, moveOfferedAbove = unfinishedMoveOfferedAbove(account, v))
         VaultAnswers(model, s, v)
-        HorizontalDivider()
-    }
-    var name by remember { mutableStateOf("") }
-    Field(UiText.ph(Placeholder.VAULT_NAME_FIELD), name) { name = it }
-    Second(UiText.ph(Placeholder.VAULT_CREATE), enabled = name.isNotBlank() && !s.busy) {
-        val n = name.trim()
-        model.run({ vaults.createVault(n) }) { if (it.done) name = "" }
+        if (v.role != null && v.log != VaultLogState.PURGED) {
+            HorizontalDivider()
+            VaultMembersRow(model, s, account, v)
+        }
     }
 }
 
 /**
- * The vault Sharing's page is open on, by its id: null when none is, or when the vault is gone from the list (deleted,
- * left or revoked on another device), so the page falls back to the list instead of showing a vault that is not there.
+ * A vault's Members row: the People icon, "Members", and the expand arrow at the right (down while folded, up while
+ * unfolded). A tap unfolds this vault's members in its card and so folds any other card's (the app holds one vault's
+ * members at a time, [AccountSnapshot.members]); a tap on the unfolded row folds it. The arrow is never spoken: the row's
+ * click label says what a tap does.
+ */
+@Composable
+private fun VaultMembersRow(model: TrustModel, s: AppSnapshot, account: AccountSnapshot, v: SharedVaultRow) {
+    val open = account.members?.vault?.vaultId == v.vaultId
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(
+            enabled = !s.busy,
+            onClickLabel = UiText.ph(if (open) Placeholder.VAULT_MEMBERS_HIDE else Placeholder.VAULT_MEMBERS_SHOW).shown(),
+            role = Role.Button,
+        ) { if (open) model.act { vaults.closeMembers() } else model.run({ vaults.openMembers(v) }) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.People, null)
+        Spacer(Modifier.width(16.dp))
+        Say(UiText.ph(Placeholder.VAULT_MEMBERS), Modifier.weight(1f))
+        Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+    }
+    if (open) account.members?.let { MembersView(model, s, account, it) }
+}
+
+/** "Create a shared vault" as a card of its own under the vaults' cards: its title, the name field, then its button. */
+@Composable
+private fun CreateSharedVaultCard(model: TrustModel, s: AppSnapshot) {
+    SettingsCard {
+        Say(UiText.ph(Placeholder.VAULT_CREATE), style = sectionTitleStyle())
+        var name by remember { mutableStateOf("") }
+        Field(UiText.ph(Placeholder.VAULT_NAME_FIELD), name) { name = it }
+        Second(UiText.ph(Placeholder.VAULT_CREATE), enabled = name.isNotBlank() && !s.busy) {
+            val n = name.trim()
+            model.run({ vaults.createVault(n) }) { if (it.done) name = "" }
+        }
+    }
+}
+
+/**
+ * The uncompared share warning as a card of its own, directly above the three-row card: the app's caution look (the
+ * error container, its text in onErrorContainer), 16 dp inside and 16 dp to the next card, as a settings card. It
+ * stands there whichever view the rows' card shows, and is not there at all while no share waits uncompared.
+ */
+@Composable
+internal fun ShareWarningCard(model: TrustModel, s: AppSnapshot, account: AccountSnapshot) {
+    account.shareWarning?.let { w ->
+        androidx.compose.material3.Card(
+            Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            colors = androidx.compose.material3.CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ),
+            border = andvariCardEdge(),
+        ) {
+            Column(Modifier.padding(16.dp)) { UncomparedWarningView(model, s, w) }
+        }
+    }
+}
+
+/**
+ * People, Links and the recently deleted shared vaults as one card of three rows: an icon, the words and a chevron,
+ * 56 dp each, a divider between. A tap on a row asks for that view as its link did, and the open view stands in the
+ * card in place of the rows. One view is shown at a time, in this order: People, else the deleted vaults, else Links.
+ * Links, once open, stays open beneath People or the deleted vaults, so it keeps reading the answers to this device's
+ * links; it is drawn last, so it is not shown while another view is. No row's press closes Links: People's closes the
+ * deleted vaults, Links' closes People and the deleted vaults, and Recently deleted's closes People. A view's own close
+ * (Close, or Back for the deleted vaults) brings the rows back: People's Close and the deleted vaults' Back also close
+ * a Links left open beneath them. The recently deleted row is there only while the vault content is open, as before,
+ * with what an opening refused under it. The uncompared share warning is not in this card: it has a card of its own
+ * directly above it.
+ */
+@Composable
+internal fun SharingRowsCard(model: TrustModel, s: AppSnapshot, account: AccountSnapshot) {
+    val content by model.content.collectAsState()
+    val c = content
+    val state = c?.states?.collectAsState()?.value
+    val scope = rememberCoroutineScope()
+    var answer by remember(c) { mutableStateOf<String?>(null) }
+    val deleted = state?.deletedVaults
+    val peopleOpen = account.contacts != null
+    val linksOpen = account.links != null
+    SettingsCard {
+        if (peopleOpen || linksOpen || deleted != null) {
+            // One view shown, never two: People, else the deleted vaults, else Links. Links goes last, so a Links left
+            // open beneath another view, to keep reading answers, is not drawn while that view is.
+            when {
+                peopleOpen -> PeopleSection(model, s, account)
+                c != null && state != null && deleted != null -> DeletedVaultsView(model, c, state, deleted)
+                linksOpen -> LinksSection(model, s, account)
+            }
+        } else {
+            val row: @Composable (ImageVector, UiText, Boolean, () -> Unit) -> Unit = { icon, words, enabled, press ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled, role = Role.Button, onClick = press),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(icon, null)
+                    Spacer(Modifier.width(16.dp))
+                    Say(words, Modifier.weight(1f))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                }
+            }
+            // One view is shown at a time: each press closes the other views, but not Links, before it opens its own.
+            // Links stays open beneath another view so it keeps reading answers, and is drawn last; a view's own close
+            // brings the rows back.
+            row(Icons.Default.People, UiText.ph(Placeholder.PEOPLE), !s.busy) { c?.closeDeletedVaults(); model.run({ contacts.openContacts() }) }
+            HorizontalDivider()
+            row(Icons.Default.Link, UiText.ph(Placeholder.LINKS), !s.busy) { c?.closeDeletedVaults(); model.run({ contacts.closeContacts(); links.openLinks() }) }
+            if (c != null && state != null) {
+                HorizontalDivider()
+                row(Icons.Default.Restore, UiText.ph(Placeholder.RECENTLY_DELETED), !state.busy) {
+                    scope.launchOvertakable { answer = actionAnswer(c.openDeletedVaults()) }
+                    model.act { contacts.closeContacts() }
+                }
+                answer?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+}
+
+/**
+ * The shared vault whose three-dot menu a drawn screen shows open, by its id, for the screen images only: read once as
+ * that menu's first open state. Nothing in the app provides it, so on a phone every vault's menu starts closed.
+ */
+internal val LocalDrawnVaultMenu = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
+
+/** The member whose menu a drawn screen shows open, by their user id, for the screen images only, as [LocalDrawnVaultMenu]. */
+internal val LocalDrawnMemberMenu = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
+
+/**
+ * The shared vault of [vaultId] while it is still in the list: null for none, or for a vault gone from the list
+ * (deleted, left or revoked on another device). Sharing no longer opens a page per vault, so no screen reads it now.
  */
 internal fun sharingVaultShown(account: AccountSnapshot, vaultId: String?): SharedVaultRow? =
     vaultId?.let { id -> account.vaults.firstOrNull { it.vaultId == id } }
-
-/**
- * A shared vault's own page, the current app's vault settings: the name as the card's title with Rename beside it (an
- * owner, while the vault is writable), the role line, what the vault's row says, what waits for this person's answer,
- * then the actions the role allows (members, restore or delete for the owner, leave for anyone else, move everything,
- * save its items elsewhere, remove it from this device). Members and "Move everything" open at its top.
- */
-@Composable
-internal fun SharedVaultSettings(model: TrustModel, s: AppSnapshot, account: AccountSnapshot, v: SharedVaultRow) {
-    account.members?.let { MembersView(model, s, account, it) }
-    account.moving?.let { MoveEverythingView(model, s, it) }
-    VaultSettingsHead(model, s, v)
-    Text(sharedVaultRoleLine(v), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    // A move out of this vault that is not finished is said once on its page: by the offer at the top while it stands,
-    // with its two answers; by the page itself once the offer was put off.
-    VaultStateLines(v, moveOfferedAbove = unfinishedMoveOfferedAbove(account, v))
-    VaultAnswers(model, s, v)
-    VaultActions(model, s, v)
-}
 
 /** What a shared vault's row says: its owner, its log state, the history hint, space, deletion, the holding area, a change waiting, an offer. */
 internal fun unfinishedMoveOfferedAbove(account: AccountSnapshot, v: SharedVaultRow): Boolean =
@@ -263,85 +398,12 @@ private fun VaultAnswers(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
 }
 
 /**
- * A shared vault's line as the current app's vault row: the tile with the name's first letter, the name, then "shared vault · role",
- * and the settings button that opens the vault's page.
+ * The row's second line: "shared vault", and the account's role in it where it has one (the role's own name). The dot
+ * is joined to the role by a no-break space, so a line that breaks there breaks before the dot and the dot goes down
+ * with the role.
  */
-@Composable
-private fun SharedVaultRowHead(v: SharedVaultRow, onOpenSettings: () -> Unit) {
-    val name = vaultRowName(v)
-    androidx.compose.foundation.layout.Row(Modifier.padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        // The item's tile with the name's first letter; screen readers read the name itself.
-        ItemTile(TileMark.Letter(vaultRowMark(v)))
-        androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Text(
-                sharedVaultRoleLine(v), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        androidx.compose.material3.IconButton(onClick = onOpenSettings) {
-            androidx.compose.material3.Icon(
-                androidx.compose.material.icons.Icons.Default.Settings,
-                UiText.ph(Placeholder.VAULT_SETTINGS, name).shown(),
-            )
-        }
-    }
-}
-
-/** The row's second line: "shared vault", and the account's role in it where it has one (the role's own name). */
 internal fun sharedVaultRoleLine(v: SharedVaultRow): String =
-    listOfNotNull(UiText.ph(Placeholder.LIST_SHARED_VAULT).shown(), v.role?.let { roleWord(it) }).joinToString(" · ")
-
-@Composable
-private fun VaultActions(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
-    var confirmCopy by remember(v.vaultId) { mutableStateOf(false) }
-    var confirmRemove by remember(v.vaultId) { mutableStateOf(false) }
-    val leaving = remember(v.vaultId) { LeaveAsk() }
-    val owner = v.role == RoleInVault.OWNER
-    if (v.role != null && v.log != VaultLogState.PURGED) {
-        Quieter(UiText.ph(Placeholder.VAULT_MEMBERS), enabled = !s.busy) { model.run({ vaults.openMembers(v) }) }
-    }
-    v.offer?.let { o ->
-        if (!o.toMe && owner) Quieter(UiText.ph(Placeholder.VAULT_CANCEL_OFFER), enabled = !s.busy) { model.run({ vaults.cancelOffer(v) }) }
-    }
-    if (owner && v.deleted) {
-        Quieter(UiText.ph(Placeholder.VAULT_RESTORE), enabled = !s.busy) { model.run({ vaults.restoreVault(v) }) }
-    }
-    if (moveEverythingOffered(v)) Quieter(UiText.of(CopyKey.MOVE_EVERYTHING), enabled = !s.busy) { model.run({ vaults.openMoveEverything(v) }) }
-    if (v.canSaveElsewhere) {
-        Quieter(UiText.ph(Placeholder.VAULT_SAVE_ELSEWHERE), enabled = !s.busy) {
-            if (mustWarnBeforeCopy(v)) confirmCopy = true else model.run({ vaults.saveItemsElsewhere(v, null) })
-        }
-    }
-    if (v.canRemoveFromDevice) Quieter(UiText.of(CopyKey.REMOVE_FROM_THIS_DEVICE), enabled = !s.busy) { confirmRemove = true }
-    // The way out of the vault last, at the end of the row, as the current app's "Delete vault…" and "Leave".
-    if (owner && !v.deleted && v.writable) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
-            GiveUpPress(UiText.ph(Placeholder.VAULT_DELETE), enabled = !s.busy) { model.run({ vaults.deleteVault(v) }) }
-        }
-    } else if (v.role != null && !owner && v.log != VaultLogState.REMOVED && v.log != VaultLogState.PURGED) {
-        GiveUpPress(UiText.ph(Placeholder.VAULT_LEAVE), enabled = !s.busy) { leaving.press() }
-    }
-    // Leaving is asked first, as other acts that cannot be undone here: only the question's yes leaves.
-    if (leaving.open) LeaveQuestionDialog(v.name, s.busy, onCancel = { leaving.cancel() }) { leaving.yes { model.run({ vaults.leaveVault(v) }) } }
-    if (confirmCopy) {
-        AlertDialog(
-            onDismissRequest = { confirmCopy = false },
-            text = { Say(CopyKey.CHECK_WHAT_YOU_COPY) },
-            confirmButton = { TextButton(onClick = { confirmCopy = false; model.run({ vaults.saveItemsElsewhere(v, null) }) }) { Say(Placeholder.VAULT_SAVE_ELSEWHERE) } },
-            dismissButton = { TextButton(onClick = { confirmCopy = false }) { Say(CopyKey.CANCEL) } },
-        )
-    }
-    // The copy that goes can be the only one left: the question the held copies' screen asks, before anything is dropped.
-    if (confirmRemove && v.canRemoveFromDevice) {
-        AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            text = { Say(removeQuestion(v.lostWithCopy)) },
-            confirmButton = { TextButton(onClick = { confirmRemove = false; model.act { vaults.removeFromThisDevice(v) } }) { Say(CopyKey.REMOVE_FROM_THIS_DEVICE) } },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Say(CopyKey.CANCEL) } },
-        )
-    }
-}
+    listOfNotNull(UiText.ph(Placeholder.LIST_SHARED_VAULT).shown(), v.role?.let { roleWord(it) }).joinToString(" ·" + kotlin.text.Typography.nbsp)
 
 /**
  * The question before leaving a shared vault: [press] only opens it; [cancel] (its Cancel, or a dismiss) closes it with
@@ -399,11 +461,19 @@ internal fun removeQuestion(lost: Int): UiText =
     if (lost <= 0) UiText.ph(Placeholder.HELD_REMOVE_CONFIRM) else counted(lost.toLong(), Placeholder.HELD_REMOVE_CONFIRM_WAITING, Placeholder.HELD_REMOVE_CONFIRM_WAITING_ONE)
 
 /**
- * The vault page's head, as the current app's: the vault's name as the card's title, with Rename beside it for a shared
- * vault this account owns, while it is writable and open. The call is the vault content's
+ * A shared vault's card head, as the current app's vault row: the tile with the name's first letter, the name, then
+ * "shared vault · role", and at the right the three-dot menu of the vault's settings, spoken as the settings button
+ * was. The menu holds what the vault's own page offered, under the same conditions and in the same order, each held
+ * while the app is busy (Members aside: that is the card's own row): Rename first (an owner's, while the vault is
+ * writable and open), Cancel the offer, Restore, Move everything, Save elsewhere; then, after a divider, the ways out
+ * in the error colour: Remove from this device, then Delete this vault or Leave this vault. Their questions and
+ * warnings are the page's. With nothing to offer there is no menu.
+ *
+ * Rename opens the rename field in the head's place. The call is the vault content's
  * ([VaultContent.renameSharedVault]: the name is encrypted and syncs to every member), the canonical call (the vault
- * content's, since 2026-11-15); the app API's `renameVault` is not used. The content checks the name, the role and the vault itself; what it
- * refuses is said in its own words. Offered only while the vault is open (a content instance exists).
+ * content's, since 2026-11-15); the app API's `renameVault` is not used. The content checks the name, the role and the
+ * vault itself; what it refuses is said in its own words. Offered only while the vault is open (a content instance
+ * exists).
  */
 @Composable
 private fun VaultSettingsHead(model: TrustModel, s: AppSnapshot, v: SharedVaultRow) {
@@ -414,45 +484,106 @@ private fun VaultSettingsHead(model: TrustModel, s: AppSnapshot, v: SharedVaultR
     var name by remember(v.vaultId) { mutableStateOf(v.name ?: "") }
     var said by remember(v.vaultId) { mutableStateOf<String?>(null) }
     var busy by remember(v.vaultId) { mutableStateOf(false) }
+    // The screen images may draw this vault's menu open; on a phone it starts closed.
+    val drawnMenu = LocalDrawnVaultMenu.current
+    var menu by remember(v.vaultId) { mutableStateOf(drawnMenu == v.vaultId) }
+    var confirmCopy by remember(v.vaultId) { mutableStateOf(false) }
+    var confirmRemove by remember(v.vaultId) { mutableStateOf(false) }
+    val leaving = remember(v.vaultId) { LeaveAsk() }
+    val owner = v.role == RoleInVault.OWNER
     val canRename = c != null && v.role == RoleInVault.OWNER && v.writable && !v.deleted
-    if (!editing || c == null || !canRename) {
-        val rename: @Composable () -> Unit = {
-            if (canRename) {
-                Quieter(UiText.ph(Placeholder.VAULT_RENAME), enabled = !s.busy) {
-                    name = v.name ?: ""
-                    said = null
-                    editing = true
+    val canCancelOffer = v.offer?.let { o -> !o.toMe && owner } == true
+    val canDelete = owner && !v.deleted && v.writable
+    val canLeave = v.role != null && !owner && v.log != VaultLogState.REMOVED && v.log != VaultLogState.PURGED
+    val others = canRename || canCancelOffer || (owner && v.deleted) || moveEverythingOffered(v) || v.canSaveElsewhere
+    val givingUp = v.canRemoveFromDevice || canDelete || canLeave
+    if (editing && c != null && canRename) {
+        Field(UiText.ph(Placeholder.VAULT_NAME_FIELD), name) { name = it }
+        said?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Quieter(UiText.of(CopyKey.CANCEL), enabled = !busy) { editing = false }
+            Quieter(UiText.ph(Placeholder.VAULT_RENAME_SAVE), enabled = !busy && !s.busy && name.isNotBlank()) {
+                busy = true
+                scope.launchOvertakable {
+                    val r = try {
+                        c.renameSharedVault(v.vaultId, name)
+                    } finally {
+                        busy = false
+                    }
+                    said = renameSentence(r)
+                    if (said == null) editing = false
                 }
             }
         }
-        // At the largest font Rename goes under the name: beside it, it squeezed the name to a few letters a line.
-        if (largeFont()) {
-            Text(vaultRowName(v), style = MaterialTheme.typography.titleLarge)
-            rename()
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(vaultRowName(v), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                rename()
+    } else {
+        Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The item's tile with the name's first letter; screen readers read the name itself.
+            ItemTile(TileMark.Letter(vaultRowMark(v)))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(vaultRowName(v), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(sharedVaultRoleLine(v), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (others || givingUp) Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Default.MoreVert, UiText.ph(Placeholder.VAULT_SETTINGS, vaultRowName(v)).shown())
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (canRename) {
+                        DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_RENAME)) }, enabled = !s.busy, onClick = {
+                            menu = false
+                            name = v.name ?: ""
+                            said = null
+                            editing = true
+                        })
+                    }
+                    if (canCancelOffer) {
+                        DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_CANCEL_OFFER)) }, enabled = !s.busy, onClick = { menu = false; model.run({ vaults.cancelOffer(v) }) })
+                    }
+                    if (owner && v.deleted) {
+                        DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_RESTORE)) }, enabled = !s.busy, onClick = { menu = false; model.run({ vaults.restoreVault(v) }) })
+                    }
+                    if (moveEverythingOffered(v)) {
+                        DropdownMenuItem(text = { Say(UiText.of(CopyKey.MOVE_EVERYTHING)) }, enabled = !s.busy, onClick = { menu = false; model.run({ vaults.openMoveEverything(v) }) })
+                    }
+                    if (v.canSaveElsewhere) {
+                        DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_SAVE_ELSEWHERE)) }, enabled = !s.busy, onClick = {
+                            menu = false
+                            if (mustWarnBeforeCopy(v)) confirmCopy = true else model.run({ vaults.saveItemsElsewhere(v, null) })
+                        })
+                    }
+                    // The ways out of the vault last, after a divider, in the error colour.
+                    if (others && givingUp) HorizontalDivider()
+                    if (v.canRemoveFromDevice) {
+                        DropdownMenuItem(text = { Say(UiText.of(CopyKey.REMOVE_FROM_THIS_DEVICE)) }, enabled = !s.busy, colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error), onClick = { menu = false; confirmRemove = true })
+                    }
+                    if (canDelete) {
+                        DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_DELETE)) }, enabled = !s.busy, colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error), onClick = { menu = false; model.run({ vaults.deleteVault(v) }) })
+                    } else if (canLeave) {
+                        DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_LEAVE)) }, enabled = !s.busy, colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error), onClick = { menu = false; leaving.press() })
+                    }
+                }
             }
         }
-        return
     }
-    Field(UiText.ph(Placeholder.VAULT_NAME_FIELD), name) { name = it }
-    said?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Quieter(UiText.of(CopyKey.CANCEL), enabled = !busy) { editing = false }
-        Quieter(UiText.ph(Placeholder.VAULT_RENAME_SAVE), enabled = !busy && !s.busy && name.isNotBlank()) {
-            busy = true
-            scope.launchOvertakable {
-                val r = try {
-                    c.renameSharedVault(v.vaultId, name)
-                } finally {
-                    busy = false
-                }
-                said = renameSentence(r)
-                if (said == null) editing = false
-            }
-        }
+    // Leaving is asked first, as other acts that cannot be undone here: only the question's yes leaves.
+    if (leaving.open) LeaveQuestionDialog(v.name, s.busy, onCancel = { leaving.cancel() }) { leaving.yes { model.run({ vaults.leaveVault(v) }) } }
+    if (confirmCopy) {
+        AlertDialog(
+            onDismissRequest = { confirmCopy = false },
+            text = { Say(CopyKey.CHECK_WHAT_YOU_COPY) },
+            confirmButton = { TextButton(onClick = { confirmCopy = false; model.run({ vaults.saveItemsElsewhere(v, null) }) }) { Say(Placeholder.VAULT_SAVE_ELSEWHERE) } },
+            dismissButton = { TextButton(onClick = { confirmCopy = false }) { Say(CopyKey.CANCEL) } },
+        )
+    }
+    // The copy that goes can be the only one left: the question the held copies' screen asks, before anything is dropped.
+    if (confirmRemove && v.canRemoveFromDevice) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            text = { Say(removeQuestion(v.lostWithCopy)) },
+            confirmButton = { TextButton(onClick = { confirmRemove = false; model.act { vaults.removeFromThisDevice(v) } }) { Say(CopyKey.REMOVE_FROM_THIS_DEVICE) } },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Say(CopyKey.CANCEL) } },
+        )
     }
 }
 
@@ -498,21 +629,42 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
         Say(UiText.phNamed(Placeholder.VAULT_MEMBERS_OF, vaultSlot(screen.vault.name)), style = MaterialTheme.typography.titleSmall)
         if (screen.mayBeIncomplete) Say(UiText.Plain(" (" + CopyKey.MEMBERS_MAY_BE_INCOMPLETE.english + ")"), style = MaterialTheme.typography.titleSmall)
     }
+    // The screen images may draw one member's menu open; on a phone every menu starts closed.
+    val drawnMember = LocalDrawnMemberMenu.current
     for (m in screen.members) {
-        Text(personLine(m.who).shown() + "  ·  " + roleWord(m.role))
+        // A tap opens the member's menu only where the owner's three links stood: an owner viewing another member the
+        // operator has not deleted. Any other row opens nothing, so it is no press at all.
+        val manage = screen.canManage && m.who !is PersonName.You && !m.deletedByOperator
+        var menu by remember(screen.vault.vaultId, m.userId) { mutableStateOf(manage && drawnMember == m.userId) }
+        val press = if (manage) {
+            Modifier.clickable(enabled = !s.busy, onClickLabel = UiText.ph(Placeholder.VAULT_MEMBER_MANAGE, personLine(m.who).shown()).shown(), role = Role.Button) { menu = true }
+        } else {
+            Modifier
+        }
+        Box {
+            // The name at the left, the role at the right, both by their first baseline: a wrapped name's role stands
+            // level with its first line, as on a one-line row, not centred against its lines. The box keeps a one-line
+            // row in the middle of its 48 dp.
+            Box(Modifier.fillMaxWidth().then(press).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                Row(Modifier.fillMaxWidth()) {
+                    Text(personLine(m.who).shown(), Modifier.weight(1f).alignByBaseline())
+                    Text(roleWord(m.role), Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (manage) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    val next = if (m.role == RoleInVault.READER) MemberRole.WRITER else MemberRole.READER
+                    // A role change is asked first (as the web's walk of 2026-11-16), and so is the offer: each item only
+                    // opens its question.
+                    DropdownMenuItem(text = { Say(UiText.ph(Placeholder.LINK_ROLE_SWITCH)) }, enabled = !s.busy && m.role != RoleInVault.OWNER, onClick = { menu = false; changingRole = m to next })
+                    DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_OFFER_OWNERSHIP)) }, enabled = !s.busy && m.role != RoleInVault.OWNER, onClick = { menu = false; offering = m })
+                    DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_REMOVE_MEMBER)) }, enabled = !s.busy, colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error), onClick = { menu = false; removing = m })
+                }
+            }
+        }
         m.deletedLine?.let { line ->
             Say(line)
             Quieter(UiText.of(CopyKey.REMOVE_FROM_THE_LIST), enabled = !s.busy) { model.run({ vaults.removeMember(m) }) }
-        }
-        if (screen.canManage && m.who !is PersonName.You && !m.deletedByOperator) {
-            ButtonRow {
-                val next = if (m.role == RoleInVault.READER) MemberRole.WRITER else MemberRole.READER
-                // A role change is asked first (as the web's walk of 2026-11-16): the button only opens the question.
-                Quieter(UiText.ph(Placeholder.LINK_ROLE_SWITCH), enabled = !s.busy && m.role != RoleInVault.OWNER) { changingRole = m to next }
-                Quieter(UiText.ph(Placeholder.VAULT_REMOVE_MEMBER), enabled = !s.busy) { removing = m }
-                // The offer is asked first: the button only opens the question.
-                Quieter(UiText.ph(Placeholder.VAULT_OFFER_OWNERSHIP), enabled = !s.busy && m.role != RoleInVault.OWNER) { offering = m }
-            }
         }
     }
     if (screen.mayBeIncomplete) Quiet(UiText.Plain(Approved.MEMBERS_MAY_BE_INCOMPLETE_WHY))
@@ -520,7 +672,11 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
         val inVault = screen.members.map { it.userId }.toSet()
         val contacts = account.contacts?.contacts
         if (contacts == null) {
-            Quieter(UiText.ph(Placeholder.VAULT_ADD_MEMBER), enabled = !s.busy) { model.run({ this.contacts.openContacts() }) }
+            TextButton(onClick = { model.run({ this.contacts.openContacts() }) }, enabled = !s.busy) {
+                Icon(Icons.Default.PersonAdd, null)
+                Spacer(Modifier.width(8.dp))
+                Say(UiText.ph(Placeholder.VAULT_ADD_MEMBER))
+            }
         } else {
             for (c in contacts.filter { it.userId !in inVault }) {
                 Quieter(UiText.ph(Placeholder.VAULT_ADD_THIS_PERSON, c.label), enabled = !s.busy) { model.addMember(screen, c, MemberRole.READER) }
@@ -533,8 +689,6 @@ private fun MembersView(model: TrustModel, s: AppSnapshot, account: AccountSnaps
     removing?.let { m ->
         RemoveMemberDialog(m, onCancel = { removing = null }, onMove = { removing = null; moveEverythingRemoving(model, m) }) { removing = null; model.run({ vaults.removeMember(m) }) }
     }
-    Quieter(UiText.ph(Placeholder.CLOSE), enabled = !s.busy) { model.act { vaults.closeMembers() } }
-    HorizontalDivider()
 }
 
 /**

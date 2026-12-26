@@ -92,7 +92,8 @@ class BackupIntoTest {
         }
         r.serve(r.itemRow(r.id(), r.personal, r.personalKey, r.doc.copy(name = "Scans", attachments = refs), rev = 20))
         runBlocking { r.engine.sync().ok() }
-        return Triple(r, EngineVaultContent(r.engine, r.crypto, Host(r)), digests)
+        // The ask is not this class's subject: a test's open gate answers the export's with a yes at once.
+        return Triple(r, EngineVaultContent(r.engine, r.crypto, Host(r)).also { it.gate = TestOnlyOpenGate }, digests)
     }
 
     private suspend fun start(c: EngineVaultContent) {

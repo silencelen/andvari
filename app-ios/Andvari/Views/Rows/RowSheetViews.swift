@@ -127,6 +127,96 @@ struct RowInert: ViewModifier {
     }
 }
 
+/// Hides from accessibility, while [hidden], the navigation stack it is drawn in: the stack's bar with its presses and
+/// the search field in its drawer, which UIKit draws and SwiftUI's own modifier does not reach, and the list under
+/// them. A sheet's frozen base sets it, so nothing of the base is in the tree while the sheet stands; the sheet itself is
+/// presented from outside that stack and keeps its own elements. It draws a plain view, not a controller: SwiftUI need
+/// not make a controller it draws a child of the stack's own, nor tell it that it appeared, and a frozen base's hidden
+/// never changes after its first update, which can come before the base stands in a window.
+struct RowHiddenStack: UIViewRepresentable {
+    let hidden: Bool
+
+    func makeUIView(context: Context) -> RowHiddenStackView {
+        RowHiddenStackView()
+    }
+
+    func updateUIView(_ view: RowHiddenStackView, context: Context) {
+        view.hides = hidden
+        view.apply()
+    }
+
+    static func dismantleUIView(_ view: RowHiddenStackView, coordinator: ()) {
+        view.restore()
+    }
+}
+
+/// The view of `RowHiddenStack`: an empty view that takes no touch and is no element for a screen reader. While it
+/// hides and stands in a window, it finds the first navigation controller up the responder chain from it, the stack it
+/// is drawn in, and sets both that controller's view and its bar hidden from accessibility: the bar on its own as well,
+/// so that its presses and search field leave the tree even where the view that holds the bar is read past. It looks
+/// each time it enters a window or is told anew, so it looks once the chain up to the stack is whole. It shows both
+/// again, and only what it hid, once it stops hiding, leaves its window or is taken down, so no hiding outlives the
+/// frozen base.
+final class RowHiddenStackView: UIView {
+    var hides = false
+    /// The stack's view and bar this view hid; nil while it hides none. Weak, so this view never keeps a stack that went.
+    private weak var hiddenView: UIView?
+    private weak var hiddenBar: UINavigationBar?
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        apply()
+    }
+
+    /// While it hides and stands in a window, the view and bar of the stack it is drawn in hidden from accessibility and
+    /// kept as what it hid; otherwise, or where it finds no stack, what it hid shown again.
+    func apply() {
+        guard hides, window != nil, let navigation = stack(), let container = navigation.viewIfLoaded else {
+            restore()
+            return
+        }
+        let bar = navigation.navigationBar
+        if hiddenView !== container || hiddenBar !== bar {
+            restore()
+        }
+        container.accessibilityElementsHidden = true
+        bar.accessibilityElementsHidden = true
+        hiddenView = container
+        hiddenBar = bar
+    }
+
+    /// The stack's view and bar it hid, shown again to accessibility; nothing where it hid none.
+    func restore() {
+        hiddenView?.accessibilityElementsHidden = false
+        hiddenBar?.accessibilityElementsHidden = false
+        hiddenView = nil
+        hiddenBar = nil
+    }
+
+    /// The first navigation controller up the responder chain from this view: the stack it is drawn in. The chain runs
+    /// through each controller whose view holds this one, whether or not that controller is another's child.
+    private func stack() -> UINavigationController? {
+        var next: UIResponder? = self
+        while let responder = next {
+            if let navigation = responder as? UINavigationController {
+                return navigation
+            }
+            next = responder.next
+        }
+        return nil
+    }
+}
+
 /// Turns a swipe down of the sheet it stands in into [onAttempt]. The sheet refuses to be swiped away
 /// (`interactiveDismissDisabled`), so UIKit tells its presentation controller's delegate each time a person tries; a
 /// relay stands in as that delegate, hands every call on to the delegate SwiftUI set, and runs [onAttempt] after it.

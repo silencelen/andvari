@@ -94,11 +94,14 @@ class HiddenFieldsGetNothingTest {
     fun aHiddenCardFieldInTheSameFrameGetsNothing_theShownOnesStillFill() {
         val ids = targets(cardPage(), browser = true)
         assertEquals(listOf("pan", "exp", "csc"), ids.filter { it in kinds }, "only the shown card fields are fill targets")
-        // In a verified browser one pick fills: the values ride the row for the shown fields only.
+        // In a verified browser the row carries no value: the value gate plans the pick, for the shown fields only.
         val f = form(ids, "com.android.chrome", "js.pay.example", "pan")
         val row = FillPlan.rows(listOf(card), f, FillPlan.Asker.VerifiedBrowser).filterIsInstance<FillRow.Card<String>>().single()
-        assertEquals(setOf("pan", "exp", "csc"), row.values.map { it.first }.toSet())
-        assertEquals(CardFill.Value.Text("4242424242424242"), row.values.first { it.first == "pan" }.second)
+        assertEquals(setOf("pan", "exp", "csc"), row.fieldIds.toSet())
+        val picked = FillPlan.cardPick(row, card, f)
+        assertEquals(setOf("pan", "exp", "csc"), picked.map { it.first }.toSet(), "the pick hands back values for the shown fields only")
+        assertEquals(emptyList<Pair<String, CardFill.Value>>(), picked.filter { it.first in setOf("name-hidden", "name-gone-above", "postal-clear") }, "no value for a hidden field at the pick")
+        assertEquals(CardFill.Value.Text("4242424242424242"), picked.first { it.first == "pan" }.second)
         // In an app, the card confirm returns the same three, and nothing for a hidden one.
         val result = assertNotNull(FillPlan.cardResult(card, form(ids, "com.example.shop", "js.pay.example", "pan")))
         assertEquals(setOf("pan", "exp", "csc"), result.map { it.first }.toSet())

@@ -156,10 +156,10 @@ class IphonePassChangeTest {
             seen()
         }
 
-        fun backRow(): IphoneRow.Back = assertIs<IphoneRow.Back>(all().single { it.id == BACK }, BACK)
+        fun backRow(id: String = BACK, list: IphoneRowList = screens.rows): IphoneRow.Back = assertIs<IphoneRow.Back>(all(list).single { it.id == id }, id)
 
-        fun back() {
-            backRow().tap.press(emptyMap())
+        fun back(id: String = BACK) {
+            backRow(id).tap.press(emptyMap())
             seen()
         }
 
@@ -251,15 +251,14 @@ class IphonePassChangeTest {
         const val AGAIN = "vault.settings.passChange.again"
         const val SAID = "vault.settings.passChange.said"
         const val GO = "vault.settings.passChange.change"
-        const val CLOSE = "vault.settings.passChange.close"
         const val CHANGED = "vault.settings.passChange.changed"
         const val THIS_PHONE = "vault.settings.passChange.thisPhone"
         const val NO_KIT = "vault.settings.passChange.noKit"
         const val NEW_WORD = "amber-orbit-quill-58"
         const val WRONG_WORD = "quartz-lantern-73"
         const val DELETION_WORD = "word-sample-c"
-        val OPEN_FORM = listOf(TITLE, EFFECT, CURRENT, NEW, AGAIN, GO, CLOSE)
-        val DONE_FORM = listOf(TITLE, CHANGED, THIS_PHONE, NO_KIT, CLOSE)
+        val OPEN_FORM = listOf(IphonePassChangeRows.BACK, TITLE, EFFECT, CURRENT, NEW, AGAIN, GO)
+        val DONE_FORM = listOf(IphonePassChangeRows.BACK, TITLE, CHANGED, THIS_PHONE, NO_KIT)
 
         fun textOf(r: IphoneRow): IphoneText? = when (r) {
             is IphoneRow.Line -> r.text
@@ -307,8 +306,8 @@ class IphonePassChangeTest {
         val go = b.press(GO)
         assertEquals(IphonePressStyle.MAIN, go.style)
         assertEquals(listOf(CURRENT, NEW, AGAIN), go.sends)
-        assertEquals(IphonePressStyle.QUIET, b.press(CLOSE).style)
-        b.tap(CLOSE)
+        assertEquals(IphonePlaceholder.ITEM_BACK, ph(b.backRow(IphonePassChangeRows.BACK).label, "back").placeholder)
+        b.back(IphonePassChangeRows.BACK)
         assertEquals(listOf(OPEN), b.card(), "closed again")
         assertEquals(0, b.asks.changes, "open and close ask nothing")
         b.noOtherAsked()
@@ -381,12 +380,12 @@ class IphonePassChangeTest {
         b.press(GO).tap.press(b.typed())
         held.tap.press(b.typed())
         b.direct()
-        b.press(CLOSE).tap.press(emptyMap())
+        b.backRow(IphonePassChangeRows.BACK).tap.press(emptyMap())
         b.seen()
         b.screens.actions.closePasswordChange()
         b.seen()
         assertEquals(1, b.asks.changes, "nothing more while awaited")
-        assertTrue(GO in b.card(), "Close does nothing while awaited")
+        assertTrue(GO in b.card(), "Back does nothing while awaited")
 
         gate.complete(PasswordChangeResult.WRONG_PASSWORD)
         b.seen()
@@ -444,6 +443,7 @@ class IphonePassChangeTest {
         c.screens.actions.closeExport()
         c.seen()
         c.openCard()
+        c.back(IphonePassChangeRows.BACK)
         c.back()
         assertFalse(c.m.settingsOnShow())
         c.direct()
@@ -502,9 +502,9 @@ class IphonePassChangeTest {
         assertEquals(IphonePlaceholder.PASSWORD_CHANGED, entry(b, CHANGED))
         assertEquals(IphonePlaceholder.PASSWORD_CHANGED_THIS_PHONE, entry(b, THIS_PHONE))
         assertEquals(IphonePlaceholder.PASSWORD_CHANGED_NO_KIT, entry(b, NO_KIT))
-        assertTrue(b.press(CLOSE).enabled)
-        b.tap(CLOSE)
-        assertEquals(listOf(OPEN), b.card(), "Close after done")
+        assertTrue(b.backRow(IphonePassChangeRows.BACK).enabled)
+        b.back(IphonePassChangeRows.BACK)
+        assertEquals(listOf(OPEN), b.card(), "Back after done")
         b.tap(OPEN)
         assertEquals(OPEN_FORM, b.card(), "opened again: the open form")
         b.noOtherAsked()
@@ -557,7 +557,7 @@ class IphonePassChangeTest {
         b.asks.answer = PasswordChangeResult.DONE
         b.go(b.typed(current = WRONG_WORD))
         assertEquals(DONE_FORM, b.card())
-        b.tap(CLOSE)
+        b.back(IphonePassChangeRows.BACK)
         b.tap(OPEN)
         for (id in listOf(CURRENT, NEW, AGAIN)) assertNull(b.input(id).start, "done: $id starts empty")
         assertEquals(7, b.asks.changes)
@@ -566,12 +566,17 @@ class IphonePassChangeTest {
         b.crashes.none()
     }
 
-    /** Attack: a done form or an open card that outlives Close, the way back, a lock or a new content, or a press kept across a lock. */
+    /** Attack: a done form or an open card that outlives its Back, the way back, a lock or a new content, or a press kept across a lock. */
     @Test
     fun leavingClosesTheCardAndForgetsTheDoneForm() {
         val roads = listOf<Pair<String, (Bed) -> Unit>>(
-            "close" to { x -> x.tap(CLOSE) },
-            "back" to { x -> x.back() },
+            "close" to { x -> x.back(IphonePassChangeRows.BACK) },
+            "back" to { x ->
+                // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+                // leaves Settings while the card stays open.
+                x.m.closeSettings()
+                x.seen()
+            },
             "lock" to { x ->
                 x.lock()
                 x.unlock()
@@ -629,7 +634,8 @@ class IphonePassChangeTest {
         assertTrue(SAID in openIds, "$openIds")
         val page = b.ids()
         assertEquals(page.size, page.toSet().size, "distinct on the page: $page")
-        assertEquals(closedPage.filter { !it.startsWith(ROOT) }, page.filter { !it.startsWith(ROOT) }, "the other rows unchanged")
+        // The card's page draws none of Settings' own rows, which begin with its Done: only the rows above them stand beside the card.
+        assertEquals(closedPage.takeWhile { it != BACK }, page.filter { !it.startsWith(ROOT) }, "the other rows: none of Settings' own")
         b.asks.answer = PasswordChangeResult.DONE
         b.go()
         val donePage = b.ids()
@@ -656,18 +662,18 @@ class IphonePassChangeTest {
             val road = end?.toString() ?: "a fault"
             val b = Bed()
             b.openCard()
-            val kept = b.backRow()
+            val kept = b.backRow(IphonePassChangeRows.BACK)
             assertTrue(kept.enabled, "$road: the bed: the way back before the ask")
             val gate = CompletableDeferred<PasswordChangeResult>()
             b.asks.gate = gate
             b.go()
             assertEquals(1, b.asks.changes, road)
             assertTrue(b.m.passwordChangeUnderWay, "$road: awaited")
-            assertFalse(b.backRow().enabled, "$road: the way back drawn off")
+            assertFalse(b.backRow(IphonePassChangeRows.BACK).enabled, "$road: the way back drawn off")
             kept.tap.press(emptyMap())
             b.seen()
             assertTrue(b.m.settingsOnShow(), "$road: a kept tap leaves nothing")
-            b.backRow().tap.press(emptyMap())
+            b.backRow(IphonePassChangeRows.BACK).tap.press(emptyMap())
             b.seen()
             assertTrue(b.m.settingsOnShow(), "$road: a tap on the held way back leaves nothing")
             b.m.closeSettings()
@@ -679,13 +685,14 @@ class IphonePassChangeTest {
             if (end == null) gate.completeExceptionally(IllegalStateException("fault-q")) else gate.complete(end)
             b.seen()
             assertFalse(b.m.passwordChangeUnderWay, "$road: answered")
-            assertTrue(b.backRow().enabled, "$road: the way back again")
+            assertTrue(b.backRow(IphonePassChangeRows.BACK).enabled, "$road: the way back again")
             if (end == PasswordChangeResult.DONE) {
                 assertEquals(DONE_FORM, b.card(), "$road: the done form")
             } else {
                 assertNotNull(b.m.saidIn(b.api.snapshot, SaidSection.PASSWORD_CHANGE), "$road: said in the card")
                 assertTrue(SAID in b.card(), "$road: drawn in the card: ${b.card()}")
             }
+            b.back(IphonePassChangeRows.BACK)
             b.back()
             assertFalse(b.m.settingsOnShow(), "$road: the way back leaves")
             b.noOtherAsked()
@@ -716,6 +723,11 @@ class IphonePassChangeTest {
             val b = Bed()
             reach(b)
             assertFalse(b.m.passwordChangeUnderWay, form)
+            if (form != "closed") {
+                // The open card is its own page: its Back closes the card, and Settings' own way back stands again.
+                assertTrue(b.backRow(IphonePassChangeRows.BACK).enabled, "$form: the card's way back")
+                b.back(IphonePassChangeRows.BACK)
+            }
             assertTrue(b.backRow().enabled, "$form: the way back")
             b.back()
             assertFalse(b.m.settingsOnShow(), "$form: left")
@@ -727,10 +739,15 @@ class IphonePassChangeTest {
             b.crashes.none()
         }
 
+        // A deletion under way refuses the card's open, so no card's page stands over it: the deletion starts with the
+        // card closed, its press is drawn and not enabled, a direct open leaves it closed, and Settings' way back is held.
         val d = Bed()
-        d.openCard()
         val gate = CompletableDeferred<DeletionResult>()
         d.deletionUnderWay(gate)
+        assertFalse(d.press(OPEN).enabled, "a deletion under way: the card's open is not enabled")
+        d.screens.actions.openPasswordChange()
+        d.seen()
+        assertEquals(listOf(OPEN), d.card(), "a deletion under way: a direct open leaves the card closed")
         assertFalse(d.m.passwordChangeUnderWay, "the bed: no change awaited")
         assertFalse(d.backRow().enabled, "a deletion under way holds the way back")
         d.back()
@@ -791,7 +808,7 @@ class IphonePassChangeTest {
         assertNull(b.m.saidIn(b.api.snapshot, SaidSection.PASSWORD_CHANGE), "nothing said after the lock")
         b.tap(OPEN)
         assertEquals(OPEN_FORM, b.card(), "the open form, not the done form")
-        assertTrue(b.backRow().enabled, "the way back")
+        assertTrue(b.backRow(IphonePassChangeRows.BACK).enabled, "the way back")
         b.noOtherAsked()
         b.crashes.none()
     }
@@ -816,12 +833,12 @@ class IphonePassChangeTest {
         assertEquals(OPEN_FORM, b.card(), "no done form from the earlier ask")
         assertNull(b.m.saidIn(b.api.snapshot, SaidSection.PASSWORD_CHANGE), "nothing said for the earlier ask")
         assertTrue(b.m.passwordChangeUnderWay, "the newer ask still awaited")
-        assertFalse(b.backRow().enabled, "the page still held")
+        assertFalse(b.backRow(IphonePassChangeRows.BACK).enabled, "the page still held")
         second.complete(PasswordChangeResult.WRONG_PASSWORD)
         b.seen()
         assertFalse(b.m.passwordChangeUnderWay, "answered")
         assertEquals(IphonePlaceholder.PASSWORD_CHANGE_WRONG, entry(b, SAID), "the newer ask's answer")
-        assertTrue(b.backRow().enabled, "the way back again")
+        assertTrue(b.backRow(IphonePassChangeRows.BACK).enabled, "the way back again")
         b.noOtherAsked()
         b.crashes.none()
     }

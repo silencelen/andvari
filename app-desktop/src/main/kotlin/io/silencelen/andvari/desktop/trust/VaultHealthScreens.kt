@@ -22,6 +22,7 @@ import io.silencelen.andvari.core.app.DuplicateClusterView
 import io.silencelen.andvari.core.app.HealthView
 import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.edited
+import io.silencelen.andvari.core.app.fromOffer
 import io.silencelen.andvari.core.app.content.ContentState
 import io.silencelen.andvari.core.app.content.VaultContent
 import io.silencelen.andvari.desktop.CLIPBOARD_COPY_FAILED
@@ -133,12 +134,14 @@ internal class NewPasswordShown(val itemId: String, val step: NewPasswordStep, v
 
 /**
  * Vault health's offer of a new password for the login [itemId], taken: the offer is answered and
- * vault health closed, a new password is generated and SAVED at once, as the editor's own Save of an edit (every other
- * field as the login has it, in the vault it is in), and only then is the step from the save's outcome passed to
- * [show]. A save that reached the server says it is saved, then the site step; one that waits on this computer (the
- * content says it waits) is followed by the site step alone; a failed save says its own failure and never the site
- * step, and the login's editor keeps the new password, unsaved. The save is made through the login's kept form, so its
- * notes and two-step secret are written back as stored and never read here: the save needs no yes, and records no use.
+ * vault health closed, a new password is generated and SAVED at once as the offer's own save, never an editor's: it
+ * takes no editor's draft and must reach the server first (every other field as the login has it, in the vault it is
+ * in), and only then is the step from the save's outcome passed to [show]. A save that reached the server says it is
+ * saved, then the site step; one that waits on this computer (the content says it waits) is followed by the site step
+ * alone; a save not done with no words of its own says nothing here, because the content says how the offer ended; any
+ * other failed save says its own failure and never the site step, and the login's editor keeps the new password,
+ * unsaved. The save is made through the login's kept form, so its notes and two-step secret are written back as stored
+ * and never read here: the save needs no yes, and records no use.
  * A kept form that cannot be opened, or a password it cannot make, fails it with nothing saved. It makes no report of
  * unsaved work: an editor open meanwhile keeps its own.
  * The press of the offer and nothing else runs this.
@@ -156,8 +159,12 @@ internal suspend fun takeNewPasswordOffer(c: VaultContent, itemId: String, show:
         return
     }
     val before = c.state.noticeToken
-    val input = form.edited(password = made)
-    val r = c.saveLogin(itemId, input, d.vaultId)
+    // The offer's mark comes last, because edited() makes an editor's form again: this save takes no editor's draft
+    // and must reach the server first. It stands at the call itself, where the source scan reads it.
+    val r = c.saveLogin(itemId, form.edited(password = made).fromOffer(), d.vaultId)
+    // Not done with no words of its own: the content says how the offer ended, so the page says nothing and opens no
+    // editor holding the made password.
+    if (r is ActionResult.NotDone && r.message == null) return
     if (r !is ActionResult.Ok) {
         show(NewPasswordShown(itemId, NewPasswordStep.FAILED, made, sentence(r)))
         return

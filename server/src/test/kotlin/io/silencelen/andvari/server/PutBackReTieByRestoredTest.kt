@@ -22,6 +22,7 @@ import kotlin.test.assertTrue
  * one, writes the move to the audit once, and the start then listens.
  */
 class PutBackReTieByRestoredTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     /** The origin the server moves to: card 1 names it, then `andvari.env` does. */
     private val movedTo = "http://127.0.0.1:8081"
 

@@ -1,5 +1,7 @@
 # IA Tier-2 Cut 2 — P4 notice/banner unification + P5 Android update parity (2026-07-10)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 Owner-ratified (docs/design/2026-07-10-ia-regroup.md Tier 2). Cut 1 shipped 0.12.0. This cut
 carries the two pieces that needed their own care: P4 (opinionated — changes the daily surface)
 and P5 (feature — Android has no update/426 handling at all).

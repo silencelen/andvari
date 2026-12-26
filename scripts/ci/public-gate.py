@@ -32,8 +32,11 @@ The rules, each a generic class with no name of any particular machine, network 
   invisible-char  invisible and bidirectional-control characters (the Trojan Source class): U+202A-202E,
                   U+2066-2069, U+200B-200F, U+2028, U+2029, U+FEFF and U+00AD. Every file's added lines and every
                   message. (Emoji built with U+200D belong in code as escapes.)
-  at-mention      a bare @login in a message (it notifies a real person). Text in backticks is exempt, and so is
-                  an npm @scope/name.
+  at-mention      a bare @login in a message (it notifies a real person). Text in backticks is exempt, as are an
+                  npm @scope/name and a GitHub App's noreply address (<digits>+<slug>[bot]@users.noreply.github.com,
+                  whose @ comes right after "[bot]") written as <address> on a commit's Signed-off-by: or
+                  Co-authored-by: line, when it is that commit's own author or committer address. An own address of
+                  any other form is not exempt.
   binary-file     an added or changed file with a NUL byte in its first 8000 bytes (git's binary test) has no
                   lines to read, so it passes only as a known binary type (BINARY_ALLOWED: images, fonts, PDF);
                   any other binary file needs the owner.
@@ -98,6 +101,8 @@ EMAIL_DOMAINS_ALLOWED = ("users.noreply.github.com", "example.com", "example.org
 # a domain: the browser add-on's id.
 ADDRESSES_ALLOWED = ("andvari@andvaripass.com",)
 TRAILER = re.compile(r"(?i)^\s*(?:signed-off-by|co-authored-by)\s*:")
+# A GitHub App's noreply address, the form its commits carry as author and committer (lower case, as own holds it).
+APP_NOREPLY = re.compile(r"[0-9]+\+[a-z0-9][a-z0-9-]*\[bot\]@users\.noreply\.github\.com")
 
 SECRETS = [
     ("secret-private-key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----")),
@@ -328,7 +333,8 @@ def scan_every_file_rules(text, where, report):
 
 def scan_message(text, label, report, published, own=()):
     """A commit message, or the pull request's title or body: every message rule and every every-file rule.
-    own: the commit's author and committer addresses, which pass on its Signed-off-by: and Co-authored-by: lines."""
+    own: the commit's author and committer addresses. On its Signed-off-by: and Co-authored-by: lines they pass the
+    address rules, and one in a GitHub App's noreply form, written as <address>, is not an at-mention there."""
     fenced = False
     for i, line in enumerate(text.split("\n"), 1):
         line = line.rstrip("\r")
@@ -339,7 +345,18 @@ def scan_message(text, label, report, published, own=()):
             fenced = not fenced
             continue
         if not fenced:
-            for m in AT_MENTION.finditer(BACKTICK_SPAN.sub("", line)):
+            mention_text = BACKTICK_SPAN.sub("", line)
+            if TRAILER.match(line):
+                # A GitHub App's noreply address has an @ right after "[bot]", which reads as a mention. Only the
+                # commit's own author or committer address of that form is taken out, and only where it stands as
+                # <address>, matched ignoring ASCII case. It becomes "< >": the brackets stay where they were, so the
+                # text beside them reads as before and nothing joins into a new match. An own address of any other
+                # form stays in.
+                for address in own:
+                    if APP_NOREPLY.fullmatch(address):
+                        mention_text = re.sub(re.escape("<" + address + ">"), "< >", mention_text,
+                                              flags=re.IGNORECASE | re.ASCII)
+            for m in AT_MENTION.finditer(mention_text):
                 report.hit("at-mention", where, mask(m.group(0)))
 
 

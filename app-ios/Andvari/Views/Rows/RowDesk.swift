@@ -26,6 +26,14 @@ struct RowStatus: Equatable {
     let words: String
 }
 
+/// What a screen reader has to be told of the list as it stands: its page with the lines VoiceOver has to meet, the words
+/// of those lines by id, and its status lines by id.
+struct RowHeard: Equatable {
+    let stand: RowVoiceOverTarget.Stand
+    let meetWords: [String: String]
+    let statuses: [String: RowStatus]
+}
+
 /// An input whose start text was asked for: under this key, this id and this reset number it is never asked again.
 struct RowAsked: Hashable {
     let key: String
@@ -68,20 +76,37 @@ struct RowShape {
     let barPrimary: IphoneRow.Press?
     /// The key and every input with its reset number: it changes exactly when a typed text may have to be forgotten.
     let signature: String
-    /// The status lines of the list (those inside a question too), by id: each line that carries an announce key.
+    /// The status lines of the list (those inside a question too), by id: each line that carries an announce key, and a
+    /// question whose own words do.
     let statuses: [String: RowStatus]
+    /// Every line of the list, and every question by its own words, that VoiceOver has to meet (one with a focus key), in
+    /// the list's order; and their words by id.
+    let meets: [RowVoiceOverTarget.Line]
+    let meetWords: [String: String]
+    /// Every line of the list that VoiceOver says once while the app runs (one with a once key), in the list's order.
+    let notices: [RowToldOnce.Line]
 
     init(_ list: IphoneRowList) {
         var resets: [String: Int32] = [:]
         var presses: [String: IphoneRow.Press] = [:]
         var starts: [String: IphoneRow.Input] = [:]
         var statuses: [String: RowStatus] = [:]
+        var meets: [RowVoiceOverTarget.Line] = []
+        var meetWords: [String: String] = [:]
+        var notices: [RowToldOnce.Line] = []
         func walk(_ rows: [IphoneRow]) {
             for row in rows {
                 switch row {
                 case let line as IphoneRow.Line:
                     if let key = line.announceKey {
                         statuses[RowNames.id(line)] = RowStatus(key: key, words: RowNames.words(line.text))
+                    }
+                    if let key = line.focusKey {
+                        meets.append(RowVoiceOverTarget.Line(id: RowNames.id(line), key: key))
+                        meetWords[RowNames.id(line)] = RowNames.words(line.text)
+                    }
+                    if let key = line.onceKey {
+                        notices.append(RowToldOnce.Line(key: key, words: RowNames.words(line.text)))
                     }
                 case let input as IphoneRow.Input:
                     resets[RowNames.id(input)] = input.reset
@@ -98,6 +123,13 @@ struct RowShape {
                         presses[RowNames.id(action)] = action
                     }
                 case let ask as IphoneRow.Ask:
+                    if let key = ask.announceKey {
+                        statuses[RowNames.heading(ask)] = RowStatus(key: key, words: RowNames.words(ask.question))
+                    }
+                    if let key = ask.focusKey {
+                        meets.append(RowVoiceOverTarget.Line(id: RowNames.heading(ask), key: key))
+                        meetWords[RowNames.heading(ask)] = RowNames.words(ask.question)
+                    }
                     walk(ask.body)
                     presses[RowNames.id(ask.yes)] = ask.yes
                     presses[RowNames.id(ask.no)] = ask.no
@@ -172,6 +204,9 @@ struct RowShape {
         self.barConfirm = barConfirm
         self.barPrimary = barPrimary
         self.statuses = statuses
+        self.meets = meets
+        self.meetWords = meetWords
+        self.notices = notices
         signature = list.screenKey + "|" + resets.keys.sorted().map { "\($0)=\(resets[$0] ?? 0)" }.joined(separator: "|")
     }
 
@@ -198,7 +233,8 @@ struct RowContext {
     let shape: RowShape
     let screens: IphoneScreens
     let focus: FocusState<String?>.Binding
-    /// VoiceOver's focus on the list's presses, where the list's view keeps one (`RowVoiceOverTarget`); nil elsewhere.
+    /// VoiceOver's focus on the list's presses and on a line it has to meet, where the list's view keeps one
+    /// (`RowVoiceOverTarget`); nil elsewhere.
     var spoken: AccessibilityFocusState<String?>.Binding? = nil
 }
 
@@ -212,8 +248,8 @@ final class RowDesk: ObservableObject {
     /// The starts already asked for; a start's answer lives in `typed` only.
     private var asked: Set<RowAsked> = []
     @Published private(set) var revealed: Set<String> = []
-    /// The presses that left the list's pages, for where VoiceOver goes back to; kept with the list's view, drawn by
-    /// nothing.
+    /// The presses that left the list's pages, for where VoiceOver goes back to, and the line it still has to meet; kept
+    /// with the list's view, drawn by nothing.
     var voiceOver = RowVoiceOverTarget()
     private var revealedKey = ""
     @Published var fileToSave: RowFile?
@@ -228,6 +264,20 @@ final class RowDesk: ObservableObject {
     /// The status lines said so far, by id: the key of the appearance each was said for. A line the list no longer has
     /// is forgotten here, so its next appearance is said again.
     private var spoken: [String: String] = [:]
+    /// The status lines of the list as it stands: those held back while VoiceOver has a line to meet are said from
+    /// here.
+    private var standing: [String: RowStatus] = [:]
+    /// The words of the lines VoiceOver has to meet, by id: a line is said with them where VoiceOver is not reported on
+    /// it in time.
+    private var meetWords: [String: String] = [:]
+    /// Where an announcement goes: to the system. A test puts its own here.
+    var announce: (AttributedString) -> Void = { AccessibilityNotification.Announcement($0).post() }
+    /// The lines of the notices on the page on show (`RowToldOnce`).
+    private var notices: [RowToldOnce.Line] = []
+    /// How many times `stands` was called so far. A wait that an earlier call began says nothing.
+    private var noticesChanged = 0
+    /// What VoiceOver has said so far, for every list of the app: what one page said, another does not say again.
+    private static var told = RowToldOnce()
 
     /// Every list's desk that is alive now, held weakly: a desk goes from here when its list's view lets go of it.
     private static let alive = NSHashTable<RowDesk>.weakObjects()
@@ -286,18 +336,102 @@ final class RowDesk: ObservableObject {
         revealed = revealed.filter { shape.resets[$0] != nil }
     }
 
-    /// Says each status line of `statuses` that has not been said for its appearance yet: once, when it appears or
-    /// when its key changes (a new wrong answer), and not at a drawing that keeps its key, though its words may change
-    /// (the seconds of a wait). The announcement is polite: it waits for what a screen reader is saying and cuts
-    /// nothing off. A line that is gone from the list is forgotten.
-    func speak(_ statuses: [String: RowStatus]) {
-        for id in statuses.keys.sorted() {
-            guard let status = statuses[id], spoken[id] != status.key else { continue }
-            var words = AttributedString(status.words)
-            words.accessibilitySpeechAnnouncementPriority = .low
-            AccessibilityNotification.Announcement(words).post()
+    /// What a screen reader has to be told changed from `before` to `now`. A line that came up and that VoiceOver has
+    /// to meet is returned, and the list's view sends VoiceOver to it. While such a line waits, no status line is said;
+    /// otherwise each one is said that has not been said yet.
+    func hears(from before: RowHeard, to now: RowHeard) -> RowVoiceOverTarget.Line? {
+        standing = now.statuses
+        meetWords = now.meetWords
+        let line = voiceOver.meets(from: before.stand, to: now.stand)
+        speak()
+        return line
+    }
+
+    /// The system says VoiceOver stands on `element`. Where that is the line it has to meet, presses count again.
+    /// VoiceOver reads that line by itself, so it is not said as well. The other status lines, and the notices that
+    /// waited, are said half a second later: by then VoiceOver has begun to read, and they come after it.
+    func voiceOverStands(on element: Any?) {
+        guard let line = voiceOver.stands(on: RowVoiceOverTarget.identifier(of: element)) else { return }
+        spoken[line.id] = standing[line.id]?.key
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.speak()
+            self?.tell()
         }
-        spoken = statuses.mapValues { $0.key }
+    }
+
+    /// Takes the turn `turn` (`RowVoiceOverTarget.Turn`) for `line`, which came up as the `time`th line VoiceOver has
+    /// to meet; does nothing once it waits no more. True if the list's view has to send VoiceOver to the line now. From
+    /// the second turn on, the system is first asked where VoiceOver stands.
+    func sendsVoiceOver(to line: RowVoiceOverTarget.Line, time: Int, at turn: RowVoiceOverTarget.Turn) -> Bool {
+        if turn != .move {
+            voiceOverStands(on: UIAccessibility.focusedElement(using: .notificationVoiceOver))
+        }
+        guard voiceOver.waits(time) else { return false }
+        switch turn {
+        case .move, .moveAgain:
+            return true
+        case .say:
+            spoken[line.id] = standing[line.id]?.key
+            if let words = meetWords[line.id] {
+                say(words, instead: true)
+            }
+        case .letGo:
+            voiceOver.letGo()
+            speak()
+            tell()
+        }
+        return false
+    }
+
+    /// Says each status line of the list as it stands that has not been said for its appearance yet: once, when it
+    /// appears or when its key changes (a new wrong answer), and not at a drawing that keeps its key, though its words
+    /// may change (the seconds of a wait). A line that is gone from the list is forgotten. While VoiceOver has a line to
+    /// meet, nothing is said yet.
+    private func speak() {
+        guard voiceOver.owed == nil else { return }
+        for id in standing.keys.sorted() {
+            guard let status = standing[id], spoken[id] != status.key else { continue }
+            say(status.words)
+        }
+        spoken = standing.mapValues { $0.key }
+    }
+
+    /// The notices on the page on show are now `lines`. This is called when a notice comes up, changes or goes, when
+    /// the page changes, when the app becomes active, and when VoiceOver is turned on or off. The notices are said a
+    /// second later: by then VoiceOver has begun to read a page that has just opened, and they come after it.
+    func stands(_ lines: [RowToldOnce.Line]) {
+        notices = lines
+        noticesChanged += 1
+        guard !lines.isEmpty else { return }
+        let change = noticesChanged
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.noticesChanged == change else { return }
+            self.tell()
+        }
+    }
+
+    /// Says each line of the notices on show that was not said yet. With VoiceOver off or the app not active, nobody
+    /// would hear it, so nothing is said or counted as said. The notices also wait while VoiceOver has a line to meet.
+    private func tell() {
+        guard UIAccessibility.isVoiceOverRunning, UIApplication.shared.applicationState == .active, voiceOver.owed == nil else {
+            return
+        }
+        for words in RowDesk.told.next(of: notices) {
+            say(words)
+        }
+    }
+
+    /// Says `words` as an announcement, politely: it waits for what a screen reader is saying and cuts nothing off. A
+    /// line said in place of VoiceOver's own reading (`instead`) does not wait. It starts at once, and nothing cuts it
+    /// off once it has started, so a swipe on to the yes does not stop it.
+    private func say(_ words: String, instead: Bool = false) {
+        var said = AttributedString(words)
+        if instead {
+            said.accessibilitySpeechAnnouncementPriority = .high
+        } else {
+            said.accessibilitySpeechAnnouncementPriority = .low
+        }
+        announce(said)
     }
 
     func isRevealed(_ id: String) -> Bool {
@@ -328,9 +462,11 @@ final class RowDesk: ObservableObject {
     /// to the phone's print panel (`printPage`). A press that asks a file opens the chooser for its tap. A press that
     /// opens an address asks the shared code for it at this tap and opens it; it keeps nothing. The copy of a stored
     /// secret is pressed as any other press: its text comes later, through the ask, and the list's view takes it when
-    /// the list's clip mark changes (`takeClip`).
+    /// the list's clip mark changes (`takeClip`). With VoiceOver on, no press counts while VoiceOver has a line to meet
+    /// (`RowVoiceOverTarget`).
     func press(_ row: IphoneRow.Press, shape: RowShape) {
         guard canPress(row, shape: shape) else { return }
+        guard voiceOver.pressCounts(voiceOver: UIAccessibility.isVoiceOverRunning) else { return }
         // Kept with its page: where VoiceOver goes back to when that page comes back.
         voiceOver.press(RowNames.id(row), on: shape.page)
         var given: [String: String] = [:]

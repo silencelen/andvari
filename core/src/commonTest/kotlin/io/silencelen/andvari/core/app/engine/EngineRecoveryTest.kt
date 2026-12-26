@@ -122,6 +122,24 @@ class EngineRecoveryTest {
         assertNull(recoveryScreen(a).warning, "no warning without a question")
     }
 
+    /** A lock closes the screen with the keys, as it closes the devices' screen: nothing of it is on show while locked,
+     *  and after the next unlock it stays closed until it is opened again, which then reads the account as usual. */
+    @Test fun aLockClosesTheScreenAndTheNextUnlockLeavesItClosedUntilItIsOpenedAgain() = runBlocking<Unit> {
+        val a = app(server())
+        open(a)
+        assertEquals(PlainResult.DONE, a.recovery.openRecovery())
+        a.recovery.reviewOperatorRecovery(recoveryScreen(a))
+        assertNotNull(recoveryScreen(a).warning, "open, with its warning on show, before the lock")
+        a.lock()
+        assertNull(a.snapshot.account?.recovery, "closed while locked")
+        assertEquals(VaultUnlockResult.DONE, a.unlock(a.snapshot.locked!!, strong))
+        assertNull(a.snapshot.account!!.recovery, "closed after the unlock, until it is opened again")
+        assertEquals(PlainResult.DONE, a.recovery.openRecovery())
+        val again = recoveryScreen(a)
+        assertEquals(WhoCanRecover.ONLY_ME, again.whoCanRecover)
+        assertNull(again.warning, "the warning under review before the lock does not come back")
+    }
+
     @Test fun aNewKitIsMadeBehindThePasswordAndShownOnTheKitScreen() = runBlocking<Unit> {
         val s = server()
         val a = app(s)

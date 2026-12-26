@@ -281,7 +281,9 @@ class PolicyRemovalRealEngineTest {
 
             // A new item's editor, opened from the list: what is typed there; its save meanwhile is refused with the line.
             val w = Items(m).also { items = it }
-            w.tabUntil(UiText.ph(Placeholder.ITEM_ADD).shown())
+            w.tabUntil(UiText.ph(Placeholder.ITEM_NEW_MENU).shown())
+            w.enter()
+            w.tabUntil(UiText.ph(Placeholder.ITEM_NEW, "login").shown())
             w.enter()
             val draft = w.drafts.last()
             draft.name = "Typed during the removal"
@@ -298,7 +300,8 @@ class PolicyRemovalRealEngineTest {
             assertEquals(server.pushed.toSet().size, server.pushed.size, "each sent once")
             val notice = assertNotNull(api.snapshot.policyWipe)
             assertEquals(0, notice.notSent)
-            assertEquals(listOf(CopyKey.POLICY_COPY_REMOVED_NOTHING_LOST), notice.lines.map { it.key })
+            // An editor held typing at the close, so the notice says what is true whether or not an app keeps the editor.
+            assertEquals(listOf(CopyKey.POLICY_COPY_REMOVED_SAVED_SYNCED), notice.lines.map { it.key })
             assertEquals(1, deleted.size, "removed once, by the shared code's road")
             assertFalse(home.vaultFileOnDisk())
             assertFalse(api.snapshot.policyWipeOwed)

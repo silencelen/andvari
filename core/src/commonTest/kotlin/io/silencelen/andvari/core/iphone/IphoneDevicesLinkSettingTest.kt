@@ -161,8 +161,8 @@ class IphoneDevicesLinkSettingTest {
             assertNotNull(screen(), "the bed: the card is open")
         }
 
-        fun back() {
-            assertIs<IphoneRow.Back>(all().single { it.id == BACK }, BACK).tap.press(emptyMap())
+        fun back(id: String = BACK) {
+            assertIs<IphoneRow.Back>(all().single { it.id == id }, id).tap.press(emptyMap())
             seen()
         }
 
@@ -249,7 +249,6 @@ class IphoneDevicesLinkSettingTest {
         const val TITLE = "vault.settings.devices.title"
         const val REVOKE_LINE = "vault.settings.devices.revokeLine"
         const val ADD = "vault.settings.devices.add"
-        const val CLOSE = "vault.settings.devices.close"
         const val FIELD = "vault.settings.devices.password"
         const val REVOKE = "vault.settings.devices.revoke."
         const val DEVICE = "vault.settings.devices.device."
@@ -280,7 +279,7 @@ class IphoneDevicesLinkSettingTest {
         b.two()
         val ra = b.revokeId()
         val setting = listOf(LINK_TITLE, LINK_BODY, LINK_STATE)
-        assertEquals(listOf(TITLE, REVOKE_LINE) + b.devices() + FIELD + setting + listOf(LINK_ON, LINK_OFF, ADD, CLOSE), b.card())
+        assertEquals(listOf(IphoneDevicesRows.BACK, TITLE, REVOKE_LINE) + b.devices() + FIELD + setting + listOf(LINK_ON, LINK_OFF, ADD), b.card())
 
         val title = assertIs<IphoneRow.Title>(b.all().single { it.id == LINK_TITLE })
         assertEquals(IphonePlaceholder.DEVICE_REQUIRE_LINK_TITLE, assertIs<IphoneText.Ph>(title.text).placeholder)
@@ -303,7 +302,7 @@ class IphoneDevicesLinkSettingTest {
         b.pressLink(LINK_ON)
         assertEquals(IphonePlaceholder.DEVICE_REQUIRE_LINK_IS_ON, b.state())
         assertEquals(listOf(LINK_OFF), b.choices())
-        assertEquals(listOf(TITLE, REVOKE_LINE) + b.devices() + FIELD + setting + listOf(LINK_OFF, ADD, CLOSE), b.card())
+        assertEquals(listOf(IphoneDevicesRows.BACK, TITLE, REVOKE_LINE) + b.devices() + FIELD + setting + listOf(LINK_OFF, ADD), b.card())
 
         // Known off: the off line and only the on press.
         b.pressLink(LINK_OFF)
@@ -469,13 +468,16 @@ class IphoneDevicesLinkSettingTest {
         b.seen()
 
         // Settings not drawn.
-        b.back()
+        // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+        // leaves Settings while the card stays open.
+        b.m.closeSettings()
+        b.seen()
         b.direct(true)
         assertEquals(0, b.asks.links.size, "Settings not drawn")
 
         // The card closed.
         b.open()
-        b.tap(CLOSE)
+        b.back(IphoneDevicesRows.BACK)
         assertNull(b.screen(), "the bed: closed")
         b.direct(true)
         assertEquals(0, b.asks.links.size, "the card closed")
@@ -625,7 +627,7 @@ class IphoneDevicesLinkSettingTest {
         for (id in card) assertTrue(id.startsWith(ROOT), id)
 
         val known = IphoneDevicesRows.card(IphoneForm(b.m, null, {}, {}), DevicesScreen(emptyList(), true, true), false, false, false, b.screens.actions)
-        assertEquals(listOf(TITLE, REVOKE_LINE, FIELD, LINK_TITLE, LINK_BODY, LINK_STATE, LINK_OFF, ADD, CLOSE), known.map { it.id })
+        assertEquals(listOf(IphoneDevicesRows.BACK, TITLE, REVOKE_LINE, FIELD, LINK_TITLE, LINK_BODY, LINK_STATE, LINK_OFF, ADD), known.map { it.id })
         b.noOtherAsked()
         b.crashes.none()
     }

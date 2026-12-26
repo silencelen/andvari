@@ -16,6 +16,36 @@ import io.silencelen.andvari.core.app.content.ContentState
  * is built ([IphoneForm] builds the list again at a tap), so that a tap acts only on the question as it stands then.
  */
 internal object IphoneAskRows {
+    /** The step of a question that has only one, for [lossLine]. */
+    const val ASKED = "asked"
+
+    /**
+     * A line that says what the yes of an open question would lose, on the question's [step]. The [first] such line of a
+     * step is where a screen reader's focus goes when the step comes up on the page on show
+     * ([IphoneRow.Line.focusKey]); the others are said after it ([IphoneRow.Line.announceKey], [lossSaid]). So a person
+     * who does not see the question hears what it would lose, and a second double-tap on the spot of the press that
+     * opened the step does not answer it.
+     */
+    fun lossLine(id: String, words: IphoneText, look: IphoneLineLook, step: String, first: Boolean): IphoneRow.Line =
+        IphoneRow.Line(id, words, look, announceKey = lossSaid(step, words), focusKey = if (first) step else null)
+
+    /**
+     * The announce key of [words] that say what the yes of an open question would lose, on the question's [step]: they
+     * are said when the question opens, again at its next step, and again when they change while it stands (another count).
+     */
+    fun lossSaid(step: String, words: IphoneText): String = "$step: ${words.shown()}"
+
+    /**
+     * The lines of [words] on their ask's [step], ids `$id.line.0` on, in the plain look: those that say what the yes
+     * would lose ([IphoneAskWords.losses]) as [lossLine]s, the first of them the step's first unless a loss line already
+     * stands above ([led]); the others (what sending first answered, the working mark) as plain lines.
+     */
+    fun wordLines(id: String, words: IphoneAskWords, step: String, led: Boolean = false): List<IphoneRow.Line> =
+        words.lines.mapIndexed { i, line ->
+            if (i < words.losses) lossLine("$id.line.$i", line, IphoneLineLook.PLAIN, step, first = i == 0 && !led)
+            else IphoneRow.Line("$id.line.$i", line, IphoneLineLook.PLAIN)
+        }
+
     /**
      * The plain sign-out's confirmation ([IphoneActions.signOutAskShown]) as one question drawn in place; null while it
      * is closed and while the one open is the switch to another server's invitation, which is not drawn here.
@@ -48,13 +78,19 @@ internal object IphoneAskRows {
         val confirm = words.confirm ?: return null
         val unopenable = state.check?.unopenableCopy == true
         val first = state.step == SignOutStep.FIRST
+        val step = when {
+            unopenable -> "delete"
+            first -> "first"
+            else -> "second"
+        }
         val rows = ArrayList<IphoneRow>()
         if (first && !unopenable && body != null) rows += IphoneRow.Line("$id.body", body, IphoneLineLook.PLAIN)
-        if (first && !unopenable && warning != null) rows += IphoneRow.Line("$id.warning", warning, IphoneLineLook.ERROR)
+        val warned = if (first && !unopenable) warning else null
+        if (warned != null) rows += lossLine("$id.warning", warned, IphoneLineLook.ERROR, step, first = true)
         // The line about the backup file stands first among the words' lines; the way to the backup stands right under it.
         val backupUnder = first && !unopenable && settings != null && state.check?.restoredLine != null
-        words.lines.forEachIndexed { i, line ->
-            rows += IphoneRow.Line("$id.line.$i", line, IphoneLineLook.PLAIN)
+        wordLines(id, words, step, led = warned != null).forEachIndexed { i, line ->
+            rows += line
             if (i == 0 && backupUnder && settings != null) {
                 val backupEnabled = IphoneVaultRows.backupEnabled(appBusy, settings)
                 rows += form.press("$id.backup", IphoneSentences.placeholder(IphonePlaceholder.EXPORT_BACKUP), null, IphonePressStyle.SECOND, backupEnabled, false, emptyList()) { _, run ->
@@ -74,11 +110,6 @@ internal object IphoneAskRows {
                 actions.tryOpeningBeforeSignOut()
                 run.done()
             }
-        }
-        val step = when {
-            unopenable -> "delete"
-            first -> "first"
-            else -> "second"
         }
         val yes = form.press("$id.yes.$step", confirm, null, IphonePressStyle.DANGER, enabled && !state.sending && !state.trying, false, emptyList()) { _, run ->
             actions.confirmSignOutAsk()
@@ -142,7 +173,7 @@ internal object IphoneAskRows {
         val confirmLabel = offer.confirmLabel
         if (offer.confirming && confirmTitle != null && confirmLabel != null) {
             rows += IphoneRow.Title("$id.title", IphoneText.of(confirmTitle), true, false)
-            offer.confirmLines.forEachIndexed { i, line -> rows += IphoneRow.Line("$id.line.${i + 1}", IphoneText.of(line), IphoneLineLook.PLAIN) }
+            offer.confirmLines.forEachIndexed { i, line -> rows += lossLine("$id.line.${i + 1}", IphoneText.of(line), IphoneLineLook.PLAIN, "second", first = i == 0) }
             rows += form.press("$id.confirm", IphoneText.of(confirmLabel), null, IphonePressStyle.SECOND, enabled, false, emptyList()) { _, run ->
                 actions.forgetEarlierAccount()
                 run.done()
@@ -208,7 +239,7 @@ internal object IphoneAskRows {
         val check = asked.check
         val backupBeside = settings != null && check != null && check.backupOffered
         listOfNotNull(check?.restoredLine, check?.countLine).forEachIndexed { i, line ->
-            rows += IphoneRow.Line("$id.line.${i + 1}", IphoneText.of(line), IphoneLineLook.ERROR)
+            rows += lossLine("$id.line.${i + 1}", IphoneText.of(line), IphoneLineLook.ERROR, ASKED, first = i == 0)
             if (i == 0 && backupBeside && settings != null) {
                 val backupEnabled = IphoneVaultRows.backupEnabled(s.busy, settings)
                 rows += form.press("$id.backup", IphoneSentences.placeholder(IphonePlaceholder.EXPORT_BACKUP), null, IphonePressStyle.SECOND, backupEnabled, false, emptyList()) { _, run ->
@@ -270,7 +301,7 @@ internal object IphoneAskRows {
         rows += IphoneRow.Line("$id.origin", IphoneText.Plain(card.toOrigin), IphoneLineLook.MONO)
         val check = asked.check
         listOfNotNull(check?.restoredLine, check?.countLine).forEachIndexed { i, line ->
-            rows += IphoneRow.Line("$id.line.${i + 1}", IphoneText.of(line), IphoneLineLook.ERROR)
+            rows += lossLine("$id.line.${i + 1}", IphoneText.of(line), IphoneLineLook.ERROR, ASKED, first = i == 0)
         }
         rows += form.press("$id.yes", what, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
             actions.forgetOtherServer(asked) { run.done() }
@@ -306,7 +337,7 @@ internal object IphoneAskRows {
             )
         }
         // The backup file this question offers on Android needs the open vault, which neither screen of this offer has.
-        val body = words.lines.mapIndexed { i, line -> IphoneRow.Line("$id.line.$i", line, IphoneLineLook.PLAIN) }
+        val body = wordLines(id, words, ASKED)
         val yes = form.press("$id.yes", confirm, null, IphonePressStyle.DANGER, enabled, false, emptyList()) { _, run ->
             actions.forgetUnknownDeletion(asked) { run.done() }
         }

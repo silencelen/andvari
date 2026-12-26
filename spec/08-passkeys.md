@@ -46,8 +46,8 @@ listed.
 
 Residual risk: a browser that rotated its signing key away from a leaked original stays trusted
 until Google drops that certificate from its list. The shipped copy is therefore refreshed from
-Google's list at each release, and each refresh records the source URL, the downloaded file's
-sha256, the diff against the previous copy and its reviewer.
+Google's list at each release, and each refresh records `source.fetched`, `source.sha256` and
+`source.kept` in the shipped copy; the source URL is kept in the generator script and its pin test.
 
 The rest of this section is written with Android's passkey piece.
 

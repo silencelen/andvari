@@ -38,6 +38,7 @@ import kotlin.test.assertTrue
  * review.
  */
 class AssistF3AnchorJourneyTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     private val crypto = createCryptoProvider()
     private val seed = crypto.randomBytes(32)
     private val pub = TestRecoveryKey(crypto, seed)

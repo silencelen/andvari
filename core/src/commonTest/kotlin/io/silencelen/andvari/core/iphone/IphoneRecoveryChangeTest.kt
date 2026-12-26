@@ -169,8 +169,8 @@ class IphoneRecoveryChangeTest {
             assertNotNull(screen()?.warning, "the bed: a warning")
         }
 
-        fun back() {
-            assertIs<IphoneRow.Back>(all().single { it.id == BACK }, BACK).tap.press(emptyMap())
+        fun back(id: String = BACK) {
+            assertIs<IphoneRow.Back>(all().single { it.id == id }, id).tap.press(emptyMap())
             seen()
         }
 
@@ -215,7 +215,7 @@ class IphoneRecoveryChangeTest {
         }
 
         /** Every text drawn now, ids included. */
-        fun texts(): List<String> = all().flatMap { r -> listOfNotNull(r.id, textOf(r)?.shown()) }
+        fun texts(): List<String> = all().flatMap { r -> listOf(r.id) + textsOf(r).map { it.shown() } }
     }
 
     private companion object {
@@ -226,7 +226,6 @@ class IphoneRecoveryChangeTest {
         const val SAID = "vault.settings.recovery.said"
         const val TITLE = "vault.settings.recovery.title"
         const val CANCEL = "vault.settings.recovery.cancel"
-        const val CLOSE = "vault.settings.recovery.close"
         const val NOT_DRAWN = "vault.settings.recovery.notDrawn"
         const val NOTE = "vault.settings.recovery.turnOffNote"
         const val FIELD = "vault.settings.recovery.password"
@@ -259,6 +258,16 @@ class IphoneRecoveryChangeTest {
             else -> null
         }
 
+        /**
+         * Every text [r] carries: [textOf]'s, the password field's description, and the naming row's account and address as
+         * held and its lines as spoken.
+         */
+        fun textsOf(r: IphoneRow): List<IphoneText> = when (r) {
+            is IphoneRow.Input -> listOfNotNull(r.label, r.described)
+            is IphoneRow.Naming -> listOfNotNull(r.account?.let { IphoneText.Plain(it) }, IphoneText.Plain(r.origin), r.spokenAccount, r.spokenServer)
+            else -> listOfNotNull(textOf(r))
+        }
+
         fun typed(word: String): Map<String, String> = mapOf(FIELD to word)
     }
 
@@ -271,21 +280,21 @@ class IphoneRecoveryChangeTest {
         val b = Bed()
         val l = label()
         val req = request("r-1")
-        val withField = listOf("password", "kitVoids", "makeKit", "close")
-        val withTurnOff = listOf("turnOffNote", "password", "turnOff", "kitVoids", "makeKit", "close")
+        val withField = listOf("password", "kitVoids", "makeKit")
+        val withTurnOff = listOf("turnOffNote", "password", "turnOff", "kitVoids", "makeKit")
         val cases = listOf(
-            Triple("only you", RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, emptyList()), listOf("title", "who") + withField),
-            Triple("you or the operator", RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, null, null, emptyList()), listOf("title", "who") + withTurnOff),
-            Triple("you or the operator, with a question", RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, RecoveryQuestion(l, false), null, emptyList()), listOf("title", "who") + withTurnOff),
-            Triple("a choice", RecoveryScreen(WhoCanRecover.ONLY_ME, RecoveryQuestion(l, false), null, emptyList()), listOf("title", "who", "choice") + withField),
+            Triple("only you", RecoveryScreen(WhoCanRecover.ONLY_ME, null, null, emptyList()), listOf("back", "title", "who") + withField),
+            Triple("you or the operator", RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, null, null, emptyList()), listOf("back", "title", "who") + withTurnOff),
+            Triple("you or the operator, with a question", RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, RecoveryQuestion(l, false), null, emptyList()), listOf("back", "title", "who") + withTurnOff),
+            Triple("a choice", RecoveryScreen(WhoCanRecover.ONLY_ME, RecoveryQuestion(l, false), null, emptyList()), listOf("back", "title", "who", "choice") + withField),
             Triple(
                 "a choice under a takeover",
                 RecoveryScreen(WhoCanRecover.ONLY_ME, RecoveryQuestion(l, true), null, emptyList()),
-                listOf("title", "takeover.title", "takeover.body", "who", "choice") + withField,
+                listOf("back", "title", "takeover.title", "takeover.body", "who", "choice") + withField,
             ),
-            Triple("a warning", RecoveryScreen(WhoCanRecover.ONLY_ME, RecoveryQuestion(l, true), OperatorRecoveryWarning(l, true), emptyList()), listOf("title", "who", "warning.takeover", "warning.takeoverBody", "warning.title", "warning.p", "warning.tick", "warning.password", "warning.turnOn", "warning.keepPrivate", "close")),
-            Triple("a warning for you or the operator", RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, RecoveryQuestion(l, false), OperatorRecoveryWarning(l, false), emptyList()), listOf("title", "who", "warning.title", "warning.p", "warning.tick", "warning.password", "warning.turnOn", "warning.keepPrivate", "close")),
-            Triple("you or the operator, with a request", RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, null, null, listOf(req)), listOf("title", "who", "alert", "request", "cancel") + withTurnOff),
+            Triple("a warning", RecoveryScreen(WhoCanRecover.ONLY_ME, RecoveryQuestion(l, true), OperatorRecoveryWarning(l, true), emptyList()), listOf("back", "title", "who", "warning.takeover", "warning.takeoverBody", "warning.title", "warning.p", "warning.tick", "warning.password", "warning.turnOn", "warning.keepPrivate")),
+            Triple("a warning for you or the operator", RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, RecoveryQuestion(l, false), OperatorRecoveryWarning(l, false), emptyList()), listOf("back", "title", "who", "warning.title", "warning.p", "warning.tick", "warning.password", "warning.turnOn", "warning.keepPrivate")),
+            Triple("you or the operator, with a request", RecoveryScreen(WhoCanRecover.ME_OR_OPERATOR, null, null, listOf(req)), listOf("back", "title", "who", "alert", "request", "cancel") + withTurnOff),
         )
         for ((name, screen, kinds) in cases) {
             val rows = built(b, screen)
@@ -387,7 +396,7 @@ class IphoneRecoveryChangeTest {
             val inputs = x.all().filterIsInstance<IphoneRow.Input>().filter { it.id == FIELD }
             for (input in inputs.take(2)) assertNull(input.returnKey, "$name: no return key")
             x.asks.answer = RecoveryChangeResult.WRONG_PASSWORD
-            for (p in x.all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(ROOT) && it.id != CLOSE && it.id != MAKE_KIT }.take(10)) {
+            for (p in x.all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(ROOT) && it.id != MAKE_KIT }.take(10)) {
                 p.tap.press(typed(WRONG_WORD))
                 x.seen()
             }
@@ -473,7 +482,7 @@ class IphoneRecoveryChangeTest {
     fun aDirectCallAsksNothingWhereThePressIsNotOffered() {
         val roads = listOf<Pair<String, (Bed) -> Unit>>(
             "the card closed" to { x ->
-                x.tap(CLOSE)
+                x.back(IphoneRecoveryRows.BACK)
                 assertNull(x.screen(), "the bed: closed")
             },
             "not offered" to { x ->
@@ -482,7 +491,10 @@ class IphoneRecoveryChangeTest {
                 assertEquals(emptyList(), x.card(), "the bed: not offered")
             },
             "Settings not drawn" to { x ->
-                x.back()
+                // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+                // leaves Settings while the card stays open.
+                x.m.closeSettings()
+                x.seen()
                 assertFalse(x.m.settingsOnShow(), "the bed: Settings left")
             },
             "an engine screen over the vault's pages" to { x -> x.over() },
@@ -575,7 +587,7 @@ class IphoneRecoveryChangeTest {
             val x = Bed()
             setUp(x)
             x.asks.answer = RecoveryChangeResult.WRONG_PASSWORD
-            val presses = x.all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(ROOT) && it.id != CLOSE && it.id != MAKE_KIT && !it.id.startsWith(ROOT + "choice") && !it.id.startsWith(ROOT + "warning.") }
+            val presses = x.all().filterIsInstance<IphoneRow.Press>().filter { it.id.startsWith(ROOT) && it.id != MAKE_KIT && !it.id.startsWith(ROOT + "choice") && !it.id.startsWith(ROOT + "warning.") }
             for (p in presses) {
                 p.tap.press(typed(WRONG_WORD))
                 x.seen()
@@ -652,7 +664,10 @@ class IphoneRecoveryChangeTest {
     fun aKeptMakeANewKitAsksNothingOnceTheCardIsNotOnShow() {
         val roads = listOf<Pair<String, (Bed) -> Unit>>(
             "Settings closed" to { x ->
-                x.back()
+                // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+                // leaves Settings while the card stays open.
+                x.m.closeSettings()
+                x.seen()
                 assertFalse(x.m.settingsOnShow(), "the bed: Settings left")
             },
             "a lock and an unlock" to { x ->
@@ -806,7 +821,7 @@ class IphoneRecoveryChangeTest {
     }
 
     /** How many rows, the frame's included, draw [text]. */
-    private fun drawn(x: Bed, text: String): Int = x.all().count { r -> textOf(r)?.shown() == text }
+    private fun drawn(x: Bed, text: String): Int = x.all().count { r -> textsOf(r).any { it.shown() == text } }
 
     /** Attack: the journey's kit page drawing a refusal held for the recovery section. */
     @Test
@@ -825,7 +840,7 @@ class IphoneRecoveryChangeTest {
         val rows = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }
         assertTrue(rows.any { it.id == IphoneKitRows.ENTRY + "notMade" }, "the bed: the journey's page: ${rows.map { it.id }}")
         assertTrue(rows.none { it.id.endsWith("notMadeSaid") }, "no line: ${rows.map { it.id }}")
-        assertTrue(rows.none { r -> textOf(r)?.shown() == text }, "the refusal drawn nowhere")
+        assertTrue(rows.none { r -> textsOf(r).any { it.shown() == text } }, "the refusal drawn nowhere")
         crashes.none()
     }
 

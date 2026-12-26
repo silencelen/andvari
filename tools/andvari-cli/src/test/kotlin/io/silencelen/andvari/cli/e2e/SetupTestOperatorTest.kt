@@ -21,6 +21,7 @@ import kotlin.test.assertTrue
  * serves that instance and checks what setup said against what the tool and the server hold.
  */
 class SetupTestOperatorTest {
+    @get:org.junit.Rule val timeLimit = io.silencelen.andvari.cli.childProcessTimeLimit()
     private val installed: String = System.getProperty("andvari.cli.installed")!!
 
     private class Ran(val code: Int, val out: String, val err: String)

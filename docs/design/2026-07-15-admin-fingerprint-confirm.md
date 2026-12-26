@@ -1,5 +1,7 @@
 # Design — native admin-fingerprint-confirm (2026-07-15)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: DESIGN ONLY — and the design's own verdict is DO NOT BUILD STANDALONE.**
 This resolves the deferred item "native admin-fingerprint-confirm (needs a native admin
 surface)" (`docs/ROADMAP.md:37-38`; the originating TODO is

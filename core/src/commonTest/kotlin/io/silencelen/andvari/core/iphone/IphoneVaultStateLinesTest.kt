@@ -65,7 +65,8 @@ class IphoneVaultStateLinesTest {
         val crashes = Crashes()
         val fake = fake(scene)
         val api = Hands(fake)
-        val m = model(api, crashes)
+        var now = 60_000L
+        val m = model(api, crashes, { now })
         val screens = IphoneScreens(m, crashes.scope, {})
 
         init {
@@ -237,11 +238,61 @@ class IphoneVaultStateLinesTest {
             assertEquals(IphonePressStyle.QUIET, p.style)
             assertPh(p.label, IphonePlaceholder.CLOSE)
         }
+        b.now += 1_000
         press(rows, "$two.close").tap.press(emptyMap())
         assertEquals(listOf(warned.id), b.content().noticesPutAway)
         press(b.all(), "$one.close").tap.press(emptyMap())
         assertEquals(listOf(warned.id, plainNotice.id), b.content().noticesPutAway)
         assertEquals(0, b.content().errorsPutAway)
+        b.crashes.none()
+    }
+
+    /** A touch on the Close of the notice [id], [after] milliseconds after it is drawn here. */
+    private fun touch(b: Bed, id: String, after: Long) {
+        val close = press(b.all(), "vault.notice.$id.close")
+        b.now += after
+        close.tap.press(emptyMap())
+    }
+
+    /** Attack: a touch meant for what stood there before puts a notice about a vault away unread. */
+    @Test
+    fun inItsFirstSecondANoticesCloseDoesNothing() {
+        val b = Bed()
+        b.set { quiet(it).with(vaultNotices = listOf(warned)) }
+        touch(b, warned.id, after = 200)
+        assertEquals(emptyList(), b.content().noticesPutAway, "a touch 200 ms after it came up leaves it")
+        touch(b, warned.id, after = 800)
+        assertEquals(listOf(warned.id), b.content().noticesPutAway, "a touch a second after it came up puts it away")
+        b.crashes.none()
+    }
+
+    /** Attack: the second touch of a double tap on a notice's Close puts away the notice that moves up into its place. */
+    @Test
+    fun theNoticeThatMovesUpTakesNoCloseForASecond() {
+        val b = Bed()
+        b.set { quiet(it).with(vaultNotices = listOf(plainNotice, warned)) }
+        touch(b, plainNotice.id, after = 1_000)
+        assertEquals(listOf(plainNotice.id), b.content().noticesPutAway, "the bed: the upper one is put away")
+        b.set { quiet(it).with(vaultNotices = listOf(warned)) }
+        touch(b, warned.id, after = 200)
+        assertEquals(listOf(plainNotice.id), b.content().noticesPutAway, "a touch 200 ms after it moved up leaves it")
+        touch(b, warned.id, after = 800)
+        assertEquals(listOf(plainNotice.id, warned.id), b.content().noticesPutAway, "a touch a second after it moved up puts it away")
+        b.crashes.none()
+    }
+
+    /** Attack: a line comes up above a notice and pushes its Close down, under a touch meant for what stood there before. */
+    @Test
+    fun theNoticeThatALinePushesDownTakesNoCloseForASecond() {
+        val b = Bed()
+        b.set { quiet(it).with(vaultNotices = listOf(warned)) }
+        assertTrue(press(b.all(), "vault.notice.${warned.id}.close").enabled, "the bed: the notice stands")
+        b.now += 5_000
+        b.set { quiet(it).with(error = "k9-error-one", vaultNotices = listOf(warned)) }
+        touch(b, warned.id, after = 200)
+        assertEquals(emptyList(), b.content().noticesPutAway, "a touch 200 ms after a line came up above it leaves it")
+        touch(b, warned.id, after = 800)
+        assertEquals(listOf(warned.id), b.content().noticesPutAway, "a touch a second after that line came up puts it away")
         b.crashes.none()
     }
 

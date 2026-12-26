@@ -789,7 +789,7 @@ internal object IphoneSharingRows {
             actions.cancelLeaveVault(vaultId)
             run.done()
         }
-        val under = IphoneRow.Line("$at.$LEAVE_UNDER", IphoneSentences.placeholder(IphonePlaceholder.VAULT_LEAVE_UNDER), IphoneLineLook.QUIET)
+        val under = IphoneAskRows.lossLine("$at.$LEAVE_UNDER", IphoneSentences.placeholder(IphonePlaceholder.VAULT_LEAVE_UNDER), IphoneLineLook.QUIET, IphoneAskRows.ASKED, first = true)
         return listOf(IphoneRow.Ask(at, leaveQuestion(v), listOf(under), yes, no, false))
     }
 
@@ -848,7 +848,9 @@ internal object IphoneSharingRows {
                 actions.cancelRemoveFromThisDevice(vaultId)
                 run.done()
             }
-            rows += IphoneRow.Ask(at, removeQuestion(lost), emptyList(), yes, no, false)
+            // The question's own words say what would be lost: a screen reader meets them as it meets a line that does.
+            val question = removeQuestion(lost)
+            rows += IphoneRow.Ask(at, question, emptyList(), yes, no, false, announceKey = IphoneAskRows.lossSaid(IphoneAskRows.ASKED, question), focusKey = IphoneAskRows.ASKED)
         } else if (v.canRemoveFromDevice) {
             rows += form.press(vaultRowId(vaultId, REMOVE_FROM_DEVICE), removeLabel, null, IphonePressStyle.QUIET, free, false, emptyList()) { _, run ->
                 actions.removeFromThisDevice(vaultId)

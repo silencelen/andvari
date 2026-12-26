@@ -80,6 +80,9 @@ internal fun LockScreen(model: TrustModel, s: AppSnapshot, locked: LockedScreen)
         lockEndLine(locked, signOutWayOutStands(s))?.let { EndLine(it) }
         // The session's end is the most specific notice: the policy's keys line is not drawn beside it.
         val ownLines = lockOwnLinesStand(locked)
+        // The end came while an item's editor held work not saved, and that work was not kept: its own paragraph under
+        // the end's line, whichever end line is drawn (the policy's keys line is not drawn here), above the ask's lock.
+        if (locked.editorNotKept && !ownLines) EditorNotKeptBesideEndLine(model)
         // Under a server policy that forbids keeping data here, this phone keeps no key that opens the account: every
         // unlock asks the server, and the shared code's line says so while it holds.
         if (ownLines) lockKeysAtServerLine(locked)?.let { Say(it) }
@@ -164,6 +167,40 @@ internal fun AskNoticeBesideEndLine(text: UiText) {
 }
 
 /**
+ * The paragraph that the session's end came while an item's editor held work not saved, and that work was not kept
+ * ([LockedScreen.editorNotKept]): directly under the end's line ([EndLine]), after the usual gap between two lines,
+ * start-aligned across the column like it, in the plain color (what was lost is read, not a quiet state). While it
+ * stands with the window in front, the model reports it shown once for this showing ([EditorNotKeptOnShow]).
+ */
+@Composable
+internal fun EditorNotKeptBesideEndLine(model: TrustModel) {
+    Gap(8)
+    Say(UiText.of(CopyKey.EDITOR_NOT_KEPT), Modifier.fillMaxWidth(), MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Start), MaterialTheme.colorScheme.onSurface)
+    EditorNotKeptOnShow(model)
+}
+
+/**
+ * The lock screen's paragraph of an editor's work not kept is drawn here: the model is told each time this window comes
+ * to the front (resumed) while it is drawn ([TrustModel.editorNotKeptDrawn]), and once the screen that draws it is left
+ * ([TrustModel.editorNotKeptNotDrawn]). The model reports it shown once per showing, and only with the app in front.
+ */
+@Composable
+private fun EditorNotKeptOnShow(model: TrustModel) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(model, owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) model.editorNotKeptDrawn()
+        }
+        // A window already in front hears its ON_RESUME as the observer is added.
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            model.editorNotKeptNotDrawn()
+        }
+    }
+}
+
+/**
  * A line that says the session ended: on the lock screen ([lockEndLine]) and above the copy that end leaves open to read
  * ([stoppedLine]). It is a state, not the answer to anything the person did, so it is drawn in the quiet colour, and
  * start-aligned across the column, like the lock screen's title and the list it stands over.
@@ -244,21 +281,21 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
     // a set-up the engine brings back after the unlock opens Settings too.
     val firstPage = LocalFirstPage.current
     var page by rememberSaveable(account.accountId) { mutableStateOf(firstPage ?: landingPage(account)) }
+    // Settings opened by a set-up that came to its confirm step, like Settings or Sharing opened from the vault's top bar,
+    // leaves the vault page and with it an open item editor: one that holds work not saved asks its own leave question
+    // first ([TrustModel.leaveEditorFirst]). Leave opens Settings; Keep editing drops the move, and it does not come back
+    // on its own later (the effect runs again only for a new set-up). The set-up's answer comes from the server, not from
+    // a press, so it can land while the question already stands for another road (a forget, a link): that road stays the
+    // one held, and the page stays where it is. The move not made loses nothing: Settings is one press away.
     val enrolment = account.twoStep?.enrolment
-    LaunchedEffect(enrolment) { if (enrolment != null) page = SignedInPage.SETTINGS }
-    // Sharing's page for one shared vault (the current app's vault settings): Back and the top bar's arrow return to
-    // the list first. A vault gone from the list (deleted, left, revoked elsewhere) falls back to the list.
-    val firstSharingVault = LocalFirstSharingVault.current
-    var sharingVaultId by rememberSaveable(account.accountId) { mutableStateOf(firstSharingVault) }
-    LaunchedEffect(page) { if (page != SignedInPage.SHARING) sharingVaultId = null }
-    val sharingVault = sharingVaultShown(account, sharingVaultId)
+    LaunchedEffect(enrolment) {
+        if (enrolment != null && model.leaveAsked.value == null) model.leaveEditorFirst { page = SignedInPage.SETTINGS }
+    }
     // A comparison of codes is a screen of its own over whichever page opened it (the prompt that a contact's key
     // changed stands on every page; People opens it too), so the person who chose to compare sees the codes at once.
     // Back closes it and returns to that page, which is remembered above.
     account.comparing?.let { return ComparePage(model, s, it) }
-    ActiveBackHandler(model, enabled = page != SignedInPage.VAULT) {
-        if (page == SignedInPage.SHARING && sharingVault != null) sharingVaultId = null else page = SignedInPage.VAULT
-    }
+    ActiveBackHandler(model, enabled = page != SignedInPage.VAULT) { page = SignedInPage.VAULT }
     // The autofill set-up page opens from Settings, so Back there returns to Settings: a handler of its own, composed
     // after the one above, is asked first while it is enabled.
     ActiveBackHandler(model, enabled = page == SignedInPage.AUTOFILL) { page = SignedInPage.SETTINGS }
@@ -271,20 +308,15 @@ internal fun AccountShell(model: TrustModel, s: AppSnapshot, account: AccountSna
             liveUpdatesLine(account)?.let { Quiet(it) }
             // A vault read-only on this device while its deletion by "Move everything" waits: the line above the items too.
             for (line in readOnlyVaultLines(account)) Quiet(line)
-        }) { page = it }
-        SignedInPage.SHARING -> if (sharingVault != null) {
-            // The current app's vault settings: the vault's name in the top bar, its page in one card.
-            PageScaffold(UiText.Plain(vaultRowName(sharingVault)), onBack = { sharingVaultId = null }) {
-                header()
-                SettingsCard { SharedVaultSettings(model, s, account, sharingVault) }
-            }
-        } else PageScaffold(UiText.ph(Placeholder.SHARING), onBack = { page = SignedInPage.VAULT }) {
+        }) { next -> model.leaveEditorFirst { page = next } }
+        SignedInPage.SHARING -> PageScaffold(UiText.ph(Placeholder.SHARING), onBack = { page = SignedInPage.VAULT }) {
             header()
-            // The current app's Sharing: one full-width card per section, the vaults first.
-            SettingsCard { SharedVaultsSection(model, s, account) { sharingVaultId = it } }
-            SettingsCard { PeopleSection(model, s, account) }
-            SettingsCard { LinksSection(model, s, account) }
-            RecentlyDeletedVaultsSection(model)
+            // Sharing: a card for each shared vault, holding its settings and its members; Create as a card of its
+            // own; the uncompared share warning as a card of its own while there is one; then People, Links and the
+            // recently deleted shared vaults as one card of rows.
+            SharedVaultsSection(model, s, account)
+            ShareWarningCard(model, s, account)
+            SharingRowsCard(model, s, account)
         }
         SignedInPage.SETTINGS -> PageScaffold(UiText.ph(Placeholder.SETTINGS), onBack = { page = SignedInPage.VAULT }) {
             header()
@@ -385,9 +417,6 @@ internal enum class SignedInPage { VAULT, SHARING, SETTINGS, AUTOFILL }
  */
 internal val LocalFirstPage = androidx.compose.runtime.staticCompositionLocalOf<SignedInPage?> { null }
 
-/** The shared vault whose page Sharing opens on, for the screen images only, as [LocalFirstPage]; null on a phone. */
-internal val LocalFirstSharingVault = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
-
 /** Settings: the account and its server, the settings sections, what is left of the old app, lock and sign out. */
 @Composable
 private fun AccountSettingsPage(model: TrustModel, s: AppSnapshot, account: AccountSnapshot) {
@@ -424,7 +453,7 @@ private fun ServerSection(model: TrustModel, s: AppSnapshot, instance: io.silenc
     SectionDivider()
     Say(Placeholder.SERVER_SECTION, style = sectionTitleStyle())
     // As the current app's: the address can be selected and copied.
-    SelectionContainer { InstanceName(instance.label, MaterialTheme.typography.bodyLarge) }
+    CopyAsHeld { SelectionContainer { InstanceName(instance.label, MaterialTheme.typography.bodyLarge) } }
     Say(Placeholder.OPERATOR_KEY, style = MaterialTheme.typography.labelSmall)
     Text(instance.details.operatorKeyShort.chunked(4).joinToString(" "), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
     // The card's number in its chain, said as what it is (it read as a bare "#0" after the key).
@@ -481,4 +510,22 @@ internal fun SignOutButton(model: TrustModel, s: AppSnapshot) {
     // As the current app's "Sign out of this device?": its body says what signing out removes, then the lines about
     // changes not sent.
     SignOutConfirm(ask, s, UiText.ph(Placeholder.SIGN_OUT_CONFIRM), warning = null, dismiss = UiText.ph(Placeholder.STAY_SIGNED_IN), body = UiText.ph(Placeholder.SIGN_OUT_BODY))
+}
+
+/**
+ * [content] with a clipboard that takes the drawn break marks back out ([withoutBreakMarks]) of whatever it copies,
+ * so selecting and copying a drawn address copies the address as it is held.
+ */
+@Composable
+internal fun CopyAsHeld(content: @Composable () -> Unit) {
+    val inner = androidx.compose.ui.platform.LocalClipboardManager.current
+    val asHeld = androidx.compose.runtime.remember(inner) { ClipboardAsHeld(inner) }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalClipboardManager provides asHeld, content = content)
+}
+
+/** A clipboard that copies text with its drawn break marks taken out, and otherwise does what [inner] does. */
+internal class ClipboardAsHeld(private val inner: androidx.compose.ui.platform.ClipboardManager) :
+    androidx.compose.ui.platform.ClipboardManager by inner {
+    override fun setText(annotatedString: androidx.compose.ui.text.AnnotatedString) =
+        inner.setText(androidx.compose.ui.text.AnnotatedString(withoutBreakMarks(annotatedString.text)))
 }

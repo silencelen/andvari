@@ -4,10 +4,12 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
+  emailAsShown,
   hasPunycodeLabel,
   isPlainHttp,
-  masterPasswordLabel,
+  passwordFieldDescription,
   quotedCardName,
+  serverOriginShown,
   TRUST_GATE_BODY,
   TRUST_GATE_HEADING,
   TRUST_GATE_HEADING_SWITCH,
@@ -89,8 +91,11 @@ test("the typed-address card line is the design's own sentence, marked as approv
   assert.equal(trustGateCardLine("Smith Vault"), "It calls itself “Smith Vault” — nobody you know has vouched for it.");
 });
 
-test("§4.4: the password field names the account and the server", () => {
-  assert.equal(masterPasswordLabel("alice@example.com", "Smith Vault", "https://vault.smith.example"), "Master password for alice@example.com on Smith Vault (https://vault.smith.example)");
-  assert.equal(masterPasswordLabel("", "Smith Vault", "https://vault.smith.example"), "Master password on Smith Vault (https://vault.smith.example)");
-  assert.equal(masterPasswordLabel(" bob@example.com ", null, "https://vault.smith.example"), "Master password for bob@example.com on https://vault.smith.example");
+test("§4.4: the password field is described by the account and the server, the server by its origin alone", () => {
+  assert.equal(passwordFieldDescription("alice@example.com", "https://vault.smith.example"), "Account, alice@example.com, Server, https://vault.smith.example");
+  assert.equal(passwordFieldDescription("", "https://vault.smith.example"), "Server, https://vault.smith.example");
+  assert.equal(emailAsShown(` bob@exa${String.fromCodePoint(0x200b)}mple.com${String.fromCodePoint(0x202e)}\n`), "bob@example.com");
+  assert.equal(serverOriginShown("https://Vault.Smith.example:443/path"), "https://vault.smith.example");
+  assert.equal(serverOriginShown("https://xn--bcher-kva.example/"), "https://xn--bcher-kva.example");
+  assert.equal(serverOriginShown("not an address"), "");
 });

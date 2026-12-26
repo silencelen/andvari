@@ -236,6 +236,8 @@ class TrustModel(
             away = false
             // A notice still drawn counts again from zero.
             if (drawnNoticeToken != null) drawnNoticeSinceMs = monotonicMs()
+            // The lock card's paragraph of an editor's lost work, drawn while away, is on show now.
+            reportEditorNotKept()
         }
         returnedToForeground()
     }
@@ -275,6 +277,39 @@ class TrustModel(
     /** One place that drew the notice [token] does not any more ([noticeDrawn]); with none left, its showing ends. */
     fun noticeNotDrawn(token: Long) = quietly {
         if (drawnNoticeToken == token && --drawnNoticeBy <= 0) endNoticeShowing()
+    }
+
+    // ---- the lock card's paragraph that an editor's changes were not kept ----
+
+    /** The lock card draws that paragraph now ([editorNotKeptDrawn] until [editorNotKeptNotDrawn]). */
+    private var editorNotKeptOnShow = false
+
+    /** This showing of the paragraph was reported to the shared code; the next showing starts unreported. */
+    private var editorNotKeptTold = false
+
+    /**
+     * The lock card draws [io.silencelen.andvari.core.app.LockedScreen.editorNotKept]'s paragraph: the shared code hears
+     * once that it stood ([io.silencelen.andvari.core.app.AppApi.editorNotKeptShown]), so the account's next content does
+     * not say it again. Only while the window is on show: drawn while it is minimized or hidden ([wentAway]), nobody read
+     * it, and it is reported when the window comes back ([cameBack]) if it still stands. Never reported, the account's
+     * next content says it. A frame drawn again tells nothing new.
+     */
+    fun editorNotKeptDrawn() {
+        editorNotKeptOnShow = true
+        reportEditorNotKept()
+    }
+
+    /** The lock card no longer draws that paragraph (the lock screen was left): a later showing is a new one. */
+    fun editorNotKeptNotDrawn() {
+        editorNotKeptOnShow = false
+        editorNotKeptTold = false
+    }
+
+    private fun reportEditorNotKept() {
+        if (!editorNotKeptOnShow || editorNotKeptTold || away) return
+        if (!readOr(false) { api.snapshot.locked?.editorNotKept == true }) return
+        editorNotKeptTold = true
+        quietly { api.editorNotKeptShown() }
     }
 
     private fun endNoticeShowing() {
@@ -387,9 +422,12 @@ class TrustModel(
     /** The menu's "Import" asked for the CSV import; the vault page opens its file dialog and calls [importTaken]. */
     val importRequested: StateFlow<Boolean> get() = importFlow
 
-    /** The menu's Import: only while a vault is open (it is the content that imports). */
+    /**
+     * The menu's Import: only while a vault is open (it is the content that imports). The import opens in place of an
+     * open editor, so typing not saved there is asked about first ([leaveEditorFirst]).
+     */
     fun requestImport() {
-        if (contentFlow.value != null) importFlow.value = true
+        leaveEditorFirst { if (contentFlow.value != null) importFlow.value = true }
     }
 
     fun importTaken() {
@@ -1150,7 +1188,7 @@ class TrustModel(
      * The switch turned off, by the tick ([ask]: on a stopped computer the shared code's question comes first) or by the
      * question's "Turn it off" (not [ask]: the question is not raised again).
      */
-    private fun keepOff(ask: Boolean): Job? {
+    private fun keepOff(ask: Boolean, answered: io.silencelen.andvari.core.app.KeepOffCheck? = null, spareStopped: Boolean = false): Job? {
         // While the shared code owes the policy's removal of the copy, unticking deletes nothing ahead of it: the switch
         // goes off by itself once the copy is gone ([keepFollows]); meanwhile the removal's own line is said. It comes
         // first, before the question of a stopped copy too, and at that question's answer again.
@@ -1162,11 +1200,11 @@ class TrustModel(
         if (ask && keepOffAsks()) return null
         // A stopped copy at rest with no question to ask: the store would refuse the switch-off, so nothing is switched;
         // the switch reads on, and the person is told why (it goes with that copy).
-        if (keeping.stoppedCopyAtRest) {
+        if (keeping.stoppedCopyAtRest && !spareStopped) {
             val (signedIn, ownCopyStopped) = whoseStoppedCopy()
             return staysOnStopped(keepStaysLine(signedIn = signedIn, ownCopyStopped = ownCopyStopped, unreadableRoad = false))
         }
-        switchOff()
+        if (answered == null && !spareStopped) switchOff() else switchOffAnswered(answered, spareStopped)
         return null
     }
 
@@ -1264,7 +1302,7 @@ class TrustModel(
         if (keepForbidden() && policyRemovalOwed()) return keepOff(ask = false)
         return scope.launchOvertakable(::lockOvertook, fault) {
             when (api.keepOffConfirmed(check)) {
-                io.silencelen.andvari.core.app.PlainResult.DONE -> keepOff(ask = false)
+                io.silencelen.andvari.core.app.PlainResult.DONE -> keepOff(ask = false, answered = check)
                 io.silencelen.andvari.core.app.PlainResult.STALE -> keepOffAsks()
                 else -> say(UiText.ph(Placeholder.SOMETHING_WENT_WRONG))
             }
@@ -1277,18 +1315,104 @@ class TrustModel(
     @Volatile
     var quit: () -> Unit = {}
 
+    // ---- leaving an open item editor that holds typing not saved ----
+
+    private val editorUnsavedFlow = MutableStateFlow(false)
+
+    /**
+     * The open item editor says whether it holds typing not saved (the same yes or no it gives the shared code, never
+     * what was typed). It says no once it closes, by any road.
+     */
+    fun editorUnsaved(unsaved: Boolean) {
+        editorUnsavedFlow.value = unsaved
+    }
+
+    /** The open editor's own reading of whether it holds work not saved now ([editorOpened]); null while none is drawn. */
+    @Volatile
+    private var editorHolds: (() -> Boolean)? = null
+
+    /**
+     * The open editor's reading of whether it holds work not saved, made from what is typed in it: a keystroke reaches
+     * that at once, while [editorUnsaved] hears of it only once a frame has drawn it, so a road taken in the same turn
+     * as the typing (a close or a press the window handles right after a keystroke) reads it here. Set while the editor
+     * is drawn; it goes with the editor ([editorGone]) or with the editor's own end ([editorEnded]).
+     */
+    fun editorOpened(holds: () -> Boolean) {
+        editorHolds = holds
+    }
+
+    /** The editor that set [holds] is no longer drawn: its reading goes, and another editor's stays. */
+    fun editorGone(holds: () -> Boolean) {
+        if (editorHolds === holds) editorHolds = null
+    }
+
+    /** The open editor ended by its own Save that was kept or its own Leave: it holds no work any more, whatever is typed in it. */
+    fun editorEnded() {
+        editorHolds = null
+        editorUnsavedFlow.value = false
+    }
+
+    /**
+     * Whether the open editor holds work not saved now: its own reading while it is drawn (a reading that throws counts
+     * as work, so the question is asked), else the last yes or no it gave.
+     */
+    private fun editorHoldsWork(): Boolean {
+        val holds = editorHolds ?: return editorUnsavedFlow.value
+        return try {
+            holds()
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            true
+        }
+    }
+
+    private val leaveAskedFlow = MutableStateFlow<(() -> Unit)?>(null)
+
+    /** A road held until the open editor's own leave question is answered ([leaveEditorFirst]); null while none waits. */
+    val leaveAsked: StateFlow<(() -> Unit)?> get() = leaveAskedFlow
+
+    /**
+     * A road that would close the open editor: with nothing typed and not saved it runs at once; otherwise it is held,
+     * and the editor asks its own leave question first. What the editor holds is read at the call ([editorHoldsWork]).
+     */
+    fun leaveEditorFirst(road: () -> Unit) {
+        if (editorHoldsWork()) leaveAskedFlow.value = road else road()
+    }
+
+    /** Keep editing (or the question closed, or the editor gone): the held road is dropped, nothing leaves. */
+    fun keepEditing() {
+        leaveAskedFlow.value = null
+    }
+
+    /** Leave, after the editor ended as its own Leave ends it: the held road goes on. Nothing held, nothing runs. */
+    fun leaveAfterQuestion() {
+        val road = leaveAskedFlow.value ?: return
+        leaveAskedFlow.value = null
+        editorEnded()
+        road()
+    }
+
     private val quitAskedFlow = MutableStateFlow<QuitAsk?>(null)
 
     /** The question before quitting, while on show ([askBeforeQuit]); null otherwise. */
     val quitAsked: StateFlow<QuitAsk?> get() = quitAskedFlow
 
     /**
-     * The person asked to quit (the window's close, the menu's Quit). Where changes made here wait in memory only, which
-     * quitting loses ([io.silencelen.andvari.core.app.AppApi.waitingInMemory]), the question comes first: with the number
-     * above 0, without one where the shared code cannot tell (null). With nothing waiting the app ends at once. A read
-     * that threw cannot tell either: asked without a number, never ended unasked.
+     * The person asked to quit (the window's close, the menu's Quit). An open editor holding typing not saved asks its
+     * own leave question first ([leaveEditorFirst]): Keep editing ends it there and nothing quits; Leave goes on to
+     * [askBeforeQuitOverWaiting].
      */
     fun askBeforeQuit() {
+        leaveEditorFirst(::askBeforeQuitOverWaiting)
+    }
+
+    /**
+     * Where changes made here wait in memory only, which quitting loses
+     * ([io.silencelen.andvari.core.app.AppApi.waitingInMemory]), the question comes first: with the number above 0,
+     * without one where the shared code cannot tell (null). With nothing waiting the app ends at once. A read that threw
+     * cannot tell either: asked without a number, never ended unasked.
+     */
+    private fun askBeforeQuitOverWaiting() {
         val waiting = try {
             api.waitingInMemory()
         } catch (t: Throwable) {
@@ -1474,16 +1598,32 @@ class TrustModel(
         keepFlow.value = keeping.on
     }
 
-    private fun switchOff() {
-        keeping.set(false, null)
+    /** The switch goes off with no question answered and nothing stopped to spare. */
+    private fun switchOff() = switchOffAnswered(null, spareStopped = false)
+
+    /**
+     * The switch goes off with the yes [answered] gave in force (null: none), and with a stopped copy spared with its stop
+     * where [spareStopped] (no stopped line was shown).
+     */
+    private fun switchOffAnswered(answered: io.silencelen.andvari.core.app.KeepOffCheck?, spareStopped: Boolean) {
+        keeping.setOff(askOf(answered), answered?.let { api.keepOffAskedCopy(it) }, spareStopped, api::keepOffCarries)
         keepFlow.value = keeping.on
         askFlow.value = false
         keepRefresh()
     }
 
+    /** The yes [answered] gave, as the one may-delete set reads it. */
+    private fun askOf(answered: io.silencelen.andvari.core.app.KeepOffCheck?): io.silencelen.andvari.core.app.content.SwitchAsk = when {
+        answered == null -> io.silencelen.andvari.core.app.content.SwitchAsk.NONE
+        answered.stoppedAtJump -> io.silencelen.andvari.core.app.content.SwitchAsk.STOPPED_COPY
+        answered.locked -> io.silencelen.andvari.core.app.content.SwitchAsk.LOCKED_WORK
+        else -> io.silencelen.andvari.core.app.content.SwitchAsk.OPEN_WORK
+    }
+
     /** The person's answer to "could not read its settings": written as a new file; the unreadable one is kept aside. */
     fun answerKeepUnknown(on: Boolean) {
-        val keep = on && !keepForbidden()
+        val forbidden = on && keepForbidden()
+        val keep = on && !forbidden
         // "No" over a stopped copy at rest: the store keeps the settings as they are, unread, so the question stays up;
         // why is said under it.
         if (!keep && keeping.stoppedCopyAtRest) {
@@ -1491,7 +1631,8 @@ class TrustModel(
             staysOnStopped(keepStaysLine(signedIn = signedIn, ownCopyStopped = ownCopyStopped, unreadableRoad = true))
             return
         }
-        keeping.answerUnknown(keep, if (keep) api.snapshot.account?.accountId else null)
+        // "Keep" under a policy that forbids a copy turns the switch off, but it is not "Remove it": it deletes nothing unread.
+        if (forbidden) keeping.answerUnknownKeepForbidden() else keeping.answerUnknown(keep, if (keep) api.snapshot.account?.accountId else null)
         keepUnknownFlow.value = keeping.unknown
         keepFlow.value = keeping.on
         if (keep && !keeping.keyStoreReady()) askFlow.value = true
@@ -1554,7 +1695,7 @@ class TrustModel(
             return null
         }
         keepRefresh()
-        return if (keeping.on) setKeepSignIn(false) else null
+        return if (keeping.on) keepOff(ask = true, spareStopped = true) else null
     }
 
     private fun keepRefresh() {

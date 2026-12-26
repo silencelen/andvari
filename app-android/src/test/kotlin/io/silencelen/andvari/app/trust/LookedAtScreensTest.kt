@@ -25,11 +25,12 @@ class LookedAtScreensTest {
         val title = "Let the person who runs Family (https://vault.family.example) restore your account?"
         val shown = addressBreaks(title)
         val z = ZERO_WIDTH_SPACE
-        assertTrue(shown.contains("(https://vault${z}.family${z}.example)"), shown)
-        assertEquals(title, shown.replace(z.toString(), ""), "only break opportunities are added")
-        assertEquals("https://vault${z}.andvaripass${z}.com${z}/l", addressBreaks("https://vault.andvaripass.com/l"))
+        val j = WORD_JOINER
+        assertTrue(shown.contains("(https://${z}vault.${z}family.${z}example)"), shown)
+        assertEquals(title, shown.replace(z.toString(), "").replace(j.toString(), ""), "only break opportunities are added")
+        assertEquals("https://${z}vault.${z}andvaripass.${z}com/${z}l", addressBreaks("https://vault.andvaripass.com/l"))
         assertEquals("no address here. Nor here.", addressBreaks("no address here. Nor here."))
-        assertEquals("⟦invited by: https://a${z}.example⟧", addressBreaks("⟦invited by: https://a.example⟧"), "a placeholder's bracket is not part of it")
+        assertEquals("⟦invited by: https://${z}a.${z}example⟧", addressBreaks("⟦invited by: https://a.example⟧"), "a placeholder's bracket is not part of it")
         assertTrue(src("TrustUi.kt").contains("Text(addressBreaks(label.origin)"), "the instance's origin line breaks the same way")
     }
 
@@ -87,9 +88,10 @@ class LookedAtScreensTest {
         }
         val list = src("VaultItemsScreens.kt").substringAfter("private fun VaultItemsList").substringBefore("TransferButtons(c, state)")
         assertTrue(list.contains("ButtonRow {"))
-        // members: the third button of a member's row (offer ownership) was squeezed to nothing and left a tall gap.
-        val members = src("VaultScreens.kt").substringAfter("if (screen.canManage && m.who !is PersonName.You").substringBefore("VAULT_OFFER_OWNERSHIP")
-        assertTrue(members.contains("ButtonRow {"))
+        // members: the third button of a member's row (offer ownership) was squeezed to nothing and left a tall gap; the
+        // member's actions are now the items of the row's menu, one under another.
+        val members = src("VaultScreens.kt").substringAfter("val manage = screen.canManage && m.who !is PersonName.You", "").substringBefore("VAULT_OFFER_OWNERSHIP")
+        assertTrue(members.contains("DropdownMenu(expanded = menu"))
         assertFalse(src("LinksScreens.kt").contains("        Row {\n            Quieter(UiText.ph(Placeholder.LINK_SHARE))"))
         assertTrue(src("TrustUi.kt").contains("FlowRow(horizontalArrangement"))
     }

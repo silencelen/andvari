@@ -206,9 +206,23 @@ class OffersAreNotReleasesTest {
         assertTrue(gate.contains("fillOneCardPick(itemId, requester = fillRequester(form))"))
         assertTrue(gate.contains("ContentFill.cardWithPicked(open.content, id, card)"))
         assertFalse(Regex("ContentFill\\.(loginById|cardById)\\(|fillCredential|fillCardField").containsMatchIn(gate), "the gate reads no value itself")
-        assertTrue(src("FillChooserActivity.kt").contains("ContentFill.loginById(") && src("FillChooserActivity.kt").contains("ContentFill.cardById("))
-        assertTrue(src("AppFillConfirmActivity.kt").contains("ContentFill.loginById("))
-        assertTrue(src("CardFillConfirmActivity.kt").contains("ContentFill.cardById("))
+        // The chooser and the two confirms take the picked item's values only through the one pick, named for the form,
+        // build the row from them with the picked builders, and read no value themselves (the gate's rule above).
+        val valueRead = Regex("ContentFill\\.(loginById|cardById)\\(|fillCredential|fillCardField")
+        val throughThePick = listOf(
+            "FillChooserActivity.kt" to listOf(
+                "fillOnePick(itemId, requester = fillRequester(form))", "ContentFill.loginWithPicked(",
+                "fillOneCardPick(itemId, requester = fillRequester(form))", "ContentFill.cardWithPicked(",
+            ),
+            "AppFillConfirmActivity.kt" to listOf("fillOnePick(bake.itemId, requester = fillRequester(form))", "ContentFill.loginWithPicked("),
+            "CardFillConfirmActivity.kt" to listOf("fillOneCardPick(bake.itemId, requester = fillRequester(form))", "ContentFill.cardWithPicked("),
+        )
+        val faults = throughThePick.flatMap { (name, needs) ->
+            val text = src(name)
+            needs.filterNot { text.contains(it) }.map { "$name lacks $it" } +
+                valueRead.findAll(text).map { "$name reads a value itself: ${it.value}" }.toList()
+        }
+        assertTrue(faults.isEmpty(), "a pick inside andvari takes its values only through the one pick: $faults")
         for (name in listOf("AndvariAutofillService.kt", "AutofillUnlockActivity.kt", "TrustBrowserActivity.kt", "FillPlan.kt", "DatasetBuilder.kt")) {
             assertFalse(Regex("ContentFill\\.(loginById|cardById)\\(").containsMatchIn(src(name)), "$name builds rows before a pick: no use")
         }
@@ -224,9 +238,9 @@ class OffersAreNotReleasesTest {
     fun aVerifiedBrowserReleasesOnlyTheRowsItIsShown() {
         val c = content(cards = 12)
         val offered = offers(c, chrome, "shop.example")
-        val rows = FillPlan.rows(offered, form(chrome, "pan", "shop.example"), FillPlan.Asker.VerifiedBrowser) { id -> ContentFill.release(c, id) }
+        val rows = FillPlan.rows(offered, form(chrome, "pan", "shop.example"), FillPlan.Asker.VerifiedBrowser, cardLine = { id -> ContentFill.cardLine(c, id) }, release = { id -> ContentFill.release(c, id) })
         assertEquals(DatasetBuilder.MAX_DATASETS, rows.size, "one login row and nine card rows, under the cap")
-        assertEquals(rows.map { it.itemId }.toSet(), c.released.toSet(), "the cards past the cap are not released")
+        assertEquals(rows.filterIsInstance<FillRow.Login<String>>().map { it.itemId }.toSet(), c.released.toSet(), "only the login row is released: no card row reads a value, shown or past the cap")
         assertEquals(1, rows.filterIsInstance<FillRow.Login<String>>().size)
         assertTrue(c.uses.isEmpty(), "ten rows shown are no use: ${c.uses}")
     }
@@ -237,7 +251,7 @@ class OffersAreNotReleasesTest {
         assertEquals(listOf("a", "c"), FillPicks.picked(listOf(0 to "a", 1 to "b", 0 to "a", 2 to null, 0 to "c", 0 to "")))
         val svc = File("src/main/kotlin/io/silencelen/andvari/app/autofill/AndvariAutofillService.kt").readText()
         assertTrue(svc.contains("ContentFill.recordPicked(access.content, FillPicks.picked(FillPicks.eventsOf(fillEventHistory)), FillPicks.lastReplyAtMs)"))
-        assertTrue(svc.contains("release = { id -> ContentFill.release(content, id) }"))
+        assertTrue(svc.contains("cardLine = { id -> ContentFill.cardLine(content, id) }"))
         val src = File("src/main/kotlin/io/silencelen/andvari/app/autofill").listFiles()!!.joinToString("\n") { it.readText() }
         assertFalse(src.contains("ContentFill.itemsFor("), "nothing offers by releasing any more")
         val db = File("src/main/kotlin/io/silencelen/andvari/app/autofill/DatasetBuilder.kt").readText()

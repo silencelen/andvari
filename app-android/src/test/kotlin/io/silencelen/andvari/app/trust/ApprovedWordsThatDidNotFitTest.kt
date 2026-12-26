@@ -32,8 +32,8 @@ class ApprovedWordsThatDidNotFitTest {
         assertFalse(Placeholder.entries.any { it.name == "OWNERSHIP_OFFER_BODY" }, "the placeholder is gone")
 
         val members = src("VaultScreens.kt").substringAfter("private fun MembersView(").substringBefore("\n}\n")
-        // The row's button only opens the question; the one offer is the question's confirm, and Cancel sends nothing.
-        assertTrue(members.contains("enabled = !s.busy && m.role != RoleInVault.OWNER) { offering = m }"))
+        // The member menu's item only opens the question; the one offer is the question's confirm, and Cancel sends nothing.
+        assertTrue(members.contains("DropdownMenuItem(text = { Say(UiText.ph(Placeholder.VAULT_OFFER_OWNERSHIP)) }, enabled = !s.busy && m.role != RoleInVault.OWNER, onClick = { menu = false; offering = m })"))
         assertEquals(1, Regex("""vaults\.offerOwnership\(""").findAll(src("VaultScreens.kt")).count())
         assertTrue(members.contains("confirmButton = { androidx.compose.material3.TextButton(onClick = { offering = null; model.run({ vaults.offerOwnership(m) }) }) { Say(q.ask) } }"))
         assertTrue(members.contains("dismissButton = { androidx.compose.material3.TextButton(onClick = { offering = null }) { Say(CopyKey.CANCEL) } }"))

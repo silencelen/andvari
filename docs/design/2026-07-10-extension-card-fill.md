@@ -1,5 +1,7 @@
 # Extension in-page card fill (S3) — design
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status:** **BREAKER-VETTED 2026-07-13 — verdict GO-WITH-AMENDMENTS; build-ready next
 session.** All ten binding amendments from the breaker pass are folded into the body below
 (marked **[A1]**…**[A10]**); per-amendment dispositions in the final section. Residual

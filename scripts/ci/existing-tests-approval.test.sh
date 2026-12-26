@@ -14,7 +14,7 @@ REPO_DIR="$(cd "$HERE/../.." && pwd)"
 DECIDE="$HERE/existing-tests-approval.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/existing-tests.yml"
 
-W=$(mktemp -d)
+W=$(mktemp -d) && [ -d "$W" ] || { echo "existing-tests-approval.test.sh: mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 
 OWNER=88355883

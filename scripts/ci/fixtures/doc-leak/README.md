@@ -16,6 +16,12 @@ real `prestige-release.ps1` filename, version strings, and IPv4 literals just
 outside the private ranges). If a change to the scanner makes `pass-clean` fail,
 the pattern got greedy, not better.
 
+Three `fail-*` cases are the exception: each is committed without its private
+address, because in a Markdown file the address would trip the check that reads
+every Markdown line a pull request adds. As committed, each must `exit 0`. The
+self-test checks that, then copies the case to a temporary directory and adds the
+address to its root file there: for that copy, the scanner must `exit 1`.
+
 These files live under `scripts/`, which is outside the scanner's own scope
 (`spec`, `docs`, and the root/module prose files), so the deliberate leaks in them
 never trip the live run.

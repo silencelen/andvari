@@ -38,6 +38,7 @@ import kotlin.test.assertTrue
  * one opening, as the guide says, and the restore then goes through.
  */
 class PutBackRefusedUntilRestoredTest {
+    @get:org.junit.Rule val timeLimit = childProcessTimeLimit()
     /** Every command of the tool that opens the database through the server's `Db`, as the operator types them. */
     private fun everyCommand(s: Server): List<List<String>> = listOf(
         listOf("admin", "status"), listOf("admin", "accounts"), listOf("admin", "operator"), listOf("admin", "audit"),

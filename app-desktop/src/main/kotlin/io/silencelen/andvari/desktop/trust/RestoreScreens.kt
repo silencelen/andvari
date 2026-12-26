@@ -17,14 +17,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The file dialog of "Restore a backup" (it shows `.andvari` files), then the file opened for reading part by part
- * ([readBackup]), never read whole. What was picked is used only if [c] is still the
- * open vault. Null when the restore's page opened, or the dialog was cancelled; otherwise what to say in the card.
+ * The file dialog of "Restore a backup" ([openDialog], showing `.andvari` files), opened in the press itself and never
+ * inside a coroutine: the system's dialog runs a loop of its own that draws the window, and a frame drawn while one of
+ * the window's tasks is still running re-enters the window's task queue and breaks it. The file picked, used only if [c]
+ * is still the open vault; null when the dialog was cancelled or the vault is no longer open. The press then launches
+ * [readBackup], which opens the file for reading part by part, never read whole.
  */
-internal suspend fun pickBackup(model: TrustModel, c: VaultContent): String? {
-    val file = FilePicker.open(UiText.ph(Placeholder.RESTORE_ENTRY).shown(), "andvari") ?: return null
-    if (!stillOpen(model, c)) return null
-    return readBackup(model, c, file)
+internal fun pickBackup(model: TrustModel, c: VaultContent, openDialog: (String, String?) -> java.io.File?): java.io.File? {
+    val file = openDialog(UiText.ph(Placeholder.RESTORE_ENTRY).shown(), "andvari") ?: return null
+    return if (stillOpen(model, c)) file else null
 }
 
 /**

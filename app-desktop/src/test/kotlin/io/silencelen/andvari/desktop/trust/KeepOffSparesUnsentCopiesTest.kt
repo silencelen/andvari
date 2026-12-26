@@ -304,7 +304,8 @@ class KeepOffSparesUnsentCopiesTest {
         val h = bed(root())
         var seen: List<Boolean>? = null
         h.consentWithdrawn = { seen = listOf(h.keepsAtRest(), copyOf(h, USER_B).exists()) }
-        h.setKeepSignIn(false)
+        // A switch-off deletes what the run carried into memory: core's answer names B's copy as the one its open vault carries.
+        h.setKeepOff(io.silencelen.andvari.core.app.content.SwitchAsk.NONE, null, spareStopped = false) { name(USER_B) }
         assertFalse(copyOf(h, USER_C).exists(), "another account's copy with nothing waiting goes")
         assertFalse(recordOf(h, USER_C).exists(), "with its kept record")
         assertEquals(listOf(false, true), seen, "off, and the switch's account's copy still there when core is told")

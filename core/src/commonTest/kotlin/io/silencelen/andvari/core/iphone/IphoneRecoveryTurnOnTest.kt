@@ -173,11 +173,9 @@ class IphoneRecoveryTurnOnTest {
     private companion object {
         const val ROOT = "vault.settings.recovery."
         const val SETTINGS = "vault.settings"
-        const val BACK = "vault.settings.back"
         const val OPEN = "vault.settings.recovery.open"
         const val SAID = "vault.settings.recovery.said"
         const val WHO = "vault.settings.recovery.who"
-        const val CLOSE = "vault.settings.recovery.close"
         const val CANCEL = "vault.settings.recovery.cancel"
         const val NOT_DRAWN = "vault.settings.recovery.notDrawn"
         const val OLD_FIELD = "vault.settings.recovery.password"
@@ -282,13 +280,13 @@ class IphoneRecoveryTurnOnTest {
         val plain = InstanceLabel("Home", "https://home.example", ServerKind.PRIVATE_SERVER, false)
         val hostileName = "Home\nline two\u202E\u200F " + IphoneSentences.key(CopyKey.RECOVERY_TURN_ON).shown()
         val hostile = InstanceLabel(hostileName, "https://home.example", ServerKind.PUBLIC_SERVER, false)
-        val tail = listOf("warning.tick", "warning.password", "warning.turnOn", "warning.keepPrivate", "close")
+        val tail = listOf("warning.tick", "warning.password", "warning.turnOn", "warning.keepPrivate")
         for (label in listOf(plain, hostile)) for (takeover in listOf(false, true)) {
             val warning = OperatorRecoveryWarning(label, takeover)
             val screen = RecoveryScreen(WhoCanRecover.ONLY_ME, RecoveryQuestion(label, takeover), warning, emptyList())
             val name = "${label.kind} takeover=$takeover"
             val rows = built(b, screen)
-            val expected = listOf("title", "who") +
+            val expected = listOf("back", "title", "who") +
                 (if (takeover) listOf("warning.takeover", "warning.takeoverBody") else emptyList()) +
                 listOf("warning.title") + warning.paragraphs.map { "warning.p" } + tail
             assertEquals(expected, rows.map { kind(it.id) }, name)
@@ -327,7 +325,7 @@ class IphoneRecoveryTurnOnTest {
         b.tick(true)
         assertTrue(b.tickRow(n).on)
         assertTrue(b.press("$TURN_ON.$n").enabled, "enabled with the tick on")
-        assertEquals(CLOSE, b.card().last())
+        assertEquals(IphoneRecoveryRows.BACK, b.card().first())
         assertEquals(0, b.asks.turnOns.size + b.asks.keeps.size + b.asks.turnOffs + b.asks.kits)
         b.crashes.none()
     }
@@ -444,7 +442,9 @@ class IphoneRecoveryTurnOnTest {
         assertTrue(b.tickRow(first).on, "the bed: ticked")
         val keptOn = b.press("$TURN_ON.$first")
         val keptKeep = b.press("$KEEP.$first")
-        assertIs<IphoneRow.Back>(b.row(BACK)).tap.press(emptyMap())
+        // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+        // leaves Settings while the card stays open.
+        b.m.closeSettings()
         b.seen()
         assertFalse(b.m.settingsOnShow(), "the bed: Settings left")
         b.press(SETTINGS).tap.press(emptyMap())
@@ -519,7 +519,11 @@ class IphoneRecoveryTurnOnTest {
         val roads = listOf<Pair<String, (Bed) -> Unit>>(
             "the engine busy" to { x -> x.api.busy = true },
             "the card closed" to { x -> x.api.fake.recovery.closeRecovery() },
-            "Settings left" to { x -> assertIs<IphoneRow.Back>(x.row(BACK)).tap.press(emptyMap()) },
+            "Settings left" to { x ->
+                // The card's page draws no way out of Settings but its Back, which closes the card: the model's own call
+                // leaves Settings while the card stays open.
+                x.m.closeSettings()
+            },
             "an engine screen over the page" to { x -> x.m.run({ contacts.openContacts() }) },
             "a lock" to { x -> x.screens.actions.lock() },
         )

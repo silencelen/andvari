@@ -1050,12 +1050,13 @@ describe("2026-07-27 polish-release audit pins (extension lane) — checkout gat
     // …and every offerPendingSave send targets frame 0: the metadata never rides into sub-frames
     // (the render was always isTop-gated content-side; the delivery now matches it). Since the
     // offer number (each offer of a pending under a new number, so a press on an older banner is
-    // told apart) the offer is built in ONE place, offerOf, and each of its five senders (the
+    // told apart) the offer is built in ONE place, offerOf, and each of its six senders (the
     // onUpdated re-offer, reofferPendingSaves, aimAndOffer, commitApprovedSave's failure fallback,
-    // the re-aim after a settle) sends what it built to frame 0.
+    // commitNextApproved's login that waited for an earlier one of its tab, the re-aim after a
+    // settle) sends what it built to frame 0.
     expect(bg.match(/\{ type: "offerPendingSave"/g) ?? []).toHaveLength(1);
     const offers = bg.match(/= offerOf\(/g) ?? [];
-    expect(offers).toHaveLength(5);
+    expect(offers).toHaveLength(6);
     expect(bg.match(/= offerOf\([^)]*\);[\s\S]{0,600}?sendMessage\(tabId, (?:msg|m), \{ frameId: 0 \}\)/g) ?? []).toHaveLength(offers.length);
   });
 
@@ -1183,7 +1184,14 @@ describe("2026-07-27 polish-release audit pins (extension lane) — in-page a11y
     expect(offer.indexOf("announceLive(`andvari:")).toBeLessThan(offer.indexOf("announceLive(r.text)"));
     expect(offer.match(/if \(!e\.isTrusted\) return;/g), "both buttons stay isTrusted-gated").toHaveLength(2);
     // …and the exports are thin: no second copy of the shell may reappear.
-    expect(cu.match(/bannerShell\(\)/g), "bannerShell has exactly one caller").toHaveLength(2); // decl + call
+    // The toolbar line is the one other caller. It is shown where the browser cannot confirm that a press lands on a
+    // visible banner, and builds the shell with only its Not now (the ghost), never a press that saves.
+    expect(cu.match(/bannerShell\(\)/g), "bannerShell has exactly two callers: offerBanner and showToolbarLine").toHaveLength(3); // decl + 2 calls
+    expect(offer, "offerBanner calls bannerShell").toContain("bannerShell()");
+    const toolbarAt = cu.indexOf("export function showToolbarLine(");
+    const toolbarLine = cu.slice(toolbarAt, cu.indexOf("\n}", toolbarAt));
+    expect(toolbarLine, "showToolbarLine calls bannerShell").toContain("bannerShell()");
+    expect(toolbarLine, "showToolbarLine builds no primary press").not.toContain("primary");
     // (showLinkOffer left with the in-page search-all fill — security review 2026-10, root cause B.)
     for (const fn of ["export function showSaveBanner(", "export function showCardSaveBanner("]) {
       const at = cu.indexOf(fn);
@@ -1741,8 +1749,9 @@ describe("H03 / R37 — the push MutationResult union is one union on every push
       // Design 2026-11-15 §4.4 (a session the server ends): `server_ended`, nothing is saved once the server ended the session.
       // A new item's save whose answer was lost: `cannot_tell`, never "could not save" (a second try sends the same ids).
       // The Safari app's own refusal of a capture handed to it: `app_refused`, never the server's `rejected`.
+      // A login that no unlock can save any more: `locked_not_kept`, so the page never promises it.
       expect(readFileSync(extensionSrc + f, "utf-8"), f).toMatch(
-        /type SaveErrorCode = "locked" \| "no_personal_vault" \| "conflict" \| "rejected" \| "failed" \| "app_no_account" \| "app_unavailable" \| "shared_vault" \| "server_fork" \| "server_ended" \| "cannot_tell" \| "app_refused";/,
+        /type SaveErrorCode = "locked" \| "locked_not_kept" \| "no_personal_vault" \| "conflict" \| "rejected" \| "failed" \| "app_no_account" \| "app_unavailable" \| "shared_vault" \| "server_fork" \| "server_ended" \| "cannot_tell" \| "app_refused";/,
       );
     }
   });

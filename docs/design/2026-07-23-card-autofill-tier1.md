@@ -1,5 +1,7 @@
 # Card autofill Tier 1 — selects, card type, expiry adaptation, truthful fill (design)
 
+> Written before andvari 1.0, so parts of this note may not match andvari as it is now.
+
 **Status: BREAKER-VETTED 2026-07-23 — 3 lenses (egress/security, correctness/regression,
 cross-platform parity), verdict GO-WITH-AMENDMENTS ×3; all binding amendments [T1]–[T16] are
 folded into the body below.** Implements Tier 1 of the 2026-07-23 card autofill audit

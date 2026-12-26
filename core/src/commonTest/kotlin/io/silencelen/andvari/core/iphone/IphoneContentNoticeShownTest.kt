@@ -59,7 +59,8 @@ class IphoneContentNoticeShownTest {
         val crashes = Crashes()
         val fake = fake(FakeScene.VAULTS)
         val api = Hands(fake)
-        val m = model(api, crashes)
+        var now = 60_000L
+        val m = model(api, crashes, { now })
         val screens = IphoneScreens(m, crashes.scope, {})
 
         init {
@@ -70,7 +71,10 @@ class IphoneContentNoticeShownTest {
         fun state(): ContentState = assertNotNull(m.content.value, "the bed: a content is handed").state
         fun all(): List<IphoneRow> = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(screens.rows.rows) { out += it } }
         fun noticeIds(): List<String> = all().map { it.id }.filter { it.startsWith(NOTICE_PREFIX) }
-        fun close(mark: Long): IphoneRow.Press = assertIs<IphoneRow.Press>(all().single { it.id == "$NOTICE_PREFIX$mark.close" }, "the Close of $mark")
+
+        /** The Close of the notice [mark], a second after it is drawn: when it can put the notice away. */
+        fun close(mark: Long): IphoneRow.Press =
+            assertIs<IphoneRow.Press>(all().single { it.id == "$NOTICE_PREFIX$mark.close" }, "the Close of $mark").also { now += 1_000 }
 
         /** A save that a lock overtook, to be said by the content. */
         fun cut(name: String) {
@@ -141,6 +145,7 @@ class IphoneContentNoticeShownTest {
         assertTrue(onShow != older, "the bed: another token")
         assertEquals(listOf(TWO), b.cutsDrawn(), "the bed: the later notice on show")
         b.api.calls.clear()
+        b.now += 1_000
         kept.tap.press(emptyMap())
         b.screens.actions.dismissContentNotice(older)
         b.seen()
@@ -265,8 +270,10 @@ class IphoneContentNoticeShownTest {
         }
     }
 
+    /** The Close of the notice [mark], a second after it is drawn: when it can put the notice away. */
     private fun closeOf(b: FaultBed, mark: Long): IphoneRow.Press {
         val rows = ArrayList<IphoneRow>().also { out -> IphoneForm.walk(b.screens.rows.rows) { out += it } }
+        b.now += 1_000
         return assertIs<IphoneRow.Press>(rows.single { it.id == "$NOTICE_PREFIX$mark.close" }, "the Close of $mark is drawn")
     }
 

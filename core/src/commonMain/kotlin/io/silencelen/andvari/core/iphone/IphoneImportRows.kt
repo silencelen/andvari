@@ -118,8 +118,10 @@ internal object IphoneImportRows {
         spaceLine(state)?.let { rows += IphoneRow.Line(SPACE, it, IphoneLineLook.ERROR) }
         v.errors.forEachIndexed { n, e -> rows += IphoneRow.Line("$ERRORS.$n", IphoneText.Plain(e), IphoneLineLook.ERROR) }
         v.progress?.let { rows += IphoneRow.Line(PROGRESS, IphoneText.ph(IphonePlaceholder.IMPORT_PROGRESS, it.done.toString(), it.total.toString()), IphoneLineLook.PLAIN) }
-        v.error?.let { rows += IphoneRow.Line(STOP, IphoneText.Plain(it), if (stopIsFailure(v)) IphoneLineLook.ERROR else IphoneLineLook.PLAIN) }
-        v.done?.let { rows += IphoneRow.Line(DONE, IphoneText.Plain(it), IphoneLineLook.PLAIN) }
+        // How the import ended: where the page is on show, a screen reader's focus moves to this line, so that a stop, or
+        // rows the server did not take, come before the person goes on (or deletes the file).
+        v.error?.let { rows += IphoneRow.Line(STOP, IphoneText.Plain(it), if (stopIsFailure(v)) IphoneLineLook.ERROR else IphoneLineLook.PLAIN, focusKey = it) }
+        v.done?.let { rows += IphoneRow.Line(DONE, IphoneText.Plain(it), IphoneLineLook.PLAIN, focusKey = it) }
         closingLine(v)?.let { rows += IphoneRow.Line(CLOSING, IphoneText.Plain(it), IphoneLineLook.PLAIN, announceKey = CLOSING_ANNOUNCED) }
         if (canRun(v)) {
             rows += form.press(RUN, IphoneSentences.placeholder(runLabel(v)), null, IphonePressStyle.SECOND, runEnabled(state, v), false, emptyList()) { _, run ->
@@ -135,6 +137,9 @@ internal object IphoneImportRows {
                 run.done()
             }
         }
+        // The Close comes up where Import stood, and a short import can end between the two touches of a double tap there.
+        // After a stop, Cancel puts away what the stop says in the same way.
+        if (!canRun(v)) form.toldOnce(CLOSE, rows) else if (v.error != null) form.toldOnce(CANCEL, rows)
         return rows
     }
 

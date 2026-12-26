@@ -959,7 +959,7 @@ class ServerEndKeepsWaitingChangesTest {
      * a sync to finish, and the session ended meanwhile, as at the event bell's "revoked"). The opening after the sign-in
      * says it was not saved, so it is not kept: nothing of it waits, and nothing of it is sent.
      */
-    @Test fun aSaveTheEndOvertakesBeforeItIsKeptIsSaidAsNotSavedAndIsNotKept() = runBlocking<Unit> {
+    @Test fun aSaveTheEndOvertakesBeforeItIsQueuedIsKeptAndLandsOnceAfterTheSignIn() = runBlocking<Unit> {
         val server = Server(FakeInstance(crypto))
         val w = firstOpeningAfterASignIn(server)
         val a = w.app
@@ -976,20 +976,20 @@ class ServerEndKeepsWaitingChangesTest {
         val answer = save.await()
         assertEndedByServer(a)
         assertEquals(ActionResult.NotDone(null), answer, "the save's answer at the end")
-        assertEquals(0, a.waitingInMemory(), "nothing of it is kept")
+        assertEquals(null, a.waitingInMemory(), "its record is kept, sealed in memory once the keys are gone: the count cannot be told until the sign-in")
         server.down = false
         val from = server.pushedIds.size
         signInAgain(w)
         val said = a.content!!.state
-        assertEquals(listOf(LockCutKind.SAVE to "late"), said.lockCut.map { it.kind to it.name }, "the opening after the sign-in says it was not saved: ${said.notice}")
+        assertEquals(emptyList(), said.lockCut.map { it.kind to it.name }, "the opening after the sign-in does not say it was not saved: its record kept it (said: ${said.notice})")
         runCatching { a.content!!.refresh() }
-        assertEquals(emptyList(), server.pushedIds.drop(from), "nothing of it is sent")
-        assertTrue(a.vault!!.items.items().none { it.doc.name == "late" })
+        assertEquals(1, server.pushedIds.drop(from).size, "it is sent once after the sign-in")
+        assertEquals(1, a.vault!!.items.items().count { it.doc.name == "late" }, "it lands once")
         a.lock()
         assertEquals(VaultUnlockResult.DONE, a.unlock(a.snapshot.locked!!, strong))
         runCatching { a.content!!.refresh() }
         assertEquals(emptyList(), a.content!!.state.lockCut, "told once: the next opening says nothing of it")
-        assertEquals(emptyList(), server.pushedIds.drop(from), "and nothing of it is sent then either")
+        assertEquals(1, server.pushedIds.drop(from).size, "and it is not sent again then")
     }
 
     /**

@@ -48,12 +48,13 @@ private fun PromptView(model: TrustModel, s: AppSnapshot, p: AccountPrompt) {
         is AccountPrompt.IncomingVault -> {
             // A sender whose codes were not compared here: the line that says so, then Compare codes first and Accept second.
             incomingUncomparedLine(p)?.let { Say(it) }
-            if (!p.compared) Second(UiText.of(CopyKey.COMPARE_CODES), enabled = !s.busy) { model.run({ contacts.openCompareForIncoming(p) }) }
+            // The comparison is a page of its own: over an open editor holding work, its leave question comes first.
+            if (!p.compared) Second(UiText.of(CopyKey.COMPARE_CODES), enabled = !s.busy) { model.leaveEditorFirst { model.run({ contacts.openCompareForIncoming(p) }) } }
             Second(UiText.of(CopyKey.INCOMING_ACCEPT), enabled = !s.busy) { model.run({ vaults.acceptIncoming(p) }) }
             Quieter(UiText.of(CopyKey.INCOMING_DECLINE), enabled = !s.busy) { model.run({ vaults.declineIncoming(p) }) }
         }
         is AccountPrompt.KeyChanged ->
-            Second(UiText.of(CopyKey.COMPARE_CODES), enabled = !s.busy) { model.run({ contacts.openCompareForNewKey(p) }) }
+            Second(UiText.of(CopyKey.COMPARE_CODES), enabled = !s.busy) { model.leaveEditorFirst { model.run({ contacts.openCompareForNewKey(p) }) } }
         is AccountPrompt.NewPerson -> {
             // Under the design's sentence, the approved hint and the two answers.
             Quiet(UiText.Plain(Approved.PERSON_FROM_OTHER_DEVICE_HINT))
@@ -178,7 +179,7 @@ internal fun PeopleSection(model: TrustModel, s: AppSnapshot, account: AccountSn
         Say(UiText.Plain(Approved.PEOPLE_NOT_REVIEWED))
         Quieter(UiText.Plain(Approved.PEOPLE_REVIEW_THE_LIST), enabled = !s.busy) { model.act { contacts.reviewPeople(screen) } }
     }
-    Quieter(UiText.ph(Placeholder.CLOSE), enabled = !s.busy) { model.act { contacts.closeContacts() } }
+    Quieter(UiText.ph(Placeholder.CLOSE), enabled = !s.busy) { model.act { contacts.closeContacts(); links.closeLinks() } }
 }
 
 /**

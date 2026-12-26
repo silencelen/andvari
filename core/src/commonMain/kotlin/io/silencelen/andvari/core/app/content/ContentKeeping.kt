@@ -2,6 +2,7 @@ package io.silencelen.andvari.core.app.content
 
 import io.silencelen.andvari.core.app.BlobStore
 import io.silencelen.andvari.core.app.FillSnapshotStore
+import io.silencelen.andvari.core.app.InMemoryFillSnapshots
 import io.silencelen.andvari.core.app.SaveQueueStore
 import io.silencelen.andvari.core.client.AccountWipedException
 import io.silencelen.andvari.core.client.items.CopyDeletion
@@ -9,6 +10,7 @@ import io.silencelen.andvari.core.client.onboard.OpenedAccount
 import io.silencelen.andvari.core.crypto.CryptoException
 import io.silencelen.andvari.core.crypto.CryptoProvider
 import io.silencelen.andvari.core.crypto.KeysGoneException
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -55,18 +57,61 @@ class ContentKeeping(
      * here ever empties it: a site holds the other half of each passkey.
      */
     val passkeys: SaveQueueStore = SaveQueueStore.None,
+    /**
+     * The account's record of unshown lines ([ContentUnshownLines], sealed for "unshown-lines"): the lines of loss said
+     * and not yet reported shown or dismissed, and the conflict copies' notices the lock's road carried, for the next
+     * opening to say once. The content writes it at each change of its carried lines while open, and with the notices on
+     * the lock's road; it goes when nothing is left in it, and with the rest at [dropAll] and [ContentStores.drop]. On the
+     * host's storage where the other records are ([ContentStores.keeping]); elsewhere this keeping's memory only.
+     */
+    val unshown: FillSnapshotStore = InMemoryFillSnapshots(),
+    /**
+     * True only where [unshown] is at rest, the host's storage ([ContentStores.keeping] with the policy allowing a copy,
+     * no holder in memory and the platform's consent to keep data at rest); false wherever it is memory (that consent
+     * off, where the host's storage holds its records in memory; a policy that forbids a copy or is not read yet,
+     * an opening beside a holder in memory, the policy's wipe ([ContentStores.keepingForWipe]), a keeping a host builds
+     * itself). Where false, the content also leaves a mark with no name ([UnsavedAtLock.markUnshown]) in [unsaved]'s
+     * record of kinds and numbers, so a later process still says that earlier messages could not be shown.
+     * The platform consent is read at each use, never fixed when the vault is composed: turned off while the vault
+     * stays open, the lines written from then on lie in memory and leave that mark.
+     */
+    val unshownAtRest: () -> Boolean = { false },
 ) {
     /**
+     * The records of the offer's first sends ([ContentOfferSends]): a record of the host's storage where the copy may be
+     * kept on this device, the account's memory held by [ContentStores] otherwise. [ContentStores.keeping] sets it; a
+     * keeping made elsewhere holds them in its own memory.
+     */
+    internal var offerSends: FillSnapshotStore = io.silencelen.andvari.core.app.InMemoryFillSnapshots()
+
+    /**
+     * The marks of the offer's ends known at the call after a lock ([OfferEndMarks]), beside [offerSends] and where they
+     * lie: a record of the host's storage where the copy may be kept on this device, the account's memory held by
+     * [ContentStores] otherwise. Unsealed, so written with no key while locked: a change id and an end's kind each, never a
+     * name, an item's id or anything of the item. [ContentStores.keeping] sets it; a keeping made elsewhere holds them in
+     * its own memory.
+     */
+    internal var offerMarks: FillSnapshotStore = io.silencelen.andvari.core.app.InMemoryFillSnapshots()
+
+    /**
      * The person's own act ([why]: sign-out, "Forget this server", account deletion, a policy that forbids an offline
-     * copy): every kept record, every file set aside, the queue and its published key go. Needs no key, so it works
-     * while locked. Never for a session the server ended (design §4.4): [CopyDeletion] has no value for it.
+     * copy): every kept record, every file set aside, the record of unshown lines, the queue and its published key go.
+     * Needs no key, so it works while locked. Never for a session the server ended (design §4.4): [CopyDeletion] has no
+     * value for it.
      */
     @Suppress("UNUSED_PARAMETER")
     fun dropAll(why: CopyDeletion) {
         runCatching { moves.delete() }
-        runCatching { keptSaves.delete() }
-        runCatching { files.clear() }
+        // Under the kept saves lock, as every whole delete of them is: a keep that read them before writes before this.
+        synchronized(keptSavesLock) {
+            runCatching { keptSaves.delete() }
+            runCatching { files.clear() }
+        }
         runCatching { applied.delete() }
+        runCatching { offerSends.delete() }
+        // The marks of the offer's ends go with the records they mark.
+        runCatching { offerMarks.delete() }
+        runCatching { unshown.delete() }
         // Logins the phone caught stay through a policy's wipe until the person answers them.
         if (why != CopyDeletion.POLICY_FORBIDS_OFFLINE_COPY) {
             runCatching { queue.clear() }
@@ -144,6 +189,12 @@ internal sealed interface Unsealed {
  * ([AccountWipedException] from the account is [Unsealed.Locked], never [Unsealed.NotOurs]).
  */
 internal class LocalRecords(private val account: OpenedAccount, private val crypto: CryptoProvider) {
+    /**
+     * [block] under the account's key guard, the lock the keys' wipe takes: a wipe that comes meanwhile waits until it
+     * ends. Throws a [KeysGoneException] once the keys are wiped, before [block] runs. A plain block, never a wait.
+     */
+    fun <T> held(block: () -> T): T = account.guard.use(block)
+
     /** [plain] sealed for [purpose]; null when the account is locked (nothing may be written then). */
     fun seal(purpose: String, plain: ByteArray): ByteArray? = try {
         account.sealLocalRecord(crypto, purpose, plain)
@@ -193,5 +244,14 @@ internal class LocalRecords(private val account: OpenedAccount, private val cryp
         const val MOVES = "move-memos"
         const val KEPT_SAVES = "kept-saves"
         const val APPLIED_SAVES = "applied-saves"
+
+        /** The records of the offer's first sends ([ContentOfferSends]). */
+        const val OFFER_SENDS = "offer-sends"
+
+        /**
+         * New with this version and never used for anything else: the account's record of unshown lines
+         * ([ContentUnshownLines]), so a record sealed for any other purpose never opens as one.
+         */
+        const val UNSHOWN_LINES = "unshown-lines"
     }
 }

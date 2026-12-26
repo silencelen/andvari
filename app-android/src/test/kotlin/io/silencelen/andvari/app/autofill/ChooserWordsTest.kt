@@ -35,12 +35,14 @@ class ChooserWordsTest {
         val app = File("src/main/kotlin/io/silencelen/andvari/app/autofill/AppFillConfirmActivity.kt").readText()
         val card = File("src/main/kotlin/io/silencelen/andvari/app/autofill/CardFillConfirmActivity.kt").readText()
         for (s in listOf(app, card)) assertFalse(Regex("Toast\\.makeText\\([^,]+,\\s*\"").containsMatchIn(s), "no toast of a confirm shows a literal")
-        for (p in listOf(Placeholder.FILL_CONFIRM_APP_CHANGED_BEFORE, Placeholder.FILL_CONFIRM_APP_CHANGED)) {
-            assertEquals(1, Regex("Placeholder\\.${p.name}\\)").findAll(app).count(), "app confirm: ${p.name}")
-            assertEquals(1, Regex("Placeholder\\.${p.name}\\)").findAll(card).count(), "card confirm: ${p.name}")
+        // The app changed before the card shows: once. The app changed after it: at the tap and again when the answer comes.
+        for ((p, n) in listOf(Placeholder.FILL_CONFIRM_APP_CHANGED_BEFORE to 1, Placeholder.FILL_CONFIRM_APP_CHANGED to 2)) {
+            assertEquals(n, Regex("Placeholder\\.${p.name}\\)").findAll(app).count(), "app confirm: ${p.name}")
+            assertEquals(n, Regex("Placeholder\\.${p.name}\\)").findAll(card).count(), "card confirm: ${p.name}")
         }
-        assertEquals(2, Regex("Placeholder\\.FILL_CONFIRM_LOGIN_NOT_FILLED\\)").findAll(app).count())
-        assertEquals(2, Regex("Placeholder\\.FILL_CONFIRM_CARD_NOT_FILLED\\)").findAll(card).count())
+        // Not filled: the item no longer offered here, no one pick, an ask ended by anything but the person, nothing to fill.
+        assertEquals(4, Regex("Placeholder\\.FILL_CONFIRM_LOGIN_NOT_FILLED\\)").findAll(app).count())
+        assertEquals(4, Regex("Placeholder\\.FILL_CONFIRM_CARD_NOT_FILLED\\)").findAll(card).count())
         for (p in listOf(Placeholder.FILL_CONFIRM_APP_CHANGED_BEFORE, Placeholder.FILL_CONFIRM_APP_CHANGED, Placeholder.FILL_CONFIRM_LOGIN_NOT_FILLED, Placeholder.FILL_CONFIRM_CARD_NOT_FILLED)) {
             // Each toast is the app's line for its key (a marked placeholder until it has words, then those words).
             assertTrue(UiText.ph(p).shown().isNotBlank(), "${p.name} says something")

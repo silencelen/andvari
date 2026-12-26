@@ -309,7 +309,7 @@ class IphoneItemEditTest {
         assertEquals(n, b.editor()?.number, "the back closes nothing")
         assertEquals(editorIds(n) + askIds(n), b.pageIds(), "the question at the editor's end")
         val ask = assertNotNull(b.leaveAsk(n))
-        assertFalse(ask.over, "in place")
+        assertTrue(ask.over && !ask.sheet, "over the screen as the system's own question")
         assertEquals(IphonePlaceholder.ITEM_DISCARD_TITLE, ph(ask.question).placeholder)
         val line = assertIs<IphoneRow.Line>(ask.body.single())
         assertEquals("$EDIT$n.leave.ask.line", line.id)

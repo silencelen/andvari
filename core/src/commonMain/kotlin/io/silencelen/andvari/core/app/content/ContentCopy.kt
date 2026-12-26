@@ -182,6 +182,24 @@ object ContentCopy {
         if (count == 1) fillNames(CopyKey.UNSAVED_AT_REST_ONE) else fillNames(CopyKey.UNSAVED_AT_REST, number(count))
 
     /**
+     * NEW: the account's record of lines not yet seen ([ContentUnshownLines]) did not open as its own (another account's
+     * or purpose's, or damaged): one plain line, which names nothing and holds nothing of the record.
+     */
+    fun unshownLinesUnreadable(): String = fillNames(CopyKey.UNSHOWN_LINES_UNREADABLE)
+
+    /**
+     * NEW: an item's editor held work not saved when andvari's process ended with no lock first: one nameless line for
+     * the next opening, which says nothing of the item.
+     */
+    fun editorLostAtRest(): String = fillNames(CopyKey.EDITOR_LOST_AT_REST)
+
+    /** NEW: right above the files of an editor kept across a wipe or a move, whose added files were not kept. Names nothing. */
+    fun editorFilesNotKept(): String = fillNames(CopyKey.EDITOR_FILES_NOT_KEPT)
+
+    /** NEW: that editor's first Save, held once, in place of [editorFilesNotKept]. Names nothing. */
+    fun editorFilesNotKeptSaveHeld(): String = fillNames(CopyKey.EDITOR_FILES_NOT_KEPT_SAVE_HELD)
+
+    /**
      * An import cut short with nothing of it kept to send: [saved] items are on the server and [notSaved] are not, and
      * those are not sent later. [why] the refusal's own sentence when the import cannot simply be tried again (it comes
      * first), null when Retry imports the rest. Null when [saved] or [notSaved] is 0: the plain line says it then.
@@ -326,8 +344,11 @@ object ContentCopy {
             LockCutKind.VERSION -> return fillNames(CopyKey.LOCK_CUT_VERSION_AT_REST)
             LockCutKind.EDIT -> return counted(maxOf(c.total, 1), CopyKey.LOCK_CUT_EDIT_AT_REST_ONE, CopyKey.LOCK_CUT_EDIT_AT_REST)
             LockCutKind.CSV_IMPORT, LockCutKind.VAULT_COPY, LockCutKind.PERSONAL_COPY, LockCutKind.ADDING -> Unit
+            LockCutKind.OFFER_SAVED, LockCutKind.OFFER_NOT_SAVED, LockCutKind.OFFER_UNKNOWN -> Unit
+            // The waiting line is never told from the record at rest: it never lies there.
+            LockCutKind.OFFER_WAITING -> Unit
         }
-        fun q(s: String) = if (s.isBlank()) Slot("an item with no name", named = false) else Slot(s, named = true)
+        fun q(s: String) = itemSlot(s)
         fun v(s: String) = if (s.isBlank()) Slot("a vault", named = false) else Slot(s, named = true)
         fun f(s: String) = if (s.isBlank()) Slot("a file with no name", named = false) else Slot(s, named = true)
         return when (c.kind) {
@@ -348,7 +369,83 @@ object ContentCopy {
             LockCutKind.EDIT -> fillNames(CopyKey.LOCK_CUT_EDIT, q(c.name))
             // A new item has no name: one or many, named or told from the record at rest, it reads the same.
             LockCutKind.ADDING -> counted(maxOf(c.total, 1), CopyKey.LOCK_CUT_NEW_ITEM, CopyKey.LOCK_CUT_NEW_ITEMS)
+            // One told from the record at rest has no name: the approved form with no name.
+            LockCutKind.OFFER_SAVED, LockCutKind.OFFER_NOT_SAVED, LockCutKind.OFFER_UNKNOWN -> offerEnd(c.kind, c.name)
+            // Not an end: the offer's save was sent and its answer was lost; said once while the vault stays open.
+            LockCutKind.OFFER_WAITING -> offerWaiting(c.name)
         }
+    }
+
+    /** An item's name as a line says it ([lockCut], [editorEnd]): where it is blank, "an item with no name", unquoted. */
+    private fun itemSlot(s: String) = if (s.isBlank()) Slot("an item with no name", named = false) else Slot(s, named = true)
+
+    /**
+     * An editor a close other than a lock ended with work not saved yet, one sentence ([EditorEnd.line]), as [lockCut]
+     * says the lock's editors: an existing item's by its name ("an item with no name" where it has none), a new item's
+     * by the count of new items, and one told from the record at rest alone ([EditorEnd.atRest]) by its count, with no
+     * name. A lock says "" (its editors are its cuts); a wipe's end says the removal's own line ([CopyKey.EDITOR_NOT_KEPT])
+     * in the process that noted it, and its own nameless form by its count when told from the record at rest
+     * ([CopyKey.EDITOR_NOT_KEPT_AT_REST_ONE], [CopyKey.EDITOR_NOT_KEPT_AT_REST]); an item gone is always nameless.
+     */
+    fun editorEnd(e: EditorEnd): String {
+        val n = maxOf(e.count, 1)
+        val name = e.name
+        return when (e.road) {
+            CloseRoad.SERVER_END -> when {
+                e.atRest -> counted(n, CopyKey.SIGNED_OUT_EDIT_AT_REST_ONE, CopyKey.SIGNED_OUT_EDIT_AT_REST)
+                name == null -> counted(n, CopyKey.SIGNED_OUT_NEW_ITEM, CopyKey.SIGNED_OUT_NEW_ITEMS)
+                else -> fillNames(CopyKey.SIGNED_OUT_EDIT, itemSlot(name))
+            }
+            // A lock's editors are its cuts ([lockCut]), never an end.
+            CloseRoad.LOCK -> ""
+            // An editor let go after a removal with no notice of its own to join (one the policy lifted): nameless. Its
+            // own form at rest only after a process start; in the process that noted it, the removal's own line.
+            // An editor let go after the vault was composed again for an update the server requires, or once that ended:
+            // nameless, in the same words. So is one let go after the vault was composed again in memory once "Keep me
+            // signed in" was turned off.
+            CloseRoad.WIPE, CloseRoad.UPDATE_REQUIRED, CloseRoad.KEEP_OFF ->
+                if (e.atRest) counted(n, CopyKey.EDITOR_NOT_KEPT_AT_REST_ONE, CopyKey.EDITOR_NOT_KEPT_AT_REST) else fillNames(CopyKey.EDITOR_NOT_KEPT)
+            // Said at the new address. A new item's line has no count form: one move closes one editor.
+            CloseRoad.MOVE -> when {
+                e.atRest -> counted(n, CopyKey.SERVER_MOVED_EDIT_AT_REST_ONE, CopyKey.SERVER_MOVED_EDIT_AT_REST)
+                name == null -> fillNames(CopyKey.SERVER_MOVED_NEW_ITEM)
+                else -> fillNames(CopyKey.SERVER_MOVED_EDIT, itemSlot(name))
+            }
+            CloseRoad.LINK -> when {
+                e.atRest -> counted(n, CopyKey.LINK_OPENED_EDIT_AT_REST_ONE, CopyKey.LINK_OPENED_EDIT_AT_REST)
+                name == null -> fillNames(CopyKey.LINK_OPENED_NEW_ITEM)
+                else -> fillNames(CopyKey.LINK_OPENED_EDIT, itemSlot(name))
+            }
+            // Always nameless: the content no longer holds the item.
+            CloseRoad.ITEM_GONE ->
+                if (e.atRest) counted(n, CopyKey.ITEM_GONE_EDITOR_AT_REST_ONE, CopyKey.ITEM_GONE_EDITOR_AT_REST) else fillNames(CopyKey.ITEM_GONE_EDITOR_NOT_KEPT)
+        }
+    }
+
+    /**
+     * The end of the weak-password offer's save of the login named [name] (its stored name), in the approved words:
+     * [LockCutKind.OFFER_SAVED], [LockCutKind.OFFER_NOT_SAVED] or [LockCutKind.OFFER_UNKNOWN]. Where the name's label
+     * ([ItemText.label]) is blank, the approved form with no name. Any other kind: "".
+     */
+    fun offerEnd(kind: LockCutKind, name: String): String {
+        val (named, unnamed) = when (kind) {
+            LockCutKind.OFFER_SAVED -> CopyKey.GENERATE_SAVED_ELSEWHERE to CopyKey.GENERATE_SAVED_ELSEWHERE_UNNAMED
+            LockCutKind.OFFER_NOT_SAVED -> CopyKey.GENERATE_NOT_SAVED to CopyKey.GENERATE_NOT_SAVED_UNNAMED
+            LockCutKind.OFFER_UNKNOWN -> CopyKey.GENERATE_SAVE_UNKNOWN to CopyKey.GENERATE_SAVE_UNKNOWN_UNNAMED
+            else -> return ""
+        }
+        val label = ItemText.label(name)
+        return if (label.isBlank()) fillNames(unnamed) else fillNames(named, said(label))
+    }
+
+    /**
+     * The line that says the weak-password offer's save of the login named [name] (its stored name) was sent and its
+     * answer was lost ([LockCutKind.OFFER_WAITING]): not an end, so it does not go through [offerEnd]. Where the name's
+     * label ([ItemText.label]) is blank, the approved form with no name.
+     */
+    fun offerWaiting(name: String): String {
+        val label = ItemText.label(name)
+        return if (label.isBlank()) fillNames(CopyKey.GENERATE_SAVE_WAITING_UNNAMED) else fillNames(CopyKey.GENERATE_SAVE_WAITING, said(label))
     }
 
     /**
@@ -455,9 +552,9 @@ object ContentCopy {
     const val MOVES_UNREADABLE =
         "andvari couldn't read what this device keeps about moves that did not finish, so nothing was moved or copied and nothing was changed. Try again in a moment."
 
-    /** NEW. The kept saves with files could not be read: nothing was saved, removed or changed. */
+    /** NEW. The kept saves could not be read: nothing was saved, removed or changed. */
     const val KEPT_SAVES_UNREADABLE =
-        "andvari couldn't read the saves with files this device keeps, so nothing was saved and nothing kept was removed. Try again in a moment."
+        "andvari couldn't read the saves this device keeps, so nothing was saved and nothing kept was removed. Try again in a moment."
 
     /** NEW. The list of automatic saves (or the extensions' queue) could not be read. */
     const val SAVES_LIST_UNREADABLE =
@@ -466,17 +563,28 @@ object ContentCopy {
     // ---- kept saves with files (the old `AttachmentCopy`, word for word) ----
 
     const val FILE_NOT_SET_ASIDE = "This file could not be set aside for the save. Try again."
-    const val KEPT_SAVE_DONE = "A save with files that was cut short is done."
-    const val KEPT_SAVES_DONE = "saves with files that were cut short are done."
+
+    /** Said when a plain save (one with no new files) fails because this device could not keep its record, as on a full disk: nothing was saved, and the editor keeps the draft. */
+    const val PLAIN_SAVE_NOT_KEPT = "This device couldn't keep a copy of the save, so nothing was saved. Free some space, then try again."
+
+    const val KEPT_SAVE_DONE = "A save that was cut short is done."
+    const val KEPT_SAVES_DONE = "saves that were cut short are done."
 
     fun savedWithoutFiles(name: String, why: String) = fillNames(CopyKey.KEPT_SAVE_WITHOUT_FILES, said(name), said(why))
 
-    fun savedLater(name: String) = fillNames(CopyKey.KEPT_SAVE_LATER, said(name))
+    /** A kept save tried again at the next unlock; [plain]: one with no files. */
+    fun savedLater(name: String, plain: Boolean = false) = fillNames(if (plain) CopyKey.KEPT_SAVE_LATER_PLAIN else CopyKey.KEPT_SAVE_LATER, said(name))
 
-    /** A kept save that could not be finished now, for [why]: one whose session the server ended waits for the next sign-in. */
-    fun savedLater(name: String, why: ItemFailure): String =
-        if (why is ItemFailure.Refused && Written.keptFor(why) == Written.KEPT_SESSION_ENDED) fillNames(CopyKey.KEPT_SAVE_LATER_SIGN_IN, said(name))
-        else savedLater(name)
+    /**
+     * A kept save that could not be finished now, for [why]: one whose session the server ended waits for the next sign-in.
+     * [plain]: a save with no files.
+     */
+    fun savedLater(name: String, why: ItemFailure, plain: Boolean = false): String =
+        if (why is ItemFailure.Refused && Written.keptFor(why) == Written.KEPT_SESSION_ENDED) {
+            fillNames(if (plain) CopyKey.KEPT_SAVE_LATER_SIGN_IN_PLAIN else CopyKey.KEPT_SAVE_LATER_SIGN_IN, said(name))
+        } else {
+            savedLater(name, plain)
+        }
 
     /** NEW (placeholder). A change refused while this device's copy is being removed for the server's policy. */
     val COPY_BEING_REMOVED: String get() = fillNames(CopyKey.SAVE_COPY_BEING_REMOVED)
@@ -532,10 +640,15 @@ object ContentCopy {
      * new item ([newItem]) or the changes, and the [files] new files added with it.
      */
     fun keptSaveGivenUp(name: String, newItem: Boolean, files: Int, why: String): String =
-        fillNames(
-            if (newItem) CopyKey.KEPT_SAVE_GIVEN_UP_NEW else CopyKey.KEPT_SAVE_GIVEN_UP_EDIT,
-            said(name), said(why), Slot(counted(files, CopyKey.COUNT_FILES_ONE, CopyKey.COUNT_FILES_MANY), named = false),
-        )
+        if (files == 0) {
+            // A save with no files names none.
+            fillNames(if (newItem) CopyKey.KEPT_SAVE_GIVEN_UP_NEW_PLAIN else CopyKey.KEPT_SAVE_GIVEN_UP_EDIT_PLAIN, said(name), said(why))
+        } else {
+            fillNames(
+                if (newItem) CopyKey.KEPT_SAVE_GIVEN_UP_NEW else CopyKey.KEPT_SAVE_GIVEN_UP_EDIT,
+                said(name), said(why), Slot(counted(files, CopyKey.COUNT_FILES_ONE, CopyKey.COUNT_FILES_MANY), named = false),
+            )
+        }
 
     fun filesOnly(name: String, removalsNotKept: Boolean) =
         fillNames(if (removalsNotKept) CopyKey.KEPT_SAVE_FILES_ONLY_REMOVALS_KEPT else CopyKey.KEPT_SAVE_FILES_ONLY, said(name))
@@ -628,7 +741,7 @@ object ContentCopy {
     /** The server's refusal, by its code first and its status after (the item-plane rows of `HouseholdCopy.apiCopy`). */
     fun forRefusal(code: String, status: Int, during: During): String = when (code) {
         "unknown_attachment", "attachment_mismatch" -> SAVE_REJECTED_ATTACHMENT
-        "vault_deleted" -> "This vault was deleted. The owner can restore it for a few more days."
+        "vault_deleted" -> "This vault was deleted. If you want it back, restore it now: this server erases deleted vaults after a while."
         "vault_gone" -> "The restore window has passed — this vault's data has been erased."
         "vault_state_changed" -> "This vault changed since you tried that — reload and try again."
         "stale_meta" -> STALE_META

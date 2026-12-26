@@ -125,6 +125,16 @@ internal fun AskAgainDialog(model: TrustModel, s: AppSnapshot) {
 }
 
 /**
+ * Whether the question before an export is on show. The export's form is a dialog of its own and would open on top of
+ * the question, so it waits for the answer.
+ */
+@Composable
+internal fun exportAsked(model: TrustModel): Boolean {
+    val s by model.snapshots.collectAsState()
+    return (s.ask as? AskState.Asking)?.forExport == true
+}
+
+/**
  * The ask by master password, in the leave question's dialog form: the title, the quiet line under it, the field with
  * its eye, the wrong-password line (or, during a wait, the wait's line) in the error colour, then Cancel and Confirm.
  * The typed text lives only while the dialog is on show, never in saved state, and is emptied when it is handed over.
@@ -148,11 +158,6 @@ internal fun AskPasswordDialog(
     val title = askTitleFor(use, turnsOnFingerprint, forExport)
     var typed by remember(use) { mutableStateOf("") }
     val field = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(use) {
-        field.requestFocus()
-        keyboard?.show()
-    }
     var now by remember(waitUntilMs) { mutableStateOf(System.currentTimeMillis()) }
     val waitFirst = remember(waitUntilMs) { askWaitSeconds(waitUntilMs, now) }
     LaunchedEffect(waitUntilMs) {
@@ -185,6 +190,14 @@ internal fun AskPasswordDialog(
                     Gap(16)
                 }
                 Box(Modifier.focusRequester(field)) { SecretField(UiText.ph(Placeholder.ASK_PASSWORD_FIELD).shown(), typed, onDone = { confirm() }) { typed = it } }
+                // The field asks for the focus here, in the dialog's own window beside the field, so the request never
+                // runs before the field is there: an effect in the outer composition can run before this window's
+                // content is composed. The keyboard is this window's, and opens with the focus.
+                val keyboard = LocalSoftwareKeyboardController.current
+                LaunchedEffect(use) {
+                    field.requestFocus()
+                    keyboard?.show()
+                }
                 when {
                     waitLeft != null -> Say(askWaitLine(waitLeft), Modifier.askLive(live), color = MaterialTheme.colorScheme.error)
                     wrong -> Say(UiText.ph(Placeholder.ASK_WRONG_ANSWER), Modifier.askLive(live), color = MaterialTheme.colorScheme.error)

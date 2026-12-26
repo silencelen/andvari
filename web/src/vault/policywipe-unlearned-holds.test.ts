@@ -1,3 +1,4 @@
+import { UNTIL_ANSWERED } from "../testing/deletewait.testkit";
 import "fake-indexeddb/auto"; // the browser's IndexedDB, where the offline copy and the held store live
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
@@ -44,7 +45,7 @@ describe("the removal read gives no answer of what was removed: the removal is h
     it(`${road}: nothing is sent or removed, the copy stays closed, and nothing is said`, async () => {
       await copyWithSharedVault();
       const tab = tabOfU(takesAll, sync);
-      const notice = await ruleForbids(tab, { deleteWaitMs: 50, requestMs: 50 });
+      const notice = await ruleForbids(tab, { deleteWaitMs: UNTIL_ANSWERED, requestMs: 50 });
       expect(notice, "nothing is said: nothing was removed").toBeNull();
       expect(tab.pushed, "nothing was sent").toEqual([]);
       const w = await readWaiting(U);
@@ -57,10 +58,11 @@ describe("the removal read gives no answer of what was removed: the removal is h
 
   it("the rule's next read, answered this time, holds the removed vault and removes the copy", async () => {
     await copyWithSharedVault();
-    expect(await ruleForbids(tabOfU(takesAll, async () => Promise.reject(new TypeError("Failed to fetch"))), { deleteWaitMs: 50, requestMs: 50 }), "rig: held").toBeNull();
+    expect(await ruleForbids(tabOfU(takesAll, async () => Promise.reject(new TypeError("Failed to fetch"))), { deleteWaitMs: UNTIL_ANSWERED, requestMs: 50 }), "rig: held").toBeNull();
     const tab = tabOfU(takesAll, async () => ({ removedGrants: [SHARED] }));
-    const notice = await ruleForbids(tab, { deleteWaitMs: 50, requestMs: 50 });
-    expect({ unsent: notice?.unsent, held: notice?.held, parked: notice?.parked }).toEqual({ unsent: 0, held: 1, parked: 1 });
+    const notice = await ruleForbids(tab, { deleteWaitMs: UNTIL_ANSWERED });
+    expect(notice, "the read was answered: the removal was made and is said").not.toBeNull();
+    expect({ unsent: notice?.unsent, unsure: notice?.unsure, held: notice?.held, parked: notice?.parked }).toEqual({ unsent: 0, unsure: 0, held: 1, parked: 1 });
     expect(tab.pushed.flat().map((m) => m.mutationId), "only the change for a vault still served was sent").toEqual(["w1"]);
     expect((await readWaiting(U)).kind, "the copy is gone").toBe("none");
     expect(await heldVaultsAtRest(), "the removed vault's copy is held").toEqual([SHARED]);

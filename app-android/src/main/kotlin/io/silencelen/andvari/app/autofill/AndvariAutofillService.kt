@@ -135,7 +135,7 @@ class AndvariAutofillService : AutofillService() {
             val content = access.content
             DatasetBuilder.buildUnlockedResponse(
                 this, ContentFill.offersFor(content, form, trusted), form, trusted, inlineRequest, trace, throughApp = false,
-                release = { id -> ContentFill.release(content, id) },
+                cardLine = { id -> ContentFill.cardLine(content, id) },
             ).also { trace.finishFromBuild(ctx) }
         }
     }

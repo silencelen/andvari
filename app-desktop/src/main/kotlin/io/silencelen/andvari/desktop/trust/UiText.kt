@@ -194,6 +194,7 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
 
     // ---- first screen and entry ----
     NOTICE_SIGNED_OUT_BY_SERVER("notice: the server ended this device's session", words = "You were signed out on this device. This can happen when the device is removed from your account, when your master password is changed or reset on another device, when the server's admin turns your account off, or when the sign-in here has run out. Sign in again to carry on."),
+    NOTICE_SIGN_OUT_NOT_CONFIRMED("notice: you signed out here, but the server did not confirm it ended this device's session; Sign this device out on another device ends it", words = "You're signed out, but andvari couldn't confirm that your server ended this device's sign-in, so it may stay signed in until it runs out. To end it now, open Settings → Your devices on another of your devices, find this device, and choose Sign this device out."),
     NOTICE_OPERATOR_NEEDS_COMPUTER("notice: this account now runs the server and must sign in on a computer", words = "This is the server's operator account. It can only be used in the andvari desktop app or in andvari-cli, so andvari doesn't keep it on this phone."),
     RESUME_OPERATOR_HELP("resume the request for the operator's help", words = "Check on your request for help"),
     SUBMIT_ADDRESS("connect", words = "Connect"),
@@ -549,6 +550,10 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     HEALTH_BREACHED_ONE("seen in one breach", words = "Seen in 1 breach"),
     HEALTH_STRENGTH("strength of its password", words = "Password strength: {0}"),
     HEALTH_LAST_USED("last used on", words = "Last used {0}"),
+    ROW_HEALTH_DOT("a login row's health dot, as spoken: {0} the cases that apply, in the order breach, weak, reused, joined with \", \"", words = "Password: {0}"),
+    ROW_HEALTH_BREACHED("a case of the row's dot: the password is in a breach list", words = "seen in a breach"),
+    ROW_HEALTH_WEAK("a case of the row's dot: the password is weak", words = "weak"),
+    ROW_HEALTH_REUSED("a case of the row's dot: another login has the same password", words = "reused"),
     HEALTH_DUPLICATES("duplicates for", words = "Possible duplicates for {0}"),
     HEALTH_KEEP_THIS("keep this one", words = "Keep this one"),
     HEALTH_MERGE("merge", words = "Merge"),
@@ -1093,9 +1098,8 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
 
     // The current app's structure (the vault's toolbar, its list, an item's view, the editors, Settings, Sharing): the
     // labels its controls carry, none of them approved for the new line yet.
-    ITEM_ADD("add", words = "Add"),
-    ITEM_ADD_NOTE("add note", words = "Add note"),
-    ITEM_ADD_CARD("add card", words = "Add card"),
+    ITEM_NEW_MENU("new item menu", words = "+ New"),
+    ITEM_NEW_MENU_SPOKEN("new item menu, as spoken", words = "New item"),
     TYPE_ALL("all types", words = "All types"),
     TYPE_LOGINS("logins", words = "Logins"),
     TYPE_NOTES("notes", words = "Notes"),
@@ -1103,7 +1107,6 @@ enum class Placeholder(val gloss: String, val words: String? = null) {
     KIND_LOGIN("login", words = "Login"),
     KIND_CARD("card", words = "Card"),
     KIND_NOTE("note", words = "Secure note"),
-    ROW_NOTE("secure note", words = "Secure note"),
     VAULT_NO_MATCH("nothing matches", words = "Nothing matches."),
     ITEM_EDIT_BUTTON("edit", words = "Edit"),
     ITEM_DELETE_TITLE("delete this item?", words = "Move this item to the trash?"),

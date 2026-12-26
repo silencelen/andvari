@@ -10,9 +10,11 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -27,16 +29,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.silencelen.andvari.app.ExternalExcursion
 import io.silencelen.andvari.app.SecretField
 import io.silencelen.andvari.core.app.CsvImportView
@@ -53,7 +64,9 @@ import io.silencelen.andvari.core.client.Strength
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import io.silencelen.andvari.app.launchOvertakable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.io.OutputStream
@@ -206,7 +219,10 @@ internal fun ImportDialog(c: VaultContent, state: ContentState, v: CsvImportView
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { if (!v.busy) c.closeImport() },
         title = { Say(UiText.ph(Placeholder.IMPORT_CSV)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { ImportView(c, state, v) } },
+        text = {
+            val plan = rememberScrollState()
+            Column(Modifier.verticalScroll(plan)) { ImportView(c, state, v, plan) }
+        },
         confirmButton = {
             if (canRun) {
                 TextButton(onClick = { scope.launchOvertakable { c.confirmImport() } }, enabled = !v.busy && canSave(state) && v.toImport > 0) { Say(UiText.ph(importRunLabel(v))) }
@@ -234,9 +250,13 @@ internal fun importStopIsFailure(v: CsvImportView): Boolean = !v.kept
 /** "Try again" only after a stop; "Import" before the first run. */
 internal fun importRunLabel(v: CsvImportView): Placeholder = if (v.error != null) Placeholder.TRY_AGAIN else Placeholder.IMPORT_CONFIRM
 
-/** The plan and its run, inside [ImportDialog]: what is read, into which vault, the counts, and how the run went. */
+/**
+ * The plan and its run, inside [ImportDialog]: what is read, into which vault, the counts, and how the run went. [scroll] is
+ * that of the column it stands in; null where that does not scroll.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ImportView(c: VaultContent, state: ContentState, v: CsvImportView) {
+internal fun ImportView(c: VaultContent, state: ContentState, v: CsvImportView, scroll: ScrollState? = null) {
     val scope = rememberCoroutineScope()
     Text(v.source, style = MaterialTheme.typography.bodyMedium)
     v.note?.let { Say(UiText.Plain(it), color = MaterialTheme.colorScheme.error) }
@@ -255,10 +275,46 @@ internal fun ImportView(c: VaultContent, state: ContentState, v: CsvImportView) 
     importSpaceLine(state)?.let { Say(it, color = MaterialTheme.colorScheme.error) }
     v.errors.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     v.progress?.let { Say(Placeholder.IMPORT_PROGRESS, it.done.toString(), it.total.toString()) }
-    v.error?.let { Say(UiText.Plain(it), color = if (importStopIsFailure(v)) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified) }
-    v.done?.let { Say(UiText.Plain(it)) }
-    // The closing line comes as the Import press goes, with no change of screen: said once, politely.
-    importClosingLine(v)?.let { Say(UiText.Plain(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+    if (v.error == null && v.done == null) return
+    // How the import stopped or ended comes after a press with no change of screen, and under a long plan it comes up below
+    // what the dialog shows, where a screen reader is given nothing to read. So the dialog goes to what tells it, once, as it
+    // comes: to both lines where they fit, else to where the first one starts, but always as far as the last one's first row.
+    // A person who is moving the plan at that moment comes first: the dialog goes there once they let go. Then the lines are
+    // drawn anew, and one of them is a polite live region, so it is said where it stands in view.
+    val end = remember { BringIntoViewRequester() }
+    val last = remember { BringIntoViewRequester() }
+    val firstRow = with(LocalDensity.current) { Rect(0f, 0f, 1f, 24.sp.toPx()) }
+    // The done line names the vault, so its words change where the vault is renamed: that is no new end.
+    var inView by remember(v.error, v.done != null) { mutableStateOf(false) }
+    LaunchedEffect(v.error, v.done != null) {
+        onceLeftAlone(scroll) {
+            end.bringIntoView()
+            last.bringIntoView(firstRow)
+        }
+        inView = true
+    }
+    val told = Modifier.askLive(if (inView) LiveRegionMode.Polite else null)
+    Column(Modifier.bringIntoViewRequester(end)) {
+        key(inView) {
+            v.error?.let { Say(UiText.Plain(it), color = if (importStopIsFailure(v)) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified, modifier = told) }
+            // The done line is said only where no closing line follows it: two lines that come at one moment have no set order.
+            v.done?.let { Say(UiText.Plain(it), if (importClosingLine(v) == null) told else Modifier) }
+            importClosingLine(v)?.let { Say(UiText.Plain(it), told.bringIntoViewRequester(last)) }
+        }
+    }
+}
+
+/**
+ * Runs [go], which takes a dialog's [column] to a line that has just come into it, once nobody is moving the column. A
+ * finger on the column can stop that move on its way, and [go] returns then too. So it runs again once the finger is gone,
+ * until nothing is left to move. Where the column does not scroll (null), it runs once.
+ */
+private suspend fun onceLeftAlone(column: ScrollState?, go: suspend () -> Unit) {
+    do {
+        column?.let { c -> snapshotFlow { c.isScrollInProgress }.first { !it } }
+        val from = column?.value
+        go()
+    } while (column != null && (column.value != from || column.isScrollInProgress))
 }
 
 /**
@@ -285,13 +341,32 @@ internal fun ExportPanel(c: VaultContent, v: ExportView, copyStopped: Boolean = 
     var passphrase by remember(c, v.kind) { mutableStateOf("") }
     var confirm by remember(c, v.kind) { mutableStateOf("") }
     var writing by remember(c, v.kind) { mutableStateOf(false) }
-    // The content's own line for a check that stopped the main action before the picker opened.
+    // The dialog's line for a press that came to nothing: a check stopped it before the picker opened, or no file was made
+    // and the content gave no reason.
     var refusedBeforePick by remember(c, v.kind) { mutableStateOf<String?>(null) }
-    // How the last export to a picked document ended, for the line that says so.
-    var ended by remember(c, v.kind) { mutableStateOf<ExportEnd?>(null) }
+    // How the last export to a picked document ended, for the line that says so. The activity saves it: where the system
+    // makes the activity anew, the dialog of the same export still knows it.
+    var ended by rememberSaveable(c, v.kind, key = endKey(c, v.kind)) { mutableStateOf<ExportEnd?>(null) }
+    // How many ends the dialog had to tell. Each one is told, also where its line has the words of the one before.
+    var ends by remember(c, v.kind) { mutableStateOf(0) }
+
+    /**
+     * The picker was left, or the export it was opened for is over: one more end to tell. [end] is how the export ended. It is
+     * null where the picker was left without a place, which the content's own line tells, and where no file was made and
+     * nothing says why, which [line] tells. Null changes nothing where an export before it left a file that may still hold
+     * what was written: the line about that file stands until a later export ends with something else to tell.
+     */
+    fun over(end: ExportEnd?, line: String? = null) {
+        if (end != null || ended != ExportEnd.FAILED_NOT_CLEARED) {
+            ended = end
+            refusedBeforePick = line
+        }
+        ends++
+    }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri == null) {
             c.exportNotSaved(false)
+            over(null)
             return@rememberLauncherForActivityResult
         }
         writing = true
@@ -314,9 +389,9 @@ internal fun ExportPanel(c: VaultContent, v: ExportView, copyStopped: Boolean = 
                 } else {
                     null
                 }
-                ended = exportToPicked(c, v.kind, ack, plainAck, typed.first, typed.second, ResolverPickedDocument(context, uri), places).also {
-                    plainAck = csvPlainTickAfter(plainAck, it)
-                }
+                val end = exportToPicked(c, v.kind, ack, plainAck, typed.first, typed.second, ResolverPickedDocument(context, uri), places)
+                plainAck = csvPlainTickAfter(plainAck, end)
+                if (end == ExportEnd.NOT_MADE && !tellsWhyNoneWasMade(c.state.exporting?.error)) over(null, ExportCopy.NOT_SAVED) else over(end)
             } finally {
                 writing = false
             }
@@ -325,18 +400,25 @@ internal fun ExportPanel(c: VaultContent, v: ExportView, copyStopped: Boolean = 
     // The current app's export is a dialog over the screen it was asked from: its title, what goes into the file, the
     // way out, and the main action, which picks where the file goes. While a file is being made, the way out waits.
     val idle = !v.busy && !writing
-    val stop = refusedBeforePick?.let { UiText.Plain(it) } ?: ended?.takeIf { v.error != null }?.let { exportEndLine(it, v.kind) }?.let { UiText.ph(it) }
+    val stop = refusedBeforePick?.let { UiText.Plain(it) }
+        ?: ended?.takeIf { v.error != null || it == ExportEnd.FAILED_NOT_CLEARED }?.let { exportEndLine(it, v.kind) }?.let { UiText.ph(it) }
     AlertDialog(
         onDismissRequest = { if (idle) c.closeExport() },
         title = { Say(UiText.ph(if (v.kind == ExportKind.CSV) Placeholder.EXPORT_CSV else Placeholder.EXPORT_BACKUP)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { ExportBody(c, v, copyStopped, ack, { ack = it }, plainAck, { plainAck = it }, passphrase, { passphrase = it }, confirm, { confirm = it }, writing, stop) } },
+        text = {
+            val column = rememberScrollState()
+            Column(Modifier.verticalScroll(column)) {
+                ExportBody(c, v, copyStopped, ack, { ack = it }, plainAck, { plainAck = it },
+                    passphrase, { passphrase = it }, confirm, { confirm = it }, writing, stop, ends, column)
+            }
+        },
         confirmButton = {
             TextButton(enabled = idle && exportPressAllowed(v, ack, plainAck), onClick = {
-                ended = null
                 refusedBeforePick = exportChoosePlace(v, ack, plainAck, passphrase, confirm) { name ->
                     ExternalExcursion.begin()
                     saver.launch(name)
                 }
+                if (refusedBeforePick != null) ends++
             }) { Say(UiText.ph(Placeholder.EXPORT_CHOOSE_PLACE)) }
         },
         dismissButton = { TextButton(enabled = idle, onClick = { c.closeExport() }) { Say(CopyKey.CANCEL) } },
@@ -388,7 +470,7 @@ internal enum class ExportEnd {
     /** Written once, read back the same, and kept. */
     SAVED,
 
-    /** The content made no file (the screen says why). A picked document that is still empty is removed. */
+    /** The content made no file: the screen says why, or only that nothing was saved. A picked document still empty goes. */
     NOT_MADE,
 
     /** The document could not be opened for writing, or what it holds could not be read: nothing was written. */
@@ -410,6 +492,16 @@ internal enum class ExportEnd {
     FAILED_NOT_CLEARED,
 }
 
+/** Tells this process from an earlier one, whose saved state the system can hand to this one. */
+private val thisProcess = java.util.UUID.randomUUID()
+
+/**
+ * The name under which the activity saves how an export of [kind] from [c] ended. An activity made anew finds it by that
+ * name as long as [c] is the content that is open. A later process, another content and the other kind of export each have
+ * a name of their own.
+ */
+private fun endKey(c: VaultContent, kind: ExportKind): String = "how the export ended: $kind, ${System.identityHashCode(c)}, $thisProcess"
+
 /**
  * The dialog's line for [end] of a [kind] export where it is not the content's own; null where the content's line is
  * the one.
@@ -423,6 +515,12 @@ internal fun exportEndLine(end: ExportEnd, kind: ExportKind): Placeholder? = whe
         if (kind == ExportKind.CSV) Placeholder.EXPORT_NEW_FILE_FAILED_NOT_CLEARED_CSV else Placeholder.EXPORT_NEW_FILE_FAILED_NOT_CLEARED
     ExportEnd.SAVED, ExportEnd.NOT_MADE, ExportEnd.NOT_OPENED -> null
 }
+
+/**
+ * Whether the content's line [error] says why it made no file. Its two lines about writing never do: they come only after a
+ * file was made or the picker was left, so one that stands here is about an earlier export.
+ */
+private fun tellsWhyNoneWasMade(error: String?): Boolean = error != null && error != ExportCopy.WRITE_FAILED && error != ExportCopy.READ_BACK_FAILED
 
 /**
  * Everything the export does once the person picked [doc]: the content makes the file (every check first), then it is
@@ -485,7 +583,9 @@ private fun ended(c: VaultContent, end: ExportEnd, name: String): ExportEnd {
     when (end) {
         // The picker does not say which folder it was; the content's sentence names the file only.
         ExportEnd.SAVED -> c.exportSaved(name, "")
-        ExportEnd.FAILED_REMOVED, ExportEnd.FAILED_LEFT_EMPTY, ExportEnd.FAILED_REMOVAL_UNKNOWN, ExportEnd.FAILED_NOT_CLEARED -> c.exportNotSaved(true)
+        // The content's own line then says that the file was removed. Only at this end is that known.
+        ExportEnd.FAILED_REMOVED -> c.exportNotSaved(true)
+        ExportEnd.FAILED_LEFT_EMPTY, ExportEnd.FAILED_REMOVAL_UNKNOWN, ExportEnd.FAILED_NOT_CLEARED,
         ExportEnd.NOT_MADE, ExportEnd.NOT_OPENED, ExportEnd.PICKED_NOT_EMPTY -> c.exportNotSaved(false)
     }
     return end
@@ -560,6 +660,7 @@ private fun emptyAndRemove(doc: PickedDocument): ExportEnd {
 internal fun exportVaultLines(v: ExportVaultView): List<String> = listOfNotNull(v.name + " (" + v.itemCount + ")", vaultOwnerLine(v.owner))
 
 /** What the export dialog shows: the vaults and their counts, the warnings, and the CSV's or the backup's own fields. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ExportBody(
     c: VaultContent,
@@ -578,6 +679,10 @@ private fun ExportBody(
     writing: Boolean,
     /** The dialog's own line for how the export stopped, said in place of the content's; null: the content's. */
     stop: UiText? = null,
+    /** How many ends there were to tell; the last one is told by [stop] or by the content's line. */
+    ends: Int,
+    /** The scroll of the column the body stands in. */
+    column: ScrollState,
 ) {
     v.offlineNote?.let { Say(UiText.Plain(it)) }
     // Each tick below is its whole row, the box drawn inside it, so its words (the vault's name and its owner's line) are
@@ -618,9 +723,38 @@ private fun ExportBody(
         SecretField(UiText.ph(Placeholder.EXPORT_PASSPHRASE).shown(), passphrase) { onPassphrase(it) }
         SecretField(UiText.ph(Placeholder.EXPORT_PASSPHRASE_AGAIN).shown(), confirm) { onConfirm(it) }
     }
-    // How the export stopped or ended comes after a press with no change of screen: said once, politely.
-    (stop ?: v.error?.let { UiText.Plain(it) })?.let { Say(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
-    v.done?.let { Say(UiText.Plain(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+    // How the export stopped or ended comes after a press with no change of screen. Its line is the last one of a
+    // column that scrolls, so it can come up below what the dialog shows, where a screen reader is given nothing to
+    // read. So at each end the dialog goes to the line, once nobody is moving the column, and then draws it anew as a
+    // polite live region: it is said where it stands in view. After the picker, an end often comes before this window
+    // is in front again, and a screen reader reads the change of window over it. The line then waits until the window
+    // has been in front for a second, and the dialog goes to it once more: the keyboard may have come up by then.
+    val words = stop?.shown() ?: v.error ?: v.done
+    val place = remember { BringIntoViewRequester() }
+    val window = LocalWindowInfo.current
+    // Read below as it is by then: a wait for the window can last until the next file is being made.
+    val working by rememberUpdatedState(v.busy || writing)
+    // Whether the line may be said. It holds for this end and these words: once the next file is being made, or other
+    // words stand here with no new end, the line is no live region.
+    var said by remember(ends, working, words) { mutableStateOf(false) }
+    LaunchedEffect(ends, words != null) {
+        do {
+            val inFront = window.isWindowFocused
+            onceLeftAlone(column) { if (words != null && !working) place.bringIntoView() }
+            if (words == null || working) return@LaunchedEffect
+            if (!inFront) {
+                snapshotFlow { window.isWindowFocused }.first { it }
+                delay(1_000L)
+            }
+        } while (!inFront)
+        said = true
+    }
+    val told = Modifier.bringIntoViewRequester(place).askLive(if (said) LiveRegionMode.Polite else null)
+    key(said) {
+        (stop ?: v.error?.let { UiText.Plain(it) })?.let { Say(it, told, color = MaterialTheme.colorScheme.error) }
+        // The line of a file saved before can still stand under why a later one was not: it is not said beside that.
+        v.done?.let { Say(UiText.Plain(it), if (stop == null && v.error == null) told else Modifier) }
+    }
     if (v.busy || writing) Say(Placeholder.WORKING)
 }
 
