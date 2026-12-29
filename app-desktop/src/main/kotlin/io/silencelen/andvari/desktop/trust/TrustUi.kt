@@ -447,8 +447,8 @@ internal fun Say(
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     color: Color = Color.Unspecified,
 ) {
-    // A web address in the line is drawn with its breaks ([addressBreaks]); the line is spoken as it is held.
-    val drawn = addressBreaks(text.shown())
+    // Web addresses have breaks and drive colons stay with their backslashes; the line is spoken as it is held.
+    val drawn = drivePathsKept(addressBreaks(text.shown()))
     if (text.isPlaceholder) {
         Text(drawn, modifier.spokenWithoutMarks(drawn), style = style.copy(fontStyle = FontStyle.Italic), color = MaterialTheme.colorScheme.tertiary)
     } else {
@@ -1018,6 +1018,11 @@ private val WEB_ADDRESS = Regex("(?U)https?://[^\\s)\\]" + Char(0x201D) + "\"'" 
 
 /** [text] as drawn: each web address in it ([WEB_ADDRESS]) broken as a value standing alone ([addressWrap]). */
 internal fun addressBreaks(text: String): String = WEB_ADDRESS.replace(text) { addressWrap(withoutWrapMarks(it.value)) }
+
+private val DRIVE_COLON = Regex("[A-Za-z]:(?=\\\\)")
+
+/** Keep a drive's colon with the backslash after it, without changing how the line is spoken. */
+internal fun drivePathsKept(text: String): String = DRIVE_COLON.replace(text) { "${it.value}$NO_WRAP" }
 
 /** [value] standing alone (an address, a host, a website, a link): drawn through [addressWrap], spoken as [value] itself. */
 @Composable
