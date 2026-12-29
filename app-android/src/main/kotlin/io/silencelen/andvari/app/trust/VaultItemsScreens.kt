@@ -35,6 +35,7 @@ import io.silencelen.andvari.core.app.ItemSummary
 import io.silencelen.andvari.core.app.OneTimeCode
 import io.silencelen.andvari.core.app.OneTimeCodeAnswer
 import io.silencelen.andvari.core.app.PendingSaveView
+import io.silencelen.andvari.core.client.CardDisplay
 import io.silencelen.andvari.core.client.autofill.AppFillGate
 import io.silencelen.andvari.core.app.SecretField
 import io.silencelen.andvari.core.app.SecretUse
@@ -2049,7 +2050,7 @@ internal fun SecretRow(
     copy: (String, String) -> Unit,
 ) {
     // The current app's SecretCopyRow: the label above, the value masked, the eye to show or hide it, Copy beside.
-    val value = shown[field]
+    val value = shown[field]?.let { if (field == SecretField.CARD_NUMBER) CardDisplay.groupNumber(it) else it }
     val name = UiText.ph(label).shown()
     var copied by remember { mutableStateOf(false) }
     // A yes given after the row left the screen shows and copies nothing.

@@ -74,12 +74,14 @@ class AskBeforeShowOrCopyDrawnTest {
         lateinit var activity: ComponentActivity
     }
 
-    private fun world(): World {
+    private fun world(field: SecretField = SecretField.PASSWORD): World {
         val api = FakeScenes.onPlatform(AppPlatform.ANDROID, FakeScene.VAULTS)
         val c = assertIs<FakeVaultContent>(api.content, "the vault is open")
         val vault = c.state.vaults.firstOrNull()?.vaultId ?: FakeVaultContent.PERSONAL_VAULT_ID
-        val id = c.seedLogin(vault, "Asked", "ana", "pw-a1", "https://asked.example")
-        val w = World(api, assertNotNull(c.itemDetail(id)), assertNotNull(c.revealSecret(id, SecretField.PASSWORD)))
+        val id = if (field == SecretField.CARD_NUMBER) c.seedCard(vault, "Card", "4242424242424242", "12", "2099")
+        else c.seedLogin(vault, "Asked", "ana", "pw-a1", "https://asked.example")
+        val label = if (field == SecretField.CARD_NUMBER) Placeholder.ITEM_CARD_NUMBER else Placeholder.ITEM_PASSWORD
+        val w = World(api, assertNotNull(c.itemDetail(id)), assertNotNull(c.revealSecret(id, field)))
         val drawn = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         opened += drawn
         w.activity = drawn.get()
@@ -87,7 +89,7 @@ class AskBeforeShowOrCopyDrawnTest {
             CompositionLocalProvider(LocalContext provides LibraryWordsStandIn(w.activity)) {
                 MaterialTheme {
                     if (w.onScreen.value) {
-                        SecretRow(Placeholder.ITEM_PASSWORD, SecretField.PASSWORD, c, w.d, w.shown, 30, api) { _, v -> w.copied += v }
+                        SecretRow(label, field, c, w.d, w.shown, 30, api) { _, v -> w.copied += v }
                     }
                 }
             }
@@ -190,6 +192,18 @@ class AskBeforeShowOrCopyDrawnTest {
         idle()
         assertFalse(copyWord in w.drawnTexts(), "the row's leaving is drawn, so this window recomposes after the copy")
         ComposeLiveness.assertLive("copyAsksAndCopiesOnlyAfterAYes")
+    }
+
+    @Test
+    fun aCardNumberIsGroupedWhenShownButCopiedWithoutSpaces() {
+        val w = world(SecretField.CARD_NUMBER)
+        val name = UiText.ph(Placeholder.ITEM_CARD_NUMBER).shown()
+        assertTrue(w.pressNamed(UiText.ph(Placeholder.SHOW_FIELD_NAMED, name).shown()))
+        w.yes()
+        assertTrue("4242 4242 4242 4242" in w.drawnTexts())
+        assertTrue(w.pressNamed(UiText.ph(Placeholder.COPY_FIELD_NAMED, name).shown()))
+        if (w.api.snapshot.ask != null) w.yes()
+        assertEquals(listOf("4242424242424242"), w.copied)
     }
 
     @Test

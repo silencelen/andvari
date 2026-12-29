@@ -1501,7 +1501,7 @@ internal fun SecretRow(
     copy: (String) -> Unit,
     ask: AskAgainApi? = null,
 ) {
-    val value = shown[field]
+    val value = shown[field]?.let { if (field == SecretField.CARD_NUMBER) CardDisplay.groupNumber(it) else it }
     val name = UiText.ph(label).shown()
     // A yes given after the row left the screen shows and copies nothing.
     val present = stillDrawn()

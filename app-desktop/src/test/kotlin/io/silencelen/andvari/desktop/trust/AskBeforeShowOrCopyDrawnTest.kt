@@ -86,6 +86,28 @@ class AskBeforeShowOrCopyDrawnTest {
     }
 
     @Test
+    fun aCardNumberIsGroupedWhenShownButCopiedWithoutSpaces() {
+        val api = FakeScenes.desktopAt(FakeScene.VAULTS)
+        val c = assertIs<FakeVaultContent>(api.content)
+        val vault = c.state.vaults.firstOrNull()?.vaultId ?: FakeVaultContent.PERSONAL_VAULT_ID
+        val id = c.seedCard(vault, "Card", "4242424242424242", "12", "2099")
+        val d = assertNotNull(c.itemDetail(id))
+        val shown = mutableStateMapOf<SecretField, String>()
+        val copied = mutableListOf<String>()
+        val row = RestoreTestKit.Drawn { SecretRow(Placeholder.ITEM_CARD_NUMBER, SecretField.CARD_NUMBER, c, d, shown, { copied += it }, api) }
+        try {
+            assertTrue(row.pressNamed(eyeButtonName(shown = false, UiText.ph(Placeholder.ITEM_CARD_NUMBER)).shown()))
+            api.answerAskWithPassword(FakeScenes.PASSWORD.toCharArray())
+            assertTrue(row.drawnLines().any { "4242 4242 4242 4242" in it })
+            assertTrue(row.press(copyWord))
+            if (api.snapshot.ask != null) api.answerAskWithPassword(FakeScenes.PASSWORD.toCharArray())
+            assertEquals(listOf("4242424242424242"), copied)
+        } finally {
+            row.close()
+        }
+    }
+
+    @Test
     fun aCancelDrawsAndCopiesNothing() {
         val w = world()
         val copied = mutableListOf<String>()
