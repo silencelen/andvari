@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="auth-shell">
+      <main className="auth-shell">
         <div className="card">
           <div className="card-hero">
             <div className="sigil"><BrandSigil /></div>
@@ -37,7 +37,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
           <div className="msg err" role="alert" style={{ display: "block" }}>{RENDER_FAILED_MESSAGE}</div>
           <button className="primary" onClick={() => window.location.reload()}>Reload</button>
         </div>
-      </div>
+      </main>
     );
   }
 }

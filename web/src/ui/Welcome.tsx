@@ -328,7 +328,7 @@ interface Props {
 
 export function Welcome(p: Props) {
   return (
-    <div className="auth-shell">
+    <main className="auth-shell">
       <div className="card">
         <div className="card-hero">
           <div className="sigil"><BrandSigil /></div>
@@ -347,7 +347,7 @@ export function Welcome(p: Props) {
           </PinSettled>
         </OperatorLineAbove.Provider>
       </div>
-    </div>
+    </main>
   );
 }
 

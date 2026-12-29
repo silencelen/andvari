@@ -39,7 +39,7 @@ export function webCryptoUnavailable(
 /** The whole app, replaced. Uses the signed-out auth shell so it reads as andvari, not a crash. */
 export function InsecureContextCard() {
   return (
-    <div className="auth-shell">
+    <main className="auth-shell">
       <div className="card">
         <div className="card-hero">
           <div className="sigil"><BrandSigil /></div>
@@ -49,6 +49,6 @@ export function InsecureContextCard() {
         <div className="msg err" role="alert" style={{ display: "block" }}>{INSECURE_CONTEXT_MESSAGE}</div>
         <p className="muted">{INSECURE_CONTEXT_DETAIL}</p>
       </div>
-    </div>
+    </main>
   );
 }

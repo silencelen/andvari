@@ -1430,7 +1430,7 @@ export function App() {
 
   if (phase.kind === "loading") {
     return withUpgradeBar(
-      <div className="auth-shell">
+      <main className="auth-shell">
         <div className="card">
           <div className="card-hero" style={{ marginBottom: 0 }}>
             <div className="sigil"><BrandSigil /></div>
@@ -1438,7 +1438,7 @@ export function App() {
             <p className="muted"><Busy>Unsealing…</Busy></p>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
 

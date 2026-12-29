@@ -414,7 +414,7 @@ export function DeleteAccountCard({
  */
 export function DeletionOutcomeUnknownCard({ notice, onForget, onSignIn }: { notice?: string; onForget: () => void; onSignIn: () => void }) {
   return (
-    <div className="auth-shell">
+    <main className="auth-shell">
       <div className="card">
         <h2>Deleting your account</h2>
         <Msg kind="info">{DELETION_MOST_LIKELY_DONE}</Msg>
@@ -424,6 +424,6 @@ export function DeletionOutcomeUnknownCard({ notice, onForget, onSignIn }: { not
           <button type="button" className="ghost" onClick={onSignIn}>Sign in to check</button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
