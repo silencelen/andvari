@@ -39,11 +39,11 @@ Both are checked against the same test vectors in `spec/test-vectors/`.
 ### When a change ships
 
 1.0 is being tested on its own branch, and every change there restarts part of that testing. So
-until 1.0 is out, a pull request from outside the project stays open: it isn't merged, and it may
-not get a reply. It's still welcome. When the maintainer wants the change, they make it again in a
-commit of their own that credits you, then close your pull request with a note that points to that
-commit. Most of these changes ship in a release after 1.0. A fix for a serious fault, such as a
-save that gets lost, can still go into 1.0.
+until 1.0 is out, a pull request from outside the project isn't merged directly. It's still very
+welcome, and you'll get a short reply. If the maintainer takes the change, they make it again as
+soon as they can, in a commit that names you as co-author. Small changes can still go into 1.0, and
+so can a fix for a serious fault, such as a save that gets lost. Larger changes ship in a later
+release. Once the commit is on `main`, your pull request is closed with a note that points to it.
 
 A security bug is different: never open a pull request or an issue for it. Report it privately
 first, as `SECURITY.md` says.
