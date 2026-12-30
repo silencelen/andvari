@@ -70,6 +70,8 @@
     --shadow: 0 18px 50px -24px rgba(70, 55, 20, 0.35);
     color-scheme: light;
   }
+  :root:not([data-theme]) #qu-offer-dismiss { color: var(--ink-dim); }
+  :root:not([data-theme]) #autofill-grant { color: #75570f; }
 }
 
 /* H134 (audit 2026-09-13): user theme override, the twin of web styles.css's UI-audit #26 blocks.
@@ -134,6 +136,9 @@
   --shadow: 0 18px 50px -20px rgba(0, 0, 0, 0.7);
   color-scheme: dark;
 }
+
+:root[data-theme="light"] #qu-offer-dismiss { color: var(--ink-dim); }
+:root[data-theme="light"] #autofill-grant { color: #75570f; }
 
 * { box-sizing: border-box; }
 
