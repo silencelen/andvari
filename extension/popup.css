@@ -189,6 +189,7 @@ body {
    label inside it (absolute) is placed and clipped within it; with the page as its containing block, the page
    scrolled by that label's height. */
 body:has(> .pop-head) { display: flex; flex-direction: column; max-height: 600px; }
+body:has(> .pop-head) { max-height: min(600px, 100vh); }
 body:has(> .pop-head) > * { flex: none; }
 body:has(> .pop-head) > .pop-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 /* The scroll region clips. Every field in it already stands 10 px or more from its sides at rest; when focus scrolls a
