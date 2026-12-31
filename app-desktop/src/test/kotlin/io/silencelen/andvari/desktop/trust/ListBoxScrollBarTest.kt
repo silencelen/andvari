@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -61,10 +62,12 @@ class ListBoxScrollBarTest {
         }
 
         private fun frames(count: Int) {
+            Snapshot.sendApplyNotifications()
             repeat(count) {
                 time += 50_000_000L
                 surface.canvas.clear(0)
                 scene.render(surface.canvas.asComposeCanvas(), time)
+                Snapshot.sendApplyNotifications()
             }
         }
 
