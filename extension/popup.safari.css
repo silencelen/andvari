@@ -44,6 +44,9 @@ body {
   overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+body:has(> .pop-head) {
+  max-height: none;
+}
 body:has(> .pop-head) > * {
   flex: 0 0 auto;
 }
