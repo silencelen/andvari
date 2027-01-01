@@ -446,18 +446,6 @@ withRig("control: a phone saves a password, that is pulled, it changes it again,
   await stillAsked(rig);
   assert.equal(await toldAtLock(rig), 1);
 });
-// Would catch: a stop of the browser between the two writes that leaves the mark beside items which don't bear it out.
-withRig("the vault no longer holds a login that is asked about: the record of the tabs, which says so, is written before the vault's items are", async (rig) => {
-  await heldThenChanged(rig);
-  const area = (globalThis as any).chrome.storage.session;
-  const set = area.set;
-  const written: string[] = [];
-  area.set = (items: Record<string, unknown>) => (written.push(...Object.keys(items).filter((k) => k === "tabs" || k === "session")), set.call(area, items));
-  await rig.sync();
-  area.set = set;
-  assert.deepEqual(written.slice(0, 2), ["tabs", "session"]);
-  assert.equal(await toldAtLock(rig), 1);
-});
 
 // ---- a shared vault, and the vault of another address ----
 

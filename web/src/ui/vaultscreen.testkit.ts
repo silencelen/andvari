@@ -25,7 +25,12 @@ export interface DrawnVault extends Drawn {
   html(): string;
 }
 
-export async function drawVault(who: Browser): Promise<DrawnVault> {
+/**
+ * With [readOnlyCopy] the screen is told, as App tells it, that the vault is open as a read-only copy, and it's drawn that
+ * way. Only the screen is told: [who]'s store is still an ordinary one. Such a screen opens no events socket, so
+ * [DrawnVault.bell] throws.
+ */
+export async function drawVault(who: Browser, { readOnlyCopy = false }: { readOnlyCopy?: boolean } = {}): Promise<DrawnVault> {
   const page = openPage();
   // The screen opens on the view its address names (a test before this one may have left another view's fragment).
   page.history.replaceState(null, "", "/");
@@ -52,6 +57,7 @@ export async function drawVault(who: Browser): Promise<DrawnVault> {
       usageWire,
       email: `${who.person.userId.slice(0, 8)}@example.org`,
       policy: null,
+      readOnlyCopy,
       isAdmin: false,
       mustChangePassword: false,
       offlineRecoveryReminder: false,
