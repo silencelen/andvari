@@ -373,6 +373,9 @@ final class IphoneModel: ObservableObject {
             firstRunTitle = nil
         }
         undrawn = snapshot
+        #if DEBUG
+        FieldForms.modelChanged(screens)
+        #endif
         revision += 1
         followSystemLogins(screens.model)
         followAutofillSettingsAsk(screens.model)

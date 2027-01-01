@@ -13,6 +13,9 @@ import XCTest
 /// the export's passphrase). Each field is given the keyboard and the bar is read for a few seconds; a line that starts
 /// with N9j: says what it held, and a picture of the screen is kept under the field's name. And a username that is not
 /// an email is saved exactly as it was typed. Each test starts the app anew and ends on the vault list.
+///
+/// andvari is off as the phone's AutoFill provider in every test of this class: where it is on, it is turned off first, so
+/// that the class always meets the same settings, whatever ran before it.
 final class N9jNoPasswordOfferTests: UITestCase {
     /// How long each case looks for the offer, from the moment it counts from.
     private let watchSeconds: TimeInterval = 8
@@ -20,6 +23,11 @@ final class N9jNoPasswordOfferTests: UITestCase {
     /// The key of a two-step setup whose Verify was pressed and whose turning off has not ended: the account all tests
     /// share must not be left asking for a code, so the end of the test turns it off where the test could not.
     private var twoStepKeyLeftOn: String?
+
+    override func setUp() {
+        super.setUp()
+        setNewAutoFillProvider(on: false)
+    }
 
     override func tearDown() {
         if let key = twoStepKeyLeftOn {

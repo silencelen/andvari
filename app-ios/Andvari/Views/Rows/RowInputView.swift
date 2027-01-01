@@ -43,6 +43,9 @@ struct RowKeys {
             capitals = .never
             noCorrection = true
         }
+        #if DEBUG
+        FieldForms.change(&self, for: kind)
+        #endif
     }
 
     /// A password kind or a master-password kind is typed into a hidden field.

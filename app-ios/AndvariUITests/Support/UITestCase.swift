@@ -372,10 +372,12 @@ class UITestCase: XCTestCase {
         application.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
     }
 
-    /// iOS asks things of its own over the app: to save the password just typed, and to allow Face ID.
+    /// iOS asks things of its own over the app: to save the password just typed, and to allow Face ID. A line that starts
+    /// with answerSystemAlerts: says in the test log each time that a Not Now was pressed.
     func answerSystemAlerts() {
         let notNow = springboard.buttons["Not Now"]
         if notNow.exists {
+            print("answerSystemAlerts: Not Now")
             tapWhereItIs(notNow, in: springboard)
             return
         }
@@ -385,10 +387,12 @@ class UITestCase: XCTestCase {
             let inApp = app.alerts.buttons["Not Now"].firstMatch
             let loose = app.buttons.matching(NSPredicate(format: "label == 'Not Now'")).firstMatch
             if inApp.exists {
+                print("answerSystemAlerts: Not Now")
                 tapWhereItIs(inApp, in: app)
                 return
             }
             if loose.exists && app.staticTexts["Save Password?"].exists {
+                print("answerSystemAlerts: Not Now")
                 tapWhereItIs(loose, in: app)
                 return
             }

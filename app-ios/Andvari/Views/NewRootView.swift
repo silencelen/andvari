@@ -339,6 +339,7 @@ struct NewRootView: View {
                             .accessibilityIdentifier("new-root-phase")
                             .padding(.vertical, 8)
                     }
+                    FieldFormLine()
                 }
                 #endif
                 if let shown {

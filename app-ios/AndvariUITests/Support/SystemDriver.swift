@@ -882,7 +882,11 @@ enum SystemState {
     /// The save queue's files after each capture in this run (saveQueueFiles).
     static var queueLog: [String] = []
     static var queueSnapshots: [[String]] = []
-    static var providerEnabled = false
+    static var providerEnabled = false {
+        didSet { if providerEnabled { providerSeenOff = false } }
+    }
+    /// A test of this run found andvari off as the phone's AutoFill provider or turned it off, and none turned it on since.
+    static var providerSeenOff = false
     /// The app is signed in to the seeded account with Face ID on and unlocked since, as the extensions need it:
     /// made so once per test class, whatever the class before left.
     static var appReadyForFilling = false

@@ -1,19 +1,35 @@
 #!/usr/bin/env bash
-# Creates and boots a fresh iPhone simulator on the newest installed iOS, trusts the test site's CA in it,
+# Creates and boots a fresh iPhone simulator on iOS 18.6, or the iOS that UITEST_IOS names, trusts the test site's CA in it,
 # and enrolls its Face ID. Prints the device's UDID on the last line. macOS only.
 # Usage: app-ios/uitest/boot-simulator.sh [ca.pem]
 # Without the certificate (the job of pictures, which serves no test site) no CA is trusted; every other job passes it.
 # UITEST_DEVICE_ENDINGS (optional, endings separated by spaces, the first one found wins) replaces the four preferred
 # device types; where it is set and no supported iPhone type has one of its endings, the script stops with an error.
+# UITEST_IOS (18.6 where it is not set) is the iOS of the simulator: fetched first where it is not installed. Xcode 26
+# fetches an iOS older than its own; where it cannot, the script stops with an error.
 set -euo pipefail
 CA="${1:-}"
 NAME="andvari-uitest"
 
 xcrun simctl delete "$NAME" > /dev/null 2>&1 || true
+export UITEST_IOS="${UITEST_IOS:-18.6}"
+if ! xcrun simctl list -j runtimes | python3 -c '
+import json, os, sys
+have = [r["version"] for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS")]
+sys.exit(0 if os.environ["UITEST_IOS"] in have else 1)
+'; then
+  echo "boot-simulator.sh: iOS $UITEST_IOS is not installed; it is fetched" >&2
+  df -h / >&2
+  xcodebuild -downloadPlatform iOS -buildVersion "$UITEST_IOS" >&2
+fi
 read -r RUNTIME DEVICE_TYPE < <(xcrun simctl list -j runtimes devicetypes | python3 -c '
 import json, os, sys
 data = json.load(sys.stdin)
 runtimes = [r for r in data["runtimes"] if r.get("isAvailable") and r.get("platform", "iOS") == "iOS" and r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS")]
+asked = os.environ["UITEST_IOS"]
+runtimes = [r for r in runtimes if r["version"] == asked]
+if not runtimes:
+    sys.exit("boot-simulator.sh: iOS " + asked + " is not installed")
 runtimes.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
 runtime = runtimes[-1]
 supported = [d["identifier"] for d in runtime.get("supportedDeviceTypes", []) if d.get("productFamily") == "iPhone"]

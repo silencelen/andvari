@@ -78,7 +78,11 @@ struct SecretTextField: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> UITextField {
+        #if DEBUG
+        let field = FieldForms.secretField()
+        #else
         let field = UITextField()
+        #endif
         field.delegate = context.coordinator
         field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -90,6 +94,9 @@ struct SecretTextField: UIViewRepresentable {
 
     func updateUIView(_ field: UITextField, context: Context) {
         context.coordinator.parent = self
+        #if DEBUG
+        if let formed = field as? FormedField { formed.drawn = self }
+        #endif
         if field.isSecureTextEntry != secure {
             field.isSecureTextEntry = secure
         }

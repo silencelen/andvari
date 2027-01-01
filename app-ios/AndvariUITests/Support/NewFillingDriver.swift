@@ -196,4 +196,45 @@ extension UITestCase {
         }
         relaunchNewAndUnlock(file: file, line: line)
     }
+
+    /// andvari on or off ([wanted]) under AutoFill From in the phone's Settings, where no test of this run has seen it so
+    /// yet. Nothing else of the app or of the phone is made ready, so a test starts the app itself afterwards. A line that
+    /// starts with provider: says in the test log how it stands. False, with the test failed, where it could not be set.
+    @discardableResult
+    func setNewAutoFillProvider(on wanted: Bool, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let seen: Bool? = SystemState.providerEnabled ? true : (SystemState.providerSeenOff ? false : nil)
+        if seen != wanted {
+            // Settings lists the app's AutoFill once the app has been started on the phone.
+            launchNewScreens()
+            waitForNewScreen(file: file, line: line)
+            if !openAutoFillSettings() {
+                dumpTree(settingsApp, as: "provider-no-autofill-settings")
+                XCTFail("Settings has no AutoFill & Passwords screen; \(newProviderSwitchOnShow())", file: file, line: line)
+                return false
+            }
+            let toggle = autoFillProviderSwitch
+            if !waitUntil(20, { toggle.exists }) {
+                dumpTree(settingsApp, as: "provider-no-switch")
+                XCTFail("the andvari switch under AutoFill From did not appear within 20 s; \(newProviderSwitchOnShow())", file: file, line: line)
+                return false
+            }
+            for _ in 0..<3 where isOn(toggle) != wanted {
+                flip(toggle)
+                Thread.sleep(forTimeInterval: 2)
+                answerSystemAlerts()
+                _ = waitUntil(5) { self.isOn(self.autoFillProviderSwitch) == wanted }
+            }
+            if isOn(autoFillProviderSwitch) != wanted {
+                dumpTree(settingsApp, as: "provider-not-set")
+                XCTFail("andvari could not be turned \(wanted ? "on" : "off") as an AutoFill provider; \(newProviderSwitchOnShow())", file: file, line: line)
+                return false
+            }
+            shot("provider-" + (wanted ? "on" : "off"))
+            settingsApp.terminate()
+            SystemState.providerEnabled = wanted
+            SystemState.providerSeenOff = !wanted
+        }
+        print("provider: andvari is \(wanted ? "on" : "off") under AutoFill From")
+        return true
+    }
 }
