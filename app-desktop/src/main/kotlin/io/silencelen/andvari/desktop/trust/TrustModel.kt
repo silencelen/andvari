@@ -1304,7 +1304,10 @@ class TrustModel(
             when (api.keepOffConfirmed(check)) {
                 io.silencelen.andvari.core.app.PlainResult.DONE -> keepOff(ask = false, answered = check)
                 io.silencelen.andvari.core.app.PlainResult.STALE -> keepOffAsks()
-                else -> say(UiText.ph(Placeholder.SOMETHING_WENT_WRONG))
+                else -> {
+                    faulted(IllegalStateException("keepOffConfirmed: stopped copy deletion failed"))
+                    say(UiText.ph(Placeholder.SOMETHING_WENT_WRONG))
+                }
             }
         }
     }
